@@ -151,7 +151,7 @@ extern int32_t g_div_char[16], g_div_skin[16], g_div_gadget[16], g_div_star[16];
 static void my_player_ctor(uint64_t *ctx) {
     if (!g_building || !g_roster || !*g_roster) return;
     uint8_t *sim = (uint8_t *)ctx[0]; int variation = *(int32_t *)(sim + 0x104), slot = *(int32_t *)(sim + 0x60);
-    if (variation != 5 && variation != 6) return;
+    if (variation != 5 && variation != 6 && variation != 38) return;   /* 38 = Trio Showdown (env.c VAR_TRIO) */
     void *d = char_data(g_roster); if (!d) { LOG("[battle] roster: no character %s\n", g_roster); return; }
     int ci = slot >= 0 && slot < 16 ? g_div_char[slot] : 0, si = slot >= 0 && slot < 16 ? g_div_skin[slot] : 0;
     if (ci) {

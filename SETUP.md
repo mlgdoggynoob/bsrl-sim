@@ -317,6 +317,12 @@ result with `engine/`:
   a faster re-plan; profiles `NB_BOT_PROFILE=human|hard|brutal`; `NB_BOT_MASK` picks the players; `NB_BOT_DBG=1` logs
   behaviour counters. Hooks in `env.c` (rec_move, my_skill_block, my_root, my_charge, pre_snapshot, apply_teams). `nbpc`:
   `Instance.env_extra` and `MAEnv(inst_env=)` (per-instance env, for `--native-profile`). Notes: `notes/native_bot_level.md`.
+- `trio12.patch` (a diff on top of `botfx.patch`): a real 12-player Trio Showdown battle (4 teams of 3, game mode variation 38). A RESET
+  whose `div.location` is a `TrioShowdown` location (`SurvivalTrio*`, e.g. `SurvivalTrio1`) is accepted on the Solo PLAY battle
+  (`env.c` `div_reset`); libg then builds 12 players in teams 0..3 (players 3k..3k+2 = team k), `env.c` `trio_spawn` puts each team
+  on a random triple of the map's `3` spawn tiles (libg leaves them at (-150, 150) offline), and the Showdown rules that checked
+  variation 6 also run for 38 (`env_tick_leave`, `offline.c` `my_player_ctor` roster pinning, `sd_group_size` from libg's teams,
+  respawn on). `NbeDiv.team_hi` (`nbpc` `Div.team_hi`, `set_div`) carries the groups of players 10..15 of the `team_groups` encoding.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
