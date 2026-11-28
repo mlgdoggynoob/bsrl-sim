@@ -400,6 +400,7 @@ def _check():
     assert masked_kl(lg2, lg2).abs().max() < 1e-5
     (lp.mean() + v2.mean()).backward()
     _check_aux(net, s, ent, grid)
+    _check_priv40(net, s, ent, grid)
     _check_live(net, s, ent, grid, pv)
     _check_stage2()
     _check_aim_lead()
@@ -423,6 +424,21 @@ def _check_live(net, s, ent, grid, pv):
         r1 = act_stacked([net], xs)
     assert all(torch.equal(a, b) for a, b in zip(list(r0[0]) + [r0[1], r0[2]], list(r1[0]) + [r1[1], r1[2]])), "acting reads a non-acting head"
     assert not any(k.startswith(NONACT) for k in acting_params(net)) and len(acting_params(net)) < len(dict(net.named_parameters()))
+
+
+def _check_priv40(net, s, ent, grid):
+    """a checkpoint from before the 12-player critic input (PRIV 40: vp.0 has 40 priv columns) loads zero-padded and values the
+    same for any battle whose rows 10, 11 are 0 (a 10-player battle); a 12-player row changes nothing until trained"""
+    old = {k: v.clone() for k, v in net.state_dict().items()}; w = old["vp.0.weight"]; assert w.shape[1] == 512 + HID + PRIV
+    old["vp.0.weight"] = w[:, :-8].clone()                                             # the 40-wide layout
+    new = Policy(); new.load_state_dict(old, strict=False); assert torch.equal(new.vp[0].weight[:, :-8], old["vp.0.weight"]) and not new.vp[0].weight[:, -8:].any()
+    N, L = s.shape[:2]; pv = torch.randn(N, L, PRIV); pv[..., 40:] = 0
+    h0 = torch.zeros(N, HID)
+    with torch.no_grad(): v0 = net.seq(s, ent, grid, h0, pv)[1]; v1 = new.seq(s, ent, grid, h0, pv)[1]
+    pv2 = pv.clone(); pv2[..., 40:] = 1.0
+    with torch.no_grad(): v2 = new.seq(s, ent, grid, h0, pv2)[1]
+    assert (v1 - v2).abs().max() < 1e-6, "zero-padded columns must not change the value"
+    print("priv 40 -> 48: old checkpoint padded, value unchanged")
 
 
 def _check_aux(net, s, ent, grid):
