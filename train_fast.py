@@ -84,6 +84,10 @@ def parse(argv=None):
     ap.add_argument("--cmd-vel", type=int, default=0, help="1 = own velocity in the obs = commanded move x speed, as live (A2)")
     ap.add_argument("--cube-shaping", type=float, default=0.0, help="K: cube reward = K x (gamma x held_after - held_before) (B3)")
     ap.add_argument("--roster", default="", help="training battles' brawlers: '' = --brawler only, 'all' = env_v5.heroes(), or codes a,b,c (A3)")
+    ap.add_argument("--opp-roster", default="", help="'' = off; 'all' = env_v5.heroes() or names a,b,c: in training battles every player "
+                    "the learner does not play (native AI, league snapshots) gets a random brawler of it, the learner keeps --brawler")
+    ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
+                    "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
     # BSRL v2 Stage 2 (trio generalist; HISTORY 82)
     ap.add_argument("--p-team", type=float, default=0.0, help="share of training battles played in teams (rest solo)")
     ap.add_argument("--team-size", type=int, default=3, help="team size of team battles: 2, 3, or 0 = random 2-3")
@@ -113,6 +117,14 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         st = dict(init); evq = []; rng_b = np.random.default_rng(a.seed + 7 + 1000 * w)
         kmix = [int(x) for x in a.kmix.split(",")]; M = a.opp_slots; NW = a.workers
         roster = E.heroes() if a.roster == "all" else [x for x in a.roster.split(",") if x]
+        oroster = E.heroes() if a.opp_roster == "all" else [x for x in a.opp_roster.split(",") if x]
+        rng_o = np.random.default_rng(a.seed + 11 + 1000 * w)   # --opp-roster's draws (rng_b's stay the same)
+
+        def opp_mix(cfg, learner, rng):
+            """--opp-roster: every player not in learner gets a random oroster brawler (div chr and tag chr)"""
+            ch = [a.brawler if p in learner else str(oroster[int(rng.integers(len(oroster)))]) for p in range(10)]
+            div = dict(cfg["div"]); div["chr"] = D.make_div(chr=ch)["chr"]
+            return {**cfg, "div": div, "tag": {**cfg["tag"], "chr": ch}}
         locs = E.locations() if loc == "all" else [loc]
         gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
 
@@ -144,6 +156,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 sd, kd, pre = evq.pop(0); b = kd == "evalb"
                 if kd == "evalscn": return SC.battle_cfg(pre)   # hard scenario (its own map / brawlers / teams)
                 if a.eval_team > 1: cfg = teams(cfg, tag, a.eval_team); tag = cfg["tag"]
+                if oroster and a.eval_opp_roster and not b: cfg = opp_mix(cfg, {0}, np.random.default_rng(sd)); tag = cfg["tag"]
                 return {**cfg, "seed": sd, "ctl": list(range(10)) if b else [0], "end": "player0",
                         "tag": {**tag, "kind": kd, "opp": list(range(1, 10)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
             if roster or len(locs) > 1 or gen:           # A3: random brawlers / map per training battle
@@ -164,12 +177,14 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                     us = units(tag["groups"]); opp = sorted(p for u in us[:int(rng_b.integers(0, len(us)))] for p in u)
                 else:
                     opp = sorted(rng_b.choice(10, int(rng_b.integers(0, 8)), replace=False).tolist())
+                if oroster: cfg = opp_mix(cfg, set(range(10)) - set(opp), rng_o); tag = cfg["tag"]
                 return {**cfg, "seed": sd, "ctl": list(range(10)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": st["lname"][k]}}
             k = int(rng_b.choice(kmix))
             if any(tag["groups"]):                       # vs native: the learner plays k whole units (teamwork with itself)
                 us = units(tag["groups"]); ctl = sorted(p for u in us[:max(1, min(k, len(us) - 1))] for p in u)
             else:
                 ctl = sorted(rng_b.choice(10, k, replace=False).tolist())
+            if oroster: cfg = opp_mix(cfg, set(ctl), rng_o); tag = cfg["tag"]
             return {**cfg, "seed": sd, "ctl": ctl, "tag": {**tag, "kind": "k%d" % k}}
 
         class WEnv(E.Env):

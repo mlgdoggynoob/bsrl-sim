@@ -1,0 +1,84 @@
+diff --git a/native/loader/env.c b/native/loader/env.c
+index c908841..0877e8a 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -195,6 +195,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
+ void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
+ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
+ int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
++void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
+ static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
+ /* issue #19: status effects (superfix_status.c, mirrors its StMods) */
+ typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, recv_ba; } StMods;
+@@ -527,6 +528,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+     uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
+     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
+     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
++    if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
++        starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
+     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
+     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
+     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
+diff --git a/native/loader/starfx.c b/native/loader/starfx.c
+index 9591588..189f690 100644
+--- a/native/loader/starfx.c
++++ b/native/loader/starfx.c
+@@ -15,6 +15,9 @@
+  *   heal_continuous 15, 40 (AssaultShotgun_unique_2) every V2 ticks (the text: ticksasseconds, 40 = 2 s) V1 % of the missing hp
+  *   steal_souls 20 (Undertaker_unique)              a brawler this one defeats: V1 % of its max hp back
+  *   steal_souls2 15, 12 (HammerDude_unique)         a brawler this one defeats: V1 % more damage dealt for V2 seconds (20 ticks/s)
++ *   reload_on_hit 40 (Sniper_unique_2)              a main attack projectile (kind word +0x418 = 1) of the carrier that hits an
++ *                                                   enemy brawler gives V1 % of one ammo bar back at once (40 = 0.4 bar; weapon
++ *                                                   skill +0x18, 1000 a bar, capped at full; boxes do not count)
+  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
+  * these off. State per player: NbeResp star_*. */
+ #include "nbhost.h"
+@@ -26,7 +29,7 @@
+ #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+ 
+ /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
+-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP };
++enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT };
+ #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
+ #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
+ #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
+@@ -39,6 +42,8 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+  * character_components_logic.csv TrickshotDudeStarPowerNormalAndBuddyComponent, Values 40 / 10 / 35 / 60; the card text is "runs
+  * Values[2] % faster when his health falls below Values[0] %" */
+ #define CARD_SPEED_LOWHP 23000156
++/* Sniper_unique_2 (Snappy Sniping, row 23000152, Type reload_on_hit): picked by its data id like the trait card above */
++#define CARD_RELOAD_HIT 23000152
+ #define SPEED_LOWHP_BELOW_PCT 40
+ #define SPEED_LOWHP_PCT 35
+ #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
+@@ -55,6 +60,7 @@ static int g_on = 1;
+ 
+ static int kind_of(int etype, int card) {
+     if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
++    if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
+     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
+         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
+         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
+@@ -114,6 +120,22 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+     } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
+ }
+ 
++/* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
++#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
++#define B(off) ((uint8_t *)g_libg->base + (off))
++extern Module *g_libg;
++enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
++void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
++    if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
++    SFx *A = &g_s[ai];
++    if (A->kind != K_RELOAD_HIT || VTOF(src) != SVT_PROJ || I32(src, 0x418) != 1) return;   /* the main attack's projectile only */
++    uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464);
++    uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!sk0) return;
++    int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; if (mx < 1000) mx = 1000;   /* full ammo (gadget.c max_ammo) */
++    int a = I32(sk0, 0x18) + A->v[0] * 10; I32(sk0, 0x18) = a < mx ? a : mx; A->st[2]++;
++    static int nlog; if (nlog++ < 12) LOG("[starfx] reload on hit: player %d hit player %d, ammo -> %d of %d\n", ai, vi, I32(sk0, 0x18), mx);
++}
++
+ /* env.c rec_move: the move speed (units/s) for player i's brawler from base (the speed it would move with), 0 = unchanged */
+ int starfx_speed(int i, uint8_t *ch, int base) {
+     if (!g_on || i < 0 || i >= NBE_MAXP || !ch || base <= 0) return 0;
