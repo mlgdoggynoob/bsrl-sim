@@ -112,6 +112,16 @@ unlike Leon, whose page states attacking reveals him) [wiki by omission, unverif
 - **keep_super** (guard on the above): any enemy within 4 tiles, cubes held in Showdown, or a known area attacker near ->
   do not cast.
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| Sandstorm cloak zone (r 6.67 tiles, 9 s; seen within 4 tiles) | aimed area super | escape at low hp; engage with mates; hold the endgame tile | own: `cloak_escape`, `cloak_engage`, `cloak_endgame` |
+| attack: 3 piercing clusters, one per target (no shotgun stacking) | aimed cone | normal trading | none |
+| Rude Sands: the zone damages | star power | flush a bush cluster (`zone_bush_check`) | needs star-power state: not written |
+| does the cloak hide him after he fires? | - | lurk inside the zone | needs a sim check |
+
 ## 7. Conflicts and gaps
 
 - Rude Sands damage: wiki infobox 195 / s vs body 216 / s; Healing Winds 369 / s vs 410 / s. Different power levels probably.

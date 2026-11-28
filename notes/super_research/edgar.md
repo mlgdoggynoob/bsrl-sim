@@ -76,6 +76,16 @@ Rule numbers are the planner's. The sim only knows ids; the rules key on the bra
 - **Edgar avoid_tank** (near rule 7 outclassed): enemy known as Bull / El Primo / Shelly / R-T / Gus and R >= 1.0 -> away from it (also forbids super_engage). Reason: "Bull 3 tiles E, full hp: staying away W".
 - **Edgar keep_super** (a guard on rule 4 for this brawler): do not jump when the enemy is Piper / Rico / Brock within 6 tiles (knockback / punish) and my hp < 0.6.
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| Vault jump (6.67 tiles, over walls) | aimed super (a jump) | onto a ranged or low enemy; escape at low hp | shared `super_engage` / `super_escape`; own `dive_ranged` |
+| punches heal him (35 % of damage), range 2 | passive on the aimed attack | wins short trades vs squishies, loses to shotguns / tanks | own: `avoid_brawl` |
+| super charges by itself (~30 s) | passive | lurk in a bush until the super is ready | needs web research: is the lurk worth a rule (overlaps hide / farm) |
+| speed boost after the super (2.5 s) | passive | chase after the landing | none yet |
+
 ## 7. Conflicts and gaps
 - Hard Landing damage: infobox 1341 / 2682, description 1490 / 2980; description may include the wiki's own rounding. Not decisive for the rules (the sim obs cannot see it).
 - Speed after super: wiki 1055, pinkcrow 1025 (a patch probably); only matters as "about +20 %".

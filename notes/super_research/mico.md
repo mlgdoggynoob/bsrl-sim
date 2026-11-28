@@ -104,6 +104,17 @@ Profile: `Leaper = dict(roles=("engage_dash","escape_dash"), ambush=True, trigge
 - **no_dive_grouped (near fight / engage)**: do not engage into two or more enemies within 4 tiles of each other when the target is
   full HP. [unverified, from a snippet]
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| attack is a 4-tile jump over walls, immune in the air | aimed attack jump | escape at low hp; finish an enemy within one jump | own: `dash_escape`, `finish_jump` |
+| Out of Frame: 1 s windup, then up to 6 s steered, invulnerable flight | super (steered) | escape from divers; engage a weak enemy | shared `super_escape` / `super_engage` with `sreach` 10 (the real reach needs a sim check) |
+| one jump = one ammo bar, slow reload (2.4 s) | passive | keep 1 ammo for the escape | part of `dash_escape` (ammo gate) |
+| dives badly into grouped enemies | - | skip a full-hp target with another enemy close | own guard: `no_dive_grouped` |
+| avoid close fighters (the table's `avoid_brawl`) | - | not in this note | unconfirmed: needs web research |
+
 ## 7. Conflicts and gaps
 - Super range: table 0, real behaviour = steered flight. No source gives the maximum landing distance or the steer speed in tiles/s.
   Needs super_audit / a live check. The planner's R1 / R3 / R4 all read srange and would misbehave at 0.

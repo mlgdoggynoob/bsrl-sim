@@ -33,7 +33,8 @@ finisher gate on rule 4.
    charge_cover, avoid_brawl), as a default until the research is in. A brawler keeps a shared rule only if its
    research shows the same effect, the same delivery (aimed shot / area / stacking attacks / passive) and the same
    conditions; otherwise it gets its own rule (Lou's stacking freeze is not Buzz's aimed stun). Every unique mechanic,
-   main attack included, gets a rule (Piper: `snipe_band`).
+   main attack included, gets a rule (Piper: `snipe_band`). A research round clears a brawler's `?` (checklist,
+   `roles.unconfirmed`): add the confirmed table rule to its `BRAWLERS` rules, or replace it with the brawler's own rule.
 6. **Scene** (`scene`). A synthetic planner self-check scene for the brawler's key play in `planner._check` (e.g.
    "Piper vs Edgar lurks"). `python -m planner && python -m roles && python -m roles --checklist`.
 7. **Train** (`trained`). A run with the brawler in the pool and `--plan-roles 1`; record the run in `roles.STATUS`.

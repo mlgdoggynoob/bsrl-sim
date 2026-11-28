@@ -111,6 +111,15 @@ Screeching Solo or hp critical. [community]
 - `keep_away` (rule 6) tuned: for Poco apply to any enemy with range <= 5.5 and any assassin class; keep 5-7 tiles.
 - No lurk / ambush rule: `can_ambush = no`; keep rule 15 `hide` for low HP only (not bush_camp for ambush).
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| Encore heal wave (2100, 9.33 tiles, through walls, no damage) | aimed cone super | a hurt mate in reach; himself at low hp with no bush | own: `heal_mate`, `heal_panic` (no other brawler heals this way yet) |
+| attack heals mates it passes (older wiki text) | aimed cone (pierces) | needs web research (the note has a conflict on it) | none yet |
+| Screeching Solo: the super also damages | star power | finish through a wall | needs star-power state in cond: not written |
+
 ## 7. Conflicts and gaps
 - Screeching Solo damage: wiki 1520 vs gamewith / Supercell 760 (level 1 vs level 11 scaling; same for heal numbers).
   Attack damage 760 in the infobox suggests the wiki mixes levels. Check the game table.

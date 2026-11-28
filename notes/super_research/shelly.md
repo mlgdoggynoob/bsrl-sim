@@ -87,6 +87,16 @@ Parameters for the rules: range 7.67 tiles, wall-passing NO (pellets die on the 
 - **Rule 5 variant (wall break)**: super ready, a KNOWN thrower or sniper behind a wall within 6 tiles, hp >= 0.6 -> super the wall (breaks it, 360 x shells less the wall losses), then engage. "Piper 5 tiles N behind a wall: breaking it with the super".
 - **Rule 13 check_bush**: for her, use the normal attack (not the super) at a bush within 4 tiles; check from outside the bush. "No enemy seen, bush 3 tiles W: sweeping it".
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| attack: more shells land the closer the target | passive on the aimed cone | burst up close, ambush from a bush at ~3 tiles | shared role rule `ambush` (trigger 3) |
+| Super Shell: 9 piercing shells, full damage only up close | aimed cone super | within 3 tiles (full damage), or a finish beyond | own: `point_blank` (the table rule was built from this note) |
+| super knockback | the same super | at low hp vs a chaser within 3 tiles | own: `point_blank` (knockback case) |
+| super breaks walls and bushes | the same super | open a sniper's / thrower's wall | own, not written: wall break |
+
 ## 7. Conflicts and gaps
 - Shell count of the attack: wiki 5, one snippet 9 (that is the super count) -> use the wiki: 5.
 - Max damage: wiki says 5 x 340 = 1700 at level 11; snippets quote 1640 and 3000 for other levels / the super. The sim's skills table decides.
