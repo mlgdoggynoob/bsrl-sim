@@ -72,6 +72,81 @@ Rules, first match wins (PRI = order; thresholds from the slider weights in cond
                    tiles away from it                                  "map edge 5 tiles W: exploring E"
   17 none          free play                                           "no plan fits: free play"
 Rules 5 / 6 need the enemy's brawler (ID_KNOWN = 1) and skip unknown enemies; the rest fall back to the unknown readings.
+Role rules (#91 / #92; RulePlanner(roles=True), trainer --plan-roles 1; off: they never fire and the rules above are as
+listed). They read my profile (roles.profile of my brawler, found from my cond stats: roles, ambush, trigger, lurk) and
+sit in RULES as: gas, rotate, super_escape, (brawler rules), lurk, low_hp, ambush, super_engage, super, ... A diver = a KNOWN enemy that
+is melee, short range (<= 5.5 tiles) or has a dash / jump super (ent ID0 + 10); its dive reach = max(range, super range
+for a dash super), cap 12.
+  My super range = the observation's, or the profile's sreach when larger (Mico's flight has no table range).
+  R1 super_escape  role escape_dash, my super ready, a threat (a diver within its dive reach + 1, or R >= 1 within its
+                   reach) and (hp < ESC_HP, or it within ESC_CLOSE, or 2+ enemies within 4 tiles) -> super at a landing
+                   tile 0.6-1 x my super range on the far side of the threat (walkable, >= 3 tiles from the poison), the
+                   one farthest from every enemy (a bush + 1 tile); intent super, mode escape (achieved: fired, >= 1 s
+                   later 3 tiles farther from the threat or out of its sight)
+                                                                       "hp 40 %, Enrager 3 tiles E: jumping 8 tiles W (super)"
+  R2 lurk          profile lurk, I am in a bush, a diver my range out-ranges (>= 1.5 x) 3-10 tiles off, no finish in
+                   range -> hide on my tile, mode quiet (a main attack = invalid; achieved: still hidden when it comes
+                   within 3 tiles, leaves my sight or the time runs out)
+                                                                       "Enrager 6 tiles E, in a bush: holding fire"
+  R3 ambush        profile ambush, in a bush, hp >= 0.5, ammo >= 2/3, the nearest enemy I out-duel (R < 1.2 known, 0.9
+                   unknown) within the spring distance + 5 (spring = trigger, or my super range with an engage_dash super
+                   ready) -> beyond the spring distance: hide quiet until it comes within it; within: engage it (super it
+                   with the dash)                                      "Sniper 6 tiles E, in a bush: waiting for 3 tiles"
+                                                                       "Sniper 3 tiles E: springing the ambush"
+  R4 super_engage  role engage_dash, my super ready, an enemy beyond my range within my super range that is below 25 %
+                   or passes the engage test (weak) -> super it        "Sniper 7 tiles E at 40 %: jumping in (super)"
+  Brawler rules (a profile's `rules`: on only for the brawlers that list them; roles.py module doc):
+  B1 dash_escape   (after super_escape) a main attack that dashes, >= 1 ammo bar, and the low_hp case (hp below its
+                   threshold, an enemy within 1.2 x its reach) or an enemy of R >= 1.5 within its reach + 2 -> move_to a
+                   walkable reachable tile 1.5-2.5 dashes away, not toward it (> ~70 deg off), the farthest from every enemy (a bush + 1; profile
+                   lane: a straight walkable first dash + 2, as a wall cuts Mortis's dash short)
+                                                                       "hp 30 %, ShotgunGirl 3 tiles E: dashing W (attack)"
+  B2 snipe_band    (before engage) a target engage would take (the engage test), not a diver within 5 tiles -> engage
+                   it, mode band: hold band (lo, hi) tiles from it (intent: phi = the distance outside the band)
+                                                                       "Gunslinger 5 tiles E at 40 %: stepping back to 9 tiles to snipe"
+  B3 cloak_escape  (after dash_escape) my super ready, hp below low_hp's threshold, the nearest enemy 4.5-8 tiles off
+                   (none within the cloak's 4-tile reveal distance), no known thrower within its range + 1 -> super at a
+                   walkable tile 1-2 tiles behind me (mode escape: out of its sight or 3 tiles farther)
+                                                                       "hp 30 %, Gunslinger 6 tiles N: dropping the sandstorm, slipping S"
+  B4 heal_panic    my super ready, the low_hp case and no bush for low_hp to hide in -> super, mode heal on the mate in
+                   my super range with the lowest hp, else on me (achieved: fired, then its hp rises >= 10 % in a step)
+                                                                       "hp 30 %, Undertaker 3 tiles N, no bush: Encore to heal"
+  B5 point_blank   my attack super ready, the nearest enemy within trigger (3 tiles, full damage) below 60 % or R < 1.2,
+                   or me below the low_hp threshold (the knockback) -> super it; rule 4 then fires for this brawler only
+                   within trigger, or beyond it on a finish (< 25 %)  "Sniper 2 tiles E at 40 %: point-blank super"
+  B6 avoid_brawl   (before ambush) a KNOWN close fighter (class tank, or a shotgun damage dealer: >= 3 bullets with a
+                   spread, range <= 8 tiles; obs v5.11 class columns) of R 0.9-1.5
+                   within its range + 2, not a finish -> away from it
+                                                                       "BullDude 4 tiles E, a close fighter (x1.4 my strength): staying away W"
+  B7 charge_cover  my super ready (held), hp < 0.8, a KNOWN enemy that out-ranges me 1.5 x with no wall between us, I am
+                   within its range, not a finish -> hide in a bush <= 5 tiles (<= 6 steps), else move_to a walkable tile
+                   <= 5 steps off with a wall between it and the enemy, else nothing
+                                                                       "Sniper 8 tiles N in the open: holding the charge, bush 2 tiles W"
+  B8 dive_ranged   (after super_engage) my super ready, hp >= 0.6, a KNOWN enemy of range >= 4 tiles beyond my range
+                   within my super range, R < 0.9 or below 40 % -> super it   "Sniper 5 tiles E at 80 % (range 10): jumping on it (super)"
+  B9 heal_mate     team size > 1, my super ready, a mate within my super range below 60 % (or two below 80 %) -> super,
+                   mode heal on the lowest (the wave passes walls)    "mate 6 tiles E at 35 %: Encore to heal"
+  B10 super_finish my attack super ready, an enemy within my super range whose hit points (hp x (POWER x max hp + 400
+                   cubes), known stats, else mine) the super's POWER x sdmg x (1 + 0.1 my cubes) kills, and (ammo < 1 bar
+                   or beyond one dash) -> super it, lowest first; else, me below 50 % and no enemy within 3 tiles of R >= 1
+                   -> super the nearest (its damage heals me). Replaces rule 4 for the brawler
+                                                                       "Sniper 8 tiles E at 15 %: bats (finish)"
+  B11 finish_jump  >= 1 ammo bar, an enemy within one dash (adash) whose hit points POWER x admg kills -> engage it
+                                                                       "Sniper 3 tiles E at 25 %: jump (finish)"
+  B12 barrel_zone  (after super) my attack super ready, an enemy in my super range with a second enemy within 2.67 tiles,
+                   within 3 tiles of the poison, or in a walled pocket (>= 6 of its 8 neighbour tiles blocked) -> super
+                   it at any hp                                        "Gunslinger 5 tiles N next to the gas at 70 %: barrel to push it in"
+  B13 cloak_endgame (before endgame) my super ready, endgame's case -> super at endgame's hold tile (mode place: achieved
+                   once fired)                                         "endgame (2 left): sandstorm on the gas edge 3 tiles W"
+  B14 cloak_engage (before engage) team size > 1, my super ready, a mate within 4 tiles, an enemy 6-10 tiles off that
+                   passes the engage test -> super (mode place) 5-6 tiles toward it
+                                                                       "Gunslinger 8 tiles E, mate 2 tiles W: sandstorm ahead"
+  Guard no_dive_grouped: ambush, super_engage and dive_ranged skip a target above 90 % with another enemy within 4 tiles.
+  snipe_band also takes an enemy within 6 tiles that fails the engage test but is below R 1.5 (>= 1 ammo bar): step
+  back to the band while shooting.
+  With roles, rule 4 (super) needs the finisher role (Poco's heal, Sandy's cloak are Attack supers), and an escape_dash
+  brawler keeps its super while a diver is within 10 tiles unless the target is below 25 %; rule 6 (keep_away) measures a
+  diver's distance against its dive reach + 2 (Edgar's 6.67-tile jump), not its range + 2.
 Wall-aware targets: View.steps = BFS steps from my tile over the passable tiles of the grid (walkable, poison and
 UNKNOWN pass; a wall / water / map-edge tile blocks only next to another one (4-neighbour, as _solid: seg noise); 8
 neighbours without corner cutting, overlay.path's rule). Every move_to / hold / hide tile is picked among the tiles
@@ -100,12 +175,15 @@ CK = the checkpoint, e.g. the best r51 one; OMP_NUM_THREADS=2 as there; --bc-upd
       --intent-scale 0.25 --p-plan 0.5 --p-rand-intent 0.3 --vlive 1 --eval-plan 1
     python scorecard.py ft_plan     # evalp_plan vs eval (same seeds): rank, follow rate per kind, rule census
 """
-import heapq, sys
+import functools, heapq, sys
 import numpy as np
 import obs_v5 as O, intent as I
 
-RULES = ("gas", "rotate", "low_hp", "super", "thrower_wall", "keep_away", "outclassed", "fight", "endgame", "regroup", "engage",
-         "pin", "check_bush", "farm", "hide", "explore", "none")
+RULES = ("gas", "rotate", "super_escape", "dash_escape", "cloak_escape", "heal_panic", "point_blank", "lurk", "low_hp",
+         "avoid_brawl", "ambush", "charge_cover", "super_engage", "dive_ranged", "heal_mate", "super_finish", "finish_jump",
+         "super", "barrel_zone", "thrower_wall", "keep_away", "outclassed", "fight", "cloak_endgame", "endgame", "regroup",
+         "snipe_band", "cloak_engage", "engage", "pin", "check_bush", "farm", "hide", "explore", "none")
+GUARDS = ("no_dive_grouped",)   # brawler guards: a profile `rules` name that changes shared rules, never picks itself
 PRI = {r: k for k, r in enumerate(RULES)}
 TILE = 300.0
 HYST = 2.0                # tiles: preemption / re-target only for a target change larger than this (design 4.4)
@@ -122,6 +200,22 @@ FINISH = 0.25             # an enemy below 25 % in my range is engaged whatever 
 AMMO_MIN = 2.0 / 3 - 1e-3  # engage with >= 2 of 3 ammo bars (self 1); float32 slack
 HEAL_HP = 0.8             # below this, with no enemy in my range, no new engage (reset and heal first)
 SUPER_HP = 0.5            # super on an enemy in my super range below this (no super damage in the obs: a likely finish)
+ESC_HP, ESC_CLOSE = 0.6, 3.0   # super_escape: jump below 60 % hp, or with the threat within 3 tiles (research: Piper jumps
+                          # before the dive lands, notes/super_research/piper.md)
+LURK_EXIT, LURK_MAX = 3.0, 10.0   # lurk: a diver 3-10 tiles off (closer: about the bush reveal distance, the usual rules)
+AMB_R, AMB_R_UNK, AMB_HP, AMB_WAIT = 1.2, 0.9, 0.5, 5.0   # ambush: R below 1.2 (first strike from hiding ~ one attack; an
+                          # unknown enemy: stricter), hp >= 50 %, wait while it is within the spring distance + 5 tiles
+PB_HP, PB_R = 0.6, 1.2   # point_blank: super a target below 60 % or one I out-duel within the full-damage range (shelly.md)
+COVER_HP = 0.8            # charge_cover: below this, no charge across open ground at a longer-range enemy (bull.md)
+BRAWL_RNG, BRAWL_R = 8.0, 0.9   # avoid_brawl: a shotgun's range <= 8 tiles (Shelly 7.67) and from R 0.9 (a
+                          # shotgun / tank wins the even fight against a punch or a dash: edgar.md, mortis.md)
+DIVE_RNG, DIVE_R, DIVE_HP = 4.0, 0.9, 0.6   # dive_ranged: an enemy with range >= 4 tiles, R < 0.9, my hp >= 60 % (edgar.md)
+HEAL_MATE, HEAL_TWO = 0.6, 0.8   # heal_mate: a mate below 60 %, or two below 80 % (poco.md)
+CLOAK_SEE = 4.0           # tiles: enemies see through Sandy's cloak this close (sandy.md, status_check: 1200 units)
+CLOAK_FAR = 8.0           # cloak_escape: the nearest enemy 4.5-8 tiles off (farther: low_hp's walk is enough)
+BARREL_R, BARREL_GAS = 8 / 3, 3.0   # barrel_zone: blast radius 2.67 tiles; the knockback pushes 3 tiles (dynamike.md)
+FIN_SUP_HP = 0.5          # super_finish: below this my super is also a heal (Mortis's bats heal by the damage dealt)
+GROUP_D = 4.0             # no_dive_grouped: another enemy this close to the target
 CB_EVERY = 8.0            # s: at most one bush check this often (a check_bush intent lasts <= 2 s; the rest of the time
                           # farm / hide / explore run)
 _C = 12                   # my grid cell (row and column)
@@ -203,6 +297,13 @@ def _name(row):
     return names[int(d.argmin())]
 
 
+@functools.lru_cache(4096)
+def _me_name(st):
+    """my brawler from my cond stats (cond[:13] = brawler_stats; bytes key)"""
+    names, lut = O.id_lut(); d = ((lut[:-1] - np.frombuffer(st, np.float32)) ** 2).sum(1)
+    return names[int(d.argmin())]
+
+
 class View:
     """one agent's observation rows, read for the rules. ecubes (N_ENT,) = cubes held per row (None = the prior)"""
 
@@ -229,6 +330,9 @@ class View:
         self.ehp, self.known = e[:, O.HP], e[:, O.ID_KNOWN] > 0.5
         self.erng, self.esup = e[:, O.ID0] * 10.0, e[:, O.ID0 + 12] * 10.0
         self.thrown, self.melee, self.emax = e[:, O.ID0 + 6] > 0.5, e[:, O.ID0 + 7] > 0.5, e[:, O.ID0 + 8] * 10000.0
+        self.edash = e[:, O.ID0 + 10] > 0.5              # a dash / jump super (BehaviorType Charge)
+        cl = e[:, O.CLS:O.F_ENT]; self.ecls = np.where(cl.max(1) > 0.5, cl.argmax(1), -1)   # O.CLASSES index, -1 unknown (v5.11)
+        self.prof = None                                 # my roles.profile (RulePlanner(roles=True))
         self.wall = e[:, O.LOS] > 0.5
         self.reach = np.where(self.known, np.minimum(np.maximum(self.erng, self.esup), 12.0), self.rng)   # known: range / super
         # strength (module doc); enemy cubes: the row's count when read (OBS v5.10), else the prior = my own count
@@ -245,6 +349,7 @@ class View:
         self.poison, self.bush, self.edge = _solid(g == _S("poison")), _solid(g == _S("bush")), _solid(g == _S("out_of_bounds"))
         self._steps = None
         self.since_cb = np.inf if since_cb is None else float(since_cb)   # s since my last bush check
+        self.sub = (float(sub[0]), float(sub[1]))
 
     @property
     def steps(self):
@@ -277,8 +382,26 @@ class View:
         if r.any(): return self.tile_pick(r, st + 0.01 * self.td if key is None else key)   # 0.01 x td < 1 step
         return self.tile_pick(ok, self.td if key is None else key)
 
+    def diver(self, k):
+        """a KNOWN enemy that wins up close: melee, short range or a dash / jump super (module doc: role rules)"""
+        return bool(self.known[k] and (self.melee[k] or self.erng[k] <= 5.5 or self.edash[k]))
+
+    def close_fighter(self, k):
+        """a KNOWN tank, or a shotgun damage dealer (>= 3 bullets with a spread, range <= 8 tiles): wins the even close fight"""
+        c = O.CLASSES[self.ecls[k]] if self.ecls[k] >= 0 else None
+        shot = self.e[k, O.ID0 + 5] * 10 >= 3 and self.e[k, O.ID0 + 4] > 0 and self.erng[k] <= BRAWL_RNG
+        return bool(self.known[k] and not self.thrown[k] and (c == "tank" or (c == "damage_dealer" and shot)))
+
+    def dive(self, k):
+        """its dive reach in tiles: max(range, super range for a dash super), cap 12"""
+        return float(min(max(self.erng[k], self.esup[k] if self.edash[k] else 0.0), 12.0))
+
     def finish(self, k):
         return self.ehp[k] < FINISH and self.d[k] <= self.rng
+
+    def hit_points(self, k):
+        """row k's hit points now: hp fraction x (POWER x max hp + 400 cubes), max hp known or else mine (module doc)"""
+        return float(self.ehp[k] * (POWER * (self.emax[k] if self.known[k] else self.maxhp) + CUBE_HP * self.ecubes[k]))
 
     def engage_ok(self, k, aggressive):
         """the engage test (module doc) of enemy row k -> None | "finish" | "weak" | "aggressive" """
@@ -291,20 +414,26 @@ class View:
         return None
 
 
-def pick(rule, kind, dx=0.0, dy=0.0, slot=-1, obj=None, reason=""):
-    return {"rule": rule, "kind": kind, "dx": float(dx), "dy": float(dy), "slot": int(slot), "obj": obj, "reason": reason}
+def pick(rule, kind, dx=0.0, dy=0.0, slot=-1, obj=None, reason="", **mode):
+    """mode (role rules): mode "escape" (super at a point) / "quiet" (hide), threat = (dx, dy) of the enemy it is about,
+    near = tiles (quiet: achieved when the threat comes this close)"""
+    return {"rule": rule, "kind": kind, "dx": float(dx), "dy": float(dy), "slot": int(slot), "obj": obj, "reason": reason, **mode}
 
 
 class RulePlanner:
     """decide(): the rules on one agent's observation rows; plan(): the env_v5.Env hook (world target, anchors).
     noisy = the observation has detector noise (trainer --noise 1, live): rows count once confirmed (module doc)"""
 
-    def __init__(self, noisy=True):
-        self.noisy = bool(noisy)
+    def __init__(self, noisy=True, roles=False):
+        self.noisy, self.roles = bool(noisy), bool(roles)
 
     def decide(self, self8, ent, grid, cond, sub=(0.5, 0.5), ecubes=None, since_cb=None):
         """since_cb = seconds since this agent's last check_bush intent started (None = never; Env: s.it[p]["cb_n"])"""
         v = View(self8, ent, grid, cond, sub, self.noisy, ecubes, since_cb)
+        if self.roles:
+            import roles as RO
+            v.prof = RO.profile(_me_name(np.asarray(cond, np.float32)[:13].tobytes()))
+            v.srng = max(v.srng, float(v.prof.get("sreach") or 0.0))   # Mico's steered flight: no table super range
         for r in RULES[:-1]:
             out = getattr(self, "_" + r)(v)
             if out is not None: return out
@@ -369,8 +498,11 @@ class RulePlanner:
         if t is None or np.hypot(*t) < 0.75: return None
         return pick("rotate", "move_to", *t, reason="gas %s %s: rotating %s early" % (tiles(dme), dir8(cx, cy), dir8(*t)))
 
+    def _low_thr(self, v):
+        return float(np.clip(0.35 + 0.1 * (v.w["retreat"] - 1.0), 0.25, 0.45))   # retreat style: earlier / later
+
     def _low_hp(self, v):
-        thr = float(np.clip(0.35 + 0.1 * (v.w["retreat"] - 1.0), 0.25, 0.45))   # retreat style: earlier / later
+        thr = self._low_thr(v)
         if v.hp >= thr or not len(v.foes): return None
         th = [k for k in v.foes if v.d[k] <= 1.2 * v.reach[k]]
         if not th: return None
@@ -383,9 +515,253 @@ class RulePlanner:
             return pick("low_hp", "hide", *t, reason="%s: hiding in a bush %s %s" % (why, tiles(np.hypot(*t)), dir8(*t)))
         return self._away(v, "low_hp", ex, ey, why + ": disengaging")
 
+    def _role(self, v, r):
+        return self.roles and v.prof is not None and r in v.prof["roles"]
+
+    def _mytile(self, v):
+        return float(v.ox[_C, _C]), float(v.oy[_C, _C])
+
+    def _super_escape(self, v):
+        if not (self._role(v, "escape_dash") and v.sup and v.srng > 0 and len(v.foes)): return None
+        th = [k for k in v.foes if (v.diver(k) and v.d[k] <= v.dive(k) + 1.0) or (v.R[k] >= 1.0 and v.d[k] <= v.reach[k])]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        swarm = sum(v.d[j] <= 4.0 for j in v.foes) >= 2
+        if not (v.hp < ESC_HP or v.d[k] <= ESC_CLOSE or swarm): return None
+        de = np.min([np.hypot(v.ox - v.xy[j, 0], v.oy - v.xy[j, 1]) for j in v.foes], 0)   # tile -> nearest enemy
+        ok = v.walk & (v.td >= 0.6 * v.srng) & (v.td <= v.srng) & (v.ox * ex + v.oy * ey < 0)   # the far side of the threat
+        if v.poison.any(): ok &= v.dist_to(v.poison) >= 3.0
+        t = v.tile_pick(ok, -(de + 1.0 * v.bush))          # the jump passes walls: no steps, the landing tile must be walkable
+        if t is None: return None
+        why = "hp %d %%, %s" % (round(100 * v.hp), self._who(v, k)) + (", 2+ enemies close" if swarm else "")
+        return pick("super_escape", "super", *t, slot=k, mode="escape", threat=(float(ex), float(ey)),
+                    reason="%s: jumping %s %s (super)" % (why, tiles(np.hypot(*t)), dir8(*t)))
+
+    def _has(self, v, rule):
+        return self.roles and v.prof is not None and rule in v.prof["rules"]
+
+    def _dash_escape(self, v):
+        if not (self._has(v, "dash_escape") and len(v.foes) and v.ammo >= 1.0 / 3 - 1e-3): return None
+        thr = self._low_thr(v)
+        th = [k for k in v.foes if (v.hp < thr and v.d[k] <= 1.2 * v.reach[k]) or (v.R[k] >= OUT_R and v.d[k] <= v.reach[k] + 2.0)]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]; dash = float(v.prof.get("adash") or 2.67)
+        de = np.min([np.hypot(v.ox - v.xy[j, 0], v.oy - v.xy[j, 1]) for j in v.foes], 0)
+        away = (v.ox * ex + v.oy * ey) < 0.3 * v.td * v.d[k]   # not toward it (> ~70 deg off its direction): walls allowed for
+        ok = v.walk & (v.td >= 1.5 * dash) & (v.td <= max(2.5 * dash, 4.0)) & away & np.isfinite(v.steps)   # a side escape
+        if v.poison.any(): ok &= v.dist_to(v.poison) >= 2.0
+        key = de + 1.0 * v.bush
+        if v.prof.get("lane"): key = key + 2.0 * self._lane(v, dash)   # a wall cuts the dash short (Mortis)
+        t = v.tile_pick(ok, -key)
+        if t is None: return None
+        why = "hp %d %%, %s" % (round(100 * v.hp), self._who(v, k)) if v.hp < thr else self._who(v, k) + " (x%.1f my strength)" % v.R[k]
+        return pick("dash_escape", "move_to", *t, reason="%s: dashing %s (attack)" % (why, dir8(*t)))
+
+    def _lane(self, v, dash):
+        """(G, G) True where the straight line from me toward the tile is walkable for the first dash (dash tiles)"""
+        n = np.maximum(v.td, 1e-6); ok = np.ones(v.g.shape, bool)
+        for f in np.linspace(0.15, 1.0, 6):
+            s = np.minimum(f * dash / n, 1.0)            # a point f x dash along the line (not past the tile)
+            ii = np.clip(np.floor(_C + v.sub[0] + v.ox * s).astype(int), 0, O.G - 1)
+            jj = np.clip(np.floor(_C + v.sub[1] + v.oy * s).astype(int), 0, O.G - 1)
+            ok &= v.walk[jj, ii] | (v.g[jj, ii] == _S("poison"))
+        return ok
+
+    def _snipe_band(self, v):
+        if not (self._has(v, "snipe_band") and v.prof.get("band") and len(v.foes)): return None
+        if any(v.diver(j) and v.d[j] <= 5.0 for j in v.foes): return None   # keep_away / lurk / super_escape handle it
+        agg = v.w["aggressive"] >= 1.2; ok = [k for k in v.foes if v.engage_ok(k, agg)]
+        kite = [k for k in v.foes if k not in ok and v.d[k] <= 6.0 and v.R[k] < OUT_R and v.ammo >= 1.0 / 3 - 1e-3]   # piper.md
+        if not ok and not kite: return None                                       # max_range_kite: too close to trade
+        lo, hi = v.prof["band"]; mid = 0.5 * (lo + hi)
+        k = min(ok, key=lambda j: (v.engage_ok(j, agg) != "finish", v.d[j])) if ok else min(kite, key=lambda j: v.d[j])
+        how = ("stepping back to %s to snipe" if v.d[k] < lo else "closing to %s to snipe" if v.d[k] > hi else "sniping from %s") % tiles(mid)
+        if not ok: how = "too close: " + how
+        return pick("snipe_band", "engage", *v.xy[k], slot=k, mode="band", band=(float(lo), float(hi)),
+                    reason="%s at %d %%: %s" % (self._who(v, k), round(100 * v.ehp[k]), how))
+
+    # ---------------------------------------------------------------- brawler rules (module doc B3-B14; roles.py `rules`)
+    def _grouped(self, v, k):
+        """guard no_dive_grouped: k is above 90 % with another enemy within GROUP_D tiles of it"""
+        return self._has(v, "no_dive_grouped") and v.ehp[k] >= 0.9 and any(
+            j != k and np.hypot(*(v.xy[j] - v.xy[k])) <= GROUP_D for j in v.foes)
+
+    def _blocked(self, v, ex, ey):
+        """(G, G) True where the straight line from the tile to the point (ex, ey) crosses a projectile-blocking tile"""
+        out = np.zeros(v.g.shape, bool)
+        for f in np.linspace(0.1, 0.9, 9):
+            ii = np.clip(np.floor(_C + v.sub[0] + v.ox + f * (ex - v.ox)).astype(int), 0, O.G - 1)
+            jj = np.clip(np.floor(_C + v.sub[1] + v.oy + f * (ey - v.oy)).astype(int), 0, O.G - 1)
+            out |= O._BLOCK_PJ[v.g[jj, ii]]
+        return out
+
+    def _cloak_escape(self, v):
+        if not (self._has(v, "cloak_escape") and v.sup and v.hp < self._low_thr(v) and len(v.foes)): return None
+        k = min(v.foes, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        if not CLOAK_SEE + 0.5 <= v.d[k] <= CLOAK_FAR: return None   # within 4 tiles it sees me anyway; farther: walk
+        if any(v.known[j] and v.thrown[j] and v.d[j] <= v.erng[j] + 1.0 for j in v.foes): return None   # splash hits the cloud
+        ok = v.walk & (v.td >= 1.0) & (v.td <= 2.0) & (v.ox * ex + v.oy * ey < 0)   # behind me
+        t = v.reach_pick(ok, -np.hypot(v.ox - ex, v.oy - ey)) if ok.any() else self._mytile(v)
+        return pick("cloak_escape", "super", *t, slot=k, mode="escape", threat=(float(ex), float(ey)),
+                    reason="hp %d %%, %s: dropping the sandstorm, slipping %s" % (round(100 * v.hp), self._who(v, k), dir8(-ex, -ey)))
+
+    def _heal_panic(self, v):
+        if not (self._has(v, "heal_panic") and v.sup and v.srng > 0 and v.hp < self._low_thr(v) and len(v.foes)): return None
+        th = [k for k in v.foes if v.d[k] <= 1.2 * v.reach[k]]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        if (v.bush & (v.td >= 1.0) & (v.td <= 4.0) & (np.hypot(v.ox - ex, v.oy - ey) >= v.d[k] + 1.0)).any(): return None   # low_hp hides
+        ms = [m for m in v.mates if v.d[m] <= v.srng]
+        why = "hp %d %%, %s, no bush" % (round(100 * v.hp), self._who(v, k))
+        if ms:
+            m = min(ms, key=lambda j: v.ehp[j])
+            return pick("heal_panic", "super", *v.xy[m], slot=m, mode="heal", reason=why + ": Encore over my mate %s %s" % (tiles(v.d[m]), dir8(*v.xy[m])))
+        return pick("heal_panic", "super", *self._mytile(v), mode="heal", reason=why + ": Encore to heal")
+
+    def _point_blank(self, v):
+        if not (self._has(v, "point_blank") and v.sup and v.satk and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= v.prof["trigger"]]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        if v.ehp[k] < PB_HP or v.R[k] < PB_R:
+            return pick("point_blank", "super", *v.xy[k], slot=k, reason="%s at %d %%: point-blank super" % (self._who(v, k), round(100 * v.ehp[k])))
+        if v.hp < self._low_thr(v):
+            return pick("point_blank", "super", *v.xy[k], slot=k, reason="hp %d %%, %s: super knockback" % (round(100 * v.hp), self._who(v, k)))
+        return None
+
+    def _avoid_brawl(self, v):
+        if not self._has(v, "avoid_brawl"): return None
+        th = [k for k in v.foes if v.close_fighter(k) and BRAWL_R <= v.R[k] < OUT_R and v.d[k] <= v.erng[k] + 2.0 and not v.finish(k)]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        return self._away(v, "avoid_brawl", ex, ey, "%s, a close fighter (x%.1f my strength): staying away" % (self._who(v, k), v.R[k]))
+
+    def _charge_cover(self, v):
+        if not (self._has(v, "charge_cover") and v.sup and v.hp < COVER_HP and len(v.foes)): return None
+        th = [k for k in v.foes if v.known[k] and not v.wall[k] and v.erng[k] >= 1.5 * v.rng and v.d[k] <= v.erng[k] and v.ehp[k] >= FINISH]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]; st = v.steps
+        why = "%s in the open: holding the charge" % self._who(v, k)
+        t = v.tile_pick(v.bush & (v.td >= 1.0) & (v.td <= 5.0) & (st <= 6), st + 0.01 * v.td)
+        if t is not None: return pick("charge_cover", "hide", *t, reason="%s, bush %s %s" % (why, tiles(np.hypot(*t)), dir8(*t)))
+        t = v.tile_pick(v.walk & (v.td >= 1.0) & (st <= 5) & self._blocked(v, ex, ey), st + 0.01 * v.td)
+        if t is None: return None
+        return pick("charge_cover", "move_to", *t, reason="%s, behind the wall %s %s" % (why, tiles(np.hypot(*t)), dir8(*t)))
+
+    def _dive_ranged(self, v):
+        if not (self._has(v, "dive_ranged") and v.sup and v.srng > v.rng and v.hp >= DIVE_HP): return None
+        ks = [k for k in v.foes if v.known[k] and v.erng[k] >= DIVE_RNG and v.rng < v.d[k] <= v.srng
+              and (v.R[k] < DIVE_R or v.ehp[k] < 0.4) and not self._grouped(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("dive_ranged", "super", *v.xy[k], slot=k, reason="%s at %d %% (range %d): jumping on it (super)" % (
+            self._who(v, k), round(100 * v.ehp[k]), round(v.erng[k])))
+
+    def _heal_mate(self, v):
+        if not (self._has(v, "heal_mate") and v.sup and v.srng > 0 and v.team > 1 and len(v.mates)): return None
+        ms = [m for m in v.mates if v.d[m] <= v.srng]
+        hurt = [m for m in ms if v.ehp[m] < HEAL_MATE] or ([m for m in ms if v.ehp[m] < HEAL_TWO] if sum(v.ehp[m] < HEAL_TWO for m in ms) >= 2 else [])
+        if not hurt: return None
+        m = min(hurt, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("heal_mate", "super", *v.xy[m], slot=m, mode="heal", reason="mate %s %s at %d %%%s: Encore to heal" % (
+            tiles(v.d[m]), dir8(*v.xy[m]), round(100 * v.ehp[m]), " behind a wall" if v.wall[m] else ""))
+
+    def _super_finish(self, v):
+        if not (self._has(v, "super_finish") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        dmg = POWER * float(v.prof.get("sdmg") or 0.0) * (1.0 + CUBE_DMG * v.cubes); dash = float(v.prof.get("adash") or 0.0)
+        ks = [k for k in v.foes if v.d[k] <= v.srng and v.hit_points(k) <= dmg and (v.ammo < 1.0 / 3 - 1e-3 or v.d[k] > dash)]
+        if ks:
+            k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+            return pick("super_finish", "super", *v.xy[k], slot=k, reason="%s at %d %%: bats (finish)" % (self._who(v, k), round(100 * v.ehp[k])))
+        if not self._role(v, "heal_self") or v.hp >= FIN_SUP_HP or any(v.d[j] <= 3.0 and v.R[j] >= 1.0 for j in v.foes): return None
+        ks = [k for k in v.foes if v.d[k] <= v.srng]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("super_finish", "super", *v.xy[k], slot=k, reason="hp %d %%, %s: bats (heal)" % (round(100 * v.hp), self._who(v, k)))
+
+    def _finish_jump(self, v):
+        if not (self._has(v, "finish_jump") and v.ammo >= 1.0 / 3 - 1e-3 and len(v.foes)): return None
+        dmg = POWER * float(v.prof.get("admg") or 0.0) * (1.0 + CUBE_DMG * v.cubes); dash = float(v.prof.get("adash") or 0.0)
+        ks = [k for k in v.foes if v.d[k] <= dash and v.hit_points(k) <= dmg]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("finish_jump", "engage", *v.xy[k], slot=k, reason="%s at %d %%: jump (finish)" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _barrel_zone(self, v):
+        if not (self._has(v, "barrel_zone") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        pd = v.dist_to(v.poison) if v.poison.any() else None
+        blk = ~_PASS[v.g]                                # wall / water / map edge
+        def why(k):
+            if any(j != k and np.hypot(*(v.xy[j] - v.xy[k])) <= BARREL_R for j in v.foes): return "two enemies together"
+            ci, cj = int(np.floor(_C + v.sub[0] + v.xy[k, 0])), int(np.floor(_C + v.sub[1] + v.xy[k, 1]))
+            if pd is not None and 0 <= ci < O.G and 0 <= cj < O.G and pd[cj, ci] <= BARREL_GAS: return "next to the gas"
+            if 1 <= ci < O.G - 1 and 1 <= cj < O.G - 1 and blk[cj - 1:cj + 2, ci - 1:ci + 2].sum() - blk[cj, ci] >= 6: return "in a walled pocket"
+            return None
+        ks = [(k, why(k)) for k in v.foes if v.d[k] <= v.srng]
+        ks = [(k, w) for k, w in ks if w]
+        if not ks: return None
+        k, w = min(ks, key=lambda kw: v.d[kw[0]])
+        return pick("barrel_zone", "super", *v.xy[k], slot=k, reason="%s at %d %%, %s: barrel" % (self._who(v, k), round(100 * v.ehp[k]), w))
+
+    def _cloak_endgame(self, v):
+        if not (self._has(v, "cloak_endgame") and v.sup): return None
+        pk = self._endgame(v)
+        if pk is None: return None
+        return pick("cloak_endgame", "super", pk["dx"], pk["dy"], mode="place",
+                    reason=pk["reason"].replace("holding the gas edge", "sandstorm on the gas edge"))
+
+    def _cloak_engage(self, v):
+        if not (self._has(v, "cloak_engage") and v.sup and v.team > 1 and len(v.mates) and len(v.foes)): return None
+        if min(v.d[m] for m in v.mates) > 4.0: return None
+        agg = v.w["aggressive"] >= 1.2; ks = [k for k in v.foes if 6.0 <= v.d[k] <= 10.0 and v.engage_ok(k, agg)]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j]); ex, ey = v.xy[k]; u = 5.5 / v.d[k]
+        near = np.hypot(v.ox - ex * u, v.oy - ey * u); t = v.tile_pick(v.walk & (near <= 1.5), near)
+        t = t if t is not None else (ex * u, ey * u); m = min(v.mates, key=lambda j: v.d[j])
+        return pick("cloak_engage", "super", *t, mode="place", reason="%s, mate %s %s: sandstorm ahead" % (
+            self._who(v, k), tiles(v.d[m]), dir8(*v.xy[m])))
+
+    def _lurk(self, v):
+        if not (self.roles and v.prof is not None and v.prof["lurk"] and v.inbush and len(v.foes)): return None
+        if any(v.finish(j) for j in v.foes): return None
+        th = [k for k in v.foes if v.diver(k) and LURK_EXIT < v.d[k] <= LURK_MAX and v.rng >= 1.5 * v.erng[k]]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        return pick("lurk", "hide", *self._mytile(v), mode="quiet", near=LURK_EXIT, threat=(float(ex), float(ey)),
+                    reason="%s, in a bush: holding fire" % self._who(v, k))
+
+    def _ambush(self, v):
+        if not (self.roles and v.prof is not None and v.prof["ambush"] and v.inbush and len(v.foes)): return None
+        if v.hp < AMB_HP or v.ammo < AMMO_MIN: return None
+        dash = self._role(v, "engage_dash") and v.sup and v.srng > 0
+        spring = max(v.prof["trigger"], v.srng if dash else 0.0)
+        ok = [k for k in v.foes if v.R[k] < (AMB_R if v.known[k] else AMB_R_UNK) and v.d[k] <= spring + AMB_WAIT and not self._grouped(v, k)]
+        if not ok: return None
+        k = min(ok, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        if v.d[k] > spring:
+            return pick("ambush", "hide", *self._mytile(v), mode="quiet", near=spring, threat=(float(ex), float(ey)),
+                        reason="%s, in a bush: waiting for %s (ambush)" % (self._who(v, k), tiles(spring)))
+        if dash: return pick("ambush", "super", ex, ey, slot=k, reason="%s: springing the ambush (super)" % self._who(v, k))
+        return pick("ambush", "engage", ex, ey, slot=k, reason="%s: springing the ambush" % self._who(v, k))
+
+    def _super_engage(self, v):
+        if not (self._role(v, "engage_dash") and v.sup and v.srng > v.rng): return None
+        agg = v.w["aggressive"] >= 1.2
+        ks = [k for k in v.foes if v.rng < v.d[k] <= v.srng and (v.ehp[k] < FINISH or v.engage_ok(k, agg) == "weak") and not self._grouped(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("super_engage", "super", *v.xy[k], slot=k, reason="%s at %d %%: jumping in (super)" % (
+            self._who(v, k), round(100 * v.ehp[k])))
+
     def _super(self, v):
         if not (v.sup and v.satk and v.srng > 0): return None
+        if self.roles and v.prof is not None and not self._role(v, "finisher"): return None   # a heal / cloak Attack super
+        if self._has(v, "super_finish"): return None      # its own finish test (absolute hp)
         ks = [k for k in v.foes if v.d[k] <= v.srng and v.ehp[k] < SUPER_HP]
+        if self._has(v, "point_blank"):                  # a shotgun super: full damage only within trigger
+            ks = [k for k in ks if v.d[k] <= v.prof["trigger"] or v.ehp[k] < FINISH]
+        if self._role(v, "escape_dash") and any(v.diver(j) and v.d[j] <= 10.0 for j in v.foes):
+            ks = [k for k in ks if v.ehp[k] < FINISH]    # keep the escape for the diver (piper.md: hold_super)
         if not ks: return None
         k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
         return pick("super", "super", *v.xy[k], slot=k, reason="%s %s %s at %d %%: super" % (
@@ -410,7 +786,8 @@ class RulePlanner:
     def _keep_away(self, v):
         if v.w["kite"] < 0.5: return None
         close = lambda k: v.erng[k] <= 5.5 or (v.melee[k] and v.erng[k] <= 8.0)   # Bull 5.3, Mortis 2.7 tiles
-        th = [k for k in v.foes if v.known[k] and close(k) and v.d[k] <= v.erng[k] + 2.0 and v.rng >= 1.5 * v.erng[k]]
+        lim = (lambda k: v.dive(k)) if self.roles else (lambda k: v.erng[k])   # roles: a dash's reach (Edgar 6.67 tiles)
+        th = [k for k in v.foes if v.known[k] and close(k) and v.d[k] <= lim(k) + 2.0 and v.rng >= 1.5 * v.erng[k]]
         if not th: return None
         k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
         why = "%s (%srange %s) %s %s" % (v.name(k), "melee, " if v.melee[k] else "", int(round(v.erng[k])), tiles(v.d[k]), dir8(ex, ey))
@@ -555,12 +932,28 @@ class RulePlanner:
         if pk["kind"] == "none": return c
         mx, my = float(w["x"][p]), float(w["y"][p]); x, y = mx + pk["dx"] * TILE, my + pk["dy"] * TILE
         miss = lambda: dict(c, kind="none", reason=pk["reason"] + " (target not matched)")
+        if pk.get("mode") == "place": c.update(mode="place", pt=(x, y)); return c   # cloak: a point super
+        if pk.get("mode") == "heal":                     # heal super: on a mate on my screen, or on me (slot -1)
+            c["mode"] = "heal"
+            if pk["slot"] < 0: c["pt"] = (mx, my); return c
+            oth = w["up"].copy(); oth[p] = False; ok = oth & (w["team"] == w["team"][p]) & w["screen"][p]
+            d = np.where(ok, np.hypot(w["x"] - x, w["y"] - y) / TILE, np.inf)
+            if d.min() > MATCH: return miss()
+            c["q"] = int(np.argmin(d)); return c
+        if pk.get("mode") in ("escape", "quiet"):        # role rules: the threat -> its true player (as an engage target)
+            oth = w["up"].copy(); oth[p] = False; tx_, ty_ = mx + pk["threat"][0] * TILE, my + pk["threat"][1] * TILE
+            d = np.where(oth & (w["team"] != w["team"][p]) & w["sees"][p], np.hypot(w["x"] - tx_, w["y"] - ty_) / TILE, np.inf)
+            if d.min() > MATCH: return miss()
+            c.update(mode=pk["mode"], threat=int(np.argmin(d)), near=pk.get("near"))
+            if pk["mode"] == "escape": c["pt"] = (x, y); return c   # the landing point (over walls: as aimed)
         if pk["kind"] in ("engage", "regroup", "super"):
             oth = w["up"].copy(); oth[p] = False; mate = w["team"] == w["team"][p]
             ok = oth & (mate & w["screen"][p] if pk["kind"] == "regroup" else ~mate & w["sees"][p])
             d = np.where(ok, np.hypot(w["x"] - x, w["y"] - y) / TILE, np.inf)
             if d.min() > MATCH: return miss()
-            c["q"] = int(np.argmin(d)); return c
+            c["q"] = int(np.argmin(d))
+            if pk.get("mode") == "band": c.update(mode="band", band=pk["band"])   # snipe_band: engage within the band
+            return c
         if pk["kind"] == "farm":
             sc = env._scene(s, p, b, w); xy = np.asarray(sc["boxes" if pk["obj"] == "box" else "cubes"], np.float64).reshape(-1, 2)
             d = np.hypot(xy[:, 0] - x, xy[:, 1] - y) / TILE if len(xy) else np.zeros(0)
@@ -604,7 +997,7 @@ def synth(foes=(), mates=(), boxes=(), cubes=(), hp=1.0, inbush=False, me="Snipe
         nonlocal k
         ent[k, 0] = 1; ent[k, 1 + O.ENT.index(cls)] = 1; ent[k, O.XY:O.XY + 2] = np.asarray(xy) / 10.0; ent[k, O.HP] = h
         if not new: ent[k, O.VEL] = 0.01                 # tracked (a noisy-obs row seen at the last decision too)
-        if name: ent[k, O.ID0:O.ID0 + 13] = O.brawler_stats(name); ent[k, O.ID_KNOWN] = 1
+        if name: ent[k, O.ID0:O.ID0 + 13] = O.brawler_stats(name); ent[k, O.ID_KNOWN] = 1; ent[k, O.CLS:O.F_ENT] = O.brawler_class(name)
         ent[k, O.LOS] = float(wall); k += 1
     for f in foes: row("enemy", *f)
     for m in mates: row("teammate", *m)
@@ -789,6 +1182,145 @@ def _check():
     assert run(grid=gx, boxes=[(3, 3)])["rule"] == "farm" and run(grid=gx, foes=[((6, 0), 1.0, None, False)])["rule"] == "none"
     # 15 fallback
     want(run(), "none", "none", "no plan fits: free play")
+    # role rules (roles=True; #91 / #92 scenes): off, none of them fires (every check above ran with roles off)
+    import roles as RO
+    PR = RulePlanner(roles=True)
+    def rrun(**kw):
+        cb = kw.pop("since_cb", 0.0)
+        return PR.decide(*synth(**kw), since_cb=cb)
+    ED = lambda xy, hp=1.0: (xy, hp, "Enrager", False)
+    # super_escape: Piper, jump ready, Edgar 3 tiles E at hp 40 % -> jump W, 0.6-1 x 8.67 tiles; not at full hp with it 6
+    # tiles off (keep_away walks), not without the super, not with roles off
+    pk = want(rrun(sup=True, hp=0.4, foes=[ED((3, 0))]), "super_escape", "super", "hp 40 %, Enrager 3 tiles E: jumping", sx=-1)
+    assert pk["mode"] == "escape" and np.allclose(pk["threat"], (3, 0)) and 5.2 <= np.hypot(pk["dx"], pk["dy"]) <= 26 / 3 + 0.01, pk
+    assert rrun(sup=True, foes=[ED((6, 0))])["rule"] == "keep_away" and rrun(hp=0.4, foes=[ED((3, 0))])["rule"] != "super_escape"
+    assert run(sup=True, hp=0.4, foes=[ED((3, 0))])["rule"] == "keep_away"
+    pk = rrun(sup=True, hp=0.9, foes=[ED((2, 0)), ((0, 3), 1.0, None, False)]); assert pk["rule"] == "super_escape", pk   # close
+    gpo = grid(poison=[(0, 25, 0, 5)]); pk = rrun(sup=True, hp=0.4, foes=[ED((3, 0))], grid=gpo)   # landing >= 3 tiles from the gas
+    assert pk["rule"] == "gas" or (pk["rule"] == "super_escape" and pk["dx"] >= -5), pk
+    # lurk: Piper / Dynamike hidden in a bush, Edgar 6 tiles E -> hold fire on my tile; not once it is within 3 tiles, not
+    # vs a long-range enemy, not out of a bush, not when a finish is in range
+    pk = want(rrun(inbush=True, foes=[ED((6, 0))]), "lurk", "hide", "Enrager 6 tiles E, in a bush: holding fire")
+    assert pk["mode"] == "quiet" and pk["near"] == LURK_EXIT and abs(pk["dx"]) < 0.6 and abs(pk["dy"]) < 0.6
+    assert rrun(me="TntDude", inbush=True, foes=[ED((6, 0))])["rule"] == "lurk"                    # Dynamike never ambushes him
+    assert rrun(inbush=True, foes=[ED((2, 0))])["rule"] != "lurk" and rrun(foes=[ED((6, 0))])["rule"] != "lurk"
+    assert rrun(inbush=True, foes=[((6, 0), 1.0, "Sniper", False)])["rule"] != "lurk"
+    assert rrun(inbush=True, foes=[ED((6, 0)), ((8, 0), 0.2, None, False)])["rule"] != "lurk"
+    assert rrun(inbush=True, hp=0.3, foes=[ED((5, 0))])["rule"] == "lurk"                         # before low_hp: stay hidden
+    # ambush: Shelly in a bush vs Piper 6 tiles E -> wait quietly for 3 tiles; at 2.5 tiles spring (engage); not vs Bull
+    # (R 1.3), not at low hp; Edgar with the jump ready springs at 6.67 tiles with the super
+    SN = lambda xy, hp=1.0: (xy, hp, "Sniper", False)
+    pk = want(rrun(me="ShotgunGirl", inbush=True, foes=[SN((6, 0))]), "ambush", "hide", "Sniper 6 tiles E, in a bush: waiting for 3 tiles")
+    assert pk["mode"] == "quiet" and pk["near"] == 3.0 and np.allclose(pk["threat"], (6, 0))
+    want(rrun(me="ShotgunGirl", inbush=True, foes=[SN((2.5, 0))]), "ambush", "engage", "springing the ambush", sx=1)
+    assert rrun(me="ShotgunGirl", inbush=True, foes=[((6, 0), 1.0, "BullDude", False)])["rule"] != "ambush"
+    assert rrun(me="ShotgunGirl", inbush=True, hp=0.4, foes=[SN((6, 0))])["rule"] != "ambush"
+    pk = rrun(me="Enrager", inbush=True, sup=True, foes=[SN((6, 0))]); assert (pk["rule"], pk["kind"]) == ("ambush", "super"), pk
+    assert rrun(me="Enrager", inbush=True, foes=[SN((6, 0))])["kind"] == "hide"                    # no jump: wait for 3 tiles
+    # super_engage: Bull, charge ready, Piper 8 tiles E at 40 % (beyond his 5.3 range, within the 11-tile charge)
+    want(rrun(me="BullDude", sup=True, foes=[SN((8, 0), 0.4)]), "super_engage", "super", "Sniper 8 tiles E at 40 %: jumping in (super)", sx=1)
+    assert rrun(me="BullDude", sup=True, foes=[SN((4, 0), 0.4)])["rule"] != "super_engage"         # in range: engage
+    assert rrun(me="BullDude", foes=[SN((8, 0), 0.4)])["rule"] != "super_engage"
+    # rule 4 with roles: Poco's heal / Sandy's cloak are no finishers; Shelly's is
+    Lo = [((4, 0), 0.3, None, False)]
+    assert run(me="DeadMariachi", sup=True, foes=Lo)["rule"] == "super" and rrun(me="DeadMariachi", sup=True, foes=Lo)["rule"] != "super"
+    assert rrun(me="Sandstorm", sup=True, foes=Lo)["rule"] != "super" and run(me="ShotgunGirl", sup=True, foes=Lo)["rule"] == "super"
+    assert rrun(me="ShotgunGirl", sup=True, foes=Lo)["rule"] != "super"           # point_blank: 4 tiles is past full damage
+    assert rrun(me="ShotgunGirl", sup=True, foes=[((4, 0), 0.2, None, False)])["rule"] == "super"   # a finish: fire
+    # an escape_dash brawler with an attack super keeps it while a diver is near (Shelly made one for the test)
+    keep = RO.BRAWLERS["ShotgunGirl"]["roles"]; RO.BRAWLERS["ShotgunGirl"]["roles"] = ("finisher", "escape_dash"); RO.profile.cache_clear()
+    try:
+        assert rrun(me="ShotgunGirl", sup=True, foes=Lo + [ED((9, 0))])["rule"] != "super"
+        assert rrun(me="ShotgunGirl", sup=True, foes=[((4, 0), 0.2, None, False), ED((9, 0))])["rule"] == "super"   # a finish: fire
+    finally: RO.BRAWLERS["ShotgunGirl"]["roles"] = keep; RO.profile.cache_clear()
+    # keep_away measures a dash's reach: Edgar 7 tiles off (jump 6.67) is a threat with roles, not without
+    assert rrun(foes=[ED((7, 0))])["rule"] == "keep_away" and run(foes=[ED((7, 0))])["rule"] != "keep_away"
+    # brawler rules: Piper's snipe_band (8.5-10 tiles) on a weak Colt 5 tiles off -> engage it from the band; Mortis's
+    # dash_escape at low hp (his attack dashes 2.67 tiles); neither without roles, nor for a brawler not listing it
+    CO = lambda xy, hp=0.4: (xy, hp, "Gunslinger", False)
+    pk = want(rrun(foes=[CO((5, 0))]), "snipe_band", "engage", "Gunslinger 5 tiles E at 40 %: stepping back to 9 tiles to snipe", sx=1)
+    assert pk["mode"] == "band" and pk["band"] == (8.5, 10.0)
+    assert "sniping from 9 tiles" in rrun(foes=[CO((9, 0))])["reason"] and run(foes=[CO((5, 0))])["rule"] == "engage"
+    assert rrun(foes=[CO((5, 0)), ED((4, 0), 0.9)])["rule"] != "snipe_band" and rrun(me="ShotgunGirl", foes=[CO((5, 0))])["rule"] != "snipe_band"
+    SG = ((3, 0), 1.0, "ShotgunGirl", False)
+    want(rrun(me="Undertaker", hp=0.3, foes=[SG]), "dash_escape", "move_to", "hp 30 %, ShotgunGirl 3 tiles E: dashing", sx=-1)
+    assert rrun(me="Undertaker", hp=0.3, ammo=0.0, foes=[SG])["rule"] == "low_hp" and run(me="Undertaker", hp=0.3, foes=[SG])["rule"] == "low_hp"
+    assert rrun(me="BullDude", hp=0.3, foes=[SG])["rule"] == "low_hp"
+    # Mortis: ambush at 3 tiles (dash 2.67); dash_escape prefers a straight first dash (a wall W of him: he dashes
+    # another way). Mico: his flight super (no table range: sreach 10) escapes an Edgar at low hp
+    assert rrun(me="Undertaker", inbush=True, foes=[SN((5, 0))])["reason"].endswith("waiting for 3 tiles (ambush)")
+    gw = grid(indestructible=[(0, 25, 10, 12)])          # a wall 1-2 tiles W of me
+    pk = rrun(me="Undertaker", hp=0.3, foes=[((3, 0), 1.0, "ShotgunGirl", False)], grid=gw)
+    assert pk["rule"] == "dash_escape" and pk["dx"] > -1.5, pk   # not through the wall
+    pk = rrun(me="Leaper", sup=True, hp=0.4, foes=[ED((3, 0))]); assert pk["rule"] == "super_escape" and pk["dx"] < 0, pk
+    v = View(*synth(grid=grid(indestructible=[(10, 15, 10, 12)]))); L = PR._lane(v, 8 / 3)   # a wall block 1-2 tiles W
+    at = lambda x, y: bool(L[_C + y, _C + x])
+    assert not at(-6, 0) and not at(-6, -2) and at(6, 0) and at(0, -6) and at(0, 6), L[6:19, 6:19].astype(int)
+    assert run(me="Leaper", sup=True, hp=0.4, foes=[ED((3, 0))])["rule"] != "super_escape"
+    # brawler rules of the researched brawlers (roles.BRAWLERS `rules`); each also stays off with roles off
+    # Shelly point_blank: a weak Piper 2 tiles off -> super; at hp 30 % a full Bull 2 tiles off -> super knockback
+    want(rrun(me="ShotgunGirl", sup=True, foes=[SN((2, 0), 0.4)]), "point_blank", "super", "Sniper 2 tiles E at 40 %: point-blank super", sx=1)
+    want(rrun(me="ShotgunGirl", sup=True, hp=0.3, foes=[((2, 0), 1.0, "BullDude", False)]), "point_blank", "super", "hp 30 %, BullDude 2 tiles E: super knockback")
+    assert rrun(me="ShotgunGirl", foes=[SN((2, 0), 0.4)])["rule"] != "point_blank" and run(me="ShotgunGirl", sup=True, foes=[SN((2, 0), 0.4)])["rule"] != "point_blank"
+    # Edgar / Mortis avoid_brawl: a full Bull 4 tiles off (x1.4) -> away W; not a Piper (range 10, a dive target);
+    # Mortis vs a full Shelly (x1.0)
+    want(rrun(me="Enrager", foes=[((4, 0), 1.0, "BullDude", False)]), "avoid_brawl", "avoid", "BullDude 4 tiles E, a close fighter (x1.4 my strength): staying away W")
+    assert rrun(me="Undertaker", foes=[((5, 0), 1.0, "ShotgunGirl", False)])["rule"] == "avoid_brawl"
+    assert rrun(me="Enrager", foes=[((4, 0), 1.0, "Shaman", False)])["rule"] != "avoid_brawl"   # Nita: not a tank / shotgun
+    assert rrun(me="Enrager", foes=[SN((4, 0))])["rule"] != "avoid_brawl" and run(me="Enrager", foes=[((4, 0), 1.0, "BullDude", False)])["rule"] != "avoid_brawl"
+    # Bull charge_cover: charge held at hp 60 %, Piper 8 tiles E in the open -> the bush 2-3 tiles W; no bush: behind a
+    # wall; at hp 90 % he charges her instead (super_engage, she is weak: R 0.6)
+    gcb = grid(bush=[(11, 14, 9, 11)])
+    want(rrun(me="BullDude", sup=True, hp=0.6, foes=[SN((8, 0))], grid=gcb), "charge_cover", "hide", "Sniper 8 tiles E in the open: holding the charge, bush", sx=-1)
+    gcw = grid(indestructible=[(7, 11, 14, 15)])          # a wall 2 tiles E, 2-5 tiles N: cover from the NW
+    pk = want(rrun(me="BullDude", sup=True, hp=0.6, foes=[SN((8, 0))], grid=gcw), "charge_cover", "move_to", "behind the wall")
+    vw = View(*synth(me="BullDude", grid=gcw)); assert PR._blocked(vw, 8.0, 0.0)[int(_C + 0.5 + pk["dy"]), int(_C + 0.5 + pk["dx"])], pk
+    assert rrun(me="BullDude", sup=True, hp=0.9, foes=[SN((8, 0))])["rule"] == "super_engage" and rrun(me="BullDude", hp=0.6, foes=[SN((8, 0))])["rule"] != "charge_cover"
+    # Edgar dive_ranged: jump ready, a full Piper 5 tiles E (R 0.76: not weak for super_engage) -> super; not at hp 50 %
+    want(rrun(me="Enrager", sup=True, foes=[SN((5, 0))]), "dive_ranged", "super", "Sniper 5 tiles E at 100 % (range 10): jumping on it (super)", sx=1)
+    assert rrun(me="Enrager", sup=True, hp=0.5, foes=[SN((5, 0))])["rule"] != "dive_ranged" and run(me="Enrager", sup=True, foes=[SN((5, 0))])["rule"] != "dive_ranged"
+    # Poco heal_mate: a mate 6 tiles E at 35 % (behind a wall) -> super, mode heal; two mates at 70 %; not one at 70 %
+    pk = want(rrun(me="DeadMariachi", sup=True, team=3, mates=[((6, 0), 0.35, None, True)]), "heal_mate", "super", "mate 6 tiles E at 35 % behind a wall: Encore to heal", sx=1)
+    assert pk["mode"] == "heal" and pk["slot"] == 0
+    assert rrun(me="DeadMariachi", sup=True, team=3, mates=[((3, 0), 0.7, None, False), ((0, 3), 0.7, None, False)])["rule"] == "heal_mate"
+    assert rrun(me="DeadMariachi", sup=True, team=3, mates=[((3, 0), 0.7, None, False)])["rule"] != "heal_mate"
+    # Poco heal_panic: hp 30 %, Mortis 3 tiles N, no bush -> super on me (mode heal, slot -1); a bush S: low_hp hides
+    pk = want(rrun(me="DeadMariachi", sup=True, hp=0.3, foes=[((0, -3), 1.0, "Undertaker", False)]), "heal_panic", "super", "hp 30 %, Undertaker 3 tiles N, no bush: Encore to heal")
+    assert pk["mode"] == "heal" and pk["slot"] == -1 and abs(pk["dx"]) < 0.6
+    assert rrun(me="DeadMariachi", sup=True, hp=0.3, foes=[((0, -3), 1.0, "Undertaker", False)], grid=grid(bush=[(14, 16, 11, 14)]))["rule"] == "low_hp"
+    # Sandy cloak_escape: hp 30 %, Colt 6 tiles N -> the sandstorm 1-2 tiles S (mode escape); not with it 3 tiles off, not
+    # with a thrower in range (its splash hits the cloud)
+    pk = want(rrun(me="Sandstorm", sup=True, hp=0.3, foes=[CO((0, -6), 1.0)]), "cloak_escape", "super", "hp 30 %, Gunslinger 6 tiles N: dropping the sandstorm, slipping S", sy=1)
+    assert pk["mode"] == "escape" and 1.0 <= np.hypot(pk["dx"], pk["dy"]) <= 2.0 and np.allclose(pk["threat"], (0, -6))
+    assert rrun(me="Sandstorm", sup=True, hp=0.3, foes=[CO((0, -3), 1.0)])["rule"] != "cloak_escape"
+    assert rrun(me="Sandstorm", sup=True, hp=0.3, foes=[CO((0, -6), 1.0), ((5, 0), 1.0, "TntDude", False)])["rule"] != "cloak_escape"
+    # Sandy cloak_endgame (endgame's tile, mode place) and cloak_engage (team: 5-6 tiles toward a weak enemy, mode place)
+    pk = want(rrun(me="Sandstorm", sup=True, left=2, grid=ge, foes=[((5, 0), 1.0, None, False)], sliders={"aggressive": 0}),
+              "cloak_endgame", "super", "endgame (2 left), enemy 5 tiles E: sandstorm on the gas edge")
+    assert pk["mode"] == "place" and rrun(me="Sandstorm", left=2, grid=ge, foes=[((5, 0), 1.0, None, False)], sliders={"aggressive": 0})["rule"] == "endgame"
+    pk = want(rrun(me="Sandstorm", sup=True, team=3, mates=[((-2, 0), 1.0, None, False)], foes=[((8, 0), 0.4, None, False)]),
+              "cloak_engage", "super", "enemy 8 tiles E, mate 2 tiles W: sandstorm ahead", sx=1)
+    assert pk["mode"] == "place" and 4.0 <= pk["dx"] <= 7.0
+    # Mortis super_finish: Piper 8 tiles E at 15 % (840 hp vs 2 x 900) -> bats; at hp 40 % a Piper 8 tiles off -> bats
+    # for the heal; rule 4's 50 % test is off for him (Piper at 45 % = 2520 hp survives the bats)
+    want(rrun(me="Undertaker", sup=True, foes=[SN((8, 0), 0.15)]), "super_finish", "super", "Sniper 8 tiles E at 15 %: bats (finish)", sx=1)
+    want(rrun(me="Undertaker", sup=True, hp=0.4, foes=[SN((8, 0), 0.6)]), "super_finish", "super", "hp 40 %, Sniper 8 tiles E: bats (heal)")
+    assert rrun(me="Undertaker", sup=True, foes=[SN((8, 0), 0.45)])["rule"] not in ("super", "super_finish") and run(me="Undertaker", sup=True, foes=[SN((8, 0), 0.45)])["rule"] == "super"
+    # Mico finish_jump: a Piper 3 tiles E at 30 % (1680 hp vs 2 x 1140) -> engage it with the jump; no ammo: not
+    want(rrun(me="Leaper", foes=[SN((3, 0), 0.3)]), "finish_jump", "engage", "Sniper 3 tiles E at 30 %: jump (finish)", sx=1)
+    assert rrun(me="Leaper", ammo=0.0, foes=[SN((3, 0), 0.3)])["rule"] != "finish_jump" and rrun(me="Leaper", foes=[SN((3, 0), 0.6)])["rule"] != "finish_jump"
+    # Mico no_dive_grouped: in a bush, a full Piper 5 tiles off waits for the ambush; with a second enemy next to her: not
+    assert rrun(me="Leaper", inbush=True, foes=[SN((5, 0))])["rule"] == "ambush"
+    assert rrun(me="Leaper", inbush=True, foes=[SN((5, 0)), ((5, 2), 1.0, None, False)])["rule"] != "ambush"
+    # Dynamike barrel_zone: two full enemies together 5-6 tiles E; one next to the gas; one in a walled pocket; not alone
+    want(rrun(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)]), "barrel_zone", "super", "two enemies together: barrel", sx=1)
+    want(rrun(me="TntDude", sup=True, grid=grid(poison=[(0, 5, 0, 25)]), foes=[((0, -6), 1.0, None, False)]), "barrel_zone", "super", "next to the gas: barrel", sy=-1)
+    gpk = grid(indestructible=[(11, 14, 16, 19)]); gpk[12, 17] = Fl     # enemy 5 tiles E boxed in
+    want(rrun(me="TntDude", sup=True, grid=gpk, foes=[((5, 0), 1.0, None, False)]), "barrel_zone", "super", "in a walled pocket: barrel")
+    assert rrun(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False)])["rule"] != "barrel_zone"
+    assert run(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)])["rule"] != "barrel_zone"
+    # Piper snipe_band also kites an even Colt that walked within 6 tiles (no engage test): back to the band
+    want(rrun(foes=[CO((5, 0), 1.0)]), "snipe_band", "engage", "Gunslinger 5 tiles E at 100 %: too close: stepping back to 9 tiles to snipe")
     assert set(seen) == set(RULES), set(RULES) - set(seen)
     # priority order: each state built for rule k also matching a later rule picks k
     rich = dict(team=3, mates=[((7, 0), 1.0, None, False)], cubes=[(0, 3)], sliders={"bush_camp": 1.5})

@@ -10,7 +10,7 @@
 <p align="center">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white">
-  <img alt="Observation v5.9" src="https://img.shields.io/badge/observation-v5.10-blue">
+  <img alt="Observation v5.11" src="https://img.shields.io/badge/observation-v5.11-blue">
   <a href="LICENSE"><img alt="Licence: AGPL v3" src="https://img.shields.io/badge/licence-AGPL--3.0-green"></a>
 </p>
 
@@ -58,7 +58,7 @@ intent (or none = free play), with a readable reason. The intent goes into the o
 
 ```mermaid
 flowchart LR
-    H["Game host"] -->|"obs + state"| O["Observation v5.10<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
+    H["Game host"] -->|"obs + state"| O["Observation v5.11<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
     O -->|"1 / s"| PL["Rule planner"] -->|"intent"| O
     O -->|"10 / s"| P["Policy (GRU)"] -->|"actions"| H
 ```
@@ -110,6 +110,18 @@ taken before rules 2, 6 and 11 and the strength test existed, so "—" = not mea
 Thresholds come from the sliders. Rules 4 and 5 need the enemy's brawler and skip enemies that were not identified.
 Strength = HP now x (1 + 0.1 per power cube); an engage also needs 2 of 3 ammo bars and, below 80 % HP, an enemy in range
 (a finish below 25 % needs neither). Move targets are tiles reachable around the walls on the seen grid.
+
+Role rules (`--plan-roles 1`, off by default; #91 / #92): per-brawler profiles from `roles.py` (class defaults from the
+game's ClassArchetype, overridden by the research in `notes/super_research/`) add super_escape (jump away from a diver),
+lurk (hold fire in a bush), ambush (wait in a bush, then spring) and super_engage (dash onto a weak enemy), and gate the
+super rule to finisher supers. Brawler rules run only for the brawlers whose profile lists them (each of the 9
+researched brawlers has its own): dash_escape (Mortis, Mico, Kaze, Alli, Samurai: their main attack dashes), snipe_band
+(Piper engages from 8.5-10 tiles and steps back from an even enemy within 6), point_blank (Shelly's super within its
+3-tile full-damage range), charge_cover (Bull holds the charge in cover vs longer range), avoid_brawl (Edgar, Mortis vs
+close fighters), dive_ranged (Edgar), heal_mate / heal_panic (Poco), cloak_escape / cloak_engage / cloak_endgame
+(Sandy), barrel_zone (Dynamike on pinned enemies), super_finish (Mortis's bats by absolute hp), finish_jump and the
+no_dive_grouped guard (Mico); the list is the planner module doc "Brawler rules". They reuse the super / hide / engage
+intents (modes escape / quiet / band / heal / place, scored in env_v5): no observation change. Checklist of researched brawlers: `notes/super_research/CHECKLIST.md`, workflow `notes/super_research/WORKFLOW.md`.
 Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 `hp 30 %, Gunslinger 9 tiles N (reach 11 tiles): disengaging S`. A higher rule can replace a held intent early.
 
@@ -134,6 +146,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | v5.8 | fire head: 5th class hypercharge, allowed only while self 4 (hypercharge ready) is set | act the same while self 4 is 0 |
 | v5.9 | invisible enemies are left out of the observation beyond their reveal distance (host `encode.c`; no shape change) | load unchanged |
 | v5.10 | power cubes held per enemy / teammate player row + known flag (entity rows 36 → 38); intent kinds super and check_bush (block 11 → 13) | zero-padded (the new one-hot columns inserted before dx, dy), act the same |
+| v5.11 | brawler class one-hot (ClassArchetype, 7) per identified entity row (rows 38 → 45) and own class at the end of cond (30 → 37) | zero-padded (the cond class columns inserted before the intent block), act the same |
 
 ## What is here
 
@@ -144,6 +157,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `intent.py` | Intents (per-second goals: move to, avoid, hold, engage, farm, regroup, hide, super, check bush): kind specs and end rules, the block encoder, the intent-following reward (signed progress, capped per intent), the random-valid sampler. `env_v5.Env.intents` runs them in battles (trainer `--intent-scale`, default 0 = off). `python -m intent` |
 | `planner.py` | Rule planner: 17 priority rules (gas, rotate, low HP, super, thrower behind a wall, keep away from a short-range enemy, outclassed, fight / third party, endgame, regroup, engage, pin, check bush, farm, hide, explore, none) on what the policy sees, a cube-aware strength test for fights, wall-aware move targets, thresholds from the sliders, rules needing the enemy's brawler skip unknown ones; each pick has a readable reason (replay frames, viz). Training rollouts: trainer `--p-plan` (default 0 = off; design 0.5) with preemption of held planner intents; `--eval-plan 1` = eval kind `evalp_plan` (planner vs free play, same seeds); its docstring ends with the `train_fast` command that fine-tunes a checkpoint on planner intents. `python -m planner` |
 | `export_policy.py` | Checkpoint -> ONNX policy for the BSRL bot (inputs s / ent / grid / h, fire head masked in the graph, metadata `spec`: obs version, shapes, sliders and presets, trained brawlers, every brawler's display name and stats for live identity) + a `.ref.npz` of torch outputs the bot's test replays. `python -m export_policy CKPT OUT.onnx --trained Sniper`, `--check` |
+| `roles.py` | Super roles and bush play per brawler for the planner's role rules (#91 / #92): class defaults from characters.csv ClassArchetype and the super's BehaviorType, overrides for the researched brawlers (notes/super_research), the research numbers checked against the game tables. `python -m roles`; `--checklist` writes notes/super_research/CHECKLIST.md |
 | `policy_video.py` | A checkpoint's battles rendered by the real game client as MP4s: N battles, the best one motion-interpolated to 30 fps, loadouts from the run's `config.json`, brawlers turned to their aim (`facing_sync`). Procedure: [docs/RECORDING.md](docs/RECORDING.md). `xvfb-run -a python -m policy_video --ckpt CKPT --out DIR --tries 5`, `--check`; `--overlay 1` draws det-class boxes and the rule planner's pick and path |
 | `overlay.py` | What `policy_video --overlay 1` draws: a box per rendered entity with its showdown-vision det class tag, an A* path over the walkable tiles, a text panel; projection = `engine/py/proj.py`. `python -m overlay` |
 | `fast_obs.py`, `fast_act.py` | Batched, vectorised versions of the observation builder and the actor for the multi-process trainer (bit-equal to the reference paths). |
@@ -173,7 +187,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `setup.sh` | One-command setup: host build, venv, game files (SETUP.md). Rebuilds the host when its sources changed. |
 | `update.sh` | Updates a checkout to the latest `main` (fast-forward, or a merge into your branch), then reruns `setup.sh`; `--check` runs the self-checks. |
 | `engine/` | nirkt's battle host and environment as one tree: `native/` (host sources, qemu patches), `py/` (`nbpc`, `models4.py`), `train/`, nirkt's vision-label tools; this project's changes applied. What came from where: `engine/NOTICE.md`. |
-| `engine/patches/` | Record of this project's changes to nirkt's host and camera rules (`training_round`, `fair_view`, `live_state`, `gadgets`, `charge`, `hypercharge`, `hypercharged_supers`, `hyper_supers_fix`, `area_gadgets`, `gadgets_batch2`, `showdown`, `showdown_leftovers`, `star_probe`, `star_card_hits`, `supers`, `status_movement`, `obs_invisibility`, `trio_respawn_gas`, `broken_supers`, `guessed_numbers`, `status_leftovers`, `meg_mech`, `split_and_paint`, `status_final`, `heal_scale`, `gears`, `repeat_spin_off`, `hyper_piper_bombs`, `hyper_supers_all`, `hyper_desc_match`, `desc_audit`, `gadget_damage`, `repeat_spin_rebuild`, `split_extras`, `hyper_unmodelled`, `gadgets_batch3`, `no_trains`, `bolt_overdrive`, `facing_sync`, `repeat_masked`, `star_powers2`, `masked_seven`, `summons_dashes`; already applied in `engine/`). |
+| `engine/patches/` | Record of this project's changes to nirkt's host and camera rules (in the order of `engine/patches/series`: `training_round`, `fair_view`, `live_state`, `gadgets`, `gadgets_dash_heal`, `charge`, `hypercharge`, `hypercharged_supers`, `supers`, `status_movement`, `showdown`, `obs_invisibility`, `area_gadgets`, `star_probe`, `showdown_leftovers`, `gadgets_batch2`, `hyper_supers_fix`, `star_card_hits`, `trio_respawn_gas`, `broken_supers`, `guessed_numbers`, `status_leftovers`, `meg_mech`, `split_and_paint`, `status_final`, `heal_scale`, `gears`, `repeat_spin_off`, `hyper_piper_bombs`, `hyper_supers_all`, `desc_audit`, `gadget_damage`, `repeat_spin_rebuild`, `hyper_desc_match`, `split_extras`, `hyper_unmodelled`, `gadgets_batch3`, `no_trains`, `bolt_overdrive`, `facing_sync`, `repeat_masked`, `star_powers2`, `masked_seven`, `summons_dashes`; already applied in `engine/`; `engine/patches/check_chain.sh` replays them). |
 | `notes/` | Working notes from the sessions behind each host change (libg offsets, measurements, guesses); index and dates in `notes/README.md`; `notes/pro_strategies.md`: community Showdown habits and what each means for the observation / reward. |
 
 ## Vision models
@@ -218,7 +232,7 @@ Self-checks (no battle is booted; `obs_v5` / `env_v5` read the game's data table
 `export_policy` needs `onnx`, `policy_video` needs `ffmpeg`). `./update.sh --check` runs all of them but `policy_video`:
 
 ```bash
-python -m obs_v5 && python -m intent && python -m planner && python -m model && python -m fast_obs && python -m imitation
+python -m obs_v5 && python -m intent && python -m planner && python -m roles && python -m model && python -m fast_obs && python -m imitation
 python -m env_v5 --check && python -m train_ppo --check && python -m scenarios --check && python -m export_policy --check
 python -m gadget_check --check && python -m hyper_check --check && python -m charge_check --check && python -m gear_check --check
 python -m showdown_check --check && python -m status_check --check && python -m super_audit --check

@@ -6,7 +6,8 @@
 #
 #   on main         fast-forwards to origin/main (stops if your main has commits of its own)
 #   on a branch     merges origin/main into it (stops, merge undone, on a conflict)
-#   --check         afterwards runs the self-checks that need no battle (AGENTS.md "Checks", README "Self-checks")
+#   --check         afterwards runs the self-checks that need no battle (AGENTS.md "Checks", README "Self-checks") and
+#                   engine/patches/check_chain.sh (the patch series replays and gives engine/)
 #   --apt           also installs system packages (setup.sh without --no-apt)
 #   --no-python     passed to setup.sh: leave the venv alone
 #   REMOTE          the remote to update from (default origin)
@@ -49,13 +50,15 @@ main() {
     say "self-checks (no battle)"
     set +eu +o pipefail; source env.sh; set -eu -o pipefail   # env.sh is written for an interactive shell
     fail=0
-    for m in "-m obs_v5" "-m intent" "-m planner" "-m model" "-m fast_obs" "-m env_v5 --check" "scorecard.py --check" \
+    for m in "-m obs_v5" "-m intent" "-m planner" "-m roles" "-m model" "-m fast_obs" "-m env_v5 --check" "scorecard.py --check" \
              "apply_noise.py --test" "-m super_audit --check" "-m star_check --check" "-m gadget_check --check" "-m hyper_check --check" \
              "-m charge_check --check" "-m export_policy --check" "-m train_ppo --check" "-m scenarios --check" "-m showdown_check --check" "-m status_check --check" \
              "-m star_audit --check" "-m gear_check --check" "-m imitation" "-m desc_audit --check" "-m desc_values --check" "-m overlay"; do
       # policy_video --check is left out: it needs ffmpeg, which setup.sh does not install (docs/RECORDING.md)
       if out=$(python $m 2>&1); then echo "ok    python $m"; else echo "FAIL  python $m"; echo "$out" | tail -5; fail=1; fi
     done
+    # the patch chain replays on the fold commit and gives engine/ (skips itself without git history)
+    if out=$(engine/patches/check_chain.sh 2>&1); then echo "ok    ${out#check_chain: }"; else echo "FAIL  engine/patches/check_chain.sh"; echo "$out" | tail -5; fail=1; fi
     [ $fail = 0 ] || exit 1
   fi
   [ $CHECK = 0 ] || { say "done"; echo "Host checks (boot the game, 60-90 s each): source env.sh && python -m live_check --n 2 --minutes 8"; }
