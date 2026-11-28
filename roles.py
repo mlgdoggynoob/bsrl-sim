@@ -169,6 +169,19 @@ def default(f):
                 sreach=0.0, src="class default")
 
 
+def kind(f):
+    """the super's mechanic from facts f, for the checklist (README "Mechanics without a rule yet"): shotgun, heal,
+    lobbed (damage), lobbed jump, lobbed no dmg (summons / turrets / placed areas), attack, attack no dmg (pulls, stuns,
+    summons: the damage is not in skills.csv), dash (Charge), else the BehaviorType (Shield, Invisibility, AreaBuff, ...)"""
+    beh = f["beh"]
+    if beh == "Charge": return "dash"
+    if beh != "Attack": return beh or "-"
+    if f.get("sheal"): return "heal"
+    if dict(MECHANIC)["point_blank"](f): return "shotgun"
+    if f.get("slob"): return "lobbed jump" if f.get("sjump") else "lobbed" if f.get("sdmg") else "lobbed no dmg"
+    return "attack" if f.get("sdmg") else "attack no dmg"
+
+
 @functools.lru_cache(None)
 def profile(name):
     """the planner profile of a brawler (module doc): the class default with the research overrides on top"""
@@ -197,15 +210,27 @@ def checklist(names):
     for c in CLASSES:
         ns = [n for n in names if facts(n)["cls"] == c]
         out.append("| %s | %d | %s |" % (c, len(ns), ", ".join(facts(n)["display"] for n in ns if n in BRAWLERS) or "-"))
-    out += ["", "| brawler | codename | class | super | roles | ambush / lurk | own rules | researched | checked | scene | trained |",
-            "|---|---|---|---|---|---|---|---|---|---|---|"]
+    # per super mechanic: the shared role rules it gets (from roles) and the own rules its brawlers have
+    kinds = {}
+    for n in names: kinds.setdefault(kind(facts(n)), []).append(n)
+    out += ["", "Per super mechanic (kind column; the gaps: README \"Mechanics without a rule yet\"):", "",
+            "| super kind | brawlers | shared role rules | own rules (brawlers with any) |", "|---|---|---|---|"]
+    for k, ns in sorted(kinds.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        rs = set().union(*(profile(n)["roles"] for n in ns))
+        shared = ", ".join(r for r, on in (("super_engage", "engage_dash" in rs), ("super_escape", "escape_dash" in rs),
+                                            ("super (rule 4)", "finisher" in rs)) if on) or "none"
+        own = sorted(set().union(*(profile(n)["rules"] for n in ns)))
+        out.append("| %s | %d | %s | %s |" % (k, len(ns), shared, ("%s (%d)" % (", ".join(own), sum(bool(profile(n)["rules"]) for n in ns)))
+                                              if own else "none yet"))
+    out += ["", "| brawler | codename | class | super | super kind | roles | ambush / lurk | own rules | researched | checked | scene | trained |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for c in CLASSES:
         for n in sorted((n for n in names if facts(n)["cls"] == c), key=lambda n: (n not in BRAWLERS, facts(n)["display"])):
             f, p, st = facts(n), profile(n), STATUS.get(n, {})
             bush = ("ambush %.1f" % p["trigger"]) if p["ambush"] else "lurk" if p["lurk"] else "-"
             res = "[%s](%s)" % (BRAWLERS[n]["file"], BRAWLERS[n]["file"]) if n in BRAWLERS else "[ ] class default"
-            out.append("| %s | %s | %s | %s %.1f | %s | %s | %s | %s | [%s] | [%s] | %s |" % (
-                f["display"], n, c, f["beh"] or "-", f["srange"], ", ".join(p["roles"]), bush, ", ".join(p["rules"]) or "-", res, yes(st.get("checked")),
+            out.append("| %s | %s | %s | %s %.1f | %s | %s | %s | %s | %s | [%s] | [%s] | %s |" % (
+                f["display"], n, c, f["beh"] or "-", f["srange"], kind(f), ", ".join(p["roles"]), bush, ", ".join(p["rules"]) or "-", res, yes(st.get("checked")),
                 yes(st.get("scene")), st.get("trained", "")))
     return "\n".join(out) + "\n"
 
@@ -264,7 +289,10 @@ def _check():
     assert np.isclose(default(dict(cls="tank", beh="Attack", range=5.33, srange=5, melee=False))["trigger"], 2.665)
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
-    md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + len(names) + 1, md.count("\n| ")
+    nk = len({kind(facts(n)) for n in names})
+    md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
+    assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("MinigunDude")) == "lobbed no dmg"
+    assert kind(facts("DeadMariachi")) == "heal" and kind(facts("BullDude")) == "dash" and kind(facts("Rosa")) == "Shield"
     n_def = sum(profile(n)["src"] == "class default" for n in names)
     print("roles ok: %d playable brawlers, %d researched, %d on class defaults" % (len(names), len(BRAWLERS), n_def))
 
