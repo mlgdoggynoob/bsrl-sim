@@ -2948,7 +2948,19 @@ static void frame_hook(uint64_t *ctx) {   /* AndroidMain frame 0xeaa9f0 entry (m
         if (r) { E.reset_req = 0; if (E.sim) publish(E.sim, g_served, -10 + r, "reset injection failed"); }
     }
 }
+/* NB_BOT_LEVEL=0..4 (notes/native_bot_level.md): pin the native AI's bot level. Unset = the account's level (2 in the host,
+ * already the strongest level that changes anything). Set: sim+0x11c = level, every player's override +0x1ac = -1 (use
+ * the sim's) and sim+0x50b = 0 (no dynamic adjuster 0xc25300), after every build. */
+static int g_bot_level = -1;
+static void bot_level_apply(void *sim) {
+    if (g_bot_level < 0 || !sim) return;
+    static int nb; int old = I32(sim, 0x11c), adj = U8(sim, 0x50b), np; void **ps = players(sim, &np);
+    I32(sim, 0x11c) = g_bot_level; U8(sim, 0x50b) = 0;
+    for (int i = 0; i < np; i++) if (ps[i]) I32(ps[i], 0x1ac) = -1;
+    if (nb++ % 500 == 0) LOG("[botlevel] build %d: level %d -> %d, adjuster %d -> 0, %d players\n", nb, old, g_bot_level, adj, np);
+}
 static void apply_teams(void *sim) {   /* after every build (both reset paths) */
+    bot_level_apply(sim);
     if (g_div_team && sim) {   /* teams: player +0xc = team, its character +0x84 = team (as projectiles / items).
                                   bit 31 clear: bit i = player i joins player 0's team. rl round, bit 31 set: 3 bits per player
                                   (player i at bit 3 * i) = its group, 0 = stays alone; a group takes its lowest player's team */
@@ -3065,6 +3077,9 @@ void env_install(void) {
     hook_enter(g_libg, 0x863d88, my_joy_enter);
     o_root = hook_replace(g_libg, 0xb422d0, my_root);
     o_mkarea = hook_replace(g_libg, 0xb2aefc, my_mkarea);   /* issue #22: heal areas at power 11 */
+    { const char *e = getenv("NB_BOT_LEVEL"); if (e && *e) { char *end; long v = strtol(e, &end, 10);
+        if (!*end && v >= 0 && v <= 4) { g_bot_level = (int)v; LOG("[botlevel] NB_BOT_LEVEL=%d\n", g_bot_level); }
+        else LOG("[botlevel] NB_BOT_LEVEL=%s ignored (0..4)\n", e); } }
     if (getenv("NB_HEAL_SCALE")) g_heal_scale = atoi(getenv("NB_HEAL_SCALE"));
     if (getenv("NB_AUTOCHARGE")) g_autocharge = atoi(getenv("NB_AUTOCHARGE"));   /* the super's charge over time (auto_charge) */
     o_charge = hook_replace(g_libg, 0xc420d8, my_charge);

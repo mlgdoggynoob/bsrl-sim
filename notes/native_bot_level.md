@@ -5,9 +5,10 @@ Branch `claude/bsrl-better-bot-difficulty-bgoe0k`, base `10ca330` (2026-11-28). 
 
 ## Result
 
-The native AI has a bot level 0..4. The host's battles run at **level 2**, which is already the strongest level that
-changes anything in this build: no handicap against the "human" player, fastest re-plan rate. Forcing a higher level
-would not make the bots play better. Better bots need changes to how they play (part 2), not a level.
+The native AI has a bot level 0..4. The host's battles run at **level 2**: no handicap against the "human" player, but
+the AI re-plans only every 20 ticks (1 s). Level 3 re-plans every 10 ticks, level 4 every 6. (The first reading of
+0xb87254 had this backwards; corrected 2026-11-28, see the table.) `NB_BOT_LEVEL=4` therefore gives faster-reacting bots.
+Better play beyond that needs part 2.
 
 ## Where the level comes from
 
@@ -27,7 +28,7 @@ would not make the bots play better. Better bots need changes to how they play (
 
 | Site | Effect |
 |---|---|
-| 0xb8722c (AI tick 0xb871c8) | re-plan interval: with `sim+0x123` set, level < 3 -> 20 ticks, 3 -> 10, 4 -> 6; with it clear (the host) 6 for every level |
+| 0xb8722c (AI tick 0xb871c8) | re-plan interval w23: with `sim+0x123` clear (the host) level < 3 -> 20 ticks, 3 -> 10, 4 -> 6; with it set 6 for every level (0xb87254 `csel w23, w11, w9, eq`) |
 | 0xb8cf74 (targeted attack 0xb8cf28) | if the target is a brawler that is not AI-driven (`0xb46470` false: char+0x469 clear), skip the attack with chance 70 % (level 0), 50 % (level 1), 0 % (>= 2) |
 | 0xb8e46c (0xb8e438, under `sim+0x50c`) | a level-scaled value, only when `sim+0x50c` is set (0 in the host) |
 
@@ -41,6 +42,14 @@ p0 = the human (+0x49 = 0, the client's local player), p1-p9 bots.
 
 Side note: the local player (p0) is the only slot the game treats as human (char+0x469 clear while it is policy
 controlled, env.c `pre_snapshot`). At level 0 / 1 the bots would go easy on it only; at level 2 there is no difference.
+
+## Status
+
+- Part 1 done: `NB_BOT_LEVEL=0..4` (`engine/patches/bot_level.patch`). Live check (`env_v5 --n 1 --minutes 3 --agents 1`,
+  ~135 battles each): unset reads back level 2, overrides -1, adjuster 0; `NB_BOT_LEVEL=0` reads 0 on every build and the
+  overrides stay -1 mid-battle. In 0xb8cf28 the skip roll passed 5156 of 7357 calls at level 0 (70 %) and 0 at unset. Only
+  71 attacks were actually skipped, because the skip also needs a target without the AI (0xb46470 false), and nearly every
+  target is a bot. The AI's main attack site 0xb8dd3c (where `lead_aim` acts) is not behind this roll.
 
 ## Next (owner asked 2026-11-28)
 

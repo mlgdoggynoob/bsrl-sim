@@ -307,6 +307,10 @@ result with `engine/`:
   stun) and SubType 3's ammo (Clancy), and DASH / CHARGE are not ready mid-charge. `superfix.c`: a summon's damage area
   takes the summoner's weapon Damage and its Dot area hits every 20 ticks (Janet). Notes: `notes/issue46_b34.md`.
   `python -m super_audit --gadget`, `python -m gadget_check`.
+- `bot_level.patch` (a diff on top of `bush_attack_reveal.patch`): `NB_BOT_LEVEL=0..4` pins the native AI's bot level
+  (`env.c` `bot_level_apply`, after every build: sim+0x11c, every player's +0x1ac = -1, the dynamic adjuster off). Unset:
+  the account's level (2). The level sets the AI's re-plan interval (level 2: 20 ticks, 3: 10, 4: 6) and, at 0 / 1, a
+  70 / 50 % chance to skip a targeted attack on a brawler without the AI. Notes: `notes/native_bot_level.md`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
