@@ -12,7 +12,7 @@
  *                     =2 also a "check" shot into a bush in range after CHECK_TICKS without an enemy in view
  *   NB_BOT_MATE=1     the enemy that hit a mate in the last MATE_TICKS: aimed at when in range, approached (to 0.8 x range)
  *                     by a bot above half HP when not
- *   NB_BOT_RETREAT=1  below RETREAT_HP with an enemy whose range reaches it: walk away (to a bush within 4 tiles when one
+ *   NB_BOT_RETREAT=1  below RETREAT_HP % with an enemy whose range reaches it: walk away (to a bush within 4 tiles when one
  *                     lies away from the enemy) until healed to RETREAT_UNTIL or the enemy is out of reach
  *   NB_BOT_FOCUS=1    the targeted attack goes to the lowest-HP enemy in range when that one is below half HP
  *   NB_BOT_LEAD=f     "native + lead" aim (env.c lead_aim) for the masked bots at frac f, when the command sets no lead
@@ -46,9 +46,9 @@
 #define DODGE_T 10         /* ticks ahead */
 #define DODGE_R 220        /* units: a brawler's body (~100-150) + a margin */
 #define DODGE_STEP 450
-#define RETREAT_HP 35      /* % */
-#define RETREAT_UNTIL 70
-#define MATE_TICKS 30      /* 1.5 s */
+#define RETREAT_HP 45      /* %: a player backs off around half HP (low_hp_close starts at 40 %) */
+#define RETREAT_UNTIL 80
+#define MATE_TICKS 60      /* 3 s */
 #define DBG_EVERY 50
 
 /* env.c */
