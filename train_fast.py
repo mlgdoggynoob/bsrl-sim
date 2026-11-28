@@ -86,6 +86,8 @@ def parse(argv=None):
     ap.add_argument("--roster", default="", help="training battles' brawlers: '' = --brawler only, 'all' = env_v5.heroes(), or codes a,b,c (A3)")
     ap.add_argument("--opp-roster", default="", help="'' = off; 'all' = env_v5.heroes() or names a,b,c: in training battles every player "
                     "the learner does not play (native AI, league snapshots) gets a random brawler of it, the learner keeps --brawler")
+    ap.add_argument("--update-threads", type=int, default=0, help="torch threads for the PPO update when it does not overlap the "
+                    "collection (the hosts wait then); 0 = unchanged (OMP_NUM_THREADS). 4 cores: 4")
     ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
                     "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
     # BSRL v2 Stage 2 (trio generalist; HISTORY 82)
@@ -400,6 +402,8 @@ def main(argv=None):
     def train(P_):
         """train_ppo's update loop, unchanged"""
         tu = time.time(); is_bc, C, g, ADV, RET, LIVE, beta, X = P_["is_bc"], P_["C"], P_["g"], P_["ADV"], P_["RET"], P_["LIVE"], P_["beta"], P_["X"]
+        nt0 = torch.get_num_threads()
+        if a.update_threads and not a.overlap_update: torch.set_num_threads(a.update_threads)   # the hosts wait meanwhile: their cores are free
         for pg_ in opt.param_groups + opt_x.param_groups: pg_["lr"] = a.bc_lr if is_bc else a.lr
         stats = []; xst = []; mb = min(a.chunks, len(C))
         for _ in range(a.epochs if mb else 0):
@@ -434,6 +438,7 @@ def main(argv=None):
                 stats.append(st)
         for k in sorted({k for d in xst for k in d}): P_["xrow"][k] = round(float(np.mean([d[k] for d in xst if k in d])), 5)
         P_["stats"] = stats; P_["update_s"] = time.time() - tu
+        torch.set_num_threads(nt0)
         return P_
 
     def compact():
