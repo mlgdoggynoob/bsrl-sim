@@ -57,8 +57,10 @@ planner module doc "Brawler rules" (B1-B14), self-check scenes in `planner._chec
 | Mico | finish_jump, guard no_dive_grouped | mico.md section 6 | his super's real reach |
 
 ## Round 4: rules from the game tables (`roles.MECHANIC`)
-Most brawler rules are a mechanic, not a brawler: they switch on for every brawler whose skills.csv / projectiles_logic.csv
-rows show it (35 of 106 brawlers have own rules now, 12 before; `roles._check` lists who gets each one):
+These rules switch on for every brawler whose skills.csv / projectiles_logic.csv rows show the mechanic (35 of 106
+brawlers have own rules now, 12 before; `roles._check` lists who gets each one). They are a starting default until the
+brawler's own research confirms that it plays the mechanic exactly that way (see "Rule principle"); where it plays it
+differently it gets its own rule instead (Frank's stun wave under point_blank is the first to check):
 
 | rule | test in the tables | brawlers |
 |---|---|---|
@@ -74,6 +76,18 @@ other heal supers (Byron, Pam, ...) heal through area effects / summons the proj
 play: Frank's super is a stun wave (point_blank holds it beyond 3 tiles unless it finishes); Tara's pull and Ruffs's
 drop fire on barrel_zone's "next to the gas" / "walled pocket" cases too.
 
+## Rule principle (owner, 2026-11-28)
+- **Every playable brawler gets web research and its own brawler rules** for its unique mechanics: main attack, super
+  and passives. Example: Piper's damage grows with distance, so she has `snipe_band`. There is no "class default only"
+  end state; the class default only covers a brawler until its research is done.
+- **A shared rule only for the exact same mechanic used the exact same way**: the same effect, delivered the same way
+  (aimed shot / area / stacking attacks / passive), and good players use it under the same conditions. Otherwise each
+  brawler gets its own rule.
+  - Pull is not stun, and stun is not freeze: each effect is its own rule family.
+  - Even one effect differs by delivery. Lou freezes a target by hitting it with his main attack until it freezes
+    (keep shooting the same target); Buzz stuns with an aimed super. Gene pulls one target with an aimed super; Tara
+    pulls everyone in an area.
+
 ## Mechanics without a rule yet
 Survey of every super in the tables (2026-11-28; CHECKLIST "Per super mechanic" and the `super kind` column, from
 `roles.kind`). Covered so far: dash / jump supers (super_engage, super_escape, charge_cover), shotguns (point_blank),
@@ -82,7 +96,15 @@ lobbed damage (barrel_zone), single-shot attack supers (rule 4), Poco's heal, at
 | mechanic | brawlers | what a rule would do | table signal |
 |---|---|---|---|
 | summons / turrets | Jessie, Nita, Pam, Penny, Tick, 8-Bit, Mr. P, Amber, Eve, Juju, Meeple, Twins, ... (most of "lobbed no dmg") | place it near a fight or a choke; Pam's heal turret by herself when hurt | `SpawnCharacter` / summon rows, lobbed with no Damage |
-| pull / push / stun / freeze | Gene, Gale, Frank, Buzz, Charlie, Willow, Lou | push or pull an enemy into the gas or onto the team; stun before a dive | `PushbackStrength` (+ / -), `StunLengthMS`, `SpawnCharacter` (Charlie's cocoon) |
+| pull: aimed super | Gene | pull a squishy or low enemy out of cover onto me / the team | none (web research) |
+| pull: area super | Tara | pull 2+ enemies together, then follow up | `super_audit.effect_tree` pull |
+| stun: cone super | Frank | stun before a dive or to stop one (long windup) | `StunLengthMS` |
+| stun: aimed super | Buzz | hook / stun a target, then close in | none (web research) |
+| freeze: stacking attack | Lou | keep hitting one target until it freezes, then burst it | none (web research) |
+| slow: area around me | Emz | super when enemies are close; kite inside the slow | `effect_tree` slow (MummyUltiAreaSlow) |
+| push: wide aimed wave | Gale | push an enemy into the gas or a wall, or peel a diver | `PushbackStrength` 450 |
+| cocoon | Charlie | take one of two enemies out (2v1 -> 1v1) | `SpawnCharacter` CocoonerCocoon |
+| mind control | Willow | control a high-HP enemy near its mates | none (web research) |
 | shields | Rosa, Buster | fire when taking burst damage or charging in | BehaviorType Shield / ProjectileShield |
 | invisibility | Leon (Sandy has her cloak rules) | close in unseen, or escape | BehaviorType Invisibility |
 | area buffs | Emz, Max, Jae | Emz with enemies close; Max's speed for an engage or escape | BehaviorType AreaBuff |
@@ -120,6 +142,8 @@ The profiles, rules and checklist built on this: `roles.py`, planner role rules,
 Both are usable. High costs about 15 % more tokens for roughly twice the sources and a better conflicts section.
 
 ## For the full roster
+- Research every playable brawler, in rounds of 6-8 (WORKFLOW step 1). Planned first round: the 8 control brawlers
+  above (Gene, Tara, Frank, Buzz, Gale, Lou, Charlie, Willow), one per effect and delivery.
 - One wiki API call per brawler first (infobox, super, tips), then one stats page for matchups. One bush-mechanics query
   for all brawlers, not per brawler.
 - Give agents the codename list (from `obs_v5` / desc_audit) so they don't guess.

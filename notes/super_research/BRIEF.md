@@ -46,6 +46,12 @@ Also: Showdown (solo / duo) vs team modes (3v3): what changes for this brawler.
 5. **Mode differences**: Showdown vs 3v3, short.
 6. **Proposed rule sketch**: 3-6 bullet rules in the style of the planner docstring (conditions -> action, a reason
    string like "hp 25 %, ShotgunGirl 3 tiles E: jumping W to the bush"). Say which existing rule each would sit near.
+   **Unique mechanics (required):** list every mechanic of this brawler's main attack, super and passives (e.g. Piper:
+   damage grows with distance; Lou: hits stack until the target freezes; charge-up shots). For each one give: what it
+   does; how it is delivered (aimed shot / area / stacking attacks / passive); the conditions under which good players
+   use it; and whether it plays *exactly* like another brawler's mechanic (same effect, same delivery, same conditions:
+   then name that brawler and the shared rule, e.g. `point_blank`) or needs its own rule. Pull, stun, freeze, slow and
+   push are different effects. Each mechanic that needs its own rule gets a rule sketch here.
 7. **Conflicts and gaps**: where sources disagree, what you could not find, what needs a sim / game-table check.
 8. **Sources**: numbered list, URL + one line on what it gave + its date if known. Mark sources you could not open.
 9. **Research log** (5-10 lines): which sites worked / failed, how many calls, what you would do differently at scale.
