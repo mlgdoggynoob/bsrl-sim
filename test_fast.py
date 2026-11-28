@@ -2,7 +2,8 @@
 
     python -m test_fast --n 2 --polls 400 [--ckpt runs/fast_eq/ckpt.pt --base runs/fast_eq/base.pt]   # GPU if there is one
 
-1. Plays train_ppo-style battles (self-play with league opponents + k vs native) on --n instances, the policy acting
+1. Plays train_ppo-style battles (self-play with league opponents + k vs native; a third of them the real 12-player
+   Trio Showdown, so priv / the observation are checked with 12 players) on --n instances, the policy acting
    through fast_act.StackedActor (learner = --ckpt, opponents = --base), and records every poll's raw inputs.
 2. Observations: obs_v5.ObsV5 and fast_obs.FastObsV5 (same seed) over the recorded polls must be bit-equal;
    train_ppo.priv == fast_obs.priv_fast (live, per poll).
@@ -50,19 +51,23 @@ def main():
     nets = [net_of(a.ckpt), None, None, net_of(a.base), net_of(a.base)]    # learner / (eval) / (base) / league slots 0, 1
 
     def battle_fn(rng, i):
-        tag = {"loc": loc, "chr": ["Sniper"] * 10, "team_size": 1, "groups": [0] * 10}
-        cfg = E.with_hyper({"div": D.make_div(location=loc, chr=tag["chr"]), "tag": tag, "end": "agents", "seed": int(rng_b.integers(10_000_000, 2 ** 31 - 1))})
+        n = E.TRIO_N if rng_b.random() < 0.35 else E.SOLO_N      # now and then the real Trio Showdown on the same map: 12 players, 4 x 3
+        tag = {"loc": loc, "chr": ["Sniper"] * n, "team_size": 3 if n == E.TRIO_N else 1, "n": n,
+               "groups": [p // 3 + 1 for p in range(n)] if n == E.TRIO_N else [0] * n}
+        div = D.make_div(location=E.trio_of(loc) if n == E.TRIO_N else loc, chr=tag["chr"])
+        if n == E.TRIO_N: div["team_groups"] = tag["groups"]
+        cfg = E.with_hyper({"div": div, "tag": tag, "end": "agents", "seed": int(rng_b.integers(10_000_000, 2 ** 31 - 1))})
         if rng_b.random() < 0.6:
-            opp = sorted(rng_b.choice(10, int(rng_b.integers(0, 8)), replace=False).tolist())
-            return {**cfg, "ctl": list(range(10)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": int(rng_b.integers(2)), "snap": "x"}}
+            opp = sorted(rng_b.choice(n, int(rng_b.integers(0, 8)), replace=False).tolist())
+            return {**cfg, "ctl": list(range(n)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": int(rng_b.integers(2)), "snap": "x"}}
         k = int(rng_b.integers(1, 6))
-        return {**cfg, "ctl": sorted(rng_b.choice(10, k, replace=False).tolist()), "tag": {**tag, "kind": "k%d" % k}}
+        return {**cfg, "ctl": sorted(rng_b.choice(n, k, replace=False).tolist()), "tag": {**tag, "kind": "k%d" % k}}
 
     E.Env.slider_scale = 0.0; E.Env.intent_scale, E.Env.p_steer, E.Env.p_rand_intent = a.intent_scale, 1.0, 1.0
     env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=4000, verbose=True, seed=a.seed, tag="fasteq%d" % a.seed)
     ob_live = FO.FastObsV5(seed=a.seed); actor = FA.StackedActor(dev); hid = {}; z = np.zeros(HID, np.float32)
     rec, dmax, t_priv = [], {"fwd": 0, "fwd_allclose_ratio": 0, "logp": 0, "v": 0, "h": 0}, np.zeros(2); rows = 0; n_int = 0; n_id = 0
-    n_gr = n_ga = n_hr = n_ha = n_hy = 0; g_rng = np.random.default_rng(a.seed + 1)
+    n_gr = n_ga = n_hr = n_ha = n_hy = n12 = 0; g_rng = np.random.default_rng(a.seed + 1)
     try:
         while len(rec) < a.polls:
             obs, ids, tr = env.poll(min_ready=a.n, max_wait=0.004)
@@ -77,6 +82,7 @@ def main():
             assert np.array_equal(p0, p1), "priv"
             t_priv += [t1 - tq, t2 - t1]
             s = policy_s(env, ids, o); h = np.stack([hid.get(int(x), z) for x in ids]); n_int += int(o["intent"].any(1).sum()); n_id += int(o["ent"][..., O.ID_KNOWN].sum())
+            n12 += sum(1 for t in env.last_tags if t.get("n") == E.TRIO_N)
             kind = np.array([t["kind"] for t in env.last_tags]); opp = np.array([int(x) & 15 in t.get("opp", ()) for x, t in zip(ids, env.last_tags)], bool)
             gidx = np.where(opp, 3 + np.array([t.get("slot", 0) for t in env.last_tags]), 0)
             d = FA.compare(nets, gidx, s, o["ent"], o["grid"], h, p1, actor)
@@ -103,6 +109,7 @@ def main():
     print("hypercharge (obs v5.8): %d rows with self 4 set (%d of them ready on the host), %d activations sent (none while self 4 was off)"
           % (n_hr, n_hy, n_ha))
     assert not a.hyper_p or n_ha > 0
+    print("trio (12 players): %d rows of 12-player battles" % n12); assert n12 > 0
     print("priv == priv_fast on every poll; per poll %.3f ms -> %.3f ms" % tuple(t_priv / len(rec) * 1e3))
     # observations on the recorded polls: same seed, bit-equal; timing
     res = {}

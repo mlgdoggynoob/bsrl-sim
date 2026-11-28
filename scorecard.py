@@ -48,12 +48,12 @@ def team_place(rows):
     """{(seed, player): place}: own rank, or in team battles the best rank of its group among the seed's rows"""
     best = {}
     for r in rows:
-        g = (r.get("tag") or {}).get("groups") or [0] * 10; k = g[r["player"]]
+        g = (r.get("tag") or {}).get("groups") or [0] * 16; k = g[r["player"]]
         if k and r["rank"] is not None:
             key = (r["seed"], k); best[key] = min(best.get(key, 99), r["rank"])
     out = {}
     for r in rows:
-        g = (r.get("tag") or {}).get("groups") or [0] * 10; k = g[r["player"]]
+        g = (r.get("tag") or {}).get("groups") or [0] * 16; k = g[r["player"]]
         out[(r["seed"], r["player"])] = best.get((r["seed"], k), r["rank"]) if k else r["rank"]
     return out
 
@@ -171,7 +171,7 @@ def replay_stats(frames, chr_, groups, stats_of):
             continue
         st = stats_of(chr_[me]); sp = st[3] * 4000.0 / 20.0      # projectile units / tick
         rng_u = st[0] * 30.0 / 3.0 * UNITS_TILE                    # CastingRange (1/3 tiles) -> units
-        foe = [p for p in range(10) if p != me and P[p, 4] and not (groups[p] and groups[p] == groups[me])]
+        foe = [p for p in range(len(P)) if p != me and P[p, 4] and not (groups[p] and groups[p] == groups[me])]
         if not foe:
             continue
         d = np.hypot(P[foe, 0] - P[me, 0], P[foe, 1] - P[me, 1]); j = int(np.argmin(d)); t = foe[j]
@@ -201,7 +201,7 @@ def super_stats(frames, chr_, groups, stats_of):
     srng = float(st[12]) * 30.0 / 3.0 * UNITS_TILE
     c = {"alive": 0, "ready": 0, "uses": 0, "held": [], "ko": 0, "ko_ready": 0, "hit": 0, "hit_n": 0, "esc": 0, "esc_n": 0, "dt": 0}
     since = None                                  # tick the current ready run started
-    foes = [p for p in range(10) if p != me and not (groups[p] and groups[p] == groups[me])]
+    foes = [p for p in range(len(frames[0]["p"]) if frames else 10) if p != me and not (groups[p] and groups[p] == groups[me])]
     for k, f in enumerate(frames):
         if f["f"] != me: continue
         P = np.array(f["p"], float); alive = bool(P[me, 4]); rdy = len(f.get("s", [])) > 2 and f["s"][2] >= 0.5
@@ -272,7 +272,7 @@ def scorecard(run, last=3000, stats_of=None):
         import obs_v5 as O; stats_of = O.brawler_stats
     li, la, rg, sup = [], [], [], collections.defaultdict(list)
     for fn in sorted(glob.glob(os.path.join(run, "replays", "u*.json")))[-30:]:
-        c = json.load(open(fn)); gr = c.get("groups") or [0] * 10; a, b, r_ = replay_stats(c["frames"], c["chr"], gr, stats_of)
+        c = json.load(open(fn)); gr = c.get("groups") or [0] * 16; a, b, r_ = replay_stats(c["frames"], c["chr"], gr, stats_of)
         li += a; la += b; rg += r_
         k, cs = super_stats(c["frames"], c["chr"], gr, stats_of); sup[k].append(cs)
     out["replays"] = {**summarize_leads(li, la), "range": round(float(np.median(rg)), 3) if rg else None, "super": summarize_supers(sup)}

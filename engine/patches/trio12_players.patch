@@ -1,0 +1,98 @@
+diff --git a/py/nbpc/diversity.py b/py/nbpc/diversity.py
+index 3fe7c85..1a362b9 100644
+--- a/py/nbpc/diversity.py
++++ b/py/nbpc/diversity.py
+@@ -119,14 +119,21 @@ def random_div(rng, roster=None, locations=None, themes=None, p_alt_skin=0.5, p_
+     return make_div(location=loc, theme=th, chr=br, skin=list(zip(br, sk)))
+ 
+ 
++def players_of(location):
++    """players in a battle at this location (name or id; None = the default): 12 for a TrioShowdown location, else 10"""
++    lname = name_of(location) if isinstance(location, (int, np.integer)) else (location or DEFAULT_LOCATION)
++    return 12 if table("locations.csv")[lname][1].get("GameModeVariation") == "TrioShowdown" else 10
++
++
+ def expected(div):
+-    """what a battle with this request must look like: location id, theme id, per player (character id, skin id)"""
++    """what a battle with this request must look like: location id, theme id, per player (character id, skin id; the battle's
++    players: 12 for a TrioShowdown location, else 10)"""
+     div = div or {}
+     loc = div.get("location") or lid(DEFAULT_LOCATION)
+     lname = name_of(loc)
+     th = div.get("theme") or tid(table("locations.csv")[lname][1]["LocationTheme"])
+     chars, skins = [], []
+-    for i in range(10):
++    for i in range(players_of(loc)):
+         c = (div.get("chr") or [0] * 16)[i] or cid(DEFAULT_BRAWLER)
+         s = (div.get("skin") or [0] * 16)[i] or sid(default_skin(name_of(c)))
+         chars.append(c); skins.append(s)
+@@ -157,7 +164,7 @@ def check_battle(div, info, tiles):
+     ref, _ = map_reference(info["location"])
+     t = np.asarray(tiles, np.int32)
+     return {"location": info["location"] == e["location"], "theme": info["theme"] == e["theme"],
+-            "chr": info["chr"][:10] == e["chr"], "skin": info["skin"][:10] == e["skin"],
++            "chr": info["chr"][:len(e["chr"])] == e["chr"], "skin": info["skin"][:len(e["skin"])] == e["skin"],
+             "client_location": info["cl_location"] in (0, info["location"]),
+             "err": info["err"] == 0, "map_vs_csv": bool(len(t) == len(ref) and (t == ref).all())}
+ 
+@@ -168,11 +175,11 @@ def save_battle_map(folder, info, tiles, extra=None):
+     skin ids + names)"""
+     os.makedirs(folder, exist_ok=True)
+     np.save(os.path.join(folder, "map.npy"), np.asarray(tiles, np.int32))
+-    lname = name_of(info["location"])
++    lname = name_of(info["location"]); n = players_of(info["location"])
+     j = {"location": info["location"], "location_name": lname, "map": table("locations.csv")[lname][1]["Map"] if lname else None,
+          "theme": info["theme"], "theme_name": name_of(info["theme"]), "map_w": info["map_w"], "map_h": info["map_h"],
+-         "map_hash": info["map_hash"], "chr": info["chr"][:10], "chr_names": [name_of(c) for c in info["chr"][:10]],
+-         "skin": info["skin"][:10], "skin_names": [name_of(s) for s in info["skin"][:10]], "err": info["err"]}
++         "map_hash": info["map_hash"], "chr": info["chr"][:n], "chr_names": [name_of(c) for c in info["chr"][:n]],
++         "skin": info["skin"][:n], "skin_names": [name_of(s) for s in info["skin"][:n]], "err": info["err"]}
+     if extra: j.update(extra)
+     json.dump(j, open(os.path.join(folder, "map.json"), "w"), indent=1)
+     return j
+diff --git a/py/nbpc/maenv.py b/py/nbpc/maenv.py
+index 375e37b..981946e 100644
+--- a/py/nbpc/maenv.py
++++ b/py/nbpc/maenv.py
+@@ -15,7 +15,7 @@ battle_fn(rng, inst) -> dict(seed, ctl [player indices], watch [native players w
+ Agent ids: unique per (battle, player): (battle counter << 4) | player.
+ Rewards per agent and step: sum of REWARD_W[k] * term[k], terms (logged): dealt (damage dealt to brawlers + leap bombs,
+ /1000), taken (/1000, storm included), hp (HP change /1000: damage, regen, cubes), box (/1000), cubes, kills, hits, shots
+-(ammo drops), gas (storm ticks), place ((10 - rank) / 9 at elimination / end), win.
++(ammo drops), gas (storm ticks), place ((n - rank) / (n - 1) at elimination / end, n = the battle's players: 10, Trio Showdown 12), win.
+ Observations: the C encoder's state2 vector + grid of each agent, made fair (nbpc.fair) unless fair=False.
+ Episode rows (env.episodes, appended when an agent's episode ends): seed, player, rank, win, ticks alive, steps, return,
+ summed terms, storm death, truncated, tag."""
+@@ -186,6 +186,7 @@ class MAEnv:
+             self.stats["map_mismatch"] = self.stats.get("map_mismatch", 0) + 1
+             if self.verbose: print(f"[maenv] WARNING: map hash {r.map_hash} differs from the Showdown map", flush=True)
+         self.stats["battles"] += 1
++        s.nplayers = sum(1 for p in range(P.MAXP) if r.pl[p].present) or 10   # 10 (Solo / Duo Showdown), 12 (Trio Showdown)
+         for p in s.ctl + s.watch:
+             if r.pl[p].alive:
+                 if p in s.ctl:
+@@ -248,7 +249,7 @@ class MAEnv:
+         s = self.I[i]; s.state = "running"; w = self.w
+         self.stats["env_steps"] += 1
+         done = bool(r.done); trunc = (not done) and (r.tick - s.start_tick >= self.max_ticks)
+-        alive_now = int(r.alive or 0)
++        alive_now = int(r.alive or 0); n = getattr(s, "nplayers", 10)
+         for p in list(s.ep):
+             pl = r.pl[p]; hp0, am0 = s.prev[p]
+             elim = bool(pl.eliminated) or not pl.alive
+@@ -257,13 +258,13 @@ class MAEnv:
+                  "hits": float(pl.hits), "shots": float(1 if (pl.ammo < am0 - 500) else 0), "gas": float(pl.gas_ticks), "place": 0.0, "win": 0.0}
+             rank = None
+             if elim:
+-                rank = int(pl.elim_rank) if pl.elim_rank > 0 else 10
++                rank = int(pl.elim_rank) if pl.elim_rank > 0 else n
+             elif done:
+                 rank = 1 if (r.winner == p or alive_now <= 1) else max(1, alive_now)
+             elif trunc:
+                 rank = (1 + alive_now) / 2.0
+             if rank is not None:
+-                t["place"] = (10 - rank) / 9.0; t["win"] = 1.0 if rank == 1 else 0.0
++                t["place"] = (n - rank) / (n - 1.0); t["win"] = 1.0 if rank == 1 else 0.0
+             rew = float(sum(w[k] * v for k, v in t.items()))
+             ep = s.ep[p]; ep["steps"] += 1; ep["ret"] += rew
+             for k, v in t.items(): ep["terms"][k] += v

@@ -41,7 +41,11 @@ def set_div(d, div):
     for i in range(2): d.reserved[i] = 0
     d.reserved[0] = int(div.get("team_mask") or 0)   # RESET: bit i = player i on player 0's team (needs native/loader/nbhost_team)
     g = div.get("team_groups")   # rl round: group id 0-7 per player (0 = alone); players of one group share a team
-    if g: d.reserved[0] = ((1 << 31) | sum((int(x) & 7) << (3 * i) for i, x in enumerate(list(g)[:10]))) - (1 << 32)
+    d.team_hi = 0
+    if g:
+        g = list(g)[:P.MAXP]   # players 0..9 in reserved[0] (bit 31 = respawn on), 10..15 in team_hi (Trio's 12 players)
+        d.reserved[0] = ((1 << 31) | sum((int(x) & 7) << (3 * i) for i, x in enumerate(g[:10]))) - (1 << 32)
+        d.team_hi = sum((int(x) & 7) << (3 * (i - 10)) for i, x in enumerate(g) if i >= 10)
     d.reserved[1] = int(div.get("map_location") or 0)   # RESET: a location (any mode) whose map layout is used (needs native/loader/nbhost_maps)
     gv = div.get("gear") or {}   # gear round: {player index: (id, id)} or a list by index (needs native/loader/gear.c)
     for i in range(P.MAXP): d.gear[i][0] = d.gear[i][1] = 0

@@ -61,7 +61,8 @@ AIM_TOL = 20.0                            # degrees: an attack "toward" a point
 KEEP_UPDATES = 3                          # replays/scn keeps the episodes of the newest 3 scenario evals
 STAND = ("floor", "bush")                 # seg classes a brawler is placed on
 BLOCK = ("indestructible", "destructible_wall", "fragile_wall", "destructible")   # block a shot (rope fence / water do not)
-TRIO = [1, 1, 1, 2, 2, 2, 3, 3, 3, 0]     # trio groups (3 x 3 + 1, as training): agent 0, mates 1-2, enemies 3-5 ...
+TRIO = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]   # trio groups (the real Trio Showdown: 12 players, 4 x 3 = the host's teams p // 3): agent 0, mates 1-2, enemies 3-5 ...
+SOLO_N, TRIO_N = 10, 12                   # players of a team 1 / team 3 scenario battle (env_v5.battle_n)
 ALL = 0x3ff
 
 # role spec: (role, ref, d tiles, kind floor|bush|tile, extra constraints). kind "tile" = a bush tile no player stands on.
@@ -250,6 +251,11 @@ def park_for(G, got, rng, n=9):
     return _spread(G, m, n, 2, rng)
 
 
+def players(sp):
+    """players of a scenario's battle: 12 for a team 3 scenario (a Trio Showdown location on the same map), else 10"""
+    return TRIO_N if sp["team"] == 3 else SOLO_N
+
+
 def solve(name, loc, n=4, G=None):
     """the first n layouts of a scenario on a map: [{tiles {role: (tx, ty)}, extra [...], park [...], k}] (fewer if
     the map has fewer)"""
@@ -263,8 +269,9 @@ def solve(name, loc, n=4, G=None):
         r2 = np.random.default_rng(zlib.crc32(("%s:%s:%d:%d" % (name, loc, a[0], a[1])).encode()))
         got = place(sp, G, a, k, r2)
         if got is None: continue
-        ext = extras_for(sp, G, got, k, r2, 10 - n_scene if sp["pre"] != "natural" else 9)
-        if len(ext) < (10 - n_scene if sp["pre"] != "natural" else 9): continue
+        want = players(sp) - n_scene if sp["pre"] != "natural" else 9
+        ext = extras_for(sp, G, got, k, r2, want)
+        if len(ext) < want: continue
         park = park_for(G, got, r2) if sp.get("damaged") else []
         if sp.get("damaged") and len(park) < 9: continue
         out.append({"tiles": got, "extra": ext, "park": park, "k": k})
@@ -302,11 +309,16 @@ def battle_cfg(it, native=False):
     by_p = {p: r for r, p in sp["who"].items() if p is not None}
     if sp["pre"] == "natural": chr_ = [pick["A"]] + [NATURAL_ROSTER[p % len(NATURAL_ROSTER)] for p in range(1, 10)]
     else: chr_ = [pick.get(by_p.get(p), OTHER) for p in range(10)]
-    groups = list(TRIO) if sp["team"] == 3 else [0] * 10
-    div = D.make_div(location=it["loc"], chr=chr_)
+    n = players(sp); chr_ += [OTHER] * (n - len(chr_))
+    groups = list(TRIO) if sp["team"] == 3 else [0] * n
+    loc = it["loc"]
+    if sp["team"] == 3:                                  # the real Trio Showdown on the same map (the map's tiles are the solo map's)
+        import env_v5 as E
+        loc = E.trio_of(it["loc"]); assert loc, "no Trio Showdown location on the map of %s" % it["loc"]
+    div = D.make_div(location=loc, chr=chr_)
     if sp["team"] > 1: div["team_groups"] = groups
     sd = SEED0 + zlib.crc32(("%s:%s:%d:%d" % (it["name"], it["loc"], it["pick"], it["seed"])).encode()) % 1_000_000
-    tag = {"kind": "evalscn", "scn": it["name"], "loc": it["loc"], "chr": chr_, "team_size": sp["team"], "groups": groups,
+    tag = {"kind": "evalscn", "scn": it["name"], "loc": it["loc"], "chr": chr_, "team_size": sp["team"], "groups": groups, "n": n,
            "sliders": [float(v) for v in O.preset_vec("balanced")], "preset": "balanced", "item": dict(it),
            "intent": "none"}   # fixed (env_v5.Env.intents): scenario results compare across the intent / planner steps
     cfg = {"seed": sd, "ctl": [0], "end": "agents", "div": div, "tag": tag,
@@ -332,7 +344,7 @@ def preroll(env, i):
         return inst.step(actions=idle, ticks=ticks, flags=(env._flags() | P.F_MAP) if last else 0, ctl_mask=ctl, native_mask=native,
                          obs_mask=s.obs_mask, storm=ring)
 
-    def setup(pos): inst.setup(positions={p: _u(t) for p, t in pos.items()}, unprotect=range(10))
+    def setup(pos): inst.setup(positions={p: _u(t) for p, t in pos.items()}, unprotect=range(players(sp)))
     who = {k: v for k, v in sp["who"].items()}; r = inst.resp; pre = {}
     if sp["pre"] == "natural":                           # all native, storm clock; the agent healed in place
         for j in range(NATURAL_S * 20 // HEAL_EVERY):
@@ -343,7 +355,7 @@ def preroll(env, i):
         pre.update(rich=rich, rich_cubes=int(r.pl[rich].cubes_total), agent_cubes=int(r.pl[0].cubes_total), natural_alive=len(alive) + 1)
         others = [p for p in alive if p != rich]
     else:
-        others = [p for p in range(10) if p not in who.values()]
+        others = [p for p in range(players(sp)) if p not in who.values()]
     final = {who[k]: tiles[k] for k in who}; ext = {p: sc["extra"][j] for j, p in enumerate(others)}
     setup({**final, **ext}); r = step()
     if sp["pre"] == "endgame":                           # the extras into the storm until eliminated
@@ -370,11 +382,11 @@ def preroll(env, i):
 COLS = ("x", "y", "hp", "max_hp", "up", "cubes", "kills", "dealt", "taken", "gasd", "in_gas", "elim")
 
 
-def state(r):
-    """(10, len(COLS)) int64 of a response: up = alive, not eliminated, not respawning, hp > 0"""
+def state(r, n=SOLO_N):
+    """(n, len(COLS)) int64 of a response: up = alive, not eliminated, not respawning, hp > 0"""
     return np.array([[p.x, p.y, p.hp, p.max_hp, int(bool(p.alive) and not p.eliminated and p.reserved[3] <= 0 and p.hp > 0), p.cubes_total,
                       p.kills, p.damage_dealt + p.bomb_damage, p.damage_taken, p.gas_damage, p.in_gas, p.eliminated]
-                     for p in (r.pl[q] for q in range(10))], np.int64)
+                     for p in (r.pl[q] for q in range(n))], np.int64)
 
 
 def start(env, s):
@@ -384,7 +396,7 @@ def start(env, s):
     if sp.get("event"):
         who, tl = sc["who"], sc["tiles"]; ev[EVENT_STEP] = {who[sp["event"][0]]: _u(tl[sp["event"][1]])}
     return {"name": sc["name"], "item": tg.get("item"), "who": sc["who"], "tiles": sc["tiles"], "ring": sc["ring"], "pre": sc["pre"],
-            "rows": [state(s.inst.resp)], "acts": [[0, 0, 0, 0]], "sent": 0, "events": ev, "hide_row": None, "battle": s.battle,
+            "rows": [state(s.inst.resp, players(sp))], "acts": [[0, 0, 0, 0]], "sent": 0, "events": ev, "hide_row": None, "battle": s.battle,
             "horizon": sp["horizon"] * 20, "ticks": env.ticks, "native": bool(s.cfg.get("native_ctl"))}
 
 
@@ -403,7 +415,7 @@ def send_step(env, i, acts):
 
 
 def trace(sc, r, act):
-    sc["rows"].append(state(r)); sc["acts"].append([int(x) for x in act] if act is not None else [0, 0, 0, 0])
+    sc["rows"].append(state(r, len(sc["rows"][0]))); sc["acts"].append([int(x) for x in act] if act is not None else [0, 0, 0, 0])
 
 
 # ------------------------------------------------------------------ scores and pass rules
@@ -578,8 +590,8 @@ def _fake_trace(name, n=150, **ev):
     """a scenario trace with everybody standing still and full HP; ev: per-player edits applied from row k on:
     {(player, col): [(row, value), ...]} via ev["edit"], agent actions via ev["acts"] {row: [m, f, aim, d]}"""
     sp = SCENARIOS[name]; who = {k: (v if v is not None else 5) for k, v in sp["who"].items()}
-    base = np.zeros((10, len(COLS)), np.int64); base[:, COLS.index("max_hp")] = 4000; base[:, COLS.index("hp")] = 4000
-    base[:, COLS.index("up")] = 1; base[:, 0] = 3000 + 600 * np.arange(10); base[:, 1] = 3000
+    npl = players(sp); base = np.zeros((npl, len(COLS)), np.int64); base[:, COLS.index("max_hp")] = 4000; base[:, COLS.index("hp")] = 4000
+    base[:, COLS.index("up")] = 1; base[:, 0] = 3000 + 600 * np.arange(npl); base[:, 1] = 3000
     rows = [base.copy() for _ in range(n + 1)]; acts = [[0, 0, 0, 0] for _ in range(n + 1)]
     for (p, col), chg in ev.get("edit", {}).items():
         for k, v in chg:
@@ -621,6 +633,7 @@ def _check():
                 assert all(margin(e, 60, 60) <= lay["k"] - 3 for e in lay["extra"]) and len(lay["extra"]) == 7
             else:
                 assert all(min(max(abs(e[0] - q[0]), abs(e[1] - q[1])) for q in t.values()) >= 12 for e in lay["extra"]), name
+                if sp["pre"] != "natural": assert len(lay["extra"]) == players(sp) - len(sp["who"]), name   # trio: 12 players, 8 extras
             if sp.get("damaged"):
                 dm = margin(t[sp["damaged"][0]], 60, 60)
                 assert len(lay["park"]) == 9 and all(margin(q, 60, 60) >= dm + 2 for q in lay["park"]), name
@@ -671,6 +684,9 @@ def _check():
             for loc in MAPS:
                 L = layouts(name, loc); assert len(L) == 4, (name, loc, len(L)); n_real += 1
         cfg = battle_cfg(items(["mate_under_fire"])[0]); assert cfg["div"]["team_groups"] == TRIO and cfg["tag"]["kind"] == "evalscn" and cfg["tag"]["intent"] == "none"
+        import env_v5 as E; from nbpc import diversity as D
+        assert cfg["tag"]["n"] == len(cfg["tag"]["chr"]) == len(TRIO) == 12 and D.players_of(cfg["div"]["location"]) == 12 and cfg["tag"]["loc"] in MAPS   # the real trio, on the solo map
+        assert E.trio_of(cfg["tag"]["loc"]) == D.name_of(cfg["div"]["location"]) and battle_cfg(items(["third_party"])[0])["tag"]["n"] == 10
     print("scenarios ok: %d scenarios, specs, layouts on a synthetic map, scores / pass rules%s" % (
         len(SCENARIOS), ", 4 layouts each on %s" % ", ".join(MAPS) if n_real else ""))
 

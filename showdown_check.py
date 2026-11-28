@@ -1,9 +1,11 @@
 """Showdown rules check (issue #21): the host's battle end, power-cube death drops and respawn protection, played by the
-native AI in solo / duo / trio battles (one boot, every agent native-controlled and observed).
+native AI in solo / duo / trio battles (one boot, every agent native-controlled and observed). Solo and duo are 10
+players (Solo Showdown underneath); trio is the real Trio Showdown (variation 38): 12 players, 4 teams of 3 at the start.
 
   1. end: a team battle ends (NbeResp.done) within one step of the tick where one team is left (alive, or respawning
      with a living mate), and never runs on with one team left; solo ends at one player. The winner (NbeResp.winner)
-     is on the last team, which env_v5.team_ranks then ranks 1.
+     is on the last team, which env_v5.team_ranks then ranks 1. A battle starts with 12 players in 4 teams (trio),
+     10 players in 5 teams (duo) or 10 teams (solo).
   2. drops: a brawler holding k cubes that is eliminated or knocked out (into respawn) leaves drop_count(k) cube items
      (items.csv BattleRoyaleBuff, 18000009) near where it fell: libg's own death drop, fed the cubes held (env.c
      sd_mirror_cubes). A respawning brawler that goes out with its team's wipe has no body and drops nothing.
@@ -19,6 +21,7 @@ native AI in solo / duo / trio battles (one boot, every agent native-controlled 
 
 python -m showdown_check --check                   # the bookkeeping rules on made-up responses (no host)
 python -m showdown_check --n 2 --minutes 10        # live (boots the host)
+python -m showdown_check --n 1 --minutes 5 --trio  # live, only the real 12-player trio
 python -m showdown_check --n 2 --minutes 6 --mods 3,5   # live with meteors and healing mushrooms"""
 import argparse, collections, os, re, sys, time, numpy as np
 
@@ -33,14 +36,14 @@ def drop_count(k, team_size=1):
 
 
 def teams_left(groups, live):
-    """number of teams with a player still in (live: (10,) bool); group 0 = alone (its own team)"""
+    """number of teams with a player still in (live: (n,) bool); group 0 = alone (its own team)"""
     return len({(g if g else 100 + p) for p, (g, l) in enumerate(zip(groups, live)) if l})
 
 
-def live_players(r):
-    """(10,) in the battle: present, not eliminated (alive, or respawning: hp 0 with reserved[3] > 0)"""
+def live_players(r, n=10):
+    """(n,) in the battle: present, not eliminated (alive, or respawning: hp 0 with reserved[3] > 0)"""
     return np.array([bool(r.pl[p].present) and not r.pl[p].eliminated and (r.pl[p].alive or r.pl[p].reserved[3] > 0)
-                     for p in range(10)])
+                     for p in range(n)])
 
 
 def new_cubes(items, seen, x, y, r=DROP_R):
@@ -124,7 +127,11 @@ def selfcheck():
     assert teams_left([0] * 10, [True] * 2 + [False] * 8) == 2
     pl = lambda **o: NS(**{"present": 1, "eliminated": 0, "alive": 1, "reserved": [0, 0, 0, 0], **o})
     r = NS(pl=[pl(), pl(alive=1, reserved=[0, 0, 0, 120]), pl(eliminated=1, alive=0)] + [pl(present=0, alive=0)] * 7)
-    assert live_players(r).tolist()[:4] == [True, True, False, False]
+    assert live_players(r).tolist()[:4] == [True, True, False, False] and len(live_players(r)) == 10
+    r12 = NS(pl=[pl()] * 12); assert len(live_players(r12, 12)) == 12 and live_players(r12, 12).all()
+    t12 = [p // 3 + 1 for p in range(12)]                                                  # the real trio: 4 teams of 3
+    assert teams_left(t12, [True] * 12) == 4 and teams_left(t12, [False] * 9 + [True] * 3) == 1
+    assert teams_left(t12, [True, False, False] + [False] * 6 + [True] * 3) == 2 and teams_left(t12, [False] * 12) == 0
     items = [{"id": 1, "dataId": CUBE_ITEM, "x": 100, "y": 100}, {"id": 2, "dataId": CUBE_ITEM, "x": 5000, "y": 100},
              {"id": 3, "dataId": 18000000, "x": 100, "y": 100}]
     seen = set(); assert new_cubes(items, seen, 0, 0) == 1 and new_cubes(items, seen, 0, 0) == 0 and seen == {1}
@@ -156,7 +163,7 @@ def selfcheck():
 
 def live(a):
     import env_v5 as E, state2 as S2
-    ST = collections.Counter(); MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []
+    ST = collections.Counter(); MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []; STARTS = []
     os.environ["NB_SD_DBG"] = "1"                                   # the host logs storm hits / events (checks 4, 5)
     if a.mods: os.environ["NB_SD_MODIFIERS"] = a.mods
 
@@ -166,11 +173,12 @@ def live(a):
             s.sd = {"one_tick": None, "prev": None, "seen": set(), "pend": [], "back": set()}
 
         def _finish_step(self, i, r):
-            s = self.I[i]; sd = getattr(s, "sd", None); g = s.cfg["tag"]["groups"]; size = s.cfg["tag"]["team_size"]
+            s = self.I[i]; sd = getattr(s, "sd", None); g = s.cfg["tag"]["groups"]; size = s.cfg["tag"]["team_size"]; n = E.tag_n(s.cfg["tag"])
             if sd is not None:
                 st = S2.parse(s.inst.state_bytes()) if r.state_ints else None
                 items = [dict(zip(S2.I_F, map(int, row))) for row in st["items"]] if st else []   # state2 rows -> named
-                lv = live_players(r); tl = teams_left(g, lv)
+                lv = live_players(r, n); tl = teams_left(g, lv)
+                if sd["prev"] is None: STARTS.append((size, int(sum(bool(r.pl[p].present) for p in range(E.MAXN))), tl))   # 1: players / teams at the start
                 if tl <= 1 and sd["one_tick"] is None: sd["one_tick"] = int(r.tick)
                 if r.done:
                     w = int(r.winner); wl = w >= 0 and lv[w]
@@ -181,7 +189,7 @@ def live(a):
                 DROPS.extend((d[0], d[3], d[5]) for d in done_p); MISS.update((d[6], d[7], d[0], d[3]) for d in done_p if d[3] != drop_count(d[0], d[5]))
                 prev = sd["prev"]
                 if prev is not None:
-                    for p in range(10):
+                    for p in range(n):
                         pl, (k, x, y, wt, el) = r.pl[p], prev[p]
                         out = (pl.eliminated and not el) or (pl.reserved[3] > 0 and not wt)
                         gs = sum(1 for q in g if q and q == g[p]) if g[p] else 1
@@ -195,14 +203,16 @@ def live(a):
                 # held cubes, position (the last live one), waiting, eliminated
                 sd["prev"] = [(int(r.pl[p].cubes_total), r.pl[p].x if r.pl[p].alive else (prev[p][1] if prev else 0),
                                r.pl[p].y if r.pl[p].alive else (prev[p][2] if prev else 0), r.pl[p].reserved[3] > 0, bool(r.pl[p].eliminated))
-                              for p in range(10)]
+                              for p in range(n)]
                 for it in items:                               # cubes already lying around (boxes) before a fall are not drops
                     if it["dataId"] == CUBE_ITEM and not sd["pend"]: sd["seen"].add(it["id"])
             super()._finish_step(i, r)
 
-    bf = E.make_battle_fn(10, p_team=a.p_team)
+    bf = E.make_battle_fn(10, p_team=1.0 if a.trio else a.p_team)
     def battle_fn(rng, i):
-        cfg = bf(rng, i); cfg["native_ctl"] = True; return cfg
+        cfg = bf(rng, i)
+        while a.trio and cfg["tag"]["team_size"] != 3: cfg = bf(rng, i)       # --trio: only the real 12-player trio
+        cfg["native_ctl"] = True; return cfg
     env = T(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, want_state=True)
     logs = {s.inst.log_path: 0 for s in env.I}
     logs = {p: os.path.getsize(p) if os.path.exists(p) else 0 for p in logs}   # read only what this run writes
@@ -221,6 +231,7 @@ def live(a):
         lag = [e[1] - e[2] for e in v if e[2] is not None]
         print("team size %d: %d ends, tick mean %.0f, end - one-team-left ticks max %s, teams left at end %s, winner on last team %d"
               % (size, len(v), np.mean([e[1] for e in v]), max(lag) if lag else None, collections.Counter(e[3] for e in v), sum(e[5] for e in v)))
+    print("battle starts (team size, players present, teams): %s" % dict(collections.Counter(STARTS)))
     ok_drop = sum(1 for k, n, gs in DROPS if n == drop_count(k, gs))
     print("cube drops: %d falls, %d with the expected count; (held, seen, team size) %s" % (len(DROPS), ok_drop, collections.Counter(DROPS).most_common(10)))
     print("misses (fall, at the end, held, seen):", MISS.most_common(12))
@@ -240,6 +251,9 @@ def live(a):
     assert all(e[1] - e[2] <= 4 for e in ENDS if e[2] is not None), "the end lags the last team"
     assert all(e[5] for e in ENDS if e[0] > 1 and e[3] == 1), "winner not on the last team"
     if a.p_team > 0: assert any(e[0] > 1 for e in ENDS), "no team battle ended"
+    want_start = {1: (10, 10), 2: (10, 5), 3: (12, 4)}                 # team size -> (players, teams) at the start
+    assert STARTS and all((x[1], x[2]) == want_start[x[0]] for x in STARTS), "a battle did not start with its players / teams: %s" % collections.Counter(STARTS)
+    if a.trio: assert any(x[0] == 3 for x in STARTS) and any(e[0] == 3 for e in ENDS), "no trio battle started / ended"
     assert DROPS and ok_drop >= 0.9 * len(DROPS), "cube drops"
     want = [x for x in PROT if resp_protect(x[0], x[1])]   # state2 at the step's end; the exact rule is the log's (above)
     if want: assert sum(1 for x in want if x[2]) >= 0.9 * len(want), "respawned without spawn protection"
@@ -250,7 +264,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--check", action="store_true")
     ap.add_argument("--n", type=int, default=2); ap.add_argument("--minutes", type=float, default=10)
     ap.add_argument("--p-team", type=float, default=0.75); ap.add_argument("--max-ticks", type=int, default=6000)
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=1); ap.add_argument("--trio", action="store_true", help="only the real 12-player trio battles")
     ap.add_argument("--mods", default="", help="event modifier ids for the host (NB_SD_MODIFIERS), e.g. 3,5")
     a = ap.parse_args()
     selfcheck() if a.check else live(a)

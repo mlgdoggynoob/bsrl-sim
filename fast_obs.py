@@ -113,16 +113,17 @@ class FastObsV5(O.ObsV5):
 def priv_fast(env, ids):
     """train_ppo.priv vectorised over the battles of the batch: (B, PRIV) true offset (/ 6000), hp fraction, alive"""
     from model import PRIV
+    import env_v5 as E
     ids = np.asarray(ids, np.int64); B = len(ids)
     if not B: return np.zeros((0, PRIV), np.float32)
     by = {s.battle: s for s in env.I}; bat = ids >> 4; ub, inv = np.unique(bat, return_inverse=True)
-    tab = np.zeros((len(ub), 10, 4), np.float32)
+    tab = np.zeros((len(ub), E.MAXN, 4), np.float32)             # rows past a battle's players stay 0 (not alive)
     for u, k in enumerate(ub):
-        pl = by[int(k)].inst.resp.pl
-        tab[u] = [[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(10)]
+        s = by[int(k)]; pl = s.inst.resp.pl; n = E.tag_n(s.cfg.get("tag"))
+        tab[u, :n] = [[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(n)]
     c = tab[inv]; me = c[np.arange(B), ids & 15, :2]
     c[..., :2] = (c[..., :2] - me[:, None]) / 6000.0; c[c[..., 3] < 0.5] = 0
-    return c.reshape(B, PRIV)
+    return c.reshape(B, PRIV)                                       # E.MAXN rows = PRIV / 4 (train_ppo.priv)
 
 
 def same(a, b):
@@ -149,10 +150,11 @@ def _synthetic(rng, B, n_ids=40):
 
 def _who(rng, vec):
     """a synthetic `who` for _synthetic's rows: enemy-block / projectile rows owned by random players, sides, brawlers, cubes"""
+    import env_v5 as E
     B = len(vec); w = np.full((B, N_ENT, 4), -1, np.int16); nh = len(O.id_lut()[0])
     for blk, off, K, Fn in ((0, FAIR.EN0, FAIR.EN_K, FAIR.EN_F), (FAIR.EN_K, FAIR.PJ0, FAIR.PJ_K, FAIR.PJ_F)):
         on = vec[:, off:off + K * Fn].reshape(B, K, Fn)[..., 0] > 0.5
-        q = rng.integers(0, 10, (B, K)); w[:, blk:blk + K] = np.stack([q, (q * 7 + 3) % nh, q % 3 if blk else q % 2, (q * 5) % 13], -1)
+        q = rng.integers(0, E.MAXN, (B, K)); w[:, blk:blk + K] = np.stack([q, (q * 7 + 3) % nh, q % 3 if blk else q % 2, (q * 5) % 13], -1)
         w[:, blk:blk + K][~on] = -1
     return w
 

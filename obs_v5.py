@@ -123,7 +123,7 @@ N_COND_V53 = 28                          # cond width up to v5.3 (10 sliders); t
 COND_SLIDERS = np.r_[13:23, N_COND_V53:N_COND_V510]
 N_S = N_SELF + N_COND + N_INT            # policy vector input s = cat[self, cond, intent]; S_INT = the intent block's offset
 S_INT = N_SELF + N_COND
-LEFT0 = {1: 10, 2: 5, 3: 4}              # teams left at the start by team size (sim trio = 3 x 3 + 1 solo, live 4 x 3)
+LEFT0 = {1: 10, 2: 5, 3: 4}              # teams left at the start by team size (trio: 4 teams of 3 = 12 players, the sim as live; solo / duo 10 / 5)
 _S, _E = SEG.index, ENT.index
 _AREA_C = [ENT.index("enemy_area_effect"), ENT.index("teammate_area_effect")]
 
