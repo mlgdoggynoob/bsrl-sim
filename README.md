@@ -76,7 +76,8 @@ flowchart LR
     U -->|"frozen copy"| EV["Evals"] --> SC["scorecard.py"]
 ```
 
-Reward: placement, damage, survival, slider terms × `--slider-scale`, intent following (`i_rew`, ≤ 0.15). The update
+Reward: placement, damage, survival, slider terms × `--slider-scale`, intent following (`i_rew`, ≤ 0.15; with
+`--int-adv W` it gets its own critic and advantage stream, weight W). The update
 adds a KL anchor and the aux loss. Evals play vs the native AI (presets, 7 hard scenarios, planner vs free play);
 `viz.html` shows the curves and replays with planner reasons.
 

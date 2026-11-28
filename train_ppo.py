@@ -57,6 +57,14 @@
   [started, achieved, timeout, invalid]}, intent_follow (achieved / started) and with the planner plan_rules {rule:
   [picked, started, preempted]} over the recent episodes; replay frames carry "i" (the active intent: kind, target dx /
   dy, radius, time left, "y" its reason) or "iy" (the planner's reason for none).
+  --int-adv W (default 0 = off: one advantage of the total reward): two advantage streams. The critic and its GAE take
+  the reward without the intent reward (rew - rew_int); model.Policy.vi (zero-init, detached features, never acts) is
+  trained to the lambda-return of rew_int alone at --int-gamma, and that GAE, divided by its std over the trained rows
+  with an intent, is added as W x it to each minibatch's normalised main advantage. In one stream the intent reward
+  (<= 0.04 per intent) was noise next to placement (r52: follow rate flat at 16 %). progress.jsonl: expl_var_int,
+  int_rows (share of rows with an intent), int_adv_std, vloss_int. --kl-free 1 (default 0): the KL anchor averages over
+  the rows without an intent only (an anchor trained before intents ignores the block, so on steered rows it pulls
+  toward ignoring it).
 * Gadgets (--gadgets 1, default 0 = off; obs v5.7, issue #3): every battle but the hard scenarios gives each player one
   of its brawler's gadget cards (env_v5.with_gadgets, drawn from MAEnv's rng: rng_b's draws stay the same) and the
   observation's self 3 = env_v5.Env.gadget (the host's gadget state: usable now); the fire head's gadget class
@@ -301,12 +309,19 @@ def intent_flags(ap):
     ap.add_argument("--p-plan", type=float, default=0.0, help="with intents on: chance per planner tick of the rule planner's pick (planner.py; design 0.5; 0 = off)")
     ap.add_argument("--plan-roles", type=int, default=0, help="1 = the rule planner's role rules (roles.py profiles: super_escape, lurk, ambush, super_engage; #91 / #92; 0 = off)")
     ap.add_argument("--eval-plan", type=int, default=0, help="1 = evals also play the eval seeds with player 0 on the rule planner (kind evalp_plan; needs --intent-scale > 0)")
+    ap.add_argument("--int-adv", type=float, default=0.0, help="W > 0: a second advantage stream for the intent reward (own critic model.Policy.vi at "
+                    "--int-gamma, unit std over the rows with an intent), added as W x that to the normalised advantage of the reward without "
+                    "it; 0 = off (one stream of the total reward, as before; start 0.5)")
+    ap.add_argument("--int-gamma", type=float, default=0.95, help="--int-adv: discount of the intent stream (0.95 = ~2 s: an intent lasts <= 5 s)")
+    ap.add_argument("--kl-free", type=int, default=0, help="1 = the KL anchor only on rows without an intent (the anchor never saw intents, so "
+                    "on steered rows it pulls toward ignoring them); 0 = every row (as before)")
 
 
 def set_intents(a):
     """the intent flags -> env_v5.Env (class attributes: train_fast's workers inherit them); the rule planner exists only
     with --p-plan > 0 or --eval-plan (else Env.planner None: the step-D behaviour)"""
     if (a.p_plan > 0 or a.eval_plan) and not a.intent_scale: raise SystemExit("--p-plan / --eval-plan need --intent-scale > 0")
+    if getattr(a, "int_adv", 0) and not a.intent_scale: raise SystemExit("--int-adv needs --intent-scale > 0")
     E.Env.intent_scale, E.Env.p_steer, E.Env.p_rand_intent, E.Env.p_plan = a.intent_scale, a.p_steer, a.p_rand_intent, a.p_plan
     E.Env.intent_jitter = O.NOISE["jitter"] if a.noise else (0.0, 0.0)
     if a.p_plan > 0 or a.eval_plan:
@@ -453,6 +468,33 @@ def live_targets(a, net, g, buf, traj, pending, final, n, use_rows):
     return vl, ret, expl_var(ret[use_rows], vl[use_rows])
 
 
+def ext_rew(a, buf, n):
+    """the reward of the main advantage / critic: without the intent reward under --int-adv (its own stream), else all of it"""
+    return buf.rew[:n] - buf.rew_int[:n] if getattr(a, "int_adv", 0) else buf.rew[:n]
+
+
+def has_intent(s):
+    """(n,) rows whose intent block (the tail of s) is not all zeros (numpy or torch)"""
+    return (s[:, O.S_INT:] != 0).any(1)
+
+
+def intent_targets(a, net, g, buf, traj, pending, final, n, use_rows):
+    """--int-adv: the intent value of every row (row_pass), GAE of rew_int at --int-gamma -> (advantage / its std over
+    the trained rows with an intent, lambda-return, {expl_var_int, int_rows (their share), int_adv_std})"""
+    vi = row_pass(net, g, n, {"vi": lambda net_, xc, s, ent: net_.value_intent(xc)})["vi"].float().cpu().numpy()
+    adv, ret = gae(traj, pending, final, buf.rew_int[:n], vi, a.int_gamma, a.lam, buf.done[:n])
+    m = np.zeros(n, bool); m[use_rows] = True; m &= has_intent(buf.s[:n])
+    sd = float(adv[m].std()) if m.sum() > 1 else 0.0
+    st = {"expl_var_int": round(expl_var(ret[m], vi[m]), 4), "int_rows": round(float(m.sum()) / max(1, len(use_rows)), 4), "int_adv_std": round(sd, 6)}
+    return adv / (sd + 1e-8) if sd > 0 else np.zeros_like(adv), ret, st
+
+
+def kl_mean(klv, s, a):
+    """the KL anchor's mean over a minibatch's rows (klv); --kl-free: over the rows without an intent only (s = their s)"""
+    if not getattr(a, "kl_free", 0): return klv.mean()
+    w = (~has_intent(s)).to(klv.dtype); return (klv * w).sum() / w.sum().clamp(min=1.0)
+
+
 Buffer.F.update({"tpos": ((10, 2), np.float32), "talive": ((10,), bool), "me": ((), np.int8), "gm": ((), np.float32),
                  "be": ((8,), bool), "te": ((), np.float32)})   # aux labels: env_v5.AUX columns + the transition's te
 TR_X = TR_X + ("te",)
@@ -588,10 +630,13 @@ def imit_pretrain(a, net, opt, main_p, batch, dev):
 
 def head_loss(net, xc, rf, X, a):
     """loss of the heads that never act on a minibatch (xc = cat[x, h] of its rows, rf = their buffer rows) -> (loss,
-    {stat: value}); 0 with the flags off. --vlive: 0.5 x 0.5 MSE to the live lambda-return (as the critic's)"""
+    {stat: value}); 0 with the flags off. --vlive: 0.5 x 0.5 MSE to the live lambda-return (as the critic's); --int-adv:
+    the same for the intent value"""
     loss, st = 0.0, {}
     if a.vlive:
         lv = 0.5 * ((net.value_live(xc) - X["RETL"][rf]) ** 2).mean(); loss = loss + 0.5 * lv; st["vloss_live"] = lv.item()
+    if "RETI" in X:                                      # --int-adv (PPO updates): the intent critic, 0.5 x 0.5 MSE to its lambda-return
+        li = 0.5 * ((net.value_intent(xc) - X["RETI"][rf]) ** 2).mean(); loss = loss + 0.5 * li; st["vloss_int"] = li.item()
     if a.aux_w:                                          # --aux-w: x model.aux_losses (no detach: shapes the shared layers)
         la, per = aux_losses(net.aux_out(xc, X["ent"][rf], X["s"][rf]), {k: v[rf] for k, v in X["AUX"].items()})
         loss = loss + a.aux_w * la; st.update({"aux_loss_" + k: v.item() for k, v in per.items()})
@@ -717,6 +762,19 @@ def _check():
     assert st_w["aim_focus_n"] == 2 and abs(st_w["aim_on_enemy"] - 21 / 360) < 1e-4 and abs(l_o.item()) < 1e-5 < l_w.item(), (st_w, l_o, l_w)
     assert aim_focus_loss(n2, [None, None, wide], e2, s2, act * 0, lv)[1] == {"aim_focus_n": 0.0}   # no main attack: no loss
     assert argparse.Namespace(**vars(_flags_defaults())).aim_focus == 0.0                              # off by default
+    # --int-adv / --kl-free: the intent stream (GAE of rew_int on the zero-init vi = the discounted sum), its std over the
+    # trained rows with an intent, the main stream without the intent reward, the KL mean over intent-free rows
+    ni = 10; bi = Buffer(ni); bi.n = ni; bi.rew[:] = 1.0; bi.rew_int[3:6] = 0.2; bi.s[3:7, O.S_INT] = 1; bi.done[-1] = True
+    Ai = argparse.Namespace(int_adv=0.5, int_gamma=0.5, lam=1.0, kl_free=1); tri = {0: list(range(ni))}; ni_ = Policy()
+    gi = {k: torch.as_tensor(getattr(bi, k)[:ni]).float() for k in ("s", "ent", "h")}; gi["grid"] = torch.as_tensor(bi.grid[:ni])
+    advi, reti, sti = intent_targets(Ai, ni_, gi, bi, tri, {}, {0}, ni, np.arange(ni))
+    want = np.array([sum(0.5 ** (k - j) * bi.rew_int[k] for k in range(j, ni)) for j in range(ni)], np.float32)
+    assert np.allclose(reti, want, atol=1e-6) and np.isclose(sti["int_adv_std"], want[3:7].std(), atol=1e-6) and sti["int_rows"] == 0.4
+    assert np.allclose(advi, want / want[3:7].std(), atol=1e-4) and np.allclose(ext_rew(Ai, bi, ni)[3:6], 0.8)
+    assert np.array_equal(ext_rew(argparse.Namespace(int_adv=0), bi, ni), bi.rew) and list(has_intent(bi.s)) == [False] * 3 + [True] * 4 + [False] * 3
+    kv = torch.arange(ni).float(); si = torch.as_tensor(bi.s).float()
+    assert kl_mean(kv, si, Ai) == (0 + 1 + 2 + 7 + 8 + 9) / 6 and kl_mean(kv, si, argparse.Namespace(kl_free=0)) == kv.mean()
+    assert kl_mean(kv[3:7], si[3:7], Ai) == 0   # only intent rows: no anchor
     print("train_ppo helpers ok")
 
 
@@ -929,7 +987,7 @@ def main():
             collect_s = time.time() - dec_t; dps = dec_n / max(1e-9, collect_s)
             # ---------------- update
             tu = time.time(); epf.flush(); is_bc = bc(); n = buf.n
-            adv, ret = gae(traj, pending, final, buf.rew[:n], buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
+            adv, ret = gae(traj, pending, final, ext_rew(a, buf, n), buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
             use = [r for r in traj.values() if bool(buf.bc[r[0]]) == is_bc]
             C = torch.as_tensor(chunks(use, a.seq), device=dev); nrow = int((C >= 0).sum())
             g = {k: T(getattr(buf, k)[:n], dt) for k, dt in (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8),
@@ -939,6 +997,8 @@ def main():
             if a.vlive:
                 _, retl, xrow["expl_var_live"] = live_targets(a, net, g, buf, traj, pending, final, n, rows); X["RETL"] = T(retl)
             if a.aux_w: X.update(aux_targets(a, net, g, buf, traj, final, n, rows, xrow, T))
+            if a.int_adv and not is_bc:
+                advi, reti, sti = intent_targets(a, net, g, buf, traj, pending, final, n, rows); X.update(ADVI=T(advi), RETI=T(reti)); xrow.update(sti)
             if X: xrow["extra_s"] = round(time.time() - tx, 2)
             pu = upd - a.bc_updates
             beta = 0.0 if ref is None else max(a.kl_floor, a.kl_beta * (1 - pu / max(1, a.kl_updates)))
@@ -956,11 +1016,12 @@ def main():
                         loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
                     else:
                         ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
+                        if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
                         pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
                         kl = torch.zeros((), device=dev)
                         if beta > 0:
                             with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                            kl = masked_kl([x[mk] for x in lr_], lg).mean()
+                            kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
                         loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
                         st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
                         if a.aim_focus:

@@ -16,7 +16,7 @@ What changes (HISTORY 69):
   weights, so the PPO ratio covers it). Evals and checkpoints are only started between updates in this mode.
 Statistically the same algorithm, not bit-identical: every worker has its own battle / noise RNG streams, the rows
 of one forward come from whichever instances were ready, and actions are sampled by Gumbel-max (fast_act.sample).
-Non-acting heads (--vlive, --aux-w): as train_ppo (its helpers: targets / readouts in prepare(), losses in train()); the
+Non-acting heads (--vlive, --aux-w, --int-adv's intent value): as train_ppo (its helpers: targets / readouts in prepare(), losses in train()); the
 aux labels (env_v5.Env.aux_now) are computed in the workers next to priv and reach the main process in a second shared
 memory block; the replay readout (train_ppo.aux_readout of the recorded row) goes back with the actions.
 Intents (--intent-scale > 0, --p-plan, --eval-plan: train_ppo's flags): env_v5.Env.intents (and the rule planner) runs in
@@ -255,7 +255,7 @@ def main(argv=None):
     import env_v5 as E, obs_v5 as O
     from train_ppo import Buffer, chunks, eval_summary, eval_items, eval_presets, eval_plan, split_params, gae, expl_var, live_targets, head_loss
     from train_ppo import aux_targets, aux_readout, scenario_items, scenario_eval, intent_stats, load_opt
-    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss
+    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean
     import scenarios as SC
     from fast_act import StackedActor, OBS_W, _OFF
     NS = O.N_S
@@ -362,7 +362,7 @@ def main(argv=None):
     def prepare():
         """GAE + the update's tensors (a copy: the buffer can be refilled while a thread trains on this)"""
         is_bc = bc(); n = buf.n
-        adv, ret = gae(traj, pending, final, buf.rew[:n], buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
+        adv, ret = gae(traj, pending, final, ext_rew(a, buf, n), buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
         use = [r for r in traj.values() if bool(buf.bc[r[0]]) == is_bc]
         C = torch.as_tensor(chunks(use, a.seq), device=dev); nrow = int((C >= 0).sum())
         g = {k: T(getattr(buf, k)[:n], dt) for k, dt in (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8),
@@ -376,6 +376,8 @@ def main(argv=None):
         if a.vlive:
             _, retl, xrow["expl_var_live"] = live_targets(a, net, g, buf, traj, pending, final, n, rows); X["RETL"] = T(retl)
         if a.aux_w: X.update(aux_targets(a, net, g, buf, traj, final, n, rows, xrow, T))
+        if a.int_adv and not is_bc:
+            advi, reti, sti = intent_targets(a, net, g, buf, traj, pending, final, n, rows); X.update(ADVI=T(advi), RETI=T(reti)); xrow.update(sti)
         if X: xrow["extra_s"] = round(time.time() - tx, 2)
         return {"is_bc": is_bc, "C": C, "nrow": nrow, "g": g, "ADV": T(adv), "RET": T(ret), "LIVE": T(~buf.dead[:n], torch.float32),
                 "expl": expl, "acts": acts, "beta": beta, "X": X, "xrow": xrow}
@@ -397,11 +399,12 @@ def main(argv=None):
                     loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
                 else:
                     ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
+                    if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
                     pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
                     kl = torch.zeros((), device=dev)
                     if beta > 0:
                         with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                        kl = masked_kl([x[mk] for x in lr_], lg).mean()
+                        kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
                     loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
                     st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
                     if a.aim_focus:

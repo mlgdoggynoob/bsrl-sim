@@ -49,6 +49,8 @@ Heads the actor never runs (NONACT; fast_act / act_stacked skip them, old checkp
 fresh ones; built on their own RNG stream, so Policy() under a given seed has the acting weights it had without them):
 * live value `vl` (trainer --vlive): MLP on the detached cat[x, h], no priv, so it works live (priv does not exist
   there) and never changes the policy; zero-initialised. Target: the return without the intent reward.
+* intent value `vi` (trainer --int-adv): the same MLP shape on the detached cat[x, h], zero-initialised; target = the
+  lambda-return of the intent reward alone at the trainer's --int-gamma. Its advantage is the trainer's second stream.
 * aux heads `aux` (trainer --aux-w; labels from the sim's true state at train time only, env_v5.AUX): fut = each
   enemy-block slot's position 1 s ahead (the slot's seen position + a zero-initialised offset: it starts at "stays
   where seen"), hit = P(enemy damage taken in the next 1 s), gas = gas margin, bush = P(an enemy hidden in a bush within
@@ -57,6 +59,7 @@ fresh ones; built on their own RNG stream, so Policy() under a given seed has th
 
     lg, v, xc = net.seq(s, ent, grid, h0, priv, feats=True)  # + xc = cat[x, h] (N * L, d + HID) for the heads below
     vl = net.value_live(xc)                                   # (N * L,)
+    vi = net.value_intent(xc)                                 # (N * L,)
     xc = net.row_feats(s, ent, grid, h)                       # cat[x, h'] of single decisions from their stored h (no grad)
     aux = net.aux_out(xc, ent, s); loss, per_head = aux_losses(aux, labels)
 """
@@ -71,7 +74,7 @@ N_FIRE = len(O.FIRE); N_FX = N_FIRE - 3               # fire classes; those past
 NVEC, HID, PRIV = [17, N_FIRE, 360, 8], 256, 40
 _SUPER, _GADGET = O.FIRE.index("super"), O.FIRE_READY[O.FIRE.index("gadget")]   # super's class; gadget-ready self column
 _GATE = [(c, k) for c, k in enumerate(O.FIRE_READY) if k is not None]   # fire class -> the self column that allows it
-NONACT = ("vl.", "aux.")                              # parameter prefixes acting never uses (skipped by fast_act / act_stacked)
+NONACT = ("vl.", "aux.", "vi.")                              # parameter prefixes acting never uses (skipped by fast_act / act_stacked)
 AUX_SLOTS = 9                                         # fut head: the enemy block (ent 0-8)
 AUX_REL = {"fut": 1.0, "hit": 0.5, "gas": 0.5, "bush": 0.5}   # relative aux loss weights (behaviour design 5; x --aux-w)
 _CAND = list(range(0, 9)) + list(range(25, 31))       # ent slots that can be aimed at: the enemy block + the power boxes
@@ -206,6 +209,10 @@ class Policy(nn.Module):
             self.aux = nn.ModuleDict({"fut": mlp(d + HID + F55, 2), "hit": mlp(d + HID, 1), "gas": mlp(d + HID, 1), "bush": mlp(d + HID, 8)})
             nn.init.zeros_(self.aux["fut"][2].weight); nn.init.zeros_(self.aux["fut"][2].bias)
             with torch.no_grad(): _widen(self.aux["fut"][0], O.F_ENT_V55)
+        with torch.random.fork_rng(devices=[]):          # intent value (--int-adv), own stream: registered after aux = the
+            torch.default_generator.manual_seed((torch.initial_seed() + 3) % 2 ** 63)   # tail of the non-acting Adam's list
+            self.vi = nn.Sequential(nn.Linear(d + HID, 256), nn.ReLU(), nn.Linear(256, 1))
+            nn.init.zeros_(self.vi[2].weight); nn.init.zeros_(self.vi[2].bias)
         with torch.random.fork_rng(devices=[]):          # v5.7 extra fire classes: zero-init, no draw from the acting stream;
             self.fire_x = nn.Linear(d + HID, N_FX)       # registered last = the tail of the main Adam's parameter list
         nn.init.zeros_(self.fire_x.weight); nn.init.zeros_(self.fire_x.bias)
@@ -281,6 +288,11 @@ class Policy(nn.Module):
     def value_live(self, xc):
         """(N,) live value from cat[x, h]: no priv, detached input (a probe: its loss reaches only `vl`)"""
         return self.vl(xc.detach()).squeeze(-1)
+
+    def value_intent(self, xc):
+        """(N,) intent value from cat[x, h]: the return of the intent reward alone (--int-adv), detached input (its loss
+        reaches only `vi`)"""
+        return self.vi(xc.detach()).squeeze(-1)
 
     def aux_out(self, xc, ent, s):
         """aux predictions from cat[x, h] (not detached) and the entity rows (N, N_ENT, F_ENT): fut (N, 9, 2) each
@@ -425,7 +437,7 @@ def _check():
 
 
 def _check_live(net, s, ent, grid, pv):
-    """vl: zero at init, its loss reaches only vl.*, feats / row_feats are the acting features, acting ignores NONACT"""
+    """vl / vi: zero at init, each loss reaches only its own head, feats / row_feats are the acting features, acting ignores NONACT"""
     N = s.shape[0]; h0 = torch.zeros(N, HID); net.zero_grad(set_to_none=True)
     lg, v, xc = net.seq(s, ent, grid, h0, pv, feats=True); lg0, v0 = net.seq(s, ent, grid, h0, pv)
     assert all(torch.equal(a, b) for a, b in zip(lg, lg0)) and torch.equal(v, v0) and xc.shape == (s.shape[0] * s.shape[1], 512 + HID)
@@ -433,6 +445,9 @@ def _check_live(net, s, ent, grid, pv):
     vl = net.value_live(xc); assert not vl.any()
     ((vl - 1.0) ** 2).mean().backward()
     assert all(p.grad is None for k, p in net.named_parameters() if not k.startswith("vl.")) and net.vl[2].weight.grad.abs().sum() > 0
+    net.zero_grad(set_to_none=True); vi = net.value_intent(xc); assert not vi.any()          # vi: the same, its loss reaches only vi.*
+    ((vi - 1.0) ** 2).mean().backward()
+    assert all(p.grad is None for k, p in net.named_parameters() if not k.startswith("vi.")) and net.vi[2].weight.grad.abs().sum() > 0
     xs = [(s[:, 0], ent[:, 0], grid[:, 0], h0, pv[:, 0])]
     with torch.no_grad():
         r0 = act_stacked([net], xs)
