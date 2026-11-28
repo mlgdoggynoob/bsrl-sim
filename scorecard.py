@@ -21,7 +21,9 @@ Slider slopes (training rows, sampled weights): OLS of each per-episode metric o
   (slider, metric); "own" = each slider's own term per minute (s_<slider>): t < 2 = the slider changes nothing.
 From replays/*.json (one learner battle per update, true positions):
   lead       slope of (aim - bearing) on the ideal lead offset (target's true velocity, own projectile speed):
-             0 = shoots where the target is, 1 = leads perfectly; aim_err = median |aim - ideal| in degrees
+             0 = shoots where the target is, 1 = leads perfectly; aim_err = median |aim - ideal| in degrees (moving
+             targets, shots within 45 deg of the bearing); wild = share of all main attacks at an enemy in range that
+             are > WILD = 30 deg off its bearing (shots at boxes or nothing: r51 and r52 0.50)
   range      median distance to the nearest enemy in view, divided by the brawler's attack range
              (marksmen should sit near 1, not rush to 0.3)
   super      (replay self column 2 = super ready, action fire 2 = super) per super kind of the recorded brawler
@@ -247,6 +249,9 @@ def summarize_supers(by_kind):
     return out
 
 
+WILD = 30.0   # degrees: a main attack this far off the nearest enemy in range is a wild shot (aim_err leaves out > 45)
+
+
 def summarize_leads(li, la):
     li, la = np.array(li), np.array(la)
     m = np.abs(li) > 2.0                                           # moving targets only (a lead is visible)
@@ -254,7 +259,8 @@ def summarize_leads(li, la):
         return {"lead_n": int(m.sum())}
     keep = m & (np.abs(la) < 45)                                   # shots at another target / wild misses out
     s = float((la[keep] * li[keep]).sum() / max((li[keep] ** 2).sum(), 1e-9))
-    return {"lead_n": int(keep.sum()), "lead": round(s, 3), "aim_err": round(float(np.median(np.abs(la[keep] - li[keep]))), 2)}
+    return {"lead_n": int(keep.sum()), "lead": round(s, 3), "aim_err": round(float(np.median(np.abs(la[keep] - li[keep]))), 2),
+            "wild": round(float((np.abs(la) > WILD).mean()), 3)}
 
 
 def scorecard(run, last=3000, stats_of=None):
@@ -296,7 +302,8 @@ def _check():
         return out
     for lead_, want in ((False, 0.0), (True, 1.0)):
         r = summarize_leads(*replay_stats(frames(lead_), ["X"] * 10, [0] * 10, st)[:2])
-        assert abs(r["lead"] - want) < 0.05, (lead_, r)
+        assert abs(r["lead"] - want) < 0.05 and r["wild"] == 0.0, (lead_, r)
+    assert summarize_leads([5.0] * 20, [5.0] * 10 + [120.0] * 10)["wild"] == 0.5                  # half the shots 120 deg off
     def sframes(kind_col, fire_at, hp_me, foe_hp, foe_dx, ko=False):   # 40 decisions (2 ticks each), super ready from 10
         out = []
         for k in range(40):
@@ -356,9 +363,9 @@ if __name__ == "__main__":
         sc = scorecard(run, a.last); json.dump(sc, open(os.path.join(run, "scorecard.json"), "w"), indent=1)
         ev = sc["groups"].get("eval/t1/all") or next(iter(sc["groups"].values()))
         rp = sc["replays"]
-        print("scorecard %s: place %s win %s trade %s hit %s dps %s cubes %s alive %ss | lead %s aim_err %s range %s -> %s" % (
+        print("scorecard %s: place %s win %s trade %s hit %s dps %s cubes %s alive %ss | lead %s aim_err %s wild %s range %s -> %s" % (
             sc["run"], ev.get("place"), ev.get("win"), ev.get("trade"), ev.get("hit"), ev.get("dps"), ev.get("cubes"),
-            ev.get("alive_s"), rp.get("lead"), rp.get("aim_err"), rp.get("range"), os.path.join(run, "scorecard.json")))
+            ev.get("alive_s"), rp.get("lead"), rp.get("aim_err"), rp.get("wild"), rp.get("range"), os.path.join(run, "scorecard.json")))
         for k, v in (rp.get("super") or {}).items(): print("  super %s: %s" % (k, json.dumps(v)))
         if sc["presets"]:
             print("presets: " + ", ".join("%s %s (place %s%s%s)" % (p, "PASS" if v.get("pass") else "-" if "pass" not in v else "FAIL", v.get("place"),

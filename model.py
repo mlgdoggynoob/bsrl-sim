@@ -114,6 +114,24 @@ def lead_deg(c, on):
     return torch.rad2deg(torch.asin(c[..., -N_LEAD].clamp(-1.0, 1.0))) * on
 
 
+AIM_WIN = 10.0            # degrees: a shot this close to a foe's bearing (+ lead) counts as aimed at it (Piper's shot is
+                          # narrow; r52 put ~35 % of its aim mass outside this window with an enemy in view)
+_ENEMY = 1 + O.ENT.index("enemy")
+
+
+def aim_on_enemy(ai, ent, s, on):
+    """(B,) log of the aim head's probability within AIM_WIN degrees of a visible enemy within 1.1 x my attack range
+    (its bearing + the lead() intercept times `on`, as lead_deg), and (B,) bool: such an enemy exists. ai (B, 360) aim
+    log-probabilities, ent (B, N_ENT, F_ENT), s (B, N_S); own range = cond stats[0] x 10 tiles (planner's rule)."""
+    c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1)
+    d = torch.hypot(c[..., O.XY], c[..., O.XY + 1]) * 10.0
+    foe = (c[..., 0] > 0.5) & (c[..., _ENEMY] > 0.5) & (d <= 1.1 * (s[:, O.N_SELF] * 10.0).clamp_min(2.0)[:, None])
+    mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, on)
+    dd = (torch.arange(360, device=ai.device, dtype=ai.dtype) - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
+    near = ((dd <= AIM_WIN) & foe[..., None]).any(1)                     # (B, 360) bins near any such enemy
+    return torch.logsumexp(ai.masked_fill(~near, -1e9), -1), foe.any(1)
+
+
 def _widen(lin, old_row):
     """insert zero input columns into Linear lin (input = [x part] | obs row (old_row wide) | lead) so its obs row is
     O.F_ENT wide; no RNG draw"""
@@ -402,6 +420,7 @@ def _check():
     _check_live(net, s, ent, grid, pv)
     _check_stage2()
     _check_aim_lead()
+    _check_aim_on_enemy()
     print("model ok: %d parameters" % sum(x.numel() for x in net.parameters()))
 
 
@@ -632,6 +651,18 @@ def _check_fire():
     pf = torch.softmax(l3[1].float(), -1); kl = [(torch.softmax(a_, -1) * (torch.log_softmax(a_, -1) - torch.log_softmax(b_, -1))).sum(-1) for a_, b_ in zip(l3, l3n)]
     assert torch.allclose(masked_kl(l4, l4n), kl[0] + kl[1] + (1 - pf[:, 0]) * kl[2] + pf[:, 2] * kl[3], atol=1e-5)
 
+
+
+def _check_aim_on_enemy():
+    """aim_on_enemy: the aim mass within AIM_WIN of an enemy in range; no such enemy (out of range, a teammate) -> False"""
+    s = torch.zeros(3, O.N_S); s[:, O.N_SELF] = 0.5                       # range 5 tiles, projectile speed 0 (no lead)
+    ent = torch.zeros(3, O.N_ENT, O.F_ENT); ent[:, 0, 0] = 1; ent[:, 0, _ENEMY] = 1; ent[:, 0, O.XY] = torch.tensor([0.3, 0.9, 0.3])
+    ent[2, 0, _ENEMY] = 0; ent[2, 0, 1 + O.ENT.index("teammate")] = 1      # 3 tiles E in range / 9 tiles E out of range / a mate
+    ai = torch.full((3, 360), -1e9); ai[:, 5] = 0.0; ai[0, :] = torch.log_softmax(torch.where(torch.arange(360) < 180, 0.0, -1e9), -1)
+    lm, has = aim_on_enemy(ai, ent, s, torch.zeros(()))
+    assert has.tolist() == [True, False, False], has
+    assert abs(lm[0].exp().item() - 11 / 180) < 1e-4, lm[0].exp()          # bins 0..10 of a uniform 0..179 (350..359 hold none)
+    ai[0] = torch.full((360,), -1e9); ai[0, 357] = 0.0; assert abs(aim_on_enemy(ai, ent, s, torch.zeros(()))[0][0].item()) < 1e-5   # wraps
 
 
 def _check_aim_lead():

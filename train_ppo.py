@@ -346,6 +346,20 @@ def head_flags(ap):
     ap.add_argument("--aux-w", type=float, default=0.0, help="weight of the aux head losses (model.Policy.aux; 0 = off: no loss, no gradient; start 0.1)")
     ap.add_argument("--aim-lead", type=int, default=-1, help="model.Policy.aim_lead of the learner and its KL anchor: 1 = aim bumps on the "
                     "lead() intercept, 0 = on the bearing (as before); -1 = keep the checkpoint's (0 for a fresh net or an older checkpoint)")
+    ap.add_argument("--aim-focus", type=float, default=0.0, help="weight of the aim-focus loss (aim_focus_loss: a main attack with an enemy "
+                    "in range should aim at an enemy; 0 = off, start 0.1)")
+
+
+def aim_focus_loss(net, lg, ent, s, act, lv):
+    """--aim-focus: -log of the aim mass within model.AIM_WIN of an enemy in range (model.aim_on_enemy), over the decisions that
+    fired a main attack (act fire 1) with such an enemy, live-weighted and divided by all live rows (so its scale follows how
+    often it applies). r52 aimed ~35 % of its mass at boxes or nothing with an enemy in view (wild shots). -> (loss, stats)"""
+    from model import aim_on_enemy
+    lm, has = aim_on_enemy(lg[2], ent, s, net.aim_lead)
+    m = (has & (act[:, 1] == 1)).to(lv.dtype) * lv
+    loss = -(lm * m).sum() / lv.sum().clamp_min(1.0)
+    n = m.sum().item()
+    return loss, ({"aim_on_enemy": (lm.exp() * m).sum().item() / n, "aim_focus_n": n} if n else {"aim_focus_n": 0.0})
 
 
 def set_aim_lead(a, *nets):
@@ -693,7 +707,22 @@ def _check():
         o_ = torch.optim.Adam(net.parameters(), lr=1.0); imit_pretrain(I_, net, o_, list(net.parameters()), ib, "cpu")
         assert o_.param_groups[0]["lr"] == 1e-3                                                          # lr set to --bc-lr
     assert imit_open(argparse.Namespace(imit_data="", imit_updates=0, imit_w=0.0, seed=1))[0] is None   # off by default
+    # --aim-focus: only main attacks with an enemy in range count; the loss falls as the aim moves onto the enemy
+    from model import Policy as P2, _ENEMY
+    n2 = P2(); s2 = torch.zeros(3, O.N_S); s2[:, O.N_SELF] = 0.5
+    e2 = torch.zeros(3, O.N_ENT, O.F_ENT); e2[:, 0, 0] = 1; e2[:, 0, _ENEMY] = 1; e2[:, 0, O.XY] = 0.3   # 3 tiles E, range 5
+    act = torch.tensor([[0, 1, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0]]); lv = torch.ones(3)
+    wide = torch.log_softmax(torch.zeros(3, 360), -1); on = torch.full((3, 360), -1e9); on[:, 2] = 0.0
+    l_w, st_w = aim_focus_loss(n2, [None, None, wide], e2, s2, act, lv); l_o, st_o = aim_focus_loss(n2, [None, None, on], e2, s2, act, lv)
+    assert st_w["aim_focus_n"] == 2 and abs(st_w["aim_on_enemy"] - 21 / 360) < 1e-4 and abs(l_o.item()) < 1e-5 < l_w.item(), (st_w, l_o, l_w)
+    assert aim_focus_loss(n2, [None, None, wide], e2, s2, act * 0, lv)[1] == {"aim_focus_n": 0.0}   # no main attack: no loss
+    assert argparse.Namespace(**vars(_flags_defaults())).aim_focus == 0.0                              # off by default
     print("train_ppo helpers ok")
+
+
+def _flags_defaults():
+    """head_flags' defaults (the self-check: new flags are off)"""
+    ap = argparse.ArgumentParser(); head_flags(ap); return ap.parse_args([])
 
 
 def main():
@@ -934,6 +963,9 @@ def main():
                             kl = masked_kl([x[mk] for x in lr_], lg).mean()
                         loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
                         st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
+                        if a.aim_focus:
+                            af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
+                            loss = loss + a.aim_focus * af; xst.append(afs)
                     if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
                     if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
                         il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
