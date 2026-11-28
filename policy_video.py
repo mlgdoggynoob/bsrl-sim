@@ -21,7 +21,13 @@ the pick's target. The planner is display only: the policy plays on intent none,
 --play-plan 1 (default 0) plays as evalp_plan does: battle tag "intent" "plan", Env.planner = RulePlanner(noisy=True), so the
 policy gets the planner's intent block every planner tick (Env.INTENT_EVERY), and the overlay draws that active intent
 (rule, reason, target, path) instead of a separate display-only pick. The episode lines then carry "intents"
-{kind: [started, achieved, timeout, invalid]}."""
+{kind: [started, achieved, timeout, invalid]}.
+--aux 1 (default 0) also draws the policy's auxiliary heads (model.Policy.aux_out on the decision's cat[x, h']), held
+between decisions: fut = an arrow per present enemy-block slot from where the policy sees it to where it predicts it in
+1 s; bush = 8 ground wedges around the policy (5 tiles, sector k on 45 k degrees) filled by P(an enemy hidden in a bush
+there), the percent written from 25 %; hit = P(enemy damage taken in the next 1 s) and gas = the predicted gas margin
+(tiles) as text panel lines. Positions are world = my true position + the obs offsets (10-tile units), so an arrow's
+start shows the policy's noisy, lagged view. Works with or without --overlay (without: only this layer and the title)."""
 import argparse, json, os, subprocess, sys, time
 import numpy as np
 import torch
@@ -105,6 +111,8 @@ def main(argv=None):
     ap.add_argument("--overlay", type=int, default=0, help="1 = det-class boxes + the rule planner's pick and path drawn over the frames")
     ap.add_argument("--play-plan", type=int, default=0, help="1 = the policy plays on the rule planner's intents (as evalp_plan); "
                     "the overlay then shows the intent it is given")
+    ap.add_argument("--aux", type=int, default=0, help="1 = draw the aux heads' predictions (enemy positions in 1 s, bush "
+                    "sectors, P(hit in 1 s), gas margin) over the frames")
     ap.add_argument("--check", action="store_true", help="self-check without the host")
     a = ap.parse_args(argv)
     if not a.check and not (a.ckpt and a.out): ap.error("--ckpt and --out are required")
@@ -130,8 +138,8 @@ def main(argv=None):
     ob = O.ObsV5(noise=O.NOISE, seed=0, ticks=a.every * a.tick)
     T = lambda x, dt=torch.float32: torch.as_tensor(x).to(dt)
     z = np.zeros(HID, np.float32); h = z; hold = None; step = 0; n_ep = 0; ff = None; part = None; results = []; t0 = time.time()
-    ov = {"pick": None, "path": [], "n": 0}
-    if a.overlay:
+    ov = {"pick": None, "path": [], "n": 0, "aux": None}
+    if a.overlay or a.aux:
         import overlay as OV, planner as PL, state2 as S2
         planner = PL.RulePlanner(noisy=True); title = "%s u%s" % (os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))), ck.get("update"))
 
@@ -142,7 +150,8 @@ def main(argv=None):
         cam = (float(r.cam_x), float(r.cam_y))
         try: view = S2.StateView(s0.inst.state_bytes(), {}, None)
         except ValueError: return img
-        bx = OV.boxes(view, 0, cam, W, H); pk = ov["pick"]; line, tgt, txt = (), None, [title]
+        bx = OV.boxes(view, 0, cam, W, H) if a.overlay else []; pk = ov["pick"] if a.overlay else None; line, tgt, txt = (), None, [title]
+        fut, bush = aux_layer(view, cam, txt)
         if pk is not None:
             txt += ["planner: " + pk["rule"], pk["reason"]]
             if pk["kind"] != "none":
@@ -156,7 +165,25 @@ def main(argv=None):
                     line = OV.ground(ov["path"], cam, W, H)
                     if line: line[0] = OV.ground([(int(me[3]) / 300 - 0.5, int(me[4]) / 300 - 0.5)], cam, W, H)[0]
                 tgt = OV.ground([(tx / 300 - 0.5, ty / 300 - 0.5)], cam, W, H)[0]
-        return OV.draw(img, bx, line, txt, tgt)
+        return OV.draw(img, bx, line, txt, tgt, fut, bush)
+
+    def aux_of(net, s, e, grid, h2):
+        """the aux heads of one decision -> numpy {fut (9, 2) 10-tile units from me, present (9,), hit, gas tiles, bush (8,)}"""
+        x = net.encode(s, e, grid)
+        out = net.aux_out(torch.cat([x, h2], -1), e, s)
+        return {"fut": out["fut"][0].numpy(), "present": e[0, :9, 0].numpy() > 0.5, "seen": e[0, :9, O.XY:O.XY + 2].numpy(),
+                "hit": float(torch.sigmoid(out["hit"][0])), "gas": float(out["gas"][0]) * 10.0, "bush": torch.sigmoid(out["bush"][0]).numpy()}
+
+    def aux_layer(view, cam, txt):
+        """--aux: (fut arrows, bush wedges) in image pixels, and the hit / gas lines appended to txt"""
+        X = ov["aux"]; me = view.player_char(0) if a.aux else None
+        if X is None or me is None: return (), ()
+        mx, my = float(me[3]), float(me[4]); g = lambda dx, dy: OV.ground([((mx + 3000 * dx) / 300 - 0.5, (my + 3000 * dy) / 300 - 0.5)], cam, W, H)[0]
+        fut = [(g(*X["seen"][k]), g(*X["fut"][k])) for k in range(9) if X["present"][k]]
+        bush = list(zip(OV.wedges(mx, my, cam, W, H), X["bush"].tolist()))
+        txt += ["aux: P(hit in 1 s) %d %%, gas margin %.1f tiles" % (round(100 * X["hit"]), X["gas"]),
+                "aux: arrows = enemies in 1 s, wedges = P(enemy in bush)"]
+        return fut, bush
 
     def open_ff(k):
         p = os.path.join(a.out, "try%d_20fps.mp4" % k)
@@ -170,7 +197,7 @@ def main(argv=None):
                 if ff: ff.stdin.close(); ff.wait()
                 results.append({"seed": r["seed"], "rank": r["rank"], "ticks": r["ticks"], "file": part, "kills": r["terms"].get("kills"),
                                 "frames": step, **({"intents": r.get("intents")} if a.play_plan else {})}); print("[video] episode", json.dumps(results[-1]), flush=True)
-                ff = None; h = z; hold = None; step = 0; ov.update(pick=None, path=[], n=0)
+                ff = None; h = z; hold = None; step = 0; ov.update(pick=None, path=[], n=0, aux=None)
             n_ep = len(env.episodes)
             if all(s.state == "idle" for s in env.I): break
             if not len(ids): continue
@@ -178,7 +205,7 @@ def main(argv=None):
             if f is not None and f.shape[:2] == (H, W):
                 if ff is None: part, ff = open_ff(len(results))
                 img = np.ascontiguousarray(f[::-1, :, :3])
-                if a.overlay: img = overlay_frame(img)
+                if a.overlay or a.aux: img = overlay_frame(img)
                 ff.stdin.write(np.ascontiguousarray(img).tobytes())
             if step % a.every == 0 or hold is None:
                 o = ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who, gadget=env.gadget(ids), hyper=env.hyper(ids))
@@ -186,6 +213,7 @@ def main(argv=None):
                 with torch.no_grad():
                     lg, _, h2 = net(T(s), T(o["ent"]), T(o["grid"], torch.uint8), T(h[None]), T(priv(env, ids)))
                     _, _, A = dist_logp_ent(lg)
+                    if a.aux: ov["aux"] = aux_of(net, T(s), T(o["ent"]), T(o["grid"], torch.uint8), h2)
                 A = A.numpy(); h = h2.numpy()[0]; hold = A.copy(); hold[:, 1:] = 0   # in-between ticks: same move, no fire
                 if a.overlay and a.play_plan:          # the intent the policy was just given
                     ov["pick"] = pick_of((getattr(env.I[0], "it", None) or {}).get(0))
