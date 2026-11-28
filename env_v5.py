@@ -188,6 +188,34 @@ def with_hyper(cfg):
     return {**cfg, "div": {**cfg["div"], "hyper": list(range(len(cfg["tag"]["chr"])))}}
 
 
+NATIVE_PROFILES = ("none", "human", "hard", "brutal")   # the host's NB_BOT_PROFILE (botfx.c); none = plain native bots
+
+
+def native_profiles(spec):
+    """--native-profile "none,human,hard" -> ["none", "human", "hard"] (instance i plays profile [i % len]); "" -> None"""
+    if not spec: return None
+    ps = [p.strip() for p in spec.split(",") if p.strip()]
+    bad = [p for p in ps if p not in NATIVE_PROFILES]
+    if bad: raise SystemExit("--native-profile: unknown %s (one of %s)" % (bad, ", ".join(NATIVE_PROFILES)))
+    return ps
+
+
+def profile_env(profiles):
+    """MAEnv inst_env for a profile list: instance i boots with NB_BOT_PROFILE = profiles[i % len] (None: no extra env)"""
+    if not profiles: return None
+    return lambda i: {"NB_BOT_PROFILE": profiles[i % len(profiles)]} if profiles[i % len(profiles)] != "none" else None
+
+
+def plain_inst(profiles, i):
+    """instance i plays plain native bots (evals go only to these, so their numbers stay comparable)"""
+    return not profiles or profiles[i % len(profiles)] == "none"
+
+
+def with_native_lead(cfg, frac):
+    """battle cfg -> every native player leads its shots at frac ("native + lead"; MAEnv masks out the controlled players)"""
+    return {**cfg, "lead_mask": (1 << 10) - 1, "lead_frac": float(frac)} if frac > 0 else cfg
+
+
 @functools.lru_cache(None)
 def hyper_brawlers():
     """brawlers (characters.csv Name) with a hypercharge card (cards.csv MetaType 6, Target = the brawler)"""
@@ -1122,7 +1150,17 @@ def _check():
     _check_gears()
     _check_hyper(NS)
     _check_roster()
+    _check_profiles()
     print("env_v5 sliders, aux labels, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
+
+
+def _check_profiles():
+    ps = native_profiles("none, human,hard"); assert ps == ["none", "human", "hard"] and native_profiles("") is None
+    f = profile_env(ps); assert f(0) is None and f(1) == {"NB_BOT_PROFILE": "human"} and f(5) == {"NB_BOT_PROFILE": "hard"}
+    assert profile_env(None) is None and plain_inst(ps, 3) and not plain_inst(ps, 4) and plain_inst(None, 4)
+    try: native_profiles("human,easy"); raise AssertionError("bad profile accepted")
+    except SystemExit: pass
+    c = with_native_lead({"seed": 1}, 0.7); assert c["lead_mask"] == 1023 and c["lead_frac"] == 0.7 and with_native_lead({"seed": 1}, 0) == {"seed": 1}
 
 
 def _check_roster():
@@ -1451,6 +1489,8 @@ def main():
     ap.add_argument("--native", type=int, default=0, help="1 = the native AI plays the agents (observed; the slider-norm reference)")
     ap.add_argument("--episodes", default="", help="also write every episode row to this jsonl")
     ap.add_argument("--norm", default="", help="RUN dir or episodes jsonl -> slider_norm factors (no game)")
+    ap.add_argument("--native-profile", default="", help="instance i boots with NB_BOT_PROFILE = LIST[i %% len] (none / human / hard / brutal; botfx.c)")
+    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: every native player leads its shots at FRAC (cfg lead_mask / lead_frac)")
     ap.add_argument("--check", action="store_true", help="slider reward self-check (no game)")
     a = ap.parse_args()
     if a.check: return _check()
@@ -1459,8 +1499,9 @@ def main():
         f, m = norm_from([json.loads(l) for l in open(fn)])
         print("mean |term| per player and battle:", {k: round(v, 4) for k, v in m.items()}); print(json.dumps(f)); return
     bf = make_battle_fn(a.agents, gen=use_genmaps(a.gen) if a.gen else None)
-    battle_fn = (lambda rng, i: {**bf(rng, i), "native_ctl": True}) if a.native else bf
-    env = Env(a.n, battle_fn, ticks=a.ticks, fair=True, max_ticks=4000)
+    bf0 = (lambda rng, i: {**bf(rng, i), "native_ctl": True}) if a.native else bf
+    battle_fn = lambda rng, i: with_native_lead(bf0(rng, i), a.native_lead)
+    env = Env(a.n, battle_fn, ticks=a.ticks, fair=True, max_ticks=4000, inst_env=profile_env(native_profiles(a.native_profile)))
     rng = np.random.default_rng(0); t0 = None; steps = 0
     try:
         while t0 is None or time.time() - t0 < a.minutes * 60:

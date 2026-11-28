@@ -77,7 +77,7 @@ class _Inst:
 class MAEnv:
     def __init__(self, n, battle_fn, reward_w=None, max_ticks=4000, fair=True, tag=None, extra_args=(), verbose=False,
                  lead_dt=0.0, lead_speed=197.0, log_dir=None, seed=0, max_boots=6, bell_spin_us=100, obs_players=None, want_full=False,
-                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115)):
+                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115), inst_env=None):
         self.n, self.battle_fn, self.max_ticks, self.fair, self.verbose = n, battle_fn, int(max_ticks), bool(fair), verbose
         self.want_full = bool(want_full)   # also keep the unfair observation (asymmetric critic): env.last_full after poll()
         self.w = dict(REWARD_W); self.w.update(reward_w or {})
@@ -92,6 +92,7 @@ class MAEnv:
         self.ticks, self.obs_size = int(ticks), (int(obs_size[0]), int(obs_size[1]))
         self.phone_obs = self.obs_size == (256, 115)
         self.I = [_Inst(Instance(i, tag=self.tag, log_dir=log_dir, extra_args=extra_args, bell=True, gl=self.pixels)) for i in range(n)]
+        for i, s in enumerate(self.I): s.inst.env_extra = inst_env(i) if inst_env else None   # inst_env(i) -> dict | None: instance i's extra env
         if self.pixels:
             W_, H_ = self.obs_size
             self._mask_sl = [(slice(int(np.floor(y0 * H_ / 1080.0)), int(np.ceil(y1 * H_ / 1080.0))),

@@ -91,6 +91,7 @@ class Instance:
         self.bell_spin_us = 0   # sent with every command (cmd reserved[3]): how long nbhost spins before blocking (0 = 200 us)
         # "native + lead" aim (work/loader lead_aim; every command carries it): bit i = player i's native AI leads its shots
         self.lead_mask, self.lead_dt, self.lead_speed, self.lead_frac = 0, 0.0, 197.0, 1.0
+        self.env_extra = None   # extra environment variables of the game process (e.g. NB_BOT_PROFILE, botfx.c), set before start()
 
     # ------------------------------------------------------------------ process
     def start(self):
@@ -121,6 +122,7 @@ class Instance:
             time.sleep(0.3)
         # NBHOST_WRAP: a command prefix (e.g. the host sampler); the emulator and its environment: qemu_cmd_env()
         qemu, env = qemu_cmd_env()
+        if self.env_extra: env = {**env, **{k: str(v) for k, v in self.env_extra.items()}}
         # pctrain: game processes run at a lower CPU priority (NBENV_NICE, default 10) so the desktop stays responsive
         nice = ["nice", "-n", os.environ.get("NBENV_NICE", "10")] if os.environ.get("NBENV_NICE", "10") != "0" else []
         args = os.environ.get("NBHOST_WRAP", "").split() + nice + ["unshare", "-rn", qemu, NBHOST, "--libs", os.path.join(APK_BY_IDX.get(self.idx, APK), "lib", "arm64-v8a"), "--assets", APK_BY_IDX.get(self.idx, APK),

@@ -722,6 +722,9 @@ def main():
     ap.add_argument("--league-every", type=int, default=20); ap.add_argument("--league-size", type=int, default=16)
     ap.add_argument("--base", default=None, help="checkpoint of the evalb opponent (default: --resume)")
     ap.add_argument("--evalb-episodes", type=int, default=200)
+    ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
+                    "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
+    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
     ap.add_argument("--eval-n", type=int, default=99, help="instances that play the evals (the rest keep training; fewer than --n was slower overall, see README)")
     ap.add_argument("--opp-slots", type=int, default=3); ap.add_argument("--opp-hold", type=int, default=2)
     ap.add_argument("--pfsp-p", type=float, default=2.0)
@@ -768,8 +771,10 @@ def main():
     imit_pre = lambda: imit_pretrain(a, net, opt, main_p, imit_batch, dev)
     if a.imit_updates and not bc(): imit_pre()      # no BC phase (resumed): before the first collect
 
+    profiles = E.native_profiles(a.native_profile)
     def battle_fn(rng, i):
         cfg = battle_cfg(rng, i)                         # --gadgets: MAEnv's rng, so rng_b's draws stay the same
+        if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
         cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
         cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
         cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
@@ -778,7 +783,7 @@ def main():
     def battle_cfg(rng, i):
         tag = {"loc": loc, "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
         cfg = {"div": D.make_div(location=loc, chr=tag["chr"]), "tag": tag, "end": "agents"}
-        if eval_queue and not bc() and i >= a.n - a.eval_n:
+        if eval_queue and not bc() and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals: plain native bots only
             sd, kd, pre = eval_queue.pop(0); b = kd == "evalb"
             if kd == "evalscn": return SC.battle_cfg(pre)
             return {**cfg, "seed": sd, "ctl": list(range(10)) if b else [0], "end": "player0",
@@ -795,7 +800,10 @@ def main():
 
     E.Env.slider_scale = a.slider_scale; E.Env.record = a.bc_updates > 0
     E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
-    env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid())
+    if profiles and not any(E.plain_inst(profiles, i) for i in range(max(0, a.n - a.eval_n), a.n)):
+        raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
+    env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid(),
+                inst_env=E.profile_env(profiles))
     ob = O.ObsV5(noise=O.NOISE if a.noise else None, seed=a.seed); rec = Recorder(out)
     srec, sidx = (SC.Recorder(out), SC.ScnIndex(out)) if a.eval_scenarios else (None, None)   # every scenario episode's replay
     buf = Buffer(a.rollout + 8192)

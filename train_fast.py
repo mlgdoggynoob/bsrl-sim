@@ -129,8 +129,10 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
             for p in range(10): u.setdefault(g[p] or 100 + p, []).append(p)
             return [u[k] for k in rng_b.permutation(sorted(u))]
 
+        profiles = E.native_profiles(a.native_profile)   # --native-profile: global instance lo + i (evals: plain ones only)
         def battle_fn(rng, i):                          # --gadgets: MAEnv's rng, so rng_b's draws stay the same
             cfg = battle_cfg(rng, i)
+            if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
             cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
             cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
             cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
@@ -140,7 +142,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
             li, i = i, lo + i; bc = st["bc"]
             tag = {"loc": locs[0], "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
             cfg = {"div": D.make_div(location=tag["loc"], chr=tag["chr"]), "tag": tag, "end": "agents"}
-            if evq and not bc and i >= a.n - a.eval_n:   # evals stay on --brawler / the first location (comparable numbers)
+            if evq and not bc and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals stay on --brawler / the first location (comparable numbers)
                 sd, kd, pre = evq.pop(0); b = kd == "evalb"
                 if kd == "evalscn": return SC.battle_cfg(pre)   # hard scenario (its own map / brawlers / teams)
                 if a.eval_team > 1: cfg = teams(cfg, tag, a.eval_team); tag = cfg["tag"]
@@ -181,7 +183,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         E.Env.cube_k, E.Env.cube_gamma = a.cube_shaping, a.gamma
         E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
         env = WEnv(hi - lo, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed + 1000 * w, tag="pf%d_%d" % (os.getpid(), w),
-                   reward_w=json.loads(a.reward_w) if a.reward_w else None)
+                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=json.loads(a.reward_w) if a.reward_w else None)
         ob = FO.FastObsV5(noise=O.NOISE if a.noise else None, seed=a.seed + 1000 * w)
         rec = Recorder(out) if lo == 0 else None
         srec = SC.Recorder(out) if a.eval_scenarios else None   # every scenario episode of this worker's instances
@@ -276,6 +278,9 @@ def main(argv=None):
     lpath = [pick_slot() for _ in range(M)] if pool else [None] * M
     lname = [os.path.basename(p) if p else None for p in lpath]
     bc = lambda: upd < a.bc_updates
+    pr = E.native_profiles(a.native_profile)
+    if pr and not any(E.plain_inst(pr, i) for i in range(max(0, a.n - a.eval_n), a.n)):
+        raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
     NWk = a.workers; cut = np.linspace(0, a.n, NWk + 1).round().astype(int)
     ctx = mp.get_context("fork"); procs, conns, shms, ashms = [], [], [], []
     init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}
