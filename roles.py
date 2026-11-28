@@ -24,7 +24,7 @@ Profile fields:
                              Samurai): dash away at low hp / from a much stronger enemy
              snipe_band      damage that grows with distance: hold `band` tiles from the target (Piper), also stepping
                              back from an even enemy that walks within 6 tiles
-             point_blank     a shotgun super: fire it within `trigger` tiles (the full-damage range), as a knockback at
+             point_blank     a shotgun super: fire it within `pb` tiles (the full-damage range), as a knockback at
                              low hp; rule 4 (super) beyond that only on a finish (Shelly)
              charge_cover    hold a charge super in the open vs an enemy that out-ranges me: bush / wall cover (Bull)
              avoid_brawl     stay away from a close fighter (shotgun / tank) at about even strength (Edgar, Mortis)
@@ -53,6 +53,12 @@ Class defaults (from the research pilot, applied to the brawlers not researched 
   ambush   tank, assassin, and a short-range damage dealer (<= 5.5 tiles); the rest lurk instead
   trigger  a range <= 2.5 tiles (punch / swing): range + 1 tile; else half the range, clipped to 2.5-3.5 tiles (a
            shotgun's full-damage part, #92)
+  rules    from the game tables (MECHANIC; on for researched brawlers too): dash_escape (the main attack dashes),
+           point_blank (an attack super of >= 4 bullets with a spread, >= PB_TOTAL damage in all: Shelly, Frank, Griff),
+           barrel_zone (a lobbed attack super of >= ZONE_DMG, not a jump, drops no item: Dynamike, Barley, Brock, ...),
+           heal_mate + heal_panic (the super's projectile heals: Poco; roles heal_team, heal_self), charge_cover (a
+           tank's Charge super: Bull, El Primo, Darryl, ...), avoid_brawl (an assassin with range <= BRAWL_REACH)
+  pb       point_blank's full-damage distance: the ambush trigger, else half the super range clipped to 2.5-3.5 tiles
 Status columns of the checklist (STATUS per brawler, the rest is computed): researched (a notes/super_research file),
 checked (its numbers compared with the game tables: range, super range, super damage / heal), scene (a planner
 self-check scene), trained (runs that had it in the pool).
@@ -65,6 +71,21 @@ CLASSES = ("damage_dealer", "tank", "assassin", "support", "controller", "marksm
 SQUISHY = ("marksman", "artillery", "support", "controller")   # a dash / jump super on these is an escape
 SHORT = 5.5               # tiles: short range (planner keep_away's line; Bull 5.3)
 NOTE = "notes/super_research/"
+PB_TOTAL = 2000.0         # point_blank: a spread super of >= 4 bullets doing this much in all (Shelly 9 x 320; Bea's
+                          # 7 x 100 slow bees are no shotgun)
+ZONE_DMG = 800.0          # barrel_zone: a lobbed attack super doing at least this (Barley 800; Spike's 400 slow field is not)
+BRAWL_REACH = 4.0         # avoid_brawl: an assassin with a range up to this (a punch / short dash: Edgar 2, Shade 3.7)
+_attack = lambda f: f["beh"] == "Attack" and f.get("sdmg", 0) > 0
+MECHANIC = (   # brawler rules every brawler gets from the game tables (module doc "Class defaults"; research adds others)
+    ("dash_escape", lambda f: f.get("adash", 0.0) > 0),                                          # the main attack dashes
+    ("point_blank", lambda f: _attack(f) and f.get("sbul", 0) >= 4 and f.get("sspread", 0) > 0 and not f.get("slob")
+                    and not f.get("sheal") and f["sbul"] * f["sdmg"] >= PB_TOTAL),               # a shotgun super
+    ("barrel_zone", lambda f: _attack(f) and f.get("slob") and f["sdmg"] >= ZONE_DMG and not f.get("sjump")
+                    and not f.get("sspawn")),                                                    # a lobbed area super
+    ("heal_mate", lambda f: f.get("sheal", False)), ("heal_panic", lambda f: f.get("sheal", False)),   # a heal super
+    ("charge_cover", lambda f: f["cls"] == "tank" and f["beh"] == "Charge"),                     # a tank's charge super
+    ("avoid_brawl", lambda f: f["cls"] == "assassin" and 0 < f["range"] <= BRAWL_REACH),         # a short-reach diver
+)
 
 # researched brawlers (notes/super_research/<file>): overrides of the class default. Numbers checked against the game
 # tables on 2026-11-28 (range, super range, super damage: skills.csv CastingRange / 3 = tiles)
@@ -121,23 +142,29 @@ def facts(name):
     ch, sk = _rows(); c = ch[name][1]
     w, u = sk.get(c.get("WeaponSkill"), {}), sk.get(c.get("UltimateSkill"), {})
     import obs_v5 as O
-    st = O.brawler_stats(name)
+    st = O.brawler_stats(name); up = O._tables()[1].get(u.get("Projectiles"), {})
+    num = lambda r, k: float(r.get(k) or 0)
     return dict(cls=c.get("ClassArchetype") or "damage_dealer", display=(c.get("ItemName") or name).replace("_", " ").title(),
                 beh=u.get("BehaviorType") or "", range=float(w.get("CastingRange") or 0) / 3.0,
                 srange=float(u.get("CastingRange") or 0) / 3.0, melee=bool(st[7] > 0.5),
                 adash=float(w.get("CastingRange") or 0) / 3.0 if w.get("BehaviorType") == "Charge" else 0.0,   # attack dash, tiles
                 sdmg=float(u.get("Damage") or 0),
-                admg=float(w.get("Damage") or 0) if w.get("BehaviorType") == "Charge" else 0.0)
+                admg=float(w.get("Damage") or 0) if w.get("BehaviorType") == "Charge" else 0.0,
+                sbul=int(num(u, "NumBulletsInOneAttack")), sspread=num(u, "Spread"),        # the super's bullets, spread
+                slob=up.get("Indirect") == "true", sheal=num(up, "HealOwnPercent") > 0,     # lobbed; heals (Poco's wave)
+                sjump=bool(u.get("ChargeType")), sspawn=bool(u.get("SpawnedItem")))        # a jump attack; drops an item
 
 
 def default(f):
-    """the class default profile of facts f (module doc)"""
+    """the class default profile of facts f (module doc), with the brawler rules the game tables show (MECHANIC)"""
     cls, beh = f["cls"], f["beh"]
     roles = ("finisher",) if beh == "Attack" else (("escape_dash",) if cls in SQUISHY else ("engage_dash",)) if beh == "Charge" else ("utility",)
     ambush = cls in ("tank", "assassin") or (cls == "damage_dealer" and f["range"] <= SHORT)
     reach = f["range"] <= 2.5                     # a punch / swing (Edgar 2 tiles): its reach + 1 tile
     trigger = (f["range"] + 1.0 if reach else float(np.clip(0.5 * f["range"], 2.5, 3.5))) if ambush else 0.0
-    rules = ("dash_escape",) if f.get("adash", 0.0) > 0 else ()
+    rules = tuple(r for r, test in MECHANIC if test(f))
+    if "heal_mate" in rules: roles = ("heal_team", "heal_self")      # an Attack super that heals is no finisher
+    if "barrel_zone" in rules: roles = ("finisher", "zone")
     return dict(cls=cls, roles=roles, ambush=ambush, trigger=trigger, lurk=not ambush, rules=rules, band=None, lane=False,
                 sreach=0.0, src="class default")
 
@@ -151,6 +178,8 @@ def profile(name):
         p["rules"] = tuple(dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))))   # table-derived + researched
         if not p["ambush"]: p["trigger"] = 0.0
         p["src"] = NOTE + o["file"]
+    # point_blank's full-damage distance: the ambush trigger, else half the super range (a shotgun's full-damage part)
+    p["pb"] = float(o["pb"]) if o and "pb" in o else p["trigger"] if p["ambush"] else float(np.clip(0.5 * f["srange"], 2.5, 3.5))
     p["roles"] = tuple(p["roles"]); p["adash"], p["sdmg"], p["admg"] = f["adash"], f["sdmg"], f["admg"]
     return p
 
@@ -199,8 +228,18 @@ def _check():
     # class defaults: Charge on a squishy class = escape, on a diver = engage; Attack = finisher
     assert default(dict(cls="marksman", beh="Charge", range=10, srange=8, melee=False))["roles"] == ("escape_dash",)
     assert default(dict(cls="assassin", beh="Charge", range=2, srange=7, melee=False)) == dict(
-        cls="assassin", roles=("engage_dash",), ambush=True, trigger=3.0, lurk=False, rules=(), band=None, lane=False, sreach=0.0,
-        src="class default")
+        cls="assassin", roles=("engage_dash",), ambush=True, trigger=3.0, lurk=False, rules=("avoid_brawl",), band=None, lane=False,
+        sreach=0.0, src="class default")
+    # rules from the game tables (MECHANIC): who gets each one (a new brawler or a table change shows up here)
+    has = lambda r: sorted(n for n in names if r in default(facts(n))["rules"])
+    assert has("point_blank") == ["AssaultShotgun", "HammerDude", "Mender", "ShotgunGirl"], has("point_blank")
+    assert has("barrel_zone") == ["Barkeep", "BlackHole", "CrossBomber", "Jester", "RocketGirl", "Ruffs", "SnakeOil", "StickyBomb",
+                                  "TntDude"], has("barrel_zone")
+    assert has("heal_mate") == has("heal_panic") == ["DeadMariachi"] and "heal_team" in default(facts("DeadMariachi"))["roles"]
+    assert has("charge_cover") == ["BarrelBot", "BullDude", "Domain", "Gladiator", "Luchador", "Skater"], has("charge_cover")
+    assert len(has("avoid_brawl")) == 13 and {"Enrager", "Undertaker", "KickerDude"} <= set(has("avoid_brawl")), has("avoid_brawl")
+    assert "BeeSniper" not in has("point_blank") and "Cactus" not in has("barrel_zone")   # 7 x 100 bees; Spike's 400 field
+    assert profile("ShotgunGirl")["pb"] == 3.0 and profile("AssaultShotgun")["pb"] == 3.5 and profile("HammerDude")["pb"] == 3.0
     dashers = sorted(n for n in names if facts(n)["adash"] > 0)        # attack dashes in the tables -> dash_escape
     assert dashers == ["Geisha", "Leaper", "Samurai", "Stalker", "Undertaker"] and all("dash_escape" in profile(n)["rules"] for n in dashers), dashers
     # Mortis / Mico (mortis.md, mico.md): the dash is the main attack; Mico's super has no table range (steered flight)
@@ -217,7 +256,7 @@ def _check():
     assert CLASSES == O.CLASSES and all(np.array_equal(O.brawler_class(n), np.eye(len(CLASSES))[CLASSES.index(facts(n)["cls"])]) for n in names)
     for n in names: assert set(profile(n)["rules"]) <= set(PL.RULES) | set(PL.GUARDS), (n, profile(n)["rules"])
     assert all(len(profile(n)["rules"]) for n in BRAWLERS), [n for n in BRAWLERS if not profile(n)["rules"]]
-    assert profile("Undertaker")["rules"] == ("dash_escape", "super_finish", "avoid_brawl") and profile("Leaper")["rules"][0] == "dash_escape"
+    assert set(profile("Undertaker")["rules"]) == {"dash_escape", "super_finish", "avoid_brawl"} and profile("Leaper")["rules"][0] == "dash_escape"
     assert profile("Undertaker")["sdmg"] == 900 and profile("Undertaker")["admg"] == 1000 and profile("Leaper")["admg"] == 1140
     assert profile("DeadMariachi")["sdmg"] == 2100 and profile("TntDude")["sdmg"] == 2200 and profile("Sniper")["admg"] == 0
     assert default(dict(cls="damage_dealer", beh="Attack", range=9, srange=9, melee=False))["lurk"]        # a long-range DD lurks

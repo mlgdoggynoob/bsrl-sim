@@ -56,6 +56,24 @@ planner module doc "Brawler rules" (B1-B14), self-check scenes in `planner._chec
 | Mortis | super_finish (absolute hp, or a heal below 50 %), avoid_brawl | mortis.md: super finish / heal, avoid_heavy | the long-dash bar (not in the tables), dive_squishy (= engage today) |
 | Mico | finish_jump, guard no_dive_grouped | mico.md section 6 | his super's real reach |
 
+## Round 4: rules from the game tables (`roles.MECHANIC`)
+Most brawler rules are a mechanic, not a brawler: they switch on for every brawler whose skills.csv / projectiles_logic.csv
+rows show it (35 of 106 brawlers have own rules now, 12 before; `roles._check` lists who gets each one):
+
+| rule | test in the tables | brawlers |
+|---|---|---|
+| point_blank | attack super, >= 4 bullets with a spread, >= 2000 damage in all | Shelly, Frank, Griff, Mender |
+| barrel_zone | lobbed attack super, >= 800 damage, not a jump, no dropped item | Dynamike, Barley, Brock, Tara, Byron, Ruffs, Squeak, Grom, Chester |
+| heal_mate, heal_panic | the super's projectile has HealOwnPercent | Poco |
+| charge_cover | tank with a Charge super | Bull, El Primo, Darryl, Ollie, Trunk, Gladiator |
+| avoid_brawl | assassin with range <= 4 tiles | Edgar, Mortis, Mico, Fang, Buzz, Sam, Lily, Shade, Kaze, Alli, Gigi, Katanakid, Samurai |
+| dash_escape | main attack is a Charge | Mortis, Mico, Kaze, Alli, Samurai |
+
+Not from the tables: super_finish (skills.csv Damage is per hit: a whole super's damage needs `super_audit`), and the
+other heal supers (Byron, Pam, ...) heal through area effects / summons the projectile row does not show. To review in
+play: Frank's super is a stun wave (point_blank holds it beyond 3 tiles unless it finishes); Tara's pull and Ruffs's
+drop fire on barrel_zone's "next to the gas" / "walled pocket" cases too.
+
 The profiles, rules and checklist built on this: `roles.py`, planner role rules, [WORKFLOW.md](WORKFLOW.md),
 [CHECKLIST.md](CHECKLIST.md).
 

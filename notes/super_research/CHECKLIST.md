@@ -22,7 +22,7 @@ Researched 9 / 106 playable brawlers; per class:
 | 8Bit | Arcade | damage_dealer | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Artie | Splitter | damage_dealer | Split 0.0 | utility | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Carl | Whirlwind | damage_dealer | Ww 2.3 | utility | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Chester | Jester | damage_dealer | Attack 6.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Chester | Jester | damage_dealer | Attack 6.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Clancy | Crab | damage_dealer | Attack 5.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Colette | Percenter | damage_dealer | Charge 11.0 | engage_dash | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Colt | Gunslinger | damage_dealer | Attack 11.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
@@ -37,54 +37,54 @@ Researched 9 / 106 playable brawlers; per class:
 | Ricochet | TrickshotDude | damage_dealer | Attack 13.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Spike | Cactus | damage_dealer | Attack 7.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Surge | PowerLeveler | damage_dealer | Charge 3.3 | engage_dash | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Tara | BlackHole | damage_dealer | Attack 6.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Tara | BlackHole | damage_dealer | Attack 6.7 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Bull | BullDude | tank | Charge 11.0 | engage_dash, escape_dash, utility | ambush 3.0 | charge_cover | [bull.md](bull.md) | [x] | [x] |  |
 | Ash | Knight | tank | Attack 5.0 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
 | Bibi | Baseball | tank | Attack 40.0 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
 | Bolt | Rock | tank | StatusEffect 0.0 | utility | ambush 1.0 | - | [ ] class default | [ ] | [ ] |  |
 | Buster | ShieldTank | tank | ProjectileShield 3.0 | utility | ambush 2.7 | - | [ ] class default | [ ] | [ ] |  |
-| Darryl | BarrelBot | tank | Charge 7.0 | engage_dash | ambush 3.0 | - | [ ] class default | [ ] | [ ] |  |
+| Darryl | BarrelBot | tank | Charge 7.0 | engage_dash | ambush 3.0 | charge_cover | [ ] class default | [ ] | [ ] |  |
 | Draco | DragonRider | tank | MountUp 0.0 | utility | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Elprimo | Luchador | tank | Charge 9.0 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
+| Elprimo | Luchador | tank | Charge 9.0 | engage_dash | ambush 2.5 | charge_cover | [ ] class default | [ ] | [ ] |  |
 | Fishtank | FishTank | tank | Attack 0.0 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Frank | HammerDude | tank | Attack 7.0 | finisher | ambush 3.0 | - | [ ] class default | [ ] | [ ] |  |
-| Gladiator | Gladiator | tank | Charge 6.0 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
+| Frank | HammerDude | tank | Attack 7.0 | finisher | ambush 3.0 | point_blank | [ ] class default | [ ] | [ ] |  |
+| Gladiator | Gladiator | tank | Charge 6.0 | engage_dash | ambush 2.5 | charge_cover | [ ] class default | [ ] | [ ] |  |
 | Jacky | Driller | tank | Attack 0.0 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
 | Meg | MechaDude | tank | ChangeCharacter 0.0 | utility | ambush 3.5 | - | [ ] class default | [ ] | [ ] |  |
-| Ollie | Skater | tank | Charge 5.7 | engage_dash | ambush 3.2 | - | [ ] class default | [ ] | [ ] |  |
+| Ollie | Skater | tank | Charge 5.7 | engage_dash | ambush 3.2 | charge_cover | [ ] class default | [ ] | [ ] |  |
 | Rosa | Rosa | tank | Shield 0.0 | utility | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Trunk | Domain | tank | Charge 7.0 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
+| Trunk | Domain | tank | Charge 7.0 | engage_dash | ambush 2.5 | charge_cover | [ ] class default | [ ] | [ ] |  |
 | Edgar | Enrager | assassin | Charge 6.7 | engage_dash, escape_dash | ambush 3.0 | avoid_brawl, dive_ranged | [edgar.md](edgar.md) | [x] | [x] |  |
-| Mico | Leaper | assassin | FlyJump 0.0 | engage_dash, escape_dash | ambush 3.5 | dash_escape, finish_jump, no_dive_grouped | [mico.md](mico.md) | [x] | [x] |  |
-| Mortis | Undertaker | assassin | Attack 10.0 | finisher, heal_self | ambush 3.0 | dash_escape, super_finish, avoid_brawl | [mortis.md](mortis.md) | [x] | [x] |  |
-| Alli | Stalker | assassin | StatusEffect 0.0 | utility | ambush 2.5 | dash_escape | [ ] class default | [ ] | [ ] |  |
-| Buzz | RopeDude | assassin | Attack 10.0 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
+| Mico | Leaper | assassin | FlyJump 0.0 | engage_dash, escape_dash | ambush 3.5 | dash_escape, avoid_brawl, finish_jump, no_dive_grouped | [mico.md](mico.md) | [x] | [x] |  |
+| Mortis | Undertaker | assassin | Attack 10.0 | finisher, heal_self | ambush 3.0 | dash_escape, avoid_brawl, super_finish | [mortis.md](mortis.md) | [x] | [x] |  |
+| Alli | Stalker | assassin | StatusEffect 0.0 | utility | ambush 2.5 | dash_escape, avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Buzz | RopeDude | assassin | Attack 10.0 | finisher | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
 | Cordelius | Duelist | assassin | Attack 9.0 | finisher | ambush 2.7 | - | [ ] class default | [ ] | [ ] |  |
 | Crow | Crow | assassin | Charge 8.7 | engage_dash | ambush 3.5 | - | [ ] class default | [ ] | [ ] |  |
-| Fang | KickerDude | assassin | Charge 10.0 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Gigi | Daredevil | assassin | Blink 7.3 | utility | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Katanakid | KatanaKid | assassin | Charge 6.7 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Kaze | Geisha | assassin | Attack 7.3 | finisher | ambush 2.5 | dash_escape | [ ] class default | [ ] | [ ] |  |
+| Fang | KickerDude | assassin | Charge 10.0 | engage_dash | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Gigi | Daredevil | assassin | Blink 7.3 | utility | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Katanakid | KatanaKid | assassin | Charge 6.7 | engage_dash | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Kaze | Geisha | assassin | Attack 7.3 | finisher | ambush 2.5 | dash_escape, avoid_brawl | [ ] class default | [ ] | [ ] |  |
 | Leon | Ninja | assassin | Invisibility 0.0 | utility | ambush 3.5 | - | [ ] class default | [ ] | [ ] |  |
-| Lily | Ambusher | assassin | Attack 9.0 | finisher | ambush 3.0 | - | [ ] class default | [ ] | [ ] |  |
+| Lily | Ambusher | assassin | Attack 9.0 | finisher | ambush 3.0 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
 | Melody | AxeJuggler | assassin | Charge 5.3 | engage_dash | ambush 3.5 | - | [ ] class default | [ ] | [ ] |  |
-| Sam | WeaponThrower | assassin | Attack 8.7 | finisher | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
-| Samurai | Samurai | assassin | Attack 7.3 | finisher | ambush 2.5 | dash_escape | [ ] class default | [ ] | [ ] |  |
-| Shade | Ghost | assassin | Charge 3.3 | engage_dash | ambush 2.5 | - | [ ] class default | [ ] | [ ] |  |
+| Sam | WeaponThrower | assassin | Attack 8.7 | finisher | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Samurai | Samurai | assassin | Attack 7.3 | finisher | ambush 2.5 | dash_escape, avoid_brawl | [ ] class default | [ ] | [ ] |  |
+| Shade | Ghost | assassin | Charge 3.3 | engage_dash | ambush 2.5 | avoid_brawl | [ ] class default | [ ] | [ ] |  |
 | Stella | MagicalGirl | assassin | Charge 4.3 | engage_dash | ambush 2.8 | - | [ ] class default | [ ] | [ ] |  |
 | Stu | Roller | assassin | Charge 2.3 | engage_dash | ambush 3.5 | - | [ ] class default | [ ] | [ ] |  |
 | Poco | DeadMariachi | support | Attack 9.3 | heal_team, heal_self | lurk | heal_mate, heal_panic | [poco.md](poco.md) | [x] | [x] |  |
 | Berry | Painter | support | Charge 8.3 | escape_dash | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Byron | SnakeOil | support | Attack 7.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Byron | SnakeOil | support | Attack 7.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Doug | Reviver | support | Attack 9.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Gray | DoorMan | support | Portals 6.7 | utility | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Gus | SoulCollector | support | Attack 9.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Jae | Alternator | support | AreaBuff 0.0 | utility | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Kit | Attacher | support | Charge 6.7 | escape_dash | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Max | Speedy | support | AreaBuff 0.0 | utility | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Mender | Mender | support | Attack 5.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Mender | Mender | support | Attack 5.7 | finisher | lurk | point_blank | [ ] class default | [ ] | [ ] |  |
 | Pam | MinigunDude | support | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Ruffs | Ruffs | support | Attack 7.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Ruffs | Ruffs | support | Attack 7.7 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Wendy | FutureGirl | support | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Sandy | Sandstorm | controller | Attack 7.3 | stealth, utility | lurk | cloak_escape, cloak_engage, cloak_endgame | [sandy.md](sandy.md) | [x] | [ ] |  |
 | Amber | FireDude | controller | Attack 7.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
@@ -96,7 +96,7 @@ Researched 9 / 106 playable brawlers; per class:
 | Fury | Fury | controller | Attack 13.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Gale | Blower | controller | Attack 10.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Gene | HookDude | controller | Attack 7.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Griff | AssaultShotgun | controller | Attack 9.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Griff | AssaultShotgun | controller | Attack 9.0 | finisher | lurk | point_blank | [ ] class default | [ ] | [ ] |  |
 | Jessie | Mechanic | controller | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Lou | IceDude | controller | Attack 7.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Meeple | Meeple | controller | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
@@ -104,22 +104,22 @@ Researched 9 / 106 playable brawlers; per class:
 | Otis | Silencer | controller | Attack 9.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Penny | ArtilleryDude | controller | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Shadowdemon | Shadowdemon | controller | Attack 10.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Squeak | StickyBomb | controller | Attack 8.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Squeak | StickyBomb | controller | Attack 8.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Willow | Puppeteer | controller | Attack 8.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Piper | Sniper | marksman | Charge 8.7 | escape_dash, utility | lurk | snipe_band | [piper.md](piper.md) | [x] | [x] | r51, r52 |
 | Angelo | InsectMan | marksman | Attack 0.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Bea | BeeSniper | marksman | Attack 9.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Belle | ElectroSniper | marksman | Attack 10.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Bonnie | CannonGirl | marksman | Charge 7.3 | escape_dash | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Brock | RocketGirl | marksman | Attack 8.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Brock | RocketGirl | marksman | Attack 8.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Janet | JetpackGirl | marksman | Attack 2.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Maisie | Maisie | marksman | Attack 3.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Mandy | Beamer | marksman | Attack 40.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Nani | Controller | marksman | Attack 3.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Pierce | Bulletstorm | marksman | Attack 8.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Dynamike | TntDude | artillery | Attack 7.3 | zone, finisher | lurk | barrel_zone | [dynamike.md](dynamike.md) | [x] | [x] |  |
-| Barley | Barkeep | artillery | Attack 9.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
-| Grom | CrossBomber | artillery | Attack 8.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
+| Barley | Barkeep | artillery | Attack 9.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
+| Grom | CrossBomber | artillery | Attack 8.3 | finisher, zone | lurk | barrel_zone | [ ] class default | [ ] | [ ] |  |
 | Juju | Voodoo | artillery | Attack 5.0 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Sprout | Wally | artillery | Attack 7.7 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
 | Tick | ClusterBombDude | artillery | Attack 3.3 | finisher | lurk | - | [ ] class default | [ ] | [ ] |  |
