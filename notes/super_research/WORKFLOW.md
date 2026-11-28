@@ -49,9 +49,17 @@ the finisher gate (she has no attack super: no change) and keep_away measuring a
 need close-range brawlers in the pool.
 
 ## Rules still to write
+In this order (gaps: README "Mechanics without a rule yet"; the checklist's "Per super mechanic" table shows them):
+1. Fix the default role of the Attack supers with no table damage (finisher today, so rule 4 fires Pam's turret):
+   check `area_effects.csv` / summons first, then `summon` / `utility` where they deal no damage.
+2. Rules from table columns, as in `roles.MECHANIC`: summons / turrets (`SpawnCharacter`, lobbed with no damage),
+   control (`PushbackStrength`, `StunLengthMS`), shields (BehaviorType Shield / ProjectileShield), invisibility, area
+   buffs, thrower cover, healing main attacks.
+3. The ~10 one-off supers (Meg, Draco, Carl, Artie, Gray, Bolt, Alli, Sprout): research, then a brawler rule each.
+4. Two sim measurements unlock more table rules: `super_audit` whole-super damage / heal (super_finish for every attack
+   super; the heals in area effects: Byron, Pam) and the bush-reveal duration after a shot (#92: `w["sees"]`, `hid_vs`).
 - Every researched brawler has its own rules now (README "Round 3"; the left-out plays are listed there). 35 of 106
   brawlers have own rules, most from the tables (README "Round 4"). Next: research the pool brawlers, then the rest by class.
 - super_finish stays Mortis-only: skills.csv `Damage` is per bullet / per hit, so a whole super's damage needs a
   `super_audit` measurement per brawler before the absolute-hp finish can switch on from the tables.
 - The #92 duel check from skills.csv DPS (today the ambush gate is the strength ratio R with a first-strike margin).
-- The bush-reveal duration after a shot, measured in the sim (`w["sees"]`, `hid_vs`).

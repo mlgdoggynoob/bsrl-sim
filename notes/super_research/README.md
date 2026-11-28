@@ -74,6 +74,25 @@ other heal supers (Byron, Pam, ...) heal through area effects / summons the proj
 play: Frank's super is a stun wave (point_blank holds it beyond 3 tiles unless it finishes); Tara's pull and Ruffs's
 drop fire on barrel_zone's "next to the gas" / "walled pocket" cases too.
 
+## Mechanics without a rule yet
+Survey of every super in the tables (2026-11-28; CHECKLIST "Per super mechanic" and the `super kind` column, from
+`roles.kind`). Covered so far: dash / jump supers (super_engage, super_escape, charge_cover), shotguns (point_blank),
+lobbed damage (barrel_zone), single-shot attack supers (rule 4), Poco's heal, attack dashes, short-reach assassins.
+
+| mechanic | brawlers | what a rule would do | table signal |
+|---|---|---|---|
+| summons / turrets | Jessie, Nita, Pam, Penny, Tick, 8-Bit, Mr. P, Amber, Eve, Juju, Meeple, Twins, ... (most of "lobbed no dmg") | place it near a fight or a choke; Pam's heal turret by herself when hurt | `SpawnCharacter` / summon rows, lobbed with no Damage |
+| pull / push / stun / freeze | Gene, Gale, Frank, Buzz, Charlie, Willow, Lou | push or pull an enemy into the gas or onto the team; stun before a dive | `PushbackStrength` (+ / -), `StunLengthMS`, `SpawnCharacter` (Charlie's cocoon) |
+| shields | Rosa, Buster | fire when taking burst damage or charging in | BehaviorType Shield / ProjectileShield |
+| invisibility | Leon (Sandy has her cloak rules) | close in unseen, or escape | BehaviorType Invisibility |
+| area buffs | Emz, Max, Jae | Emz with enemies close; Max's speed for an engage or escape | BehaviorType AreaBuff |
+| one-offs | Meg, Draco, Carl, Artie, Gray, Bolt, Alli, Sprout's wall | each needs its own research and rule | ChangeCharacter, MountUp, Ww, Split, Portals, StatusEffect |
+| main-attack mechanics | throwers in general; healing attacks (Byron, Pam, Gus) | throwers keep a wall between them and non-throwers; heal a mate with the attack | weapon projectile `Indirect`; heal on the weapon |
+
+Known issue: the ~30 Attack supers with no skills.csv Damage ("lobbed no dmg", "attack no dmg") default to the
+`finisher` role, so rule 4 can fire them at a weak enemy (Pam's turret, Sprout's wall). Check `area_effects.csv` /
+summons before relabelling: some deal their damage through an area effect (Jacky).
+
 The profiles, rules and checklist built on this: `roles.py`, planner role rules, [WORKFLOW.md](WORKFLOW.md),
 [CHECKLIST.md](CHECKLIST.md).
 
