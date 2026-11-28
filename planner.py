@@ -95,7 +95,9 @@ for a dash super), cap 12.
                                                                        "Sniper 3 tiles E: springing the ambush"
   R4 super_engage  role engage_dash, my super ready, an enemy beyond my range within my super range that is below 25 %
                    or passes the engage test (weak) -> super it        "Sniper 7 tiles E at 40 %: jumping in (super)"
-  Brawler rules (a profile's `rules`: on only for the brawlers that list them; roles.py module doc):
+  Brawler rules (a profile's `rules`: on only for the brawlers that list them; roles.py module doc). Some switch on
+  from the game tables for every brawler with the mechanic (roles.MECHANIC: dash_escape, point_blank, barrel_zone,
+  heal_mate / heal_panic, charge_cover, avoid_brawl), the others come from the research notes:
   B1 dash_escape   (after super_escape) a main attack that dashes, >= 1 ammo bar, and the low_hp case (hp below its
                    threshold, an enemy within 1.2 x its reach) or an enemy of R >= 1.5 within its reach + 2 -> move_to a
                    walkable reachable tile 1.5-2.5 dashes away, not toward it (> ~70 deg off), the farthest from every enemy (a bush + 1; profile
@@ -111,9 +113,9 @@ for a dash super), cap 12.
   B4 heal_panic    my super ready, the low_hp case and no bush for low_hp to hide in -> super, mode heal on the mate in
                    my super range with the lowest hp, else on me (achieved: fired, then its hp rises >= 10 % in a step)
                                                                        "hp 30 %, Undertaker 3 tiles N, no bush: Encore to heal"
-  B5 point_blank   my attack super ready, the nearest enemy within trigger (3 tiles, full damage) below 60 % or R < 1.2,
-                   or me below the low_hp threshold (the knockback) -> super it; rule 4 then fires for this brawler only
-                   within trigger, or beyond it on a finish (< 25 %)  "Sniper 2 tiles E at 40 %: point-blank super"
+  B5 point_blank   my attack super ready, the nearest enemy within the profile's pb (Shelly 3 tiles, full damage) below
+                   60 % or R < 1.2, or me below the low_hp threshold (the knockback) -> super it; rule 4 then fires for
+                   this brawler only within pb, or beyond it on a finish (< 25 %)  "Sniper 2 tiles E at 40 %: point-blank super"
   B6 avoid_brawl   (before ambush) a KNOWN close fighter (class tank, or a shotgun damage dealer: >= 3 bullets with a
                    spread, range <= 8 tiles; obs v5.11 class columns) of R 0.9-1.5
                    within its range + 2, not a finish -> away from it
@@ -135,7 +137,7 @@ for a dash super), cap 12.
                                                                        "Sniper 3 tiles E at 25 %: jump (finish)"
   B12 barrel_zone  (after super) my attack super ready, an enemy in my super range with a second enemy within 2.67 tiles,
                    within 3 tiles of the poison, or in a walled pocket (>= 6 of its 8 neighbour tiles blocked) -> super
-                   it at any hp                                        "Gunslinger 5 tiles N next to the gas at 70 %: barrel to push it in"
+                   it at any hp                                        "Gunslinger 5 tiles N at 70 %, next to the gas: area super"
   B13 cloak_endgame (before endgame) my super ready, endgame's case -> super at endgame's hold tile (mode place: achieved
                    once fired)                                         "endgame (2 left): sandstorm on the gas edge 3 tiles W"
   B14 cloak_engage (before engage) team size > 1, my super ready, a mate within 4 tiles, an enemy 6-10 tiles off that
@@ -620,7 +622,7 @@ class RulePlanner:
 
     def _point_blank(self, v):
         if not (self._has(v, "point_blank") and v.sup and v.satk and len(v.foes)): return None
-        ks = [k for k in v.foes if v.d[k] <= v.prof["trigger"]]
+        ks = [k for k in v.foes if v.d[k] <= v.prof["pb"]]
         if not ks: return None
         k = min(ks, key=lambda j: v.d[j])
         if v.ehp[k] < PB_HP or v.R[k] < PB_R:
@@ -701,7 +703,7 @@ class RulePlanner:
         ks = [(k, w) for k, w in ks if w]
         if not ks: return None
         k, w = min(ks, key=lambda kw: v.d[kw[0]])
-        return pick("barrel_zone", "super", *v.xy[k], slot=k, reason="%s at %d %%, %s: barrel" % (self._who(v, k), round(100 * v.ehp[k]), w))
+        return pick("barrel_zone", "super", *v.xy[k], slot=k, reason="%s at %d %%, %s: area super" % (self._who(v, k), round(100 * v.ehp[k]), w))
 
     def _cloak_endgame(self, v):
         if not (self._has(v, "cloak_endgame") and v.sup): return None
@@ -758,8 +760,8 @@ class RulePlanner:
         if self.roles and v.prof is not None and not self._role(v, "finisher"): return None   # a heal / cloak Attack super
         if self._has(v, "super_finish"): return None      # its own finish test (absolute hp)
         ks = [k for k in v.foes if v.d[k] <= v.srng and v.ehp[k] < SUPER_HP]
-        if self._has(v, "point_blank"):                  # a shotgun super: full damage only within trigger
-            ks = [k for k in ks if v.d[k] <= v.prof["trigger"] or v.ehp[k] < FINISH]
+        if self._has(v, "point_blank"):                  # a shotgun super: full damage only within pb
+            ks = [k for k in ks if v.d[k] <= v.prof["pb"] or v.ehp[k] < FINISH]
         if self._role(v, "escape_dash") and any(v.diver(j) and v.d[j] <= 10.0 for j in v.foes):
             ks = [k for k in ks if v.ehp[k] < FINISH]    # keep the escape for the diver (piper.md: hold_super)
         if not ks: return None
@@ -1313,12 +1315,21 @@ def _check():
     assert rrun(me="Leaper", inbush=True, foes=[SN((5, 0))])["rule"] == "ambush"
     assert rrun(me="Leaper", inbush=True, foes=[SN((5, 0)), ((5, 2), 1.0, None, False)])["rule"] != "ambush"
     # Dynamike barrel_zone: two full enemies together 5-6 tiles E; one next to the gas; one in a walled pocket; not alone
-    want(rrun(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)]), "barrel_zone", "super", "two enemies together: barrel", sx=1)
-    want(rrun(me="TntDude", sup=True, grid=grid(poison=[(0, 5, 0, 25)]), foes=[((0, -6), 1.0, None, False)]), "barrel_zone", "super", "next to the gas: barrel", sy=-1)
+    want(rrun(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)]), "barrel_zone", "super", "two enemies together: area super", sx=1)
+    want(rrun(me="TntDude", sup=True, grid=grid(poison=[(0, 5, 0, 25)]), foes=[((0, -6), 1.0, None, False)]), "barrel_zone", "super", "next to the gas: area super", sy=-1)
     gpk = grid(indestructible=[(11, 14, 16, 19)]); gpk[12, 17] = Fl     # enemy 5 tiles E boxed in
-    want(rrun(me="TntDude", sup=True, grid=gpk, foes=[((5, 0), 1.0, None, False)]), "barrel_zone", "super", "in a walled pocket: barrel")
+    want(rrun(me="TntDude", sup=True, grid=gpk, foes=[((5, 0), 1.0, None, False)]), "barrel_zone", "super", "in a walled pocket: area super")
     assert rrun(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False)])["rule"] != "barrel_zone"
     assert run(me="TntDude", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)])["rule"] != "barrel_zone"
+    # rules from the game tables on brawlers not researched yet (roles.MECHANIC): Griff's spread super (pb 3.5 tiles),
+    # Grom's lobbed bomb, El Primo's charge, Fang's short reach
+    want(rrun(me="AssaultShotgun", sup=True, foes=[SN((3, 0), 0.4)]), "point_blank", "super", "Sniper 3 tiles E at 40 %: point-blank super", sx=1)
+    assert rrun(me="AssaultShotgun", sup=True, foes=[SN((5, 0), 0.4)])["rule"] != "point_blank"
+    want(rrun(me="CrossBomber", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)]), "barrel_zone", "super",
+         "two enemies together: area super", sx=1)
+    want(rrun(me="Luchador", sup=True, hp=0.6, foes=[SN((8, 0))], grid=gcb), "charge_cover", "hide", "Sniper 8 tiles E in the open: holding the charge, bush", sx=-1)
+    pk = rrun(me="KickerDude", foes=[((4, 0), 1.0, "BullDude", False)]); assert pk["rule"] == "avoid_brawl" and pk["kind"] == "avoid", pk
+    assert run(me="KickerDude", foes=[((4, 0), 1.0, "BullDude", False)])["rule"] != "avoid_brawl"
     # Piper snipe_band also kites an even Colt that walked within 6 tiles (no engage test): back to the band
     want(rrun(foes=[CO((5, 0), 1.0)]), "snipe_band", "engage", "Gunslinger 5 tiles E at 100 %: too close: stepping back to 9 tiles to snipe")
     assert set(seen) == set(RULES), set(RULES) - set(seen)

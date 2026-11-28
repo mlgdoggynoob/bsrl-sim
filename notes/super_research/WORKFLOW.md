@@ -28,7 +28,9 @@ finisher gate on rule 4.
    `planner._<name>` method gated by `self._has(v, "<name>")`, its name in `RULES` (its priority) and in the brawler's
    `rules` (Piper: `snipe_band`). It must end in an existing intent kind (+ a mode scored in env_v5 if "achieved"
    needs its own test); a new kind is an OBS bump. Plays that the game tables can detect switch on in `roles.default`
-   for every brawler that has them (`dash_escape` from an attack dash).
+   for every brawler that has them (`roles.MECHANIC`: dash_escape, point_blank, barrel_zone, heal_mate / heal_panic,
+   charge_cover, avoid_brawl). Prefer that over a per-brawler rule: research is then only for plays the tables can't see
+   (Piper's distance damage, Sandy's cloak) and for brawlers going into the training pool..
 6. **Scene** (`scene`). A synthetic planner self-check scene for the brawler's key play in `planner._check` (e.g.
    "Piper vs Edgar lurks"). `python -m planner && python -m roles && python -m roles --checklist`.
 7. **Train** (`trained`). A run with the brawler in the pool and `--plan-roles 1`; record the run in `roles.STATUS`.
@@ -47,7 +49,9 @@ the finisher gate (she has no attack super: no change) and keep_away measuring a
 need close-range brawlers in the pool.
 
 ## Rules still to write
-- Every researched brawler has its own rules now (README "Round 3"; the left-out plays are listed there). Next: research
-  the remaining 97 brawlers (CHECKLIST), then their rules.
+- Every researched brawler has its own rules now (README "Round 3"; the left-out plays are listed there). 35 of 106
+  brawlers have own rules, most from the tables (README "Round 4"). Next: research the pool brawlers, then the rest by class.
+- super_finish stays Mortis-only: skills.csv `Damage` is per bullet / per hit, so a whole super's damage needs a
+  `super_audit` measurement per brawler before the absolute-hp finish can switch on from the tables.
 - The #92 duel check from skills.csv DPS (today the ambush gate is the strength ratio R with a first-strike margin).
 - The bush-reveal duration after a shot, measured in the sim (`w["sees"]`, `hid_vs`).
