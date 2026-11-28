@@ -51,6 +51,41 @@ controlled, env.c `pre_snapshot`). At level 0 / 1 the bots would go easy on it o
   71 attacks were actually skipped, because the skip also needs a target without the AI (0xb46470 false), and nearly every
   target is a bot. The AI's main attack site 0xb8dd3c (where `lead_aim` acts) is not behind this roll.
 
+- Part 2 built: `engine/native/loader/botfx.c` (`engine/patches/botfx.patch`, one patch for the host and the Python
+  hook; every knob is its own env var, so each can still be left off). Knobs, profiles and hook sites: the file's header.
+  Python: `--native-profile LIST` (train_ppo / train_fast / env_v5; instance i boots with `NB_BOT_PROFILE` = LIST[i % len],
+  evals go only to `none` instances) and `--native-lead FRAC` (training battles only).
+
+## Part 2 results (2026-11-28, CPU, qemu-user)
+
+Step 0 (`NB_BOT_DBG=1`, `env_v5 --n 1 --minutes 4 --agents 1`, ~150 battles, every native bot): when hit, the bot was
+moving 79 % of the time (90 % at `NB_BOT_LEVEL=4`). At low HP with an enemy in reach it moved away only 23 % of the time
+(28 %). It spends 0.8 % of its ticks in the gas. Retreating was the largest gap; level 4 also helps (faster re-plan).
+
+Scenarios, `scenarios --native 1`, the native AI as player 0, `NB_BOT_MASK=1` (only player 0 gets the knobs), 16 episodes
+per scenario (pass-rate SE ~0.12):
+
+| scenario | plain | human profile | notes |
+|---|---|---|---|
+| gas_endgame | 0.12 (gas_frac 0.26) | **0.69** (gas_frac 0.00) | NB_BOT_GAS |
+| bush_memory | 0.19 (aim_e_2 0.19) | **0.50** (aim_e_2 0.50, control 0) | NB_BOT_BUSH |
+| third_party | 0.38 (survived 0.62) | 0.44 (survived 0.88, damage taken halved) | |
+| assassin_rush | 0.81 | 0.81 | |
+| low_hp_close | 0.44 | 0.38 at RETREAT_HP 35; 0.44 at 45 (kept) | retreat does not raise survival here |
+| cube_rich_low | 0.50 | 0.31; retreat off 0.38; focus + gas off 0.44 | within noise, no single knob |
+| mate_under_fire | 0.06 (mate_up 0.19) | 0.00 (mate_up 0.06, own survival 0.31 -> 0.69) | NB_BOT_MATE does not save the mate (open) |
+
+Head-to-head, `env_v5 --native 1 --agents 10 --n 1 --minutes 10`, `NB_BOT_MASK=0x2aa` (odd players get the profile, even
+players stay plain; per-player episode rows; ranks 1 = win .. 10):
+
+| profile | battles | odd: rank / kills / win | even (plain): rank / kills / win |
+|---|---|---|---|
+| human | 165 | **4.84 +- 0.10** / 1.49 +- 0.06 / 13.5 % | 6.21 +- 0.10 / 0.94 +- 0.05 / 6.5 % |
+| hard | 117 | **4.69 +- 0.12** / 1.75 +- 0.09 / 16.0 % | 6.36 +- 0.11 / 0.71 +- 0.05 / 4.0 % |
+
+Not done: brutal head-to-head; a checkpoint against plain / human / hard natives (`work/` had none); per-knob ablations of
+the head-to-head. Open: MATE (try guarding a mate before it is hit: enemies within a few tiles of a mate in view).
+
 ## Next (owner asked 2026-11-28)
 
 1. Insurance: a host knob that pins the level (e.g. `NB_BOT_LEVEL`, default unset = the account's level): set
