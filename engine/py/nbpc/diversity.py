@@ -119,14 +119,21 @@ def random_div(rng, roster=None, locations=None, themes=None, p_alt_skin=0.5, p_
     return make_div(location=loc, theme=th, chr=br, skin=list(zip(br, sk)))
 
 
+def players_of(location):
+    """players in a battle at this location (name or id; None = the default): 12 for a TrioShowdown location, else 10"""
+    lname = name_of(location) if isinstance(location, (int, np.integer)) else (location or DEFAULT_LOCATION)
+    return 12 if table("locations.csv")[lname][1].get("GameModeVariation") == "TrioShowdown" else 10
+
+
 def expected(div):
-    """what a battle with this request must look like: location id, theme id, per player (character id, skin id)"""
+    """what a battle with this request must look like: location id, theme id, per player (character id, skin id; the battle's
+    players: 12 for a TrioShowdown location, else 10)"""
     div = div or {}
     loc = div.get("location") or lid(DEFAULT_LOCATION)
     lname = name_of(loc)
     th = div.get("theme") or tid(table("locations.csv")[lname][1]["LocationTheme"])
     chars, skins = [], []
-    for i in range(10):
+    for i in range(players_of(loc)):
         c = (div.get("chr") or [0] * 16)[i] or cid(DEFAULT_BRAWLER)
         s = (div.get("skin") or [0] * 16)[i] or sid(default_skin(name_of(c)))
         chars.append(c); skins.append(s)
@@ -157,7 +164,7 @@ def check_battle(div, info, tiles):
     ref, _ = map_reference(info["location"])
     t = np.asarray(tiles, np.int32)
     return {"location": info["location"] == e["location"], "theme": info["theme"] == e["theme"],
-            "chr": info["chr"][:10] == e["chr"], "skin": info["skin"][:10] == e["skin"],
+            "chr": info["chr"][:len(e["chr"])] == e["chr"], "skin": info["skin"][:len(e["skin"])] == e["skin"],
             "client_location": info["cl_location"] in (0, info["location"]),
             "err": info["err"] == 0, "map_vs_csv": bool(len(t) == len(ref) and (t == ref).all())}
 
@@ -168,11 +175,11 @@ def save_battle_map(folder, info, tiles, extra=None):
     skin ids + names)"""
     os.makedirs(folder, exist_ok=True)
     np.save(os.path.join(folder, "map.npy"), np.asarray(tiles, np.int32))
-    lname = name_of(info["location"])
+    lname = name_of(info["location"]); n = players_of(info["location"])
     j = {"location": info["location"], "location_name": lname, "map": table("locations.csv")[lname][1]["Map"] if lname else None,
          "theme": info["theme"], "theme_name": name_of(info["theme"]), "map_w": info["map_w"], "map_h": info["map_h"],
-         "map_hash": info["map_hash"], "chr": info["chr"][:10], "chr_names": [name_of(c) for c in info["chr"][:10]],
-         "skin": info["skin"][:10], "skin_names": [name_of(s) for s in info["skin"][:10]], "err": info["err"]}
+         "map_hash": info["map_hash"], "chr": info["chr"][:n], "chr_names": [name_of(c) for c in info["chr"][:n]],
+         "skin": info["skin"][:n], "skin_names": [name_of(s) for s in info["skin"][:n]], "err": info["err"]}
     if extra: j.update(extra)
     json.dump(j, open(os.path.join(folder, "map.json"), "w"), indent=1)
     return j

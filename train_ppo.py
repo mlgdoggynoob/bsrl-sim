@@ -128,7 +128,7 @@ def replay_frame(s, ids, b, o, act):
     """one replay frame: row b of the poll (its agent = the focus), every player's true state, what the policy saw / did"""
     r = s.inst.resp; e = o["ent"][b]; e = e[e[:, 0] > 0.5]
     return {"t": int(r.tick), "f": int(ids[b]) & 15, "a": [int(x) for x in act[b]],
-            "p": [[int(r.pl[p].x), int(r.pl[p].y), int(r.pl[p].hp), int(r.pl[p].max_hp), int(bool(r.pl[p].alive) and not r.pl[p].eliminated)] for p in range(10)],
+            "p": [[int(r.pl[p].x), int(r.pl[p].y), int(r.pl[p].hp), int(r.pl[p].max_hp), int(bool(r.pl[p].alive) and not r.pl[p].eliminated)] for p in range(E.tag_n(s.cfg.get("tag")))],
             "e": [[int(x[1:1 + len(O.ENT)].argmax()), round(float(x[O.XY]), 3), round(float(x[O.XY + 1]), 3), round(float(x[O.HP]), 2)]
                   + id_name(x) for x in e],                # + the brawler the policy was given (v5.6), when known
             "s": [round(float(x), 2) for x in o["self"][b, :5]], "g": "".join(chr(97 + c) for c in o["grid"][b].ravel()),
@@ -198,14 +198,15 @@ class Recorder:
 
 
 def priv(env, ids):
-    """(B, PRIV) critic-only input: every player's true offset (/ 20 tiles), hp fraction, alive; zeros for the dead"""
-    by = {s.battle: s for s in env.I}; cache = {}; out = np.zeros((len(ids), 10, 4), np.float32)
+    """(B, PRIV) critic-only input: every player's true offset (/ 20 tiles), hp fraction, alive; zeros for the dead and for the
+    rows past the battle's players (PRIV = E.MAXN rows: a 10-player battle leaves rows 10, 11 at 0)"""
+    by = {s.battle: s for s in env.I}; cache = {}; out = np.zeros((len(ids), E.MAXN, 4), np.float32)
     for b, a in enumerate(ids):
         k = int(a) >> 4
         if k not in cache:
-            pl = by[k].inst.resp.pl
-            cache[k] = np.array([[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(10)], np.float32)
-        c = cache[k].copy(); c[:, :2] = (c[:, :2] - c[int(a) & 15, :2]) / 6000.0; c[c[:, 3] < 0.5] = 0; out[b] = c
+            pl = by[k].inst.resp.pl; n = E.tag_n(by[k].cfg.get("tag"))
+            cache[k] = np.array([[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(n)], np.float32)
+        c = cache[k].copy(); c[:, :2] = (c[:, :2] - c[int(a) & 15, :2]) / 6000.0; c[c[:, 3] < 0.5] = 0; out[b, :len(c)] = c
     return out.reshape(len(ids), PRIV)
 
 
@@ -439,7 +440,7 @@ def live_targets(a, net, g, buf, traj, pending, final, n, use_rows):
     return vl, ret, expl_var(ret[use_rows], vl[use_rows])
 
 
-Buffer.F.update({"tpos": ((10, 2), np.float32), "talive": ((10,), bool), "me": ((), np.int8), "gm": ((), np.float32),
+Buffer.F.update({"tpos": ((E.MAXN, 2), np.float32), "talive": ((E.MAXN,), bool), "me": ((), np.int8), "gm": ((), np.float32),
                  "be": ((8,), bool), "te": ((), np.float32)})   # aux labels: env_v5.AUX columns + the transition's te
 TR_X = TR_X + ("te",)
 FUT_GATE, FUT_K = 1.5, 10   # tiles: a slot is that enemy within 1.5 tiles of where it is seen (noise ~0.4, latency <= 0.2 s); 10 rows = 1 s
@@ -473,13 +474,13 @@ def aux_labels(buf, traj, final, n):
     if J:
         me = buf.me[j].astype(np.int64); tp = buf.tpos[j]; mine = tp[ar, me]
         en = (E_[j, :, 0] > 0.5) & (E_[j, :, 1 + O.ENT.index("enemy")] > 0.5); lab["fut_p"][j] = en
-        d = np.linalg.norm(seen[j][:, :, None] * 10.0 - (tp - mine[:, None])[:, None], axis=-1)      # (J, 9, 10) tiles
+        d = np.linalg.norm(seen[j][:, :, None] * 10.0 - (tp - mine[:, None])[:, None], axis=-1)      # (J, 9, MAXN) tiles
         d[~(en[:, :, None] & buf.talive[j][:, None])] = np.inf
         q = np.full((J, AUX_SLOTS), -1, np.int64)
         for _ in range(AUX_SLOTS):                       # greedy: the closest (slot, player) pair first
             f = d.reshape(J, -1); a_ = f.argmin(1); ok = f[ar, a_] < FUT_GATE
             if not ok.any(): break
-            jj = np.flatnonzero(ok); kk, qq = np.divmod(a_[jj], 10)
+            jj = np.flatnonzero(ok); kk, qq = np.divmod(a_[jj], E.MAXN)
             q[jj, kk] = qq; d[jj, kk, :] = np.inf; d[jj, :, qq] = np.inf
         qc = np.maximum(q, 0)
         lab["fut"][j] = np.clip((buf.tpos[k10][ar[:, None], qc] - mine[:, None]) / 10.0, -2.5, 2.5)
@@ -895,7 +896,7 @@ def main():
                     tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
                     if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
                             and r["rank"] is not None and not r["truncated"]):
-                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (r["rank"] - e[0]); e[1] += 1
+                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
                     if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"] == "evalscn":      # scenarios.jsonl at the eval's end; the replay now

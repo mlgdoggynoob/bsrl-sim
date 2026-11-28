@@ -320,9 +320,14 @@ result with `engine/`:
 - `trio12.patch` (a diff on top of `botfx.patch`): a real 12-player Trio Showdown battle (4 teams of 3, game mode variation 38). A RESET
   whose `div.location` is a `TrioShowdown` location (`SurvivalTrio*`, e.g. `SurvivalTrio1`) is accepted on the Solo PLAY battle
   (`env.c` `div_reset`); libg then builds 12 players in teams 0..3 (players 3k..3k+2 = team k), `env.c` `trio_spawn` puts each team
-  on a random triple of the map's `3` spawn tiles (libg leaves them at (-150, 150) offline), and the Showdown rules that checked
+  on a random triple of the map's `3` spawn tiles, the 12 tiles grouped by distance (a team's 3 tiles need not be in a row; libg leaves
+  the players at (-150, 150) offline), and the Showdown rules that checked
   variation 6 also run for 38 (`env_tick_leave`, `offline.c` `my_player_ctor` roster pinning, `sd_group_size` from libg's teams,
   respawn on). `NbeDiv.team_hi` (`nbpc` `Div.team_hi`, `set_div`) carries the groups of players 10..15 of the `team_groups` encoding.
+- `trio12_players.patch` (a diff on top of `trio12.patch`, `engine/py/nbpc` only): the battle's player count n (10, or 12 for a
+  `TrioShowdown` location) instead of a fixed 10: `maenv.py` `s.nplayers` (the present players of the reset response) gives the
+  default rank n and the place (n - rank) / (n - 1); `diversity.py` `players_of(location)`, `expected` / `check_battle` /
+  `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

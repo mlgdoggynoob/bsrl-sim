@@ -15,7 +15,7 @@ battle_fn(rng, inst) -> dict(seed, ctl [player indices], watch [native players w
 Agent ids: unique per (battle, player): (battle counter << 4) | player.
 Rewards per agent and step: sum of REWARD_W[k] * term[k], terms (logged): dealt (damage dealt to brawlers + leap bombs,
 /1000), taken (/1000, storm included), hp (HP change /1000: damage, regen, cubes), box (/1000), cubes, kills, hits, shots
-(ammo drops), gas (storm ticks), place ((10 - rank) / 9 at elimination / end), win.
+(ammo drops), gas (storm ticks), place ((n - rank) / (n - 1) at elimination / end, n = the battle's players: 10, Trio Showdown 12), win.
 Observations: the C encoder's state2 vector + grid of each agent, made fair (nbpc.fair) unless fair=False.
 Episode rows (env.episodes, appended when an agent's episode ends): seed, player, rank, win, ticks alive, steps, return,
 summed terms, storm death, truncated, tag."""
@@ -186,6 +186,7 @@ class MAEnv:
             self.stats["map_mismatch"] = self.stats.get("map_mismatch", 0) + 1
             if self.verbose: print(f"[maenv] WARNING: map hash {r.map_hash} differs from the Showdown map", flush=True)
         self.stats["battles"] += 1
+        s.nplayers = sum(1 for p in range(P.MAXP) if r.pl[p].present) or 10   # 10 (Solo / Duo Showdown), 12 (Trio Showdown)
         for p in s.ctl + s.watch:
             if r.pl[p].alive:
                 if p in s.ctl:
@@ -248,7 +249,7 @@ class MAEnv:
         s = self.I[i]; s.state = "running"; w = self.w
         self.stats["env_steps"] += 1
         done = bool(r.done); trunc = (not done) and (r.tick - s.start_tick >= self.max_ticks)
-        alive_now = int(r.alive or 0)
+        alive_now = int(r.alive or 0); n = getattr(s, "nplayers", 10)
         for p in list(s.ep):
             pl = r.pl[p]; hp0, am0 = s.prev[p]
             elim = bool(pl.eliminated) or not pl.alive
@@ -257,13 +258,13 @@ class MAEnv:
                  "hits": float(pl.hits), "shots": float(1 if (pl.ammo < am0 - 500) else 0), "gas": float(pl.gas_ticks), "place": 0.0, "win": 0.0}
             rank = None
             if elim:
-                rank = int(pl.elim_rank) if pl.elim_rank > 0 else 10
+                rank = int(pl.elim_rank) if pl.elim_rank > 0 else n
             elif done:
                 rank = 1 if (r.winner == p or alive_now <= 1) else max(1, alive_now)
             elif trunc:
                 rank = (1 + alive_now) / 2.0
             if rank is not None:
-                t["place"] = (10 - rank) / 9.0; t["win"] = 1.0 if rank == 1 else 0.0
+                t["place"] = (n - rank) / (n - 1.0); t["win"] = 1.0 if rank == 1 else 0.0
             rew = float(sum(w[k] * v for k, v in t.items()))
             ep = s.ep[p]; ep["steps"] += 1; ep["ret"] += rew
             for k, v in t.items(): ep["terms"][k] += v

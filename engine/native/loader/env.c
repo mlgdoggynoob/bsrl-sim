@@ -3026,8 +3026,10 @@ void env_bf_lead(uint32_t mask, float frac) { if (!g_lead_mask) { g_lead_mask = 
 /* Trio round: libg builds the 12 players and their teams of a Trio Showdown battle (variation 38) but, in this offline build, leaves
  * every brawler at (-150, 150) (the spawn step is the server's: ShouldSpawnCloseToTeammate), so the host places them. The map's
  * spawn grid (map +0x68 -> grid +0x68: int32 tile codes, width at +0, height at +4, data at +8; the one 0xa50968 reads) holds the
- * layer's markers as ASCII; '3' marks the 12 Trio spawns, 3 tiles in a row per team (maps.csv, row-major order = team by team).
- * Each team takes a random triple (seeded by the battle seed), its members the triple's tiles in player order. */
+ * layer's markers as ASCII; '3' marks the 12 Trio spawns, 3 tiles per team. A team's tiles need not be in a row (they can be
+ * vertical, or two teams can share rows), so the tiles are grouped by distance: greedy, the first unassigned tile in row-major
+ * order plus its 2 nearest unassigned ones. Each team takes a random triple (seeded by the battle seed), its members the
+ * triple's tiles in player order. */
 static void trio_spawn(void *sim) {
     void *map = PTR(sim, 0x68), *grid = map ? PTR(map, 0x68) : NULL; int32_t *d = grid ? PTR(grid, 8) : NULL;
     if (!d) { LOG("[trio] no spawn grid\n"); return; }
@@ -3038,6 +3040,27 @@ static void trio_spawn(void *sim) {
     int nt = n / 3, team_of[NBE_MAXP], tid[NBE_MAXP], ntm = 0, member[NBE_MAXP];
     LOG("[trio] grid %dx%d, %d '3' markers, %d players\n", W, H, n, np);
     if (nt < 1) return;
+    int gx[24], gy[24], used[24] = {0}, ng = 0;   /* tiles reordered so that gx[3 * t .. 3 * t + 2] is triple t */
+    for (int a = 0; a < n && ng + 3 <= n; a++) {
+        if (used[a]) continue;
+        used[a] = 1; gx[ng] = tx[a]; gy[ng] = ty[a]; ng++;
+        for (int k = 0; k < 2; k++) {
+            int best = -1, bd = 0;
+            for (int b = 0; b < n; b++) {
+                if (used[b]) continue;
+                int dx = tx[b] - tx[a], dy = ty[b] - ty[a], d = dx * dx + dy * dy;
+                if (best < 0 || d < bd) { best = b; bd = d; }
+            }
+            if (best < 0) break;
+            used[best] = 1; gx[ng] = tx[best]; gy[ng] = ty[best]; ng++;
+        }
+    }
+    if (ng != 3 * nt) nt = ng / 3;   /* leftover markers (n not a multiple of 3): the last triple may be short, left out */
+    for (int t = 0; t < nt; t++) {
+        int md = 0; for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) { int dx = gx[3*t+i] - gx[3*t+j], dy = gy[3*t+i] - gy[3*t+j]; if (dx*dx + dy*dy > md) md = dx*dx + dy*dy; }
+        LOG("[trio] triple %d: (%d,%d) (%d,%d) (%d,%d) max pair d^2 %d\n", t, gx[3*t], gy[3*t], gx[3*t+1], gy[3*t+1], gx[3*t+2], gy[3*t+2], md);
+    }
+    memcpy(tx, gx, sizeof gx); memcpy(ty, gy, sizeof gy);
     for (int i = 0; i < np; i++) {   /* a team's index (order of first player) and the player's place in it */
         team_of[i] = -1; member[i] = 0; if (!ps[i]) continue;
         int t = I32(ps[i], 12), k = -1; for (int j = 0; j < ntm; j++) if (tid[j] == t) k = j;

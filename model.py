@@ -6,7 +6,7 @@
              + free) | distance 8
 
     python -m model      # self-check (CPU, no game)
-The critic also gets `priv` (PRIV = 40: every player's true offset, hp, alive; train_ppo.priv) through a zero-initialised
+The critic also gets `priv` (PRIV = 48: every player's true offset, hp, alive, 12 rows; train_ppo.priv; a 10-player battle leaves rows 10, 11 at 0; a 40-wide checkpoint loads zero-padded) through a zero-initialised
 branch, so the policy heads never see it and old checkpoints load with strict=False.
 Stage 2 (BSRL v2 plan), both zero-initialised so s3 / s4 checkpoints act the same (load_state_dict pads):
 * lead hint: 2 extra entity columns computed here from the obs (no obs / live change): sin of the angle from a foe to
@@ -68,7 +68,8 @@ import obs_v5 as O
 from models4 import UnfoldConv2d                     # nirkt (MIOpen-safe conv)
 
 N_FIRE = len(O.FIRE); N_FX = N_FIRE - 3               # fire classes; those past none / attack / super (fire_x outputs)
-NVEC, HID, PRIV = [17, N_FIRE, 360, 8], 256, 40
+NVEC, HID = [17, N_FIRE, 360, 8], 256
+PRIV = 12 * 4   # critic-only: 12 players (Trio Showdown; env_v5.MAXN) x (offset x, y, hp, alive); a 10-player battle leaves rows 10, 11 at 0. Old 40-wide checkpoints: vp.0's priv columns are the tail, pad_param zero-pads them
 _SUPER, _GADGET = O.FIRE.index("super"), O.FIRE_READY[O.FIRE.index("gadget")]   # super's class; gadget-ready self column
 _GATE = [(c, k) for c, k in enumerate(O.FIRE_READY) if k is not None]   # fire class -> the self column that allows it
 NONACT = ("vl.", "aux.")                              # parameter prefixes acting never uses (skipped by fast_act / act_stacked)
