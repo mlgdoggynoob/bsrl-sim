@@ -347,7 +347,7 @@ def head_flags(ap):
     ap.add_argument("--aim-lead", type=int, default=-1, help="model.Policy.aim_lead of the learner and its KL anchor: 1 = aim bumps on the "
                     "lead() intercept, 0 = on the bearing (as before); -1 = keep the checkpoint's (0 for a fresh net or an older checkpoint)")
     ap.add_argument("--aim-focus", type=float, default=0.0, help="weight of the aim-focus loss (aim_focus_loss: a main attack with an enemy "
-                    "in range should aim at an enemy; 0 = off, start 0.1)")
+                    "in range should aim at an enemy; 0 = off; start 0.5: it applies to ~5 %% of the rows, so its share of the loss is small)")
 
 
 def aim_focus_loss(net, lg, ent, s, act, lv):
