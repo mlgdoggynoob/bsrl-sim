@@ -1,0 +1,524 @@
+diff --git a/native/loader/env.c b/native/loader/env.c
+index c54ae0d..1fc0080 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -196,6 +196,11 @@ void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx
+ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
+ int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
+ static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
++/* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
++extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
++int botfx_move(uint8_t *ch, int i, int *tx, int *ty); int botfx_speed(uint8_t *ch, int i, int base);
++int botfx_damage(uint8_t *a, int ai, uint8_t *v, int vi, int dmg, int proj); int botfx_charge(int i, uint8_t *ch, int d);
++void botfx_aim(void *sim, uint8_t *ch, int i, int *ax, int *ay);
+ /* issue #19: status effects (superfix_status.c, mirrors its StMods) */
+ typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, recv_ba; } StMods;
+ int superfix_status_speed(uint8_t *ch, int base) __attribute__((weak));
+@@ -515,6 +520,11 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+     }
+     if (dmg > 0 && !E.split_hit && hyper_shield_absorb && victim && VTOF(victim) == VT_CHAR) {   /* hypercharge: Poco's overheal shield (hyper.c) */
+         int nd = hyper_shield_absorb(victim, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
++    if (g_bf_on && dmg > 0 && !E.split_hit && mode3 && E.sim && victim && !E.in_own_call) {   /* botfx: bots' damage, who hit whom */
++        int ai = attacker && VTOF(attacker) == VT_CHAR ? brawler_owner(E.sim, attacker) : -1, vi = VTOF(victim) == VT_CHAR ? brawler_owner(E.sim, victim) : -1;
++        int nd = botfx_damage(ai >= 0 ? (uint8_t *)attacker : NULL, ai, vi >= 0 ? (uint8_t *)victim : NULL, vi, dmg, src && VTOF(src) == VT_PROJ);
++        if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
++    }
+     int vchar = victim && VTOF(victim) == VT_CHAR, before = vchar ? I32(victim, 0x3c4) : 0;
+     if (vchar && mode3 && just_popped(victim)) { E.charge_level = saved_level; return 0; }
+     int ow = vchar && mode3 && resp_on() && E.sim ? brawler_owner(E.sim, victim) : -1;
+@@ -583,6 +593,10 @@ static uint64_t my_charge(void *p, int d, int a2, int a3, void *a4, int a5) {
+         int pct = ch && VTOF(ch) == VT_CHAR ? superfix_status_charge_pct(ch) : 0;
+         if (pct > 0) d = jround(d * (100 + pct) / 100.0);
+     }
++    if (g_bf_on && root && d > 0 && p && E.sim) {   /* botfx: faster super charge of a bot */
++        int np; void **ps = players(E.sim, &np);
++        for (int i = 0; i < np && i < NBE_MAXP; i++) if (ps[i] == p) { d = botfx_charge(i, obj_by_id(E.sim, player_char_id(p)), d); break; }
++    }
+     return o_charge(p, d, a2, a3, a4, a5);
+ }
+ 
+@@ -1373,12 +1387,15 @@ static void rec_move(uint64_t *ctx) {
+             if (ts > 0) { sp = ts; ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)ts; }
+         }
+         if (VTOF(ch) == VT_CHAR) { int tx, ty; if (taunt_target(ch, &tx, &ty)) {   /* issue #19: the native AI's moves too */
+-            ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; E.st_taunt_moves++; } }
++            ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; E.st_taunt_moves++; }
++            else if (g_bf_on && p) { tx = (int)ctx[1]; ty = (int)ctx[2];   /* botfx: a bot's intent / the safe ring */
++                if (botfx_move(ch, i, &tx, &ty)) { ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; } } }
+         if (superfix_status_speed && VTOF(ch) == VT_CHAR) {
+             int base = sp > 0 ? sp : base_speed(ch), ss = superfix_status_speed(ch, base);
+             if (ss == 0) { ctx[1] = (uint64_t)(uint32_t)I32(ch, 0x38); ctx[2] = (uint64_t)(uint32_t)I32(ch, 0x3c); E.st_roots++; }
+             else if (ss > 0 && ss != base) { ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)ss; E.st_moves++; }
+         }
++        if (g_bf_on && p) { int bs = botfx_speed(ch, i, ctx[3] ? (int)ctx[4] : base_speed(ch)); if (bs > 0) { ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)bs; } }
+     }
+ }
+ static void rec_stop(uint64_t *ctx) { rec_put(2, (uint8_t *)ctx[0], 0, 0, 0, 0); }
+@@ -1415,6 +1432,10 @@ static void lead_aim(uint64_t *ctx) {
+ }
+ static void lead_set(const NbeCmd *c) { g_lead_mask = c->lead_mask; g_lead_dt = c->lead_dt; g_lead_speed = c->lead_speed > 0 ? c->lead_speed : 197.0f; g_lead_frac = c->lead_frac; }
+ static void my_skill_block(uint64_t *ctx) {   /* 0xb487c4 onEnter: no attack/super while airborne */
++    if (g_bf_on && E.sim && ctx[0] && ctx[9] == (uint64_t)(g_libg->base + 0xb8dd3c) && !(ctx[6] & 1)) {   /* botfx: the AI's main attack */
++        int ow = brawler_owner(E.sim, (uint8_t *)ctx[0]), ax = (int)ctx[2], ay = (int)ctx[3];
++        if (ow >= 0) { botfx_aim(E.sim, (uint8_t *)ctx[0], ow, &ax, &ay); ctx[2] = (uint64_t)(uint32_t)ax; ctx[3] = (uint64_t)(uint32_t)ay; }
++    }
+     if (g_lead_mask) lead_aim(ctx);
+     if (E.njobs && ctx[0]) { int id = I32(ctx[0], 8); if (leaping(id)) { ctx[1] = 1; E.sf_blocked++; } }
+     if (ctx[0] && VTOF((uint8_t *)ctx[0]) == VT_CHAR && superfix_status_taunt) {   /* issue #19: taunted / feared: no attack */
+@@ -1650,6 +1671,7 @@ static void pre_snapshot(void *sim) {   /* 0xb63b0c, once per tick: storm hits,
+         if (tj[i].kind == 1) sf_spawn_box(sim, tj[i].p, tj[i].a, tj[i].b, tj[i].c);
+         else if (tj[i].kind == 2) { Bomb b = {tj[i].d, tj[i].a, tj[i].b, tj[i].c}; sf_explode(sim, &b); }
+     }
++    if (g_bf_on) botfx_tick(sim);
+     int li = local_index(), np; void **ps = players(sim, &np);
+     if (li >= 0 && li < np && ps[li]) {   /* local_ai: the native AI drives the local player while its bit is set */
+         /* the phone agent (demo_record local_ai) sets char+0x469 in the pre-snapshot of the first tick after the pause = the
+@@ -2959,8 +2981,42 @@ static void bot_level_apply(void *sim) {
+     for (int i = 0; i < np; i++) if (ps[i]) I32(ps[i], 0x1ac) = -1;
+     if (nb++ % 500 == 0) LOG("[botlevel] build %d: level %d -> %d, adjuster %d -> 0, %d players\n", nb, old, g_bot_level, adj, np);
+ }
++/* botfx.c's view of the battle */
++void *env_bf_sim(void) { return E.sim; }
++int env_bf_chars(void *sim, uint8_t **ch, int *team, int max) {
++    int np; void **ps = players(sim, &np); if (np > max) np = max; if (np > NBE_MAXP) np = NBE_MAXP;
++    for (int i = 0; i < np; i++) {
++        ch[i] = NULL; team[i] = -1 - i; if (!ps[i]) continue; team[i] = I32(ps[i], 12);
++        uint8_t *c = obj_by_id(sim, player_char_id(ps[i]));
++        if (c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 && !waiting(i) && !E.elim[i]) ch[i] = c;
++    }
++    return np;
++}
++int env_bf_safe(void *sim, int *x0, int *y0, int *x1, int *y1) {   /* the tiles in_gas_tile's formula leaves out */
++    int W, Hh; if (!E.gas_on || !map_wh(sim, &W, &Hh)) return 0;
++    int st = gas_test_step(sim); *x0 = st; *y0 = st; *x1 = W - 1 - st; *y1 = Hh - 1 - st;
++    if (*x1 < *x0) *x0 = *x1 = W / 2; if (*y1 < *y0) *y0 = *y1 = Hh / 2;
++    return 1;
++}
++int env_bf_bush(void *sim, int x, int y) { return bush_at(sim, x, y); }
++int env_bf_walk(void *sim, int x, int y) { return walkable(sim, x, y); }
++void env_bf_move(void *sim, int i, int x, int y) { apply_input(sim, i, 2, x, y, NULL); }
++void env_bf_fire(void *sim, int i, uint8_t *ch, int x, int y) {
++    int X = I32(ch, 0x38), Y = I32(ch, 0x3c); fire_input_now(sim, i, ch, 0, atan2(y - Y, x - X) * 180 / M_PI, 1, X, Y);
++}
++int env_bf_attacking(int i) { return i >= 0 && i < 16 && g_attack[i]; }
++int env_bf_range(uint8_t *ch) { void *sd = SKILL_ATTACK(ch); int cr = sd ? ((int (*)(void *))B(0xb0d948))(sd) : 0; return cr > 0 ? cr * 100 : 3000; }
++int env_bf_ammo(uint8_t *ch) { int a = s2_skill_word(ch, 0, 0x18); return a == NIL ? 0 : a; }
++int env_bf_projs(void *sim, int32_t *out, int max) {
++    int n, k = 0; void **o = objvec(sim, &n); if (!o || n < 0 || n > MAXOBJ) return 0;
++    for (int i = 0; i < n && k < max; i++) if (o[i] && VTOF(o[i]) == VT_PROJ) {
++        out[k * 4] = I32(o[i], 8); out[k * 4 + 1] = I32(o[i], 0x80); out[k * 4 + 2] = I32(o[i], 0x38); out[k * 4 + 3] = I32(o[i], 0x3c); k++; }
++    return k;
++}
++void env_bf_lead(uint32_t mask, float frac) { if (!g_lead_mask) { g_lead_mask = mask; g_lead_frac = frac; } }
+ static void apply_teams(void *sim) {   /* after every build (both reset paths) */
+     bot_level_apply(sim);
++    botfx_build(sim);
+     if (g_div_team && sim) {   /* teams: player +0xc = team, its character +0x84 = team (as projectiles / items).
+                                   bit 31 clear: bit i = player i joins player 0's team. rl round, bit 31 set: 3 bits per player
+                                   (player i at bit 3 * i) = its group, 0 = stays alone; a group takes its lowest player's team */
+@@ -3090,6 +3146,7 @@ void env_install(void) {
+         if (*(uint32_t *)B(0xc2f570) == 0x940001a9) hook_bl(g_libg, 0xc2f570, (void *)no_trains);   /* bl 0xc2fc14 */
+         else LOG("[env] 0xc2f570: not the train creation call, trains left in\n");
+     }
++    botfx_install();   /* harder native bots (botfx.c): NB_BOT_* */
+     hyper_install();   /* hypercharge round: Character::isOvercharged (hyper.c) */
+     gear_install();    /* gear round (issue #51): NB_GEARS */
+     { extern void gadget_install(void); gadget_install(); }   /* gadget round (issue #46): the next-attack gadgets' hooks */
+diff --git a/native/loader/build.sh b/native/loader/build.sh
+index d8ebfab..220bfc3 100755
+--- a/native/loader/build.sh
++++ b/native/loader/build.sh
+@@ -10,5 +10,5 @@
+ set -e
+ cd "$(dirname "$0")"
+ aarch64-linux-gnu-gcc -O2 -g -ffp-contract=off -fno-omit-frame-pointer -static -D_GNU_SOURCE -Wall -Wno-unused-function -Wno-incompatible-pointer-types \
+-  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c showdown_mods.c trace.c thunk.S -lm -lpthread
++  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c botfx.c showdown_mods.c trace.c thunk.S -lm -lpthread
+ mv -f nbhost_spawnfix2.tmp nbhost_spawnfix2 && echo "built native/loader/nbhost_spawnfix2"
+diff --git a/py/nbpc/instance.py b/py/nbpc/instance.py
+index 7b0cecd..8b3602d 100644
+--- a/py/nbpc/instance.py
++++ b/py/nbpc/instance.py
+@@ -91,6 +91,7 @@ class Instance:
+         self.bell_spin_us = 0   # sent with every command (cmd reserved[3]): how long nbhost spins before blocking (0 = 200 us)
+         # "native + lead" aim (work/loader lead_aim; every command carries it): bit i = player i's native AI leads its shots
+         self.lead_mask, self.lead_dt, self.lead_speed, self.lead_frac = 0, 0.0, 197.0, 1.0
++        self.env_extra = None   # extra environment variables of the game process (e.g. NB_BOT_PROFILE, botfx.c), set before start()
+ 
+     # ------------------------------------------------------------------ process
+     def start(self):
+@@ -121,6 +122,7 @@ class Instance:
+             time.sleep(0.3)
+         # NBHOST_WRAP: a command prefix (e.g. the host sampler); the emulator and its environment: qemu_cmd_env()
+         qemu, env = qemu_cmd_env()
++        if self.env_extra: env = {**env, **{k: str(v) for k, v in self.env_extra.items()}}
+         # pctrain: game processes run at a lower CPU priority (NBENV_NICE, default 10) so the desktop stays responsive
+         nice = ["nice", "-n", os.environ.get("NBENV_NICE", "10")] if os.environ.get("NBENV_NICE", "10") != "0" else []
+         args = os.environ.get("NBHOST_WRAP", "").split() + nice + ["unshare", "-rn", qemu, NBHOST, "--libs", os.path.join(APK_BY_IDX.get(self.idx, APK), "lib", "arm64-v8a"), "--assets", APK_BY_IDX.get(self.idx, APK),
+diff --git a/py/nbpc/maenv.py b/py/nbpc/maenv.py
+index 05ba4c5..375e37b 100644
+--- a/py/nbpc/maenv.py
++++ b/py/nbpc/maenv.py
+@@ -77,7 +77,7 @@ class _Inst:
+ class MAEnv:
+     def __init__(self, n, battle_fn, reward_w=None, max_ticks=4000, fair=True, tag=None, extra_args=(), verbose=False,
+                  lead_dt=0.0, lead_speed=197.0, log_dir=None, seed=0, max_boots=6, bell_spin_us=100, obs_players=None, want_full=False,
+-                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115)):
++                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115), inst_env=None):
+         self.n, self.battle_fn, self.max_ticks, self.fair, self.verbose = n, battle_fn, int(max_ticks), bool(fair), verbose
+         self.want_full = bool(want_full)   # also keep the unfair observation (asymmetric critic): env.last_full after poll()
+         self.w = dict(REWARD_W); self.w.update(reward_w or {})
+@@ -92,6 +92,7 @@ class MAEnv:
+         self.ticks, self.obs_size = int(ticks), (int(obs_size[0]), int(obs_size[1]))
+         self.phone_obs = self.obs_size == (256, 115)
+         self.I = [_Inst(Instance(i, tag=self.tag, log_dir=log_dir, extra_args=extra_args, bell=True, gl=self.pixels)) for i in range(n)]
++        for i, s in enumerate(self.I): s.inst.env_extra = inst_env(i) if inst_env else None   # inst_env(i) -> dict | None: instance i's extra env
+         if self.pixels:
+             W_, H_ = self.obs_size
+             self._mask_sl = [(slice(int(np.floor(y0 * H_ / 1080.0)), int(np.ceil(y1 * H_ / 1080.0))),
+diff --git a/native/loader/botfx.c b/native/loader/botfx.c
+new file mode 100644
+index 0000000..5c7bd23
+--- /dev/null
++++ b/native/loader/botfx.c
+@@ -0,0 +1,340 @@
++/* botfx.c: harder, more human-like native bots for training (notes/native_bot_level.md, part 2). Every knob is an env var,
++ * read once at install; unset / 0 = off, and with every knob off nothing here changes the battle.
++ *
++ * Which bots: a brawler whose native AI is on (char +0x469) and whose player index is in NB_BOT_MASK (default: all).
++ *
++ * Human-like skills (fair: only what a player on screen could know):
++ *   NB_BOT_GAS=m      keep m tiles inside the safe ring: the AI's own move targets are clamped into it, and a bot in the
++ *                     gas or within m tiles of it walks back in
++ *   NB_BOT_DODGE=1    an enemy projectile whose path passes the bot within DODGE_R in the next DODGE_T ticks: a side step
++ *   NB_BOT_BUSH=1     an enemy seen in the last MEM_TICKS that is now hidden in a bush gets main attacks at its last-seen
++ *                     point (in range, ammo ready, no enemy in view, 1 shot per BUSH_GAP ticks, MEM_SHOTS per memory);
++ *                     =2 also a "check" shot into a bush in range after CHECK_TICKS without an enemy in view
++ *   NB_BOT_MATE=1     the enemy that hit a mate in the last MATE_TICKS: aimed at when in range, approached (to 0.8 x range)
++ *                     by a bot above half HP when not
++ *   NB_BOT_RETREAT=1  below RETREAT_HP % with an enemy whose range reaches it: walk away (to a bush within 4 tiles when one
++ *                     lies away from the enemy) until healed to RETREAT_UNTIL or the enemy is out of reach
++ *   NB_BOT_FOCUS=1    the targeted attack goes to the lowest-HP enemy in range when that one is below half HP
++ *   NB_BOT_LEAD=f     "native + lead" aim (env.c lead_aim) for the masked bots at frac f, when the command sets no lead
++ * Advantages (unfair on purpose):
++ *   NB_BOT_DMG=pct    damage dealt x (1 + pct / 100)     NB_BOT_HP=pct      max HP x (1 + pct / 100)
++ *   NB_BOT_CHARGE=pct super charge x (1 + pct / 100)    NB_BOT_SPEED=pct   move speed x (1 + pct / 100)
++ *   NB_BOT_SEE=1      bush vision: the bush shots use a hidden enemy's true position (no memory needed)
++ *   NB_BOT_REPLAN=t   the AI re-plans every t ticks (libg's level rule: level 2 = 20, 3 = 10, 4 = 6). Global (every bot)
++ * Profiles: NB_BOT_PROFILE=human | hard | brutal sets a group; an explicit knob overrides it.
++ *   human: gas 1, dodge, bush 1, mate, retreat, focus, lead 0.7
++ *   hard:  human + dmg 15, hp 15, charge 25, replan 6
++ *   brutal: human + dmg 40, hp 40, charge 50, speed 10, see, replan 3
++ * NB_BOT_DBG=1 logs per-battle behaviour counters of every native bot (masked or not) every DBG_EVERY battles. */
++#include "nbhost.h"
++#include <string.h>
++#include <stdlib.h>
++#include <stdio.h>
++#include <math.h>
++
++#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
++#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
++#define MAXP 16
++#define TILE 300
++#define VIEW_X 4500        /* the client's view box around a brawler (env.c emulate_client_flags INVIEW) */
++#define VIEW_Y 3500
++#define BUSH_SEEN 900      /* a brawler in a bush is seen from closer than this (env.c emulate_client_flags) */
++#define MEM_TICKS 60       /* bush memory: 3 s */
++#define MEM_SHOTS 3
++#define BUSH_GAP 20        /* 1 shot / s */
++#define CHECK_TICKS 60
++#define DODGE_T 10         /* ticks ahead */
++#define DODGE_R 220        /* units: a brawler's body (~100-150) + a margin */
++#define DODGE_STEP 450
++#define RETREAT_HP 45      /* %: a player backs off around half HP (low_hp_close starts at 40 %) */
++#define RETREAT_UNTIL 80
++#define MATE_TICKS 60      /* 3 s */
++#define DBG_EVERY 50
++
++/* env.c */
++void *env_obj_by_id(void *sim, int id);
++int env_bf_chars(void *sim, uint8_t **ch, int *team, int max);   /* per player index: the living brawler (NULL) + team */
++int env_bf_safe(void *sim, int *x0, int *y0, int *x1, int *y1);  /* the safe ring in tiles (inclusive), 0: no storm */
++int env_bf_bush(void *sim, int x, int y);
++int env_bf_walk(void *sim, int x, int y);
++void env_bf_move(void *sim, int i, int x, int y);
++void env_bf_fire(void *sim, int i, uint8_t *ch, int x, int y);
++int env_bf_attacking(int i);
++int env_bf_range(uint8_t *ch);
++int env_bf_ammo(uint8_t *ch);
++int env_bf_projs(void *sim, int32_t *out, int max);              /* rows id, owner, x, y */
++void env_bf_lead(uint32_t mask, float frac);
++extern Module *g_libg;
++void patch_u32(Module *m, uint64_t off, uint32_t v);
++
++static int k_gas = -1, k_dodge, k_bush, k_mate, k_retreat, k_focus, k_dmg, k_hp, k_charge, k_speed, k_see, k_replan, k_dbg;
++static float k_lead;
++static uint32_t k_mask = 0xffffffffu;
++int g_bf_on;   /* any per-bot knob (env.c skips the calls when 0) */
++
++typedef struct { int x, y, tick, shots; } Mem;
++static struct {
++    int tick, built;
++    int hp_done[MAXP], hp_id[MAXP];
++    int it_x[MAXP], it_y[MAXP], it_until[MAXP], it_kind[MAXP], it_sent[MAXP];   /* the bot's current intent (a move) */
++    int px[MAXP], py[MAXP], ppx[MAXP], ppy[MAXP];                                /* positions this tick and 2 ticks ago */
++    Mem mem[MAXP][MAXP];
++    int last_shot[MAXP], last_seen_any[MAXP], retreating[MAXP];
++    int mate_hit_by[MAXP], mate_hit_tick[MAXP], mate_hit_v[MAXP];   /* per team id (low 4 bits): the last enemy that hit one of it, whom */
++    int pj_id[64], pj_x[64], pj_y[64], pj_n;
++} B;
++static struct { long alive, gas, hits, hits_moving, low, low_away, n_gas, n_dodge, n_bush, n_mate_aim, n_mate_move, n_retreat, n_focus, battles; } D;
++
++static int envi(const char *k, int def) { const char *e = getenv(k); return e && *e ? atoi(e) : def; }
++void botfx_install(void) {
++    const char *pr = getenv("NB_BOT_PROFILE"); int lvl = 0;
++    if (pr && *pr) lvl = !strcmp(pr, "human") ? 1 : !strcmp(pr, "hard") ? 2 : !strcmp(pr, "brutal") ? 3 : -1;
++    if (lvl < 0) { LOG("[botfx] NB_BOT_PROFILE=%s ignored (human | hard | brutal)\n", pr); lvl = 0; }
++    int h = lvl >= 1;
++    k_gas = envi("NB_BOT_GAS", h ? 1 : 0); k_dodge = envi("NB_BOT_DODGE", h); k_bush = envi("NB_BOT_BUSH", h);
++    k_mate = envi("NB_BOT_MATE", h); k_retreat = envi("NB_BOT_RETREAT", h); k_focus = envi("NB_BOT_FOCUS", h);
++    k_dmg = envi("NB_BOT_DMG", lvl == 2 ? 15 : lvl == 3 ? 40 : 0); k_hp = envi("NB_BOT_HP", lvl == 2 ? 15 : lvl == 3 ? 40 : 0);
++    k_charge = envi("NB_BOT_CHARGE", lvl == 2 ? 25 : lvl == 3 ? 50 : 0); k_speed = envi("NB_BOT_SPEED", lvl == 3 ? 10 : 0);
++    k_see = envi("NB_BOT_SEE", lvl == 3); k_replan = envi("NB_BOT_REPLAN", lvl == 2 ? 6 : lvl == 3 ? 3 : 0);
++    { const char *e = getenv("NB_BOT_LEAD"); k_lead = e && *e ? (float)atof(e) : h ? 0.7f : 0; }
++    { const char *e = getenv("NB_BOT_MASK"); if (e && *e) k_mask = (uint32_t)strtoul(e, NULL, 0); }
++    k_dbg = envi("NB_BOT_DBG", 0);
++    g_bf_on = k_gas > 0 || k_dodge || k_bush || k_mate || k_retreat || k_focus || k_dmg || k_hp || k_charge || k_speed || k_see || k_lead > 0 || k_dbg;
++    /* the AI tick 0xb871c8: w23 = the re-plan interval, 0xb87254 csel w23, w11, w9, eq (w11 = the level's 20 / 10 / 6) */
++    if (k_replan > 0 && k_replan < 4096) {
++        if (*(uint32_t *)((uint8_t *)g_libg->base + 0xb87254) == 0x1a890177) {
++            patch_u32(g_libg, 0xb87254, 0x52800017u | ((uint32_t)k_replan << 5));   /* mov w23, #t */
++            LOG("[botfx] re-plan interval %d ticks (0xb87254)\n", k_replan);
++        } else LOG("[botfx] 0xb87254: unexpected bytes %08x, re-plan left as is\n", *(uint32_t *)((uint8_t *)g_libg->base + 0xb87254));
++    }
++    if (g_bf_on || k_replan) LOG("[botfx] mask %#x gas %d dodge %d bush %d mate %d retreat %d focus %d lead %.2f | dmg %d hp %d charge %d speed %d see %d replan %d | dbg %d\n",
++        k_mask, k_gas, k_dodge, k_bush, k_mate, k_retreat, k_focus, k_lead, k_dmg, k_hp, k_charge, k_speed, k_see, k_replan, k_dbg);
++}
++static int masked(int i) { return i >= 0 && i < MAXP && ((k_mask >> i) & 1); }
++static int is_bot(uint8_t *ch, int i) { return ch && masked(i) && U8(ch, 0x469) && I32(ch, 0x3c4) > 0; }
++static int hp_pct(uint8_t *ch) { int mx = I32(ch, 0x3c8); return mx > 0 ? (int)(100LL * I32(ch, 0x3c4) / mx) : 100; }
++static double dist(int ax, int ay, int bx, int by) { return hypot((double)(ax - bx), (double)(ay - by)); }
++/* what bot b's player would see of brawler c on its screen: the view box, a bush hides beyond BUSH_SEEN unless it attacks */
++static int sees(void *sim, uint8_t *b, uint8_t *c, int ci) {
++    int bx = I32(b, 0x38), by = I32(b, 0x3c), x = I32(c, 0x38), y = I32(c, 0x3c);
++    if (abs(x - bx) > VIEW_X || abs(y - by) > VIEW_Y) return 0;
++    return !(env_bf_bush(sim, x, y) && dist(x, y, bx, by) > BUSH_SEEN && !env_bf_attacking(ci));
++}
++static void dbg_dump(void) {
++    if (!k_dbg || !D.battles || D.battles % DBG_EVERY) return;
++    double a = D.alive > 0 ? (double)D.alive : 1;
++    LOG("[botfx] %ld battles: bot ticks %ld, in gas %.3f, hits %ld (moving %.2f), low-hp-near ticks %ld (moving away %.2f) | "
++        "intents gas %ld dodge %ld retreat %ld mate-move %ld; bush shots %ld, mate aims %ld, focus aims %ld\n", D.battles, D.alive,
++        D.gas / a, D.hits, D.hits ? (double)D.hits_moving / D.hits : 0, D.low, D.low ? (double)D.low_away / D.low : 0,
++        D.n_gas, D.n_dodge, D.n_retreat, D.n_mate_move, D.n_bush, D.n_mate_aim, D.n_focus);
++}
++void botfx_build(void *sim) {   /* a new battle was built */
++    (void)sim; if (!g_bf_on) return;
++    if (B.built) { D.battles++; dbg_dump(); }
++    memset(&B, 0, sizeof B); B.built = 1;
++    for (int t = 0; t < MAXP; t++) B.mate_hit_by[t] = -1;
++}
++/* intent: a move the bot makes instead of the AI's, until a tick; re-sent every 4 ticks or when the target moves */
++static void intent(void *sim, int i, int kind, int x, int y, int until, int tick) {
++    int fresh = B.it_until[i] <= tick || B.it_kind[i] != kind;
++    if (fresh) { if (kind == 1) D.n_gas++; else if (kind == 2) D.n_dodge++; else if (kind == 3) D.n_retreat++; else D.n_mate_move++; }
++    int moved = abs(x - B.it_x[i]) + abs(y - B.it_y[i]) > 150;
++    B.it_x[i] = x; B.it_y[i] = y; B.it_until[i] = until; B.it_kind[i] = kind;
++    if (fresh || moved || tick - B.it_sent[i] >= 4) { B.it_sent[i] = tick; env_bf_move(sim, i, x, y); }
++}
++static int walk_near(void *sim, int *x, int *y, int x0, int y0, int x1, int y1) {   /* nearest walkable tile centre in a tile box */
++    int tx = *x / TILE, ty = *y / TILE;
++    for (int r = 0; r <= 4; r++) for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) {
++        if (abs(dx) != r && abs(dy) != r) continue;
++        int ux = tx + dx, uy = ty + dy; if (ux < x0 || ux > x1 || uy < y0 || uy > y1) continue;
++        int wx = ux * TILE + TILE / 2, wy = uy * TILE + TILE / 2;
++        if (env_bf_walk(sim, wx, wy)) { *x = wx; *y = wy; return 1; }
++    }
++    return 0;
++}
++static int inner_ring(void *sim, int *x0, int *y0, int *x1, int *y1) {   /* the safe ring shrunk by k_gas tiles */
++    if (k_gas <= 0 || !env_bf_safe(sim, x0, y0, x1, y1)) return 0;
++    int m = k_gas;
++    while (m > 0 && (*x1 - *x0 < 2 * m || *y1 - *y0 < 2 * m)) m--;
++    *x0 += m; *y0 += m; *x1 -= m; *y1 -= m;
++    return 1;
++}
++/* env.c rec_move: the AI's own move target of a bot -> 1 when changed */
++int botfx_move(uint8_t *ch, int i, int *tx, int *ty) {
++    if (!g_bf_on || !is_bot(ch, i) || !B.built) return 0;
++    if (B.it_until[i] > B.tick) { if (*tx == B.it_x[i] && *ty == B.it_y[i]) return 0; *tx = B.it_x[i]; *ty = B.it_y[i]; return 1; }
++    extern void *env_bf_sim(void); void *sim = env_bf_sim(); int x0, y0, x1, y1;
++    if (sim && inner_ring(sim, &x0, &y0, &x1, &y1)) {
++        int lo_x = x0 * TILE, hi_x = x1 * TILE + TILE - 1, lo_y = y0 * TILE, hi_y = y1 * TILE + TILE - 1;
++        if (*tx >= lo_x && *tx <= hi_x && *ty >= lo_y && *ty <= hi_y) return 0;
++        int x = *tx < lo_x ? lo_x + TILE / 2 : *tx > hi_x ? hi_x - TILE / 2 : *tx, y = *ty < lo_y ? lo_y + TILE / 2 : *ty > hi_y ? hi_y - TILE / 2 : *ty;
++        walk_near(sim, &x, &y, x0, y0, x1, y1); *tx = x; *ty = y; return 1;
++    }
++    return 0;
++}
++int botfx_speed(uint8_t *ch, int i, int base) {   /* env.c rec_move: -> the new speed, 0 = unchanged */
++    if (k_speed <= 0 || !is_bot(ch, i) || base <= 0) return 0;
++    return (int)floor(base * (100.0 + k_speed) / 100 + 0.5);
++}
++/* env.c my_root, before libg's damage: a = attacker brawler (owner ai) or NULL, v = victim brawler (owner vi) or NULL */
++int botfx_damage(uint8_t *a, int ai, uint8_t *v, int vi, int dmg, int proj) {
++    if (!g_bf_on || !B.built) return dmg;
++    if (v && vi >= 0 && vi < MAXP && a && ai >= 0 && ai < MAXP && I32(a, 0x84) != I32(v, 0x84)) {
++        int t = I32(v, 0x84) & 15; B.mate_hit_by[t] = ai; B.mate_hit_tick[t] = B.tick; B.mate_hit_v[t] = vi;
++    }
++    if (proj && v && vi >= 0 && vi < MAXP && U8(v, 0x469) && dmg > 0) {   /* dbg: was it moving when hit */
++        D.hits++; if (abs(B.px[vi] - B.ppx[vi]) + abs(B.py[vi] - B.ppy[vi]) > 20) D.hits_moving++;
++    }
++    if (k_dmg > 0 && dmg > 0 && a && is_bot(a, ai)) dmg = (int)floor(dmg * (100.0 + k_dmg) / 100 + 0.5);
++    return dmg;
++}
++int botfx_charge(int i, uint8_t *ch, int d) {   /* env.c my_charge: the super charge of player i */
++    if (k_charge <= 0 || d <= 0 || !is_bot(ch, i)) return d;
++    return (int)floor(d * (100.0 + k_charge) / 100 + 0.5);
++}
++/* env.c my_skill_block, the AI's targeted main attack (before lead_aim): its aim point */
++void botfx_aim(void *sim, uint8_t *ch, int i, int *ax, int *ay) {
++    if (!g_bf_on || !(k_mate || k_focus) || !is_bot(ch, i) || !B.built) return;
++    uint8_t *c[MAXP]; int team[MAXP], n = env_bf_chars(sim, c, team, MAXP), x = I32(ch, 0x38), y = I32(ch, 0x3c);
++    int rng = env_bf_range(ch), best = -1, bhp = 1 << 30;
++    if (k_mate) {   /* the enemy that hit a mate */
++        int t = I32(ch, 0x84) & 15, e = B.mate_hit_by[t];
++        if (e >= 0 && e < n && c[e] && B.mate_hit_v[t] != i && B.tick - B.mate_hit_tick[t] <= MATE_TICKS && team[e] != team[i] &&
++            dist(I32(c[e], 0x38), I32(c[e], 0x3c), x, y) <= rng && sees(sim, ch, c[e], e)) {
++            *ax = I32(c[e], 0x38); *ay = I32(c[e], 0x3c); D.n_mate_aim++; return;
++        }
++    }
++    if (k_focus) {   /* finish the weakest */
++        for (int k = 0; k < n; k++) {
++            if (!c[k] || k == i || team[k] == team[i] || hp_pct(c[k]) >= 50) continue;
++            if (dist(I32(c[k], 0x38), I32(c[k], 0x3c), x, y) > rng || !sees(sim, ch, c[k], k)) continue;
++            if (I32(c[k], 0x3c4) < bhp) { bhp = I32(c[k], 0x3c4); best = k; }
++        }
++        if (best >= 0 && dist(I32(c[best], 0x38), I32(c[best], 0x3c), *ax, *ay) > 300) { *ax = I32(c[best], 0x38); *ay = I32(c[best], 0x3c); D.n_focus++; }
++    }
++}
++/* env.c pre_snapshot, once per tick */
++void botfx_tick(void *sim) {
++    if (!g_bf_on || !sim || !B.built) return;
++    int tick = I32(sim, 0x10); B.tick = tick;
++    uint8_t *c[MAXP]; int team[MAXP], n = env_bf_chars(sim, c, team, MAXP);
++    for (int i = 0; i < n; i++) if (c[i]) {   /* positions, 2-tick history */
++        if (tick % 2 == 0) { B.ppx[i] = B.px[i]; B.ppy[i] = B.py[i]; }
++        B.px[i] = I32(c[i], 0x38); B.py[i] = I32(c[i], 0x3c);
++    }
++    if (k_lead > 0) env_bf_lead(k_mask, k_lead);
++    /* projectiles: velocity from the last tick's position (by id) */
++    int32_t pr[64 * 4]; int np = env_bf_projs(sim, pr, 64); int vx[64], vy[64];
++    for (int k = 0; k < np; k++) {
++        vx[k] = vy[k] = 0;
++        for (int j = 0; j < B.pj_n; j++) if (B.pj_id[j] == pr[k * 4]) { vx[k] = pr[k * 4 + 2] - B.pj_x[j]; vy[k] = pr[k * 4 + 3] - B.pj_y[j]; break; }
++    }
++    for (int k = 0; k < np; k++) { B.pj_id[k] = pr[k * 4]; B.pj_x[k] = pr[k * 4 + 2]; B.pj_y[k] = pr[k * 4 + 3]; }
++    B.pj_n = np;
++    int r0x, r0y, r1x, r1y, ring = inner_ring(sim, &r0x, &r0y, &r1x, &r1y);
++    for (int i = 0; i < n; i++) {
++        uint8_t *b = c[i]; if (!b || !U8(b, 0x469)) continue;
++        int x = I32(b, 0x38), y = I32(b, 0x3c), rng = env_bf_range(b);
++        /* dbg counters (every native bot) */
++        D.alive++;
++        { int sx0, sy0, sx1, sy1; if (env_bf_safe(sim, &sx0, &sy0, &sx1, &sy1) && (x / TILE < sx0 || x / TILE > sx1 || y / TILE < sy0 || y / TILE > sy1)) D.gas++; }
++        int near = -1; double nd = 1e18;
++        for (int k = 0; k < n; k++) if (c[k] && k != i && team[k] != team[i] && sees(sim, b, c[k], k)) {
++            double d = dist(I32(c[k], 0x38), I32(c[k], 0x3c), x, y); if (d < nd) { nd = d; near = k; } }
++        if (hp_pct(b) < RETREAT_HP && near >= 0 && nd <= env_bf_range(c[near]) + 300) {
++            D.low++; if (tick % 2 == 0 && dist(x, y, I32(c[near], 0x38), I32(c[near], 0x3c)) > dist(B.ppx[i], B.ppy[i], I32(c[near], 0x38), I32(c[near], 0x3c)) + 10) D.low_away++;
++        }
++        if (!is_bot(b, i)) continue;
++        /* advantages: max HP once per brawler */
++        if (k_hp > 0 && B.hp_id[i] != I32(b, 8)) {
++            B.hp_id[i] = I32(b, 8); int mx = I32(b, 0x3c8), add = mx * k_hp / 100;
++            I32(b, 0x3c8) = mx + add; I32(b, 0x3c4) += add;
++        }
++        /* memory of the enemies in view */
++        for (int k = 0; k < n; k++) if (c[k] && k != i && team[k] != team[i] && sees(sim, b, c[k], k)) {
++            Mem *m = &B.mem[i][k]; if (m->tick != tick - 1 || abs(m->x - I32(c[k], 0x38)) > 600) m->shots = 0;
++            m->x = I32(c[k], 0x38); m->y = I32(c[k], 0x3c); m->tick = tick; B.last_seen_any[i] = tick;
++        }
++        int busy = B.it_until[i] > tick;
++        /* 1. gas */
++        if (ring) {
++            int tx = x / TILE, ty = y / TILE;
++            if (tx < r0x || tx > r1x || ty < r0y || ty > r1y) {
++                int gx = tx < r0x ? r0x : tx > r1x ? r1x : tx, gy = ty < r0y ? r0y : ty > r1y ? r1y : ty;
++                int wx = gx * TILE + TILE / 2, wy = gy * TILE + TILE / 2;
++                walk_near(sim, &wx, &wy, r0x, r0y, r1x, r1y);
++                intent(sim, i, 1, wx, wy, tick + 10, tick); continue;
++            } else if (busy && B.it_kind[i] == 1) B.it_until[i] = tick;
++        }
++        /* 2. dodge */
++        if (k_dodge && !(busy && B.it_kind[i] == 1)) {
++            for (int k = 0; k < np; k++) {
++                int ow = pr[k * 4 + 1]; if (ow < 0 || ow >= n || team[ow] == team[i] || (!vx[k] && !vy[k])) continue;
++                double px = x - pr[k * 4 + 2], py = y - pr[k * 4 + 3], vv = (double)vx[k] * vx[k] + (double)vy[k] * vy[k];
++                double t = (px * vx[k] + py * vy[k]) / vv; if (t <= 0 || t > DODGE_T) continue;
++                double cx = px - vx[k] * t, cy = py - vy[k] * t, cd = hypot(cx, cy); if (cd > DODGE_R) continue;
++                double L = sqrt(vv), ux = -vy[k] / L, uy = vx[k] / L;           /* perpendicular, the side the bot already is */
++                if (ux * cx + uy * cy < 0) { ux = -ux; uy = -uy; }
++                int dx = (int)(x + ux * DODGE_STEP), dy = (int)(y + uy * DODGE_STEP);
++                if (!env_bf_walk(sim, dx, dy)) { dx = (int)(x - ux * DODGE_STEP); dy = (int)(y - uy * DODGE_STEP); if (!env_bf_walk(sim, dx, dy)) continue; }
++                intent(sim, i, 2, dx, dy, tick + 6, tick); busy = 1; break;
++            }
++            if (busy && B.it_kind[i] == 2) goto shoot;
++        }
++        /* 3. retreat */
++        if (k_retreat) {
++            int hp = hp_pct(b), threat = near >= 0 && nd <= env_bf_range(c[near]) + 300;
++            if (hp < RETREAT_HP && threat) B.retreating[i] = 1;
++            if (B.retreating[i] && (hp >= RETREAT_UNTIL || !threat)) { B.retreating[i] = 0; if (busy && B.it_kind[i] == 3) B.it_until[i] = tick; }
++            if (B.retreating[i] && near >= 0) {
++                int ex = I32(c[near], 0x38), ey = I32(c[near], 0x3c); double ax = x - ex, ay = y - ey, al = hypot(ax, ay); if (al < 1) { ax = 1; al = 1; }
++                ax /= al; ay /= al;
++                int bx = 0, by = 0; double bs = -1e18;
++                for (int dy = -4; dy <= 4; dy++) for (int dx = -4; dx <= 4; dx++) {   /* a bush away from the enemy */
++                    int wx = (x / TILE + dx) * TILE + TILE / 2, wy = (y / TILE + dy) * TILE + TILE / 2;
++                    if (!env_bf_bush(sim, wx, wy) || !env_bf_walk(sim, wx, wy)) continue;
++                    double s = (wx - x) * ax + (wy - y) * ay - 0.3 * dist(wx, wy, x, y);
++                    if ((wx - x) * ax + (wy - y) * ay >= -150 && s > bs) { bs = s; bx = wx; by = wy; }
++                }
++                if (bs > -1e17) intent(sim, i, 3, bx, by, tick + 10, tick);
++                else { int wx = (int)(x + ax * 900), wy = (int)(y + ay * 900);
++                    if (ring) walk_near(sim, &wx, &wy, r0x, r0y, r1x, r1y); else if (!env_bf_walk(sim, wx, wy)) walk_near(sim, &wx, &wy, 0, 0, 1 << 20, 1 << 20);
++                    intent(sim, i, 3, wx, wy, tick + 10, tick); }
++                goto shoot;
++            }
++        }
++        /* 4. mate */
++        if (k_mate && hp_pct(b) > 50) {
++            int t = I32(b, 0x84) & 15, e = B.mate_hit_by[t];
++            if (e >= 0 && e < n && e != i && c[e] && B.mate_hit_v[t] != i && team[e] != team[i] && tick - B.mate_hit_tick[t] <= MATE_TICKS) {
++                int ex = I32(c[e], 0x38), ey = I32(c[e], 0x3c); double d = dist(ex, ey, x, y);
++                if (d > rng && d < 3 * VIEW_X) {
++                    double f = 0.8 * rng / d; int wx = (int)(ex + (x - ex) * f), wy = (int)(ey + (y - ey) * f);
++                    if (!env_bf_walk(sim, wx, wy)) walk_near(sim, &wx, &wy, 0, 0, 1 << 20, 1 << 20);
++                    intent(sim, i, 4, wx, wy, tick + 10, tick);
++                }
++            }
++        }
++    shoot:
++        /* 5. bush shots */
++        if ((k_bush || k_see) && tick - B.last_shot[i] >= BUSH_GAP && env_bf_ammo(b) >= 1000 && near < 0) {
++            int sx = 0, sy = 0, ok = 0; Mem *pick = NULL;
++            for (int k = 0; k < n && !ok; k++) {
++                if (!c[k] || k == i || team[k] == team[i]) continue;
++                int kx = I32(c[k], 0x38), ky = I32(c[k], 0x3c);
++                if (k_see && env_bf_bush(sim, kx, ky) && dist(kx, ky, x, y) <= rng) { sx = kx; sy = ky; ok = 1; break; }
++                Mem *m = &B.mem[i][k];
++                if (k_bush && m->tick && tick - m->tick <= MEM_TICKS && m->tick != tick && m->shots < MEM_SHOTS &&
++                    env_bf_bush(sim, m->x, m->y) && dist(m->x, m->y, x, y) <= rng) { sx = m->x; sy = m->y; ok = 1; pick = m; }
++            }
++            if (!ok && k_bush >= 2 && tick - B.last_seen_any[i] >= CHECK_TICKS && tick - B.last_shot[i] >= 3 * BUSH_GAP) {
++                for (int r = 0; r < 12 && !ok; r++) {
++                    unsigned h = (unsigned)(tick * 2654435761u + i * 40503u + r * 2246822519u);
++                    int wx = x + (int)(h % (2u * rng + 1)) - rng, wy = y + (int)((h >> 12) % (2u * rng + 1)) - rng;
++                    if (dist(wx, wy, x, y) <= rng && dist(wx, wy, x, y) > BUSH_SEEN && env_bf_bush(sim, wx, wy)) { sx = wx; sy = wy; ok = 1; }
++                }
++            }
++            if (ok) { env_bf_fire(sim, i, b, sx, sy); B.last_shot[i] = tick; if (pick) pick->shots++; D.n_bush++; }
++        }
++    }
++}
