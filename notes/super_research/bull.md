@@ -83,6 +83,17 @@ Super charge control: he charges the Super by TAKING damage, so "tanking early t
 - **bull_stomper_follow** (gadget logic, new): within 1 s after the dash lands, enemy within 2.67 tiles -> Stomper (slow -> stun), then shotgun. Reason: "enemy slowed by the super: stomping for the stun".
 - **bull_gas_cancel** (near rule 1 gas): super in progress and landing tile within 2 tiles of poison -> Stomper cancel or do not start. Reason: "dash ends in gas: not charging".
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| Bulldozer charge (11 tiles, through walls, no stop on a hit) | aimed super (a charge) | engage a weak or short-range enemy; escape second | shared role rules `super_engage`, `super_escape` |
+| charge across open ground loses to a longer range | the same super | hold it in a bush / behind a wall vs an out-ranging enemy | own: `charge_cover` (the table rule was built from this note) |
+| shotgun: full damage only at point blank (5 shells) | aimed cone | ambush from a bush | shared role rule `ambush` |
+| super charges from damage taken (Tank trait) | passive | none to plan (taking hits charges it) | none |
+| Stomper follow-up, gas cancel | gadget | after the charge lands / before it ends in gas | needs gadget state: not written |
+
 ## 7. Conflicts and gaps
 - Super range: wiki says 11 tiles; I could not cross-check. Wiki ranges look inflated for charge supers; check `skills.csv` / the sim before trusting 11.
 - Super damage: wiki 1000 vs gamewith / patch history 960 (history confirms 960 after a rework; the infobox may be newer). Wiki text says 1600 vs 1280 for T-Bone: mixed.

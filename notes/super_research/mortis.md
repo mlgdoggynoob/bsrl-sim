@@ -125,6 +125,16 @@ Existing numbers: B1 dash_escape runs at hp < 0.35 + 0.1 (retreat - 1) with an e
 - **dive_squishy (new, next to rule 11 engage)**: known enemy range >= 5 tiles (or low-HP), R < 0.7, within 3 tiles (4.5 with the long bar), ammo >= 2/3 -> dash through it, second dash back. Reason: "Sniper 3 tiles E at 50 %: diving".
 - **avoid_heavy (next to rule 7 outclassed)**: known Frank / Ash / Bull / Shelly / Edgar-class enemy with R >= 1.0 within its reach + 2 -> away (also blocks dive_squishy), the dash kept for the escape. Reason: "Bull 4 tiles E, full hp: staying away W".
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| Shovel Swing: the attack is a 2.67-tile dash (a wall cuts it short) | aimed attack dash | escape / engage with ammo; a clear lane for the first dash | own: `dash_escape` (lane); the same table rule as Mico, Kaze, Alli, Samurai, each to confirm |
+| long-dash bar (4.67 tiles after 4.5 s without attacking) | passive | longer ambush / escape hop | not in the tables: needs a sim check |
+| Life Blood bats: damage through walls that heals him | aimed super | finish by absolute hp; heal below 50 % | own: `super_finish` |
+| loses even fights to shotguns / tanks | - | stay away from them | own: `avoid_brawl` |
+
 ## 7. Conflicts and gaps
 - HP / damage numbers: wiki 4000 / 1000 / 900; gamewith 3800 / 1000 / 900; pinkcrow "level 11" 3800 / 1600 / 1800; clutchpoints 8000 / 2000 / 1800. The sim's skills.csv / characters.csv win; check
   the dash damage per hit and the super damage in the tables, then recompute the 0.2 x HP finish rule (it only needs the ratio super damage / max HP, which is 0.225 on the wiki numbers).

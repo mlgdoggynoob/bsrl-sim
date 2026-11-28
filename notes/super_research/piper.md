@@ -113,6 +113,16 @@ not a dive. Short-range ambush is the worst thing she can do (360 vs 1800). Trig
   tank behind a wall within 8 tiles, mate not within 6 tiles of the wall -> grenades at the wall. "TntDude 6 tiles NE behind
   a wall: breaking it".
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| damage grows with distance (20 % point blank, full at 8.5-10 tiles) | passive on the aimed attack | always: fight from the band, step back when an enemy closes | own: `snipe_band` |
+| Poppin' jump (8.67 tiles, ~2 s immune in the air) | aimed super (a jump) | escape from divers; held while a diver is near | shared role rule `super_escape` (escape_dash); `hold_super` gate on rule 4 |
+| grenades at take-off (knockback, break walls) | area, dropped by the super | peel a diver at the take-off tile; open a wall (team modes) | own, not written: `wall_open` (team modes) |
+| slow reload (2.3 s), 3 ammo | passive | trade only from range; no spam into bushes | none (the policy's ammo use) |
+
 ## 7. Conflicts and gaps
 
 - Assassin matchups conflict: the wiki and fan guides call all assassins a "major counter" [wiki 1], and one 2026 guide lists Mortis

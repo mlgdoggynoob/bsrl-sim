@@ -60,7 +60,10 @@ planner module doc "Brawler rules" (B1-B14), self-check scenes in `planner._chec
 These rules switch on for every brawler whose skills.csv / projectiles_logic.csv rows show the mechanic (35 of 106
 brawlers have own rules now, 12 before; `roles._check` lists who gets each one). They are a starting default until the
 brawler's own research confirms that it plays the mechanic exactly that way (see "Rule principle"); where it plays it
-differently it gets its own rule instead (Frank's stun wave under point_blank is the first to check):
+differently it gets its own rule instead (Frank's stun wave under point_blank is the first to check). The checklist
+marks these unconfirmed rules with `?` (`roles.unconfirmed`: 27 brawlers on 2026-11-28; of the pilot 9 only Mico's
+avoid_brawl, which mico.md does not back). The 9 pilot notes got a "Unique mechanics" table (light pass, no new web
+research) in section 6:
 
 | rule | test in the tables | brawlers |
 |---|---|---|

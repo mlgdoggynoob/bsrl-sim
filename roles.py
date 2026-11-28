@@ -58,6 +58,7 @@ Class defaults (from the research pilot, applied to the brawlers not researched 
            barrel_zone (a lobbed attack super of >= ZONE_DMG, not a jump, drops no item: Dynamike, Barley, Brock, ...),
            heal_mate + heal_panic (the super's projectile heals: Poco; roles heal_team, heal_self), charge_cover (a
            tank's Charge super: Bull, El Primo, Darryl, ...), avoid_brawl (an assassin with range <= BRAWL_REACH)
+           unconfirmed(name): the rules only MECHANIC switched on, not in the brawler's BRAWLERS rules (checklist: `?`)
   pb       point_blank's full-damage distance: the ambush trigger, else half the super range clipped to 2.5-3.5 tiles
 Status columns of the checklist (STATUS per brawler, the rest is computed): researched (a notes/super_research file),
 checked (its numbers compared with the game tables: range, super range, super damage / heal), scene (a planner
@@ -107,11 +108,11 @@ BRAWLERS = {
                       file="sandy.md",
                       why="Sandstorm cloaks (r 6.67 tiles, 9 s; seen within 4 tiles), no damage: not a finisher"),
     "Undertaker": dict(roles=("finisher", "heal_self"), ambush=True, trigger=3.0, lurk=False, lane=True,
-                       rules=("super_finish", "avoid_brawl"), file="mortis.md",
+                       rules=("dash_escape", "super_finish", "avoid_brawl"), file="mortis.md",
                        why="the dash (2.67 tiles) is his MAIN attack: escape / engage with it (dash_escape); a wall cuts it short;"
                            " the bats super finishes and heals him"),
     "Leaper": dict(roles=("engage_dash", "escape_dash"), ambush=True, trigger=3.5, lurk=False, sreach=10.0,
-                   rules=("finish_jump", "no_dive_grouped"), file="mico.md",
+                   rules=("dash_escape", "finish_jump", "no_dive_grouped"), file="mico.md",
                    why="main attack = a 4-tile jump over walls, untouchable in the air; super = 1 s windup, then up to 6 s"
                        " of steered invulnerable flight (table range 0: sreach)"),
     "TntDude": dict(roles=("zone", "finisher"), ambush=False, lurk=True, rules=("barrel_zone",), file="dynamike.md",
@@ -197,6 +198,13 @@ def profile(name):
     return p
 
 
+def unconfirmed(name):
+    """the profile's rules that only the game tables switched on (MECHANIC) and the brawler's research note does not back:
+    a default until its research round keeps the rule (adds it to BRAWLERS rules) or replaces it (README "Rule principle")"""
+    ok = set(BRAWLERS.get(name, {}).get("rules", ()))
+    return tuple(r for r in profile(name)["rules"] if r not in ok)
+
+
 def checklist(names):
     """the markdown status table of the brawlers `names` (module doc)"""
     yes = lambda b: "x" if b else " "
@@ -205,7 +213,10 @@ def checklist(names):
            "this file. Workflow: notes/super_research/WORKFLOW.md. Class default = the profile the planner uses until the",
            "brawler is researched (roles.py module doc).", ""]
     done = [n for n in names if n in BRAWLERS]
-    out += ["Researched %d / %d playable brawlers; per class:" % (len(done), len(names)), ""]
+    unc = [n for n in names if unconfirmed(n)]
+    out += ["Researched %d / %d playable brawlers; %d have unconfirmed table-only rules (marked `?` in the own rules column:"
+            % (len(done), len(names), len(unc)),
+            "switched on by `roles.MECHANIC`, not backed by research yet). Per class:", ""]
     out += ["| class | brawlers | researched |", "|---|---|---|"]
     for c in CLASSES:
         ns = [n for n in names if facts(n)["cls"] == c]
@@ -214,23 +225,24 @@ def checklist(names):
     kinds = {}
     for n in names: kinds.setdefault(kind(facts(n)), []).append(n)
     out += ["", "Per super mechanic (kind column; the gaps: README \"Mechanics without a rule yet\"):", "",
-            "| super kind | brawlers | shared role rules | own rules (brawlers with any) |", "|---|---|---|---|"]
+            "| super kind | brawlers | shared role rules | own rules (brawlers with any: confirmed / unconfirmed) |", "|---|---|---|---|"]
     for k, ns in sorted(kinds.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         rs = set().union(*(profile(n)["roles"] for n in ns))
         shared = ", ".join(r for r, on in (("super_engage", "engage_dash" in rs), ("super_escape", "escape_dash" in rs),
                                             ("super (rule 4)", "finisher" in rs)) if on) or "none"
         own = sorted(set().union(*(profile(n)["rules"] for n in ns)))
-        out.append("| %s | %d | %s | %s |" % (k, len(ns), shared, ("%s (%d)" % (", ".join(own), sum(bool(profile(n)["rules"]) for n in ns)))
-                                              if own else "none yet"))
+        conf = sum(bool(profile(n)["rules"]) and not unconfirmed(n) for n in ns); un = sum(bool(unconfirmed(n)) for n in ns)
+        out.append("| %s | %d | %s | %s |" % (k, len(ns), shared, ("%s (%d / %d)" % (", ".join(own), conf, un)) if own else "none yet"))
     out += ["", "| brawler | codename | class | super | super kind | roles | ambush / lurk | own rules | researched | checked | scene | trained |",
             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for c in CLASSES:
         for n in sorted((n for n in names if facts(n)["cls"] == c), key=lambda n: (n not in BRAWLERS, facts(n)["display"])):
             f, p, st = facts(n), profile(n), STATUS.get(n, {})
             bush = ("ambush %.1f" % p["trigger"]) if p["ambush"] else "lurk" if p["lurk"] else "-"
+            rl = ", ".join(r + ("?" if r in unconfirmed(n) else "") for r in p["rules"]) or "-"
             res = "[%s](%s)" % (BRAWLERS[n]["file"], BRAWLERS[n]["file"]) if n in BRAWLERS else "[ ] class default"
             out.append("| %s | %s | %s | %s %.1f | %s | %s | %s | %s | %s | [%s] | [%s] | %s |" % (
-                f["display"], n, c, f["beh"] or "-", f["srange"], kind(f), ", ".join(p["roles"]), bush, ", ".join(p["rules"]) or "-", res, yes(st.get("checked")),
+                f["display"], n, c, f["beh"] or "-", f["srange"], kind(f), ", ".join(p["roles"]), bush, rl, res, yes(st.get("checked")),
                 yes(st.get("scene")), st.get("trained", "")))
     return "\n".join(out) + "\n"
 
@@ -289,6 +301,9 @@ def _check():
     assert np.isclose(default(dict(cls="tank", beh="Attack", range=5.33, srange=5, melee=False))["trigger"], 2.665)
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
+    assert unconfirmed("HammerDude") == ("point_blank",) and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
+    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper"] and unconfirmed("Leaper") == ("avoid_brawl",)   # mico.md: no avoid_brawl
+    assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
     assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("MinigunDude")) == "lobbed no dmg"
