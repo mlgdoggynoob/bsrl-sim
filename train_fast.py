@@ -377,7 +377,8 @@ def main(argv=None):
         nonlocal enet
         enet = frozen(anet.state_dict())
         items = eval_items(a) + scenario_items(a, ev.get("n", 0), upd); ev.update(n=ev.get("n", 0) + 1, t_scn=None)
-        cap = [w for w in range(NWk) if cut[w + 1] > a.n - a.eval_n] or list(range(NWk))   # workers with eval instances
+        cap = [w for w in range(NWk) if any(i >= a.n - a.eval_n and E.plain_inst(pr, i) for i in range(cut[w], cut[w + 1]))] \
+            or list(range(NWk))   # workers with a plain eval instance (--native-profile: a worker without one would never play its share)
         for j, it in enumerate(items): extra[cap[j % len(cap)]].setdefault("eval", []).append(it)
         push(); ev.update(active=True, update=upd, steps=agent_steps, t0=time.time(), n0=len(episodes), ver=ctl["ver"])
         save(os.path.join(out, "ckpt_u%04d.pt" % upd))
