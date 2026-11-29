@@ -109,6 +109,27 @@ def parse(argv=None):
     return a
 
 
+EVAL_STALL_S = 90 * 60   # an eval (8 + 8 battles on one plain instance: ~30-60 min) still open after this is reported as stalled
+
+
+def eval_workers(a, pr, cut):
+    """workers that get eval items: those holding an eval instance (the last --eval-n) that plays plain natives. A worker
+    without one never plays its share (--native-profile none,human,hard,brutal on 2 workers: worker 1 has hard / brutal only),
+    so the eval would never finish and block every later one (r54, 2026-11-29)."""
+    import env_v5 as E
+    return [w for w in range(len(cut) - 1) if any(i >= a.n - a.eval_n and E.plain_inst(pr, i) for i in range(cut[w], cut[w + 1]))]
+
+
+def _check_eval_workers():
+    from types import SimpleNamespace as NS
+    import env_v5 as E
+    pr = E.native_profiles("none,human,hard,brutal"); cut = np.linspace(0, 4, 3).round().astype(int)
+    assert eval_workers(NS(n=4, eval_n=99), pr, cut) == [0]                       # worker 1 (hard, brutal) gets nothing
+    assert eval_workers(NS(n=4, eval_n=99), None, cut) == [0, 1]                  # plain natives: every worker
+    assert eval_workers(NS(n=4, eval_n=1), pr, cut) == []                         # the last instance is brutal: none (startup refuses)
+    print("eval workers ok")
+
+
 # ------------------------------------------------------------------------------------------------ worker process
 def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
     """instances lo..hi-1 of the run (local index i = global lo + i). Loop: poll -> build -> rows into shm -> message ->
@@ -313,6 +334,7 @@ def main(argv=None):
     if pr and not any(E.plain_inst(pr, i) for i in range(max(0, a.n - a.eval_n), a.n)):
         raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
     NWk = a.workers; cut = np.linspace(0, a.n, NWk + 1).round().astype(int)
+    if not eval_workers(a, pr, cut): raise SystemExit("no worker has a plain eval instance: evals could never finish")
     ctx = mp.get_context("fork"); procs, conns, shms, ashms = [], [], [], []
     init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}
     for w in range(NWk):
@@ -377,10 +399,9 @@ def main(argv=None):
         nonlocal enet
         enet = frozen(anet.state_dict())
         items = eval_items(a) + scenario_items(a, ev.get("n", 0), upd); ev.update(n=ev.get("n", 0) + 1, t_scn=None)
-        cap = [w for w in range(NWk) if any(i >= a.n - a.eval_n and E.plain_inst(pr, i) for i in range(cut[w], cut[w + 1]))] \
-            or list(range(NWk))   # workers with a plain eval instance (--native-profile: a worker without one would never play its share)
+        cap = eval_workers(a, pr, cut)
         for j, it in enumerate(items): extra[cap[j % len(cap)]].setdefault("eval", []).append(it)
-        push(); ev.update(active=True, update=upd, steps=agent_steps, t0=time.time(), n0=len(episodes), ver=ctl["ver"])
+        push(); ev.update(active=True, warned=False, update=upd, steps=agent_steps, t0=time.time(), n0=len(episodes), ver=ctl["ver"])
         save(os.path.join(out, "ckpt_u%04d.pt" % upd))
 
     def finish_eval():
@@ -597,7 +618,10 @@ def main(argv=None):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"].startswith("eval") and r["player"] == 0 and r["tag"]["kind"] != "evalscn": evepf.write(json.dumps(r) + "\n")
                 n_ep = len(episodes)
-                if ev["active"]: finish_eval()
+                if ev["active"]:
+                    finish_eval()
+                    if ev["active"] and not ev.get("warned") and time.time() - ev["t0"] > EVAL_STALL_S:   # loud, once per eval (watchdog greps it)
+                        print("[eval] STALLED: eval of update %d running %.0f min" % (ev["update"], (time.time() - ev["t0"]) / 60), flush=True); ev["warned"] = True
                 elif not a.overlap_update and not bc() and time.time() - ev["t_last"] > a.eval_min * 60: start_eval()
             if stop["now"]: break
             collect_s = time.time() - dec_t; dps = dec_n / max(1e-9, collect_s)
@@ -626,4 +650,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]: _check_eval_workers(); sys.exit(0)   # no-battle self-check
     sys.exit(main())
