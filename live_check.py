@@ -1,5 +1,6 @@
 """Live check of the host / env round (one boot, random agents, always teams):
-  1. team reward (Env._finish_step hold-back): teammates' final transitions share team_place == (10 - best member rank) / 9;
+  1. team reward (Env._finish_step hold-back): teammates' final transitions share team_place == (n - best member rank) / (n - 1), n = the battle's players
+     (10 solo / duo, 12 trio: half the team battles are the real Trio Showdown);
   2. area effects (nbhost_rl encode.c item feature 4: 1 = bomb / enemy area, -1 = my team's area) reach the observation;
   3. generated maps (--gen k instances on $SIM_WORK/genmaps) play without restarts;
   4. teammate respawn (host, 17 s): knock-outs with a living mate come back at a mate's position, play on (can be
@@ -21,6 +22,7 @@ from nbpc import fair as F
 
 RS = collections.Counter(); RD = []; RDN = []   # respawn stats; distance respawned -> nearest living mate (RDN: native-played battles)
 MP = collections.Counter(); OPENED = {}; CB = collections.Counter()   # live map; battle -> {tile index: now open}; cubes
+NB = collections.Counter()   # steps per battle size (players)
 GS = collections.Counter()   # 9: alive player-steps, in gas, margin < 0 agrees with in_gas
 HP = collections.Counter(); HPB = collections.Counter()   # 10: player-steps in play, at 2x; brawlers off it
 # brawlers that play part of a battle as another form with its own Hitpoints (characters.csv Pet = an env_v5.forms row):
@@ -30,19 +32,19 @@ LV = 2.0                 # power 11 = 1 + 10 x 10 % (env.c my_root scales damage
 class T(E.Env):
     bg = {}; bl = {}
     def _finish_step(self, i, r):
-        s = self.I[i]; g = s.cfg["tag"]["groups"]; prev = set(getattr(s, "wprev", set()))
-        for p in range(10):                              # 7: knock-outs into respawn with cubes held
+        s = self.I[i]; g = s.cfg["tag"]["groups"]; prev = set(getattr(s, "wprev", set())); n = E.tag_n(s.cfg["tag"]); NB[n] += 1
+        for p in range(n):                               # 7: knock-outs into respawn with cubes held
             if r.pl[p].reserved[3] > 0 and p not in prev and s.held.get(p, (0, 0))[0] > 0:
                 c0, m0 = s.held[p]; CB["out_with_cubes"] += 1; CB["dropped"] += int(r.pl[p].cubes_total == 0)
                 CB["max_hp_ok"] += int(r.pl[p].max_hp == m0 - 400 * c0); CB["cubes_step_neg"] += int(r.pl[p].cubes < 0)
             s.held[p] = (int(r.pl[p].cubes_total), int(r.pl[p].max_hp))
-        for p in range(10):                              # 10: max HP at power 11
+        for p in range(n):                               # 10: max HP at power 11
             pl, nm = r.pl[p], s.cfg["tag"]["chr"][p]
             if not pl.alive or pl.eliminated or pl.reserved[3] > 0 or nm in HP_OFF: continue
             want = LV * int(O.D.table("characters.csv")[nm][1]["Hitpoints"]) + 400 * int(pl.cubes_total)
             HP["n"] += 1; HP["ok"] += int(pl.max_hp == want); HP["back"] += int(p in getattr(s, "back", set()))
             if pl.max_hp != want: HPB[nm] += 1
-        for p in range(10):                              # 9: gas margin vs the host's in_gas flag
+        for p in range(n):                               # 9: gas margin vs the host's in_gas flag
             pl = r.pl[p]
             if pl.alive and not pl.eliminated and pl.reserved[3] <= 0:
                 m = E.gas_margin(pl.x, pl.y, int(r.reserved[0]), s.W, s.H)[0]
@@ -50,11 +52,11 @@ class T(E.Env):
         old = s.map_tiles
         for p in prev:
             if r.pl[p].reserved[3] == 0 and not r.pl[p].eliminated and r.pl[p].alive:   # a wipe: hp 0 a step before eliminated
-                m = [np.hypot(r.pl[q].x - r.pl[p].x, r.pl[q].y - r.pl[p].y) for q in range(10) if q != p and g[q] == g[p] and r.pl[q].alive and r.pl[q].reserved[3] == 0]
+                m = [np.hypot(r.pl[q].x - r.pl[p].x, r.pl[q].y - r.pl[p].y) for q in range(n) if q != p and g[q] == g[p] and r.pl[q].alive and r.pl[q].reserved[3] == 0]
                 (RDN if s.cfg.get("native_ctl") else RD).append(min(m) if m else -1); s.back = getattr(s, "back", set()) | {p}
         for p in getattr(s, "back", set()) - prev:
             if r.pl[p].reserved[3] > 0 or r.pl[p].eliminated: RS["again"] += 1; s.back.discard(p)   # out again after a respawn
-        for p in range(10): RS["wait_steps"] += int(r.pl[p].reserved[3] > 0)
+        for p in range(n): RS["wait_steps"] += int(r.pl[p].reserved[3] > 0)
         b0, sl = s.battle, s.sl; MP["map_reads"] += int(r.map_written)
         super()._finish_step(i, r)
         if s.map_tiles is not old and old is not None:   # 6: Env refreshed the slider masks from the live tiles
@@ -116,12 +118,15 @@ for k, v in grp.items():
     b, gid = k; size = sum(1 for x in env.bg[b] if x == gid)
     if len(v) == size:
         n_full += 1; best = min(x[1] for x in v)
-        if abs(v[0][0] - (10 - best) / 9) < 1e-6: n_ok += 1
+        n = len(env.bg[b])
+        if abs(v[0][0] - (n - best) / (n - 1.0)) < 1e-6: n_ok += 1
         else: bad += 1; print("MISMATCH", k, v)
 mine = [x[0] for v in grp.values() for x in v]
 locs = collections.Counter(env.bl.values()); genb = sum(c for l, c in locs.items() if not l.startswith("Survival"))
 print("steps %d battles %d episodes %d restarts %d | grouped finals %d in %d team-battles, full teams %d, rank match %d, mismatch %d, no-team_place finals %d"
       % (steps, env.stats["battles"], len(env.episodes), env.stats["restarts"], len(mine), len(grp), n_full, n_ok, bad, nogroup_final))
+print("steps by battle size (players):", dict(NB))
+assert NB[12] > 0 and NB[10] > 0, "a run needs both Duo (10 players) and Trio (12 players) battles"
 print("team_place mean %.3f min %.3f max %.3f; own place mean %.3f" % (np.mean(mine), min(mine), max(mine), np.mean([x[2] for v in grp.values() for x in v])))
 print("item rows seen (agent-steps x slots):", dict(area), "| battles on generated maps %d of %d" % (genb, len(env.bl)), "| crashes", [c.get("loc") for c in env.crashes])
 assert n_full and not bad

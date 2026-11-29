@@ -90,6 +90,9 @@ def parse(argv=None):
                     "collection (the hosts wait then); 0 = unchanged (OMP_NUM_THREADS). 4 cores: 4")
     ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
                     "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
+    ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
+                    "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
+    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
     # BSRL v2 Stage 2 (trio generalist; HISTORY 82)
     ap.add_argument("--p-team", type=float, default=0.0, help="share of training battles played in teams (rest solo)")
     ap.add_argument("--team-size", type=int, default=3, help="team size of team battles: 2, 3, or 0 = random 2-3")
@@ -124,27 +127,39 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
 
         def opp_mix(cfg, learner, rng):
             """--opp-roster: every player not in learner gets a random oroster brawler (div chr and tag chr)"""
-            ch = [a.brawler if p in learner else str(oroster[int(rng.integers(len(oroster)))]) for p in range(10)]
+            ch = [a.brawler if p in learner else str(oroster[int(rng.integers(len(oroster)))]) for p in range(E.tag_n(cfg["tag"]))]
             div = dict(cfg["div"]); div["chr"] = D.make_div(chr=ch)["chr"]
             return {**cfg, "div": div, "tag": {**cfg["tag"], "chr": ch}}
         locs = E.locations() if loc == "all" else [loc]
         gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
 
+        trio = E.trio_locations(locs)
+
         def teams(cfg, tag, size):
-            """team battle: random groups of `size` (+ the rest alone: trio = 3 x 3 + 1), as env_v5.make_battle_fn"""
-            g = [0] * 10
-            for k, p in enumerate(rng_b.permutation(10)[:10 // size * size]): g[int(p)] = k // size + 1
-            div = dict(cfg["div"]); div["team_groups"] = g
-            return {**cfg, "div": div, "tag": {**tag, "team_size": size, "groups": g}}
+            """team battle: duo = random groups of 2 (+ the rest alone) in the 10-player battle; trio = the real Trio Showdown as
+            env_v5.make_battle_fn: 12 players, 4 x 3, a trio location on the battle's map (brawlers added to 12)"""
+            if size == 3 and (not trio or tag["loc"] == E.GEN_BASE or tag["loc"] not in locs): size = 2   # no trio location for this map
+            n = E.battle_n(size); div = dict(cfg["div"])
+            if size == 3:
+                chr_ = list(tag["chr"]) + [str(rng_b.choice(roster)) if roster else a.brawler for _ in range(n - len(tag["chr"]))]
+                div = D.make_div(location=E.trio_for(tag["loc"], trio, rng_b), chr=chr_); tag = {**tag, "chr": chr_}
+                g = [p // 3 + 1 for p in range(n)]
+            else:
+                g = [0] * n
+                for k, p in enumerate(rng_b.permutation(n)[:n // size * size]): g[int(p)] = k // size + 1
+            div["team_groups"] = g
+            return {**cfg, "div": div, "tag": {**tag, "team_size": size, "groups": g, "n": n}}
 
         def units(g):
             """players grouped by team (a solo player = its own unit), shuffled"""
             u = {}
-            for p in range(10): u.setdefault(g[p] or 100 + p, []).append(p)
+            for p in range(len(g)): u.setdefault(g[p] or 100 + p, []).append(p)
             return [u[k] for k in rng_b.permutation(sorted(u))]
 
+        profiles = E.native_profiles(a.native_profile)   # --native-profile: global instance lo + i (evals: plain ones only)
         def battle_fn(rng, i):                          # --gadgets: MAEnv's rng, so rng_b's draws stay the same
             cfg = battle_cfg(rng, i)
+            if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
             cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
             cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
             cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
@@ -154,13 +169,14 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
             li, i = i, lo + i; bc = st["bc"]
             tag = {"loc": locs[0], "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
             cfg = {"div": D.make_div(location=tag["loc"], chr=tag["chr"]), "tag": tag, "end": "agents"}
-            if evq and not bc and i >= a.n - a.eval_n:   # evals stay on --brawler / the first location (comparable numbers)
+            if evq and not bc and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals stay on --brawler / the first location (comparable numbers)
                 sd, kd, pre = evq.pop(0); b = kd == "evalb"
                 if kd == "evalscn": return SC.battle_cfg(pre)   # hard scenario (its own map / brawlers / teams)
                 if a.eval_team > 1: cfg = teams(cfg, tag, a.eval_team); tag = cfg["tag"]
                 if oroster and a.eval_opp_roster and not b: cfg = opp_mix(cfg, {0}, np.random.default_rng(sd)); tag = cfg["tag"]
-                return {**cfg, "seed": sd, "ctl": list(range(10)) if b else [0], "end": "player0",
-                        "tag": {**tag, "kind": kd, "opp": list(range(1, 10)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
+                n = E.tag_n(tag)
+                return {**cfg, "seed": sd, "ctl": list(range(n)) if b else [0], "end": "player0",
+                        "tag": {**tag, "kind": kd, "opp": list(range(1, n)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
             if roster or len(locs) > 1 or gen:           # A3: random brawlers / map per training battle
                 g = gen.get(li) if li in gen and rng_b.random() < a.p_gen else None
                 lc = E.GEN_BASE if g else locs[int(rng_b.integers(len(locs)))]
@@ -170,22 +186,22 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 cfg = {**cfg, "div": D.make_div(location=lc, chr=tag["chr"]), "tag": tag}
             if a.p_team and rng_b.random() < a.p_team:
                 cfg = teams(cfg, tag, a.team_size or int(rng_b.integers(2, 4))); tag = cfg["tag"]
-            sd = int(rng_b.integers(10_000_000, 2 ** 31 - 1))
+            sd = int(rng_b.integers(10_000_000, 2 ** 31 - 1)); n = E.tag_n(tag)
             if bc:
-                return {**cfg, "seed": sd, "ctl": list(range(10)), "native_ctl": True, "tag": {**tag, "kind": "bc"}}
+                return {**cfg, "seed": sd, "ctl": list(range(n)), "native_ctl": True, "tag": {**tag, "kind": "bc"}}
             if rng_b.random() < a.sp:
                 k = int(rng_b.integers(M))
                 if any(tag["groups"]):                   # teams: a league snapshot plays whole units, the learner at least one
                     us = units(tag["groups"]); opp = sorted(p for u in us[:int(rng_b.integers(0, len(us)))] for p in u)
                 else:
-                    opp = sorted(rng_b.choice(10, int(rng_b.integers(0, 8)), replace=False).tolist())
-                if oroster: cfg = opp_mix(cfg, set(range(10)) - set(opp), rng_o); tag = cfg["tag"]
-                return {**cfg, "seed": sd, "ctl": list(range(10)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": st["lname"][k]}}
+                    opp = sorted(rng_b.choice(n, int(rng_b.integers(0, 8)), replace=False).tolist())
+                if oroster: cfg = opp_mix(cfg, set(range(n)) - set(opp), rng_o); tag = cfg["tag"]
+                return {**cfg, "seed": sd, "ctl": list(range(n)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": st["lname"][k]}}
             k = int(rng_b.choice(kmix))
             if any(tag["groups"]):                       # vs native: the learner plays k whole units (teamwork with itself)
                 us = units(tag["groups"]); ctl = sorted(p for u in us[:max(1, min(k, len(us) - 1))] for p in u)
             else:
-                ctl = sorted(rng_b.choice(10, k, replace=False).tolist())
+                ctl = sorted(rng_b.choice(n, k, replace=False).tolist())
             if oroster: cfg = opp_mix(cfg, set(ctl), rng_o); tag = cfg["tag"]
             return {**cfg, "seed": sd, "ctl": ctl, "tag": {**tag, "kind": "k%d" % k}}
 
@@ -198,7 +214,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         E.Env.cube_k, E.Env.cube_gamma = a.cube_shaping, a.gamma
         E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
         env = WEnv(hi - lo, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed + 1000 * w, tag="pf%d_%d" % (os.getpid(), w),
-                   reward_w=json.loads(a.reward_w) if a.reward_w else None)
+                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=json.loads(a.reward_w) if a.reward_w else None)
         ob = FO.FastObsV5(noise=O.NOISE if a.noise else None, seed=a.seed + 1000 * w)
         rec = Recorder(out) if lo == 0 else None
         srec = SC.Recorder(out) if a.eval_scenarios else None   # every scenario episode of this worker's instances
@@ -293,12 +309,15 @@ def main(argv=None):
     lpath = [pick_slot() for _ in range(M)] if pool else [None] * M
     lname = [os.path.basename(p) if p else None for p in lpath]
     bc = lambda: upd < a.bc_updates
+    pr = E.native_profiles(a.native_profile)
+    if pr and not any(E.plain_inst(pr, i) for i in range(max(0, a.n - a.eval_n), a.n)):
+        raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
     NWk = a.workers; cut = np.linspace(0, a.n, NWk + 1).round().astype(int)
     ctx = mp.get_context("fork"); procs, conns, shms, ashms = [], [], [], []
     init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}
     for w in range(NWk):
-        shm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * 10) * OBS_W * 4)     # anonymous shared: up to 10 agents per instance
-        ashm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * 10) * E.AUX_W * 4) if a.aux_w else None   # aux labels, same rows
+        shm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * E.MAXN) * OBS_W * 4)     # anonymous shared: up to 12 agents per instance (trio)
+        ashm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * E.MAXN) * E.AUX_W * 4) if a.aux_w else None   # aux labels, same rows
         pc, cc = ctx.Pipe()
         p = ctx.Process(target=worker, args=(w, int(cut[w]), int(cut[w + 1]), a, loc, out, cc, shm, init, ashm), daemon=True)
         p.start(); cc.close(); procs.append(p); conns.append(pc); shms.append(np.frombuffer(shm, np.float32).reshape(-1, OBS_W))
@@ -572,7 +591,7 @@ def main(argv=None):
                     tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
                     if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
                             and r["rank"] is not None and not r["truncated"]):
-                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (r["rank"] - e[0]); e[1] += 1
+                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
                     if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"].startswith("eval") and r["player"] == 0 and r["tag"]["kind"] != "evalscn": evepf.write(json.dumps(r) + "\n")

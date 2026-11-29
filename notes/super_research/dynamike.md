@@ -99,6 +99,16 @@ lurk, not jump out.
   the target point and I have no other cover
   "enemy 4 tiles N: keeping my wall, no barrel".
 
+### Unique mechanics (light pass 2026-11-28, written from this note only: no new web research)
+Delivery = aimed shot / area / stacking attacks / passive. "Own" = no other brawler plays it the same way (README "Rule principle").
+
+| mechanic | delivery | when it is used | rule |
+|---|---|---|---|
+| sticks lobbed over walls (1 s fuse; closer throw = tighter spread) | aimed lob | fight from behind a wall | needs web research for its own rule (`bush_behind_wall`, `wall_buffer` sketched) |
+| Big Barrel (2.67-tile blast, knockback 3 tiles, breaks cover, 1.3 s fuse) | aimed lob super | at 2 enemies together, one by the gas, one in a walled pocket | own: `barrel_zone` (the table rule was built from this note) |
+| no escape tool, weak vs assassins | - | lurk in a bush vs a diver | shared role rule `lurk` |
+| Satchel Charge (self-knockback) | gadget | vs a diver within 3 tiles | needs gadget state: not written |
+
 ## 7. Conflicts and gaps
 - Super damage: infobox 2200 (+1600 Demolition) vs prose 6000 / 6660 in the same wiki page; the prose is old. Use the infobox.
   The search snippets also showed +1000 vs 2200: unresolved, needs the game tables.

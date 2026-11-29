@@ -15,7 +15,7 @@ battle_fn(rng, inst) -> dict(seed, ctl [player indices], watch [native players w
 Agent ids: unique per (battle, player): (battle counter << 4) | player.
 Rewards per agent and step: sum of REWARD_W[k] * term[k], terms (logged): dealt (damage dealt to brawlers + leap bombs,
 /1000), taken (/1000, storm included), hp (HP change /1000: damage, regen, cubes), box (/1000), cubes, kills, hits, shots
-(ammo drops), gas (storm ticks), place ((10 - rank) / 9 at elimination / end), win.
+(ammo drops), gas (storm ticks), place ((n - rank) / (n - 1) at elimination / end, n = the battle's players: 10, Trio Showdown 12), win.
 Observations: the C encoder's state2 vector + grid of each agent, made fair (nbpc.fair) unless fair=False.
 Episode rows (env.episodes, appended when an agent's episode ends): seed, player, rank, win, ticks alive, steps, return,
 summed terms, storm death, truncated, tag."""
@@ -77,7 +77,7 @@ class _Inst:
 class MAEnv:
     def __init__(self, n, battle_fn, reward_w=None, max_ticks=4000, fair=True, tag=None, extra_args=(), verbose=False,
                  lead_dt=0.0, lead_speed=197.0, log_dir=None, seed=0, max_boots=6, bell_spin_us=100, obs_players=None, want_full=False,
-                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115)):
+                 pixels=False, frame_stack=4, want_state=False, ticks=4, obs_size=(256, 115), inst_env=None):
         self.n, self.battle_fn, self.max_ticks, self.fair, self.verbose = n, battle_fn, int(max_ticks), bool(fair), verbose
         self.want_full = bool(want_full)   # also keep the unfair observation (asymmetric critic): env.last_full after poll()
         self.w = dict(REWARD_W); self.w.update(reward_w or {})
@@ -92,6 +92,7 @@ class MAEnv:
         self.ticks, self.obs_size = int(ticks), (int(obs_size[0]), int(obs_size[1]))
         self.phone_obs = self.obs_size == (256, 115)
         self.I = [_Inst(Instance(i, tag=self.tag, log_dir=log_dir, extra_args=extra_args, bell=True, gl=self.pixels)) for i in range(n)]
+        for i, s in enumerate(self.I): s.inst.env_extra = inst_env(i) if inst_env else None   # inst_env(i) -> dict | None: instance i's extra env
         if self.pixels:
             W_, H_ = self.obs_size
             self._mask_sl = [(slice(int(np.floor(y0 * H_ / 1080.0)), int(np.ceil(y1 * H_ / 1080.0))),
@@ -185,6 +186,7 @@ class MAEnv:
             self.stats["map_mismatch"] = self.stats.get("map_mismatch", 0) + 1
             if self.verbose: print(f"[maenv] WARNING: map hash {r.map_hash} differs from the Showdown map", flush=True)
         self.stats["battles"] += 1
+        s.nplayers = sum(1 for p in range(P.MAXP) if r.pl[p].present) or 10   # 10 (Solo / Duo Showdown), 12 (Trio Showdown)
         for p in s.ctl + s.watch:
             if r.pl[p].alive:
                 if p in s.ctl:
@@ -247,7 +249,7 @@ class MAEnv:
         s = self.I[i]; s.state = "running"; w = self.w
         self.stats["env_steps"] += 1
         done = bool(r.done); trunc = (not done) and (r.tick - s.start_tick >= self.max_ticks)
-        alive_now = int(r.alive or 0)
+        alive_now = int(r.alive or 0); n = getattr(s, "nplayers", 10)
         for p in list(s.ep):
             pl = r.pl[p]; hp0, am0 = s.prev[p]
             elim = bool(pl.eliminated) or not pl.alive
@@ -256,13 +258,13 @@ class MAEnv:
                  "hits": float(pl.hits), "shots": float(1 if (pl.ammo < am0 - 500) else 0), "gas": float(pl.gas_ticks), "place": 0.0, "win": 0.0}
             rank = None
             if elim:
-                rank = int(pl.elim_rank) if pl.elim_rank > 0 else 10
+                rank = int(pl.elim_rank) if pl.elim_rank > 0 else n
             elif done:
                 rank = 1 if (r.winner == p or alive_now <= 1) else max(1, alive_now)
             elif trunc:
                 rank = (1 + alive_now) / 2.0
             if rank is not None:
-                t["place"] = (10 - rank) / 9.0; t["win"] = 1.0 if rank == 1 else 0.0
+                t["place"] = (n - rank) / (n - 1.0); t["win"] = 1.0 if rank == 1 else 0.0
             rew = float(sum(w[k] * v for k, v in t.items()))
             ep = s.ep[p]; ep["steps"] += 1; ep["ret"] += rew
             for k, v in t.items(): ep["terms"][k] += v

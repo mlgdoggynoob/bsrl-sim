@@ -38,7 +38,8 @@ typedef struct {
 } NbeAction;
 
 typedef struct {          /* diversity round: NbeCmd.div (RESET) */
-    int32_t location;     /* locations.csv 15xxxxxx, a location with the PLAY battle's game mode variation (Solo Showdown);
+    int32_t location;     /* locations.csv 15xxxxxx, a location with the PLAY battle's game mode variation (Solo Showdown) or a Trio Showdown one
+                             (variation 38: a 12-player battle, 4 teams of 3, respawn on);
                              0 = the PLAY battle's location. Its Map gives the tiles, its LocationTheme the look */
     int32_t theme;        /* location_themes.csv id: replaces the location's LocationTheme for this battle; 0 = its own */
     int32_t chr[NBE_MAXP];   /* per player index: characters.csv 16xxxxxx (a Hero); 0 = g_roster ("Sniper") */
@@ -55,6 +56,9 @@ typedef struct {          /* diversity round: NbeCmd.div (RESET) */
     /* gear round (bsrl-sim issue #51, appended): per player index two gear_boosts.csv 62xxxxxx ids -> config +0x18 / +0x20
      * (gear.c); 0 = none. A gear not allowed for the character (libg 0xae2aa4) or a second of one kind is rejected */
     int32_t gear[NBE_MAXP][2];
+    /* trio round (appended): the groups of players 10..15 for the team encoding in reserved[0] (3 bits each, player 10 + k at bit 3 * k;
+     * players 0..9 stay in reserved[0]). A Trio Showdown location needs none: libg builds the 4 teams of 3 itself */
+    uint32_t team_hi;
 } NbeDiv;
 #define NBE_DIV_MAGIC 0x31564944u   /* 'DIV1' in NbeHdr.reserved[0]: this game host understands NbeCmd.div / NbeResp.div_* */
 

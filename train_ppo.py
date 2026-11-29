@@ -136,7 +136,7 @@ def replay_frame(s, ids, b, o, act):
     """one replay frame: row b of the poll (its agent = the focus), every player's true state, what the policy saw / did"""
     r = s.inst.resp; e = o["ent"][b]; e = e[e[:, 0] > 0.5]
     return {"t": int(r.tick), "f": int(ids[b]) & 15, "a": [int(x) for x in act[b]],
-            "p": [[int(r.pl[p].x), int(r.pl[p].y), int(r.pl[p].hp), int(r.pl[p].max_hp), int(bool(r.pl[p].alive) and not r.pl[p].eliminated)] for p in range(10)],
+            "p": [[int(r.pl[p].x), int(r.pl[p].y), int(r.pl[p].hp), int(r.pl[p].max_hp), int(bool(r.pl[p].alive) and not r.pl[p].eliminated)] for p in range(E.tag_n(s.cfg.get("tag")))],
             "e": [[int(x[1:1 + len(O.ENT)].argmax()), round(float(x[O.XY]), 3), round(float(x[O.XY + 1]), 3), round(float(x[O.HP]), 2)]
                   + id_name(x) for x in e],                # + the brawler the policy was given (v5.6), when known
             "s": [round(float(x), 2) for x in o["self"][b, :5]], "g": "".join(chr(97 + c) for c in o["grid"][b].ravel()),
@@ -206,14 +206,15 @@ class Recorder:
 
 
 def priv(env, ids):
-    """(B, PRIV) critic-only input: every player's true offset (/ 20 tiles), hp fraction, alive; zeros for the dead"""
-    by = {s.battle: s for s in env.I}; cache = {}; out = np.zeros((len(ids), 10, 4), np.float32)
+    """(B, PRIV) critic-only input: every player's true offset (/ 20 tiles), hp fraction, alive; zeros for the dead and for the
+    rows past the battle's players (PRIV = E.MAXN rows: a 10-player battle leaves rows 10, 11 at 0)"""
+    by = {s.battle: s for s in env.I}; cache = {}; out = np.zeros((len(ids), E.MAXN, 4), np.float32)
     for b, a in enumerate(ids):
         k = int(a) >> 4
         if k not in cache:
-            pl = by[k].inst.resp.pl
-            cache[k] = np.array([[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(10)], np.float32)
-        c = cache[k].copy(); c[:, :2] = (c[:, :2] - c[int(a) & 15, :2]) / 6000.0; c[c[:, 3] < 0.5] = 0; out[b] = c
+            pl = by[k].inst.resp.pl; n = E.tag_n(by[k].cfg.get("tag"))
+            cache[k] = np.array([[pl[q].x, pl[q].y, pl[q].hp / max(1, pl[q].max_hp), bool(pl[q].alive) and not pl[q].eliminated] for q in range(n)], np.float32)
+        c = cache[k].copy(); c[:, :2] = (c[:, :2] - c[int(a) & 15, :2]) / 6000.0; c[c[:, 3] < 0.5] = 0; out[b, :len(c)] = c
     return out.reshape(len(ids), PRIV)
 
 
@@ -495,7 +496,7 @@ def kl_mean(klv, s, a):
     w = (~has_intent(s)).to(klv.dtype); return (klv * w).sum() / w.sum().clamp(min=1.0)
 
 
-Buffer.F.update({"tpos": ((10, 2), np.float32), "talive": ((10,), bool), "me": ((), np.int8), "gm": ((), np.float32),
+Buffer.F.update({"tpos": ((E.MAXN, 2), np.float32), "talive": ((E.MAXN,), bool), "me": ((), np.int8), "gm": ((), np.float32),
                  "be": ((8,), bool), "te": ((), np.float32)})   # aux labels: env_v5.AUX columns + the transition's te
 TR_X = TR_X + ("te",)
 FUT_GATE, FUT_K = 1.5, 10   # tiles: a slot is that enemy within 1.5 tiles of where it is seen (noise ~0.4, latency <= 0.2 s); 10 rows = 1 s
@@ -529,13 +530,13 @@ def aux_labels(buf, traj, final, n):
     if J:
         me = buf.me[j].astype(np.int64); tp = buf.tpos[j]; mine = tp[ar, me]
         en = (E_[j, :, 0] > 0.5) & (E_[j, :, 1 + O.ENT.index("enemy")] > 0.5); lab["fut_p"][j] = en
-        d = np.linalg.norm(seen[j][:, :, None] * 10.0 - (tp - mine[:, None])[:, None], axis=-1)      # (J, 9, 10) tiles
+        d = np.linalg.norm(seen[j][:, :, None] * 10.0 - (tp - mine[:, None])[:, None], axis=-1)      # (J, 9, MAXN) tiles
         d[~(en[:, :, None] & buf.talive[j][:, None])] = np.inf
         q = np.full((J, AUX_SLOTS), -1, np.int64)
         for _ in range(AUX_SLOTS):                       # greedy: the closest (slot, player) pair first
             f = d.reshape(J, -1); a_ = f.argmin(1); ok = f[ar, a_] < FUT_GATE
             if not ok.any(): break
-            jj = np.flatnonzero(ok); kk, qq = np.divmod(a_[jj], 10)
+            jj = np.flatnonzero(ok); kk, qq = np.divmod(a_[jj], E.MAXN)
             q[jj, kk] = qq; d[jj, kk, :] = np.inf; d[jj, :, qq] = np.inf
         qc = np.maximum(q, 0)
         lab["fut"][j] = np.clip((buf.tpos[k10][ar[:, None], qc] - mine[:, None]) / 10.0, -2.5, 2.5)
@@ -809,6 +810,9 @@ def main():
     ap.add_argument("--league-every", type=int, default=20); ap.add_argument("--league-size", type=int, default=16)
     ap.add_argument("--base", default=None, help="checkpoint of the evalb opponent (default: --resume)")
     ap.add_argument("--evalb-episodes", type=int, default=200)
+    ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
+                    "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
+    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
     ap.add_argument("--eval-n", type=int, default=99, help="instances that play the evals (the rest keep training; fewer than --n was slower overall, see README)")
     ap.add_argument("--opp-slots", type=int, default=3); ap.add_argument("--opp-hold", type=int, default=2)
     ap.add_argument("--pfsp-p", type=float, default=2.0)
@@ -855,8 +859,10 @@ def main():
     imit_pre = lambda: imit_pretrain(a, net, opt, main_p, imit_batch, dev)
     if a.imit_updates and not bc(): imit_pre()      # no BC phase (resumed): before the first collect
 
+    profiles = E.native_profiles(a.native_profile)
     def battle_fn(rng, i):
         cfg = battle_cfg(rng, i)                         # --gadgets: MAEnv's rng, so rng_b's draws stay the same
+        if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
         cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
         cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
         cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
@@ -865,7 +871,7 @@ def main():
     def battle_cfg(rng, i):
         tag = {"loc": loc, "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
         cfg = {"div": D.make_div(location=loc, chr=tag["chr"]), "tag": tag, "end": "agents"}
-        if eval_queue and not bc() and i >= a.n - a.eval_n:
+        if eval_queue and not bc() and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals: plain native bots only
             sd, kd, pre = eval_queue.pop(0); b = kd == "evalb"
             if kd == "evalscn": return SC.battle_cfg(pre)
             return {**cfg, "seed": sd, "ctl": list(range(10)) if b else [0], "end": "player0",
@@ -882,7 +888,10 @@ def main():
 
     E.Env.slider_scale = a.slider_scale; E.Env.record = a.bc_updates > 0
     E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
-    env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid())
+    if profiles and not any(E.plain_inst(profiles, i) for i in range(max(0, a.n - a.eval_n), a.n)):
+        raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
+    env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid(),
+                inst_env=E.profile_env(profiles))
     ob = O.ObsV5(noise=O.NOISE if a.noise else None, seed=a.seed); rec = Recorder(out)
     srec, sidx = (SC.Recorder(out), SC.ScnIndex(out)) if a.eval_scenarios else (None, None)   # every scenario episode's replay
     buf = Buffer(a.rollout + 8192)
@@ -974,7 +983,7 @@ def main():
                     tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
                     if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
                             and r["rank"] is not None and not r["truncated"]):
-                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (r["rank"] - e[0]); e[1] += 1
+                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
                     if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"] == "evalscn":      # scenarios.jsonl at the eval's end; the replay now

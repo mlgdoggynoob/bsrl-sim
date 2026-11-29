@@ -307,6 +307,27 @@ result with `engine/`:
   stun) and SubType 3's ammo (Clancy), and DASH / CHARGE are not ready mid-charge. `superfix.c`: a summon's damage area
   takes the summoner's weapon Damage and its Dot area hits every 20 ticks (Janet). Notes: `notes/issue46_b34.md`.
   `python -m super_audit --gadget`, `python -m gadget_check`.
+- `bot_level.patch` (a diff on top of `bush_attack_reveal.patch`): `NB_BOT_LEVEL=0..4` pins the native AI's bot level
+  (`env.c` `bot_level_apply`, after every build: sim+0x11c, every player's +0x1ac = -1, the dynamic adjuster off). Unset:
+  the account's level (2). The level sets the AI's re-plan interval (level 2: 20 ticks, 3: 10, 4: 6) and, at 0 / 1, a
+  70 / 50 % chance to skip a targeted attack on a brawler without the AI. Notes: `notes/native_bot_level.md`.
+- `botfx.patch` (a diff on top of `bot_level.patch`): `native/loader/botfx.c` (new, in `build.sh`) makes the native bots
+  harder and more human-like for training, every knob an `NB_BOT_*` env var, off by default: the safe ring, dodging, bush
+  shots, guarding mates, retreating, finishing weak enemies, lead aim; more damage / HP / super charge / speed, bush vision,
+  a faster re-plan; profiles `NB_BOT_PROFILE=human|hard|brutal`; `NB_BOT_MASK` picks the players; `NB_BOT_DBG=1` logs
+  behaviour counters. Hooks in `env.c` (rec_move, my_skill_block, my_root, my_charge, pre_snapshot, apply_teams). `nbpc`:
+  `Instance.env_extra` and `MAEnv(inst_env=)` (per-instance env, for `--native-profile`). Notes: `notes/native_bot_level.md`.
+- `trio12.patch` (a diff on top of `botfx.patch`): a real 12-player Trio Showdown battle (4 teams of 3, game mode variation 38). A RESET
+  whose `div.location` is a `TrioShowdown` location (`SurvivalTrio*`, e.g. `SurvivalTrio1`) is accepted on the Solo PLAY battle
+  (`env.c` `div_reset`); libg then builds 12 players in teams 0..3 (players 3k..3k+2 = team k), `env.c` `trio_spawn` puts each team
+  on a random triple of the map's `3` spawn tiles, the 12 tiles grouped by distance (a team's 3 tiles need not be in a row; libg leaves
+  the players at (-150, 150) offline), and the Showdown rules that checked
+  variation 6 also run for 38 (`env_tick_leave`, `offline.c` `my_player_ctor` roster pinning, `sd_group_size` from libg's teams,
+  respawn on). `NbeDiv.team_hi` (`nbpc` `Div.team_hi`, `set_div`) carries the groups of players 10..15 of the `team_groups` encoding.
+- `trio12_players.patch` (a diff on top of `trio12.patch`, `engine/py/nbpc` only): the battle's player count n (10, or 12 for a
+  `TrioShowdown` location) instead of a fixed 10: `maenv.py` `s.nplayers` (the present players of the reset response) gives the
+  default rank n and the place (n - rank) / (n - 1); `diversity.py` `players_of(location)`, `expected` / `check_battle` /
+  `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

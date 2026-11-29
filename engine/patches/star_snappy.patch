@@ -1,16 +1,14 @@
-diff --git a/native/loader/env.c b/native/loader/env.c
-index c908841..0877e8a 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -195,6 +195,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
+@@ -197,6 +197,7 @@
  void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
  int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
  int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 +void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
  static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
- /* issue #19: status effects (superfix_status.c, mirrors its StMods) */
- typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, recv_ba; } StMods;
-@@ -527,6 +528,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+ /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
+ extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
+@@ -545,6 +546,8 @@
      uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
      if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
      if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
@@ -19,8 +17,6 @@ index c908841..0877e8a 100644
      int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
      if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
      if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 9591588..189f690 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
 @@ -15,6 +15,9 @@
@@ -42,7 +38,7 @@ index 9591588..189f690 100644
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -39,6 +42,8 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+@@ -39,6 +42,8 @@
   * character_components_logic.csv TrickshotDudeStarPowerNormalAndBuddyComponent, Values 40 / 10 / 35 / 60; the card text is "runs
   * Values[2] % faster when his health falls below Values[0] %" */
  #define CARD_SPEED_LOWHP 23000156
@@ -51,7 +47,7 @@ index 9591588..189f690 100644
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
  #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
-@@ -55,6 +60,7 @@ static int g_on = 1;
+@@ -55,6 +60,7 @@
  
  static int kind_of(int etype, int card) {
      if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
@@ -59,7 +55,7 @@ index 9591588..189f690 100644
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -114,6 +120,22 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+@@ -114,6 +120,22 @@
      } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
  }
  

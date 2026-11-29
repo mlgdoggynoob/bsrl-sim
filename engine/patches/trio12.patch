@@ -1,0 +1,215 @@
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 1fc0080..6635b30 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -159,7 +159,9 @@ static int player_char_id(void *p) { int c = I32(p, 0x1e4); return c ? c : I32(p
+  * while a teammate lives is kept (hp back to max), parked off the map at the game's own 'unplaced' spot, invulnerable,
+  * inputs and native AI off, dumped with hp 0 (= dead for every observation), and after RESP_TICKS (17 s) put at a living
+  * teammate's position. Its team wiped meanwhile: hp 0 -> eliminated as usual. The client libg has no respawn (server code). */
+-static uint32_t g_div_team;
++static uint32_t g_div_team, g_div_team_hi;   /* g_div_team_hi: the groups of players 10..15 (3 bits each, player 10 + k at bit 3 * k); Trio's 12 players */
++#define VAR_SOLO 6    /* game_mode_variations.csv: Solo Showdown (the PLAY battle) */
++#define VAR_TRIO 38   /* TrioShowdown: TeamSize 3, TeamCount 4 = 12 players; libg builds them on the '3' spawn layer, teams of 3 in a row */
+ #define RESP_TICKS 340     /* game_mode_variations.csv RespawnSeconds 17 (Duo / Trio Showdown) */
+ #define RESP_PROTECT 60    /* spawn protection after a respawn: +0x4f0 = tick + 60 (3 s; the wiki's Duo / Trio Showdown pages:
+                             * "immunity shield for 3 seconds"). Not in the client data; 60 is also the post-intro protection
+@@ -250,10 +252,16 @@ static void cubes_add(int id) {
+  * mirrors its own count there (item_tick, respawn knock-out). The battle is Solo Showdown (variation 6, max 5) underneath;
+  * Trio Showdown's max is 2 (game_mode_variations.csv): for a player in a group of 3 the mirror is capped at 3 (3 / 3 + 1 = 2).
+  * Nothing else in the sim derives stats from +0x874 (pickup +400 HP / +10 % damage are env's); cube84_w shows the larger. */
++static int div_group(int j) { return j < 0 || j >= NBE_MAXP ? 0 : j < 10 ? (g_div_team >> (3 * j)) & 7 : (g_div_team_hi >> (3 * (j - 10))) & 7; }   /* RESET's group of player j, 0 = alone */
+ static int sd_group_size(int i) {
+-    if (!(g_div_team >> 31) || i < 0 || i >= 10) return 1;
+-    int g = (g_div_team >> (3 * i)) & 7, n = 0; if (!g) return 1;
+-    for (int j = 0; j < 10; j++) n += ((g_div_team >> (3 * j)) & 7) == g;
++    if (!(g_div_team >> 31) || i < 0 || i >= NBE_MAXP) return 1;
++    if (E.sim && I32(E.sim, 0x104) == VAR_TRIO) {   /* Trio: libg's own teams (player +0xc) are the groups, whatever the request says */
++        int np, n = 0; void **ps = players(E.sim, &np); if (i >= np || !ps[i]) return 1;
++        for (int j = 0; j < np; j++) n += ps[j] && I32(ps[j], 12) == I32(ps[i], 12);
++        return n;
++    }
++    int g = div_group(i), n = 0; if (!g) return 1;
++    for (int j = 0; j < NBE_MAXP; j++) n += div_group(j) == g;
+     return n;
+ }
+ static void sd_mirror_cubes(void *sim, uint8_t *ch);
+@@ -1756,7 +1764,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
+     if (--E.depth > 0) return;
+     record_positions(sim);
+     hyper_tick(sim);
+-    if (I32(sim, 0x104) != 6) return;
++    if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
+     item_tick(sim);
+     elimination_tick(sim);
+     { extern void sd_mods_tick(void *); sd_mods_tick(sim); }   /* issue #21: event modifiers (showdown_mods.c), before the
+@@ -2148,7 +2156,7 @@ static void div_reset(const NbeCmd *c) {   /* a RESET was accepted: set up the n
+     g_div_err = 0; void *loc = NULL;
+     if (c->div.location) {
+         loc = div_data(c->div.location);
+-        if (!loc || c->div.location / 1000000 != 15 || loc_variation(loc) != loc_variation(g_play_loc)) { g_div_err |= 1 << 30; loc = NULL; }
++        if (!loc || c->div.location / 1000000 != 15 || (loc_variation(loc) != loc_variation(g_play_loc) && !(loc_variation(g_play_loc) == VAR_SOLO && loc_variation(loc) == VAR_TRIO))) { g_div_err |= 1 << 30; loc = NULL; }
+     }
+     if (PTR(G, 0) != (loc ? loc : g_play_loc)) PTR(G, 0) = loc ? loc : g_play_loc;
+     g_div_cl_loc = loc;
+@@ -2158,7 +2166,8 @@ static void div_reset(const NbeCmd *c) {   /* a RESET was accepted: set up the n
+         if (th && own && tgt && c->div.theme / 1000000 == data_id(own) / 1000000) { g_theme_loc = tgt; g_theme_orig = PTR(tgt, 0x58); PTR(tgt, 0x58) = th; }
+         else g_div_err |= 1u << 31;
+     }
+-    g_div_team = (uint32_t)c->div.reserved[0];
++    g_div_team = (uint32_t)c->div.reserved[0]; g_div_team_hi = c->div.team_hi;
++    if (loc && loc_variation(loc) == VAR_TRIO) g_div_team |= 1u << 31;   /* Trio: teams are libg's; the flag turns on respawn and the team-based end */
+     g_div_hyper = c->div.hyper_mask;   /* hypercharge round: offline.c my_player_ctor */
+     g_div_map_loc = c->div.reserved[1] ? div_data(c->div.reserved[1]) : NULL;
+     if (c->div.reserved[1] && (!g_div_map_loc || c->div.reserved[1] / 1000000 != 15)) { g_div_err |= 1 << 30; g_div_map_loc = NULL; }
+@@ -3014,18 +3023,72 @@ int env_bf_projs(void *sim, int32_t *out, int max) {
+     return k;
+ }
+ void env_bf_lead(uint32_t mask, float frac) { if (!g_lead_mask) { g_lead_mask = mask; g_lead_frac = frac; } }
++/* Trio round: libg builds the 12 players and their teams of a Trio Showdown battle (variation 38) but, in this offline build, leaves
++ * every brawler at (-150, 150) (the spawn step is the server's: ShouldSpawnCloseToTeammate), so the host places them. The map's
++ * spawn grid (map +0x68 -> grid +0x68: int32 tile codes, width at +0, height at +4, data at +8; the one 0xa50968 reads) holds the
++ * layer's markers as ASCII; '3' marks the 12 Trio spawns, 3 tiles per team. A team's tiles need not be in a row (they can be
++ * vertical, or two teams can share rows), so the tiles are grouped by distance: greedy, the first unassigned tile in row-major
++ * order plus its 2 nearest unassigned ones. Each team takes a random triple (seeded by the battle seed), its members the
++ * triple's tiles in player order. */
++static void trio_spawn(void *sim) {
++    void *map = PTR(sim, 0x68), *grid = map ? PTR(map, 0x68) : NULL; int32_t *d = grid ? PTR(grid, 8) : NULL;
++    if (!d) { LOG("[trio] no spawn grid\n"); return; }
++    int W = I32(grid, 0), H = I32(grid, 4), n = 0, tx[24], ty[24];
++    if (W < 1 || H < 1 || W > 256 || H > 256) { LOG("[trio] bad spawn grid %dx%d\n", W, H); return; }
++    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (d[y * W + x] == '3' && n < 24) { tx[n] = x; ty[n] = y; n++; }
++    int np; void **ps = players(sim, &np); if (np > NBE_MAXP) np = NBE_MAXP;
++    int nt = n / 3, team_of[NBE_MAXP], tid[NBE_MAXP], ntm = 0, member[NBE_MAXP];
++    LOG("[trio] grid %dx%d, %d '3' markers, %d players\n", W, H, n, np);
++    if (nt < 1) return;
++    int gx[24], gy[24], used[24] = {0}, ng = 0;   /* tiles reordered so that gx[3 * t .. 3 * t + 2] is triple t */
++    for (int a = 0; a < n && ng + 3 <= n; a++) {
++        if (used[a]) continue;
++        used[a] = 1; gx[ng] = tx[a]; gy[ng] = ty[a]; ng++;
++        for (int k = 0; k < 2; k++) {
++            int best = -1, bd = 0;
++            for (int b = 0; b < n; b++) {
++                if (used[b]) continue;
++                int dx = tx[b] - tx[a], dy = ty[b] - ty[a], d = dx * dx + dy * dy;
++                if (best < 0 || d < bd) { best = b; bd = d; }
++            }
++            if (best < 0) break;
++            used[best] = 1; gx[ng] = tx[best]; gy[ng] = ty[best]; ng++;
++        }
++    }
++    if (ng != 3 * nt) nt = ng / 3;   /* leftover markers (n not a multiple of 3): the last triple may be short, left out */
++    for (int t = 0; t < nt; t++) {
++        int md = 0; for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) { int dx = gx[3*t+i] - gx[3*t+j], dy = gy[3*t+i] - gy[3*t+j]; if (dx*dx + dy*dy > md) md = dx*dx + dy*dy; }
++        LOG("[trio] triple %d: (%d,%d) (%d,%d) (%d,%d) max pair d^2 %d\n", t, gx[3*t], gy[3*t], gx[3*t+1], gy[3*t+1], gx[3*t+2], gy[3*t+2], md);
++    }
++    memcpy(tx, gx, sizeof gx); memcpy(ty, gy, sizeof gy);
++    for (int i = 0; i < np; i++) {   /* a team's index (order of first player) and the player's place in it */
++        team_of[i] = -1; member[i] = 0; if (!ps[i]) continue;
++        int t = I32(ps[i], 12), k = -1; for (int j = 0; j < ntm; j++) if (tid[j] == t) k = j;
++        if (k < 0) { tid[ntm] = t; k = ntm++; }
++        team_of[i] = k; for (int j = 0; j < i; j++) member[i] += team_of[j] == k;
++    }
++    int perm[8], m = nt < 8 ? nt : 8; for (int j = 0; j < m; j++) perm[j] = j;
++    uint32_t r = (uint32_t)E.reset_seed * 2654435761u + 12345u;
++    for (int j = m - 1; j > 0; j--) { r = r * 1664525u + 1013904223u; int k = (int)((r >> 8) % (uint32_t)(j + 1)), t = perm[j]; perm[j] = perm[k]; perm[k] = t; }
++    for (int i = 0; i < np; i++) {
++        if (team_of[i] < 0) continue;
++        uint8_t *c = obj_by_id(sim, player_char_id(ps[i])); if (!c) continue;
++        int q = perm[team_of[i] % m] * 3 + member[i] % 3;
++        I32(c, 0x38) = tx[q] * 300 + 150; I32(c, 0x3c) = ty[q] * 300 + 150;
++    }
++}
+ static void apply_teams(void *sim) {   /* after every build (both reset paths) */
+     bot_level_apply(sim);
+     botfx_build(sim);
+     if (g_div_team && sim) {   /* teams: player +0xc = team, its character +0x84 = team (as projectiles / items).
+                                   bit 31 clear: bit i = player i joins player 0's team. rl round, bit 31 set: 3 bits per player
+-                                  (player i at bit 3 * i) = its group, 0 = stays alone; a group takes its lowest player's team */
++                                  (player i < 10 at bit 3 * i of g_div_team, 10..15 in g_div_team_hi) = its group, 0 = stays alone; a group takes its lowest player's team */
+         int np; void **ps = players(sim, &np);
+         for (int i = 1; i < np && i < NBE_MAXP; i++) {
+             int lead = -1;
+             if (g_div_team >> 31) {
+-                int g = i < 10 ? (g_div_team >> (3 * i)) & 7 : 0;
+-                for (int j = 0; g && j < i; j++) if (((g_div_team >> (3 * j)) & 7) == g) { lead = j; break; }
++                int g = div_group(i);
++                for (int j = 0; g && j < i; j++) if (div_group(j) == g) { lead = j; break; }
+             } else if ((g_div_team >> i) & 1) lead = 0;
+             if (lead < 0 || !ps[i] || !ps[lead]) continue;
+             uint8_t *c = obj_by_id(sim, player_char_id(ps[i])); int t = I32(ps[lead], 12);
+@@ -3033,6 +3096,7 @@ static void apply_teams(void *sim) {   /* after every build (both reset paths) *
+             I32(ps[i], 12) = t; if (c) I32(c, 0x84) = t;
+         }
+     }
++    if (sim && I32(sim, 0x104) == VAR_TRIO) trio_spawn(sim);   /* after the teams: a spawn triple per team */
+ }
+ void env_after_build(void *battle) {   /* builder returned: the new battle's sim */
+     void *sim = PTR(battle, 0x30);
+diff --git a/native/loader/nbenv_proto.h b/native/loader/nbenv_proto.h
+index e8027c2..268c17b 100644
+--- a/native/loader/nbenv_proto.h
++++ b/native/loader/nbenv_proto.h
+@@ -38,7 +38,8 @@ typedef struct {
+ } NbeAction;
+ 
+ typedef struct {          /* diversity round: NbeCmd.div (RESET) */
+-    int32_t location;     /* locations.csv 15xxxxxx, a location with the PLAY battle's game mode variation (Solo Showdown);
++    int32_t location;     /* locations.csv 15xxxxxx, a location with the PLAY battle's game mode variation (Solo Showdown) or a Trio Showdown one
++                             (variation 38: a 12-player battle, 4 teams of 3, respawn on);
+                              0 = the PLAY battle's location. Its Map gives the tiles, its LocationTheme the look */
+     int32_t theme;        /* location_themes.csv id: replaces the location's LocationTheme for this battle; 0 = its own */
+     int32_t chr[NBE_MAXP];   /* per player index: characters.csv 16xxxxxx (a Hero); 0 = g_roster ("Sniper") */
+@@ -55,6 +56,9 @@ typedef struct {          /* diversity round: NbeCmd.div (RESET) */
+     /* gear round (bsrl-sim issue #51, appended): per player index two gear_boosts.csv 62xxxxxx ids -> config +0x18 / +0x20
+      * (gear.c); 0 = none. A gear not allowed for the character (libg 0xae2aa4) or a second of one kind is rejected */
+     int32_t gear[NBE_MAXP][2];
++    /* trio round (appended): the groups of players 10..15 for the team encoding in reserved[0] (3 bits each, player 10 + k at bit 3 * k;
++     * players 0..9 stay in reserved[0]). A Trio Showdown location needs none: libg builds the 4 teams of 3 itself */
++    uint32_t team_hi;
+ } NbeDiv;
+ #define NBE_DIV_MAGIC 0x31564944u   /* 'DIV1' in NbeHdr.reserved[0]: this game host understands NbeCmd.div / NbeResp.div_* */
+ 
+diff --git a/native/loader/offline.c b/native/loader/offline.c
+index c5e547a..77628d7 100644
+--- a/native/loader/offline.c
++++ b/native/loader/offline.c
+@@ -151,7 +151,7 @@ extern int32_t g_div_char[16], g_div_skin[16], g_div_gadget[16], g_div_star[16];
+ static void my_player_ctor(uint64_t *ctx) {
+     if (!g_building || !g_roster || !*g_roster) return;
+     uint8_t *sim = (uint8_t *)ctx[0]; int variation = *(int32_t *)(sim + 0x104), slot = *(int32_t *)(sim + 0x60);
+-    if (variation != 5 && variation != 6) return;
++    if (variation != 5 && variation != 6 && variation != 38) return;   /* 38 = Trio Showdown (env.c VAR_TRIO) */
+     void *d = char_data(g_roster); if (!d) { LOG("[battle] roster: no character %s\n", g_roster); return; }
+     int ci = slot >= 0 && slot < 16 ? g_div_char[slot] : 0, si = slot >= 0 && slot < 16 ? g_div_skin[slot] : 0;
+     if (ci) {
+diff --git a/py/nbpc/instance.py b/py/nbpc/instance.py
+index 8b3602d..64689ec 100644
+--- a/py/nbpc/instance.py
++++ b/py/nbpc/instance.py
+@@ -41,7 +41,11 @@ def set_div(d, div):
+     for i in range(2): d.reserved[i] = 0
+     d.reserved[0] = int(div.get("team_mask") or 0)   # RESET: bit i = player i on player 0's team (needs native/loader/nbhost_team)
+     g = div.get("team_groups")   # rl round: group id 0-7 per player (0 = alone); players of one group share a team
+-    if g: d.reserved[0] = ((1 << 31) | sum((int(x) & 7) << (3 * i) for i, x in enumerate(list(g)[:10]))) - (1 << 32)
++    d.team_hi = 0
++    if g:
++        g = list(g)[:P.MAXP]   # players 0..9 in reserved[0] (bit 31 = respawn on), 10..15 in team_hi (Trio's 12 players)
++        d.reserved[0] = ((1 << 31) | sum((int(x) & 7) << (3 * i) for i, x in enumerate(g[:10]))) - (1 << 32)
++        d.team_hi = sum((int(x) & 7) << (3 * (i - 10)) for i, x in enumerate(g) if i >= 10)
+     d.reserved[1] = int(div.get("map_location") or 0)   # RESET: a location (any mode) whose map layout is used (needs native/loader/nbhost_maps)
+     gv = div.get("gear") or {}   # gear round: {player index: (id, id)} or a list by index (needs native/loader/gear.c)
+     for i in range(P.MAXP): d.gear[i][0] = d.gear[i][1] = 0
+diff --git a/py/nbpc/proto.py b/py/nbpc/proto.py
+index 1b53466..6e808e3 100644
+--- a/py/nbpc/proto.py
++++ b/py/nbpc/proto.py
+@@ -38,7 +38,8 @@ class Div(C.Structure):
+                 ("setup_unprotect_mask", C.c_uint32),                        # SETUP: bit i = clear player i's spawn protection
+                 ("reserved", C.c_int32 * 2),
+                 ("hyper_mask", C.c_uint32),   # hypercharge round (bsrl-sim issue #4): bit i = equip player i's hypercharge card
+-                ("gear", (C.c_int32 * 2) * MAXP)]   # gear round (bsrl-sim issue #51): per player two gear_boosts.csv 62xxxxxx ids (0 = none)
++                ("gear", (C.c_int32 * 2) * MAXP),   # gear round (bsrl-sim issue #51): per player two gear_boosts.csv 62xxxxxx ids (0 = none)
++                ("team_hi", C.c_uint32)]   # trio round: the groups of players 10..15 (3 bits each) of the team encoding in reserved[0]
+ 
+ 
+ DIV_MAGIC = 0x31564944   # Hdr.reserved[0] of a game host that understands Cmd.div / Resp.div_*

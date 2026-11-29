@@ -4,11 +4,14 @@
     python3 -m env_v5 --n 3 --minutes 15 --native 1 --episodes nat.jsonl && python3 -m env_v5 --norm nat.jsonl
                                                           # slider_norm factors from native-AI battles (NORM_MEASURED)
 
-battle_fn(): every battle a random Showdown map, a random playable brawler per player (heroes()), solo / duo (5 x 2) / trio (3 x 3 + 1
-solo: the sim has 10 players, the real mode 12) teams, and `agents` policy-controlled slots (the rest = native AI).
-The battle is still Solo Showdown underneath (teams only change who can hurt whom), so MAEnv's rank / place reward is
-per player; `Env` holds a grouped agent's final transition until its team's rank is known and swaps in the team's
-place / win (`team_ranks`). Solo players: unchanged.
+battle_fn(): every battle a random Showdown map, a random playable brawler per player (heroes()), solo / duo (5 x 2) / trio
+(4 x 3: the real Trio Showdown, 12 players, a TrioShowdown location on a map of the solo pool) teams, and `agents`
+policy-controlled slots (the rest = native AI). The player count n of a battle is 10 (solo, duo) or 12 (trio; `battle_n`,
+tag "n"); everything per player (groups, brawlers, slider state, ranks, aux labels) is sized by it.
+Solo and duo are still Solo Showdown underneath (teams only change who can hurt whom), trio is variation 38: respawn,
+team-based end and cube drops are the host's. MAEnv's rank / place reward is per player ((n - rank) / (n - 1)); `Env`
+holds a grouped agent's final transition until its team's rank is known and swaps in the team's place / win
+(`team_ranks`). Solo players: unchanged.
 Hard scenarios (scenarios.py, cfg "scenario"): Env runs the scripted set-up before MAEnv's trackers start
 (_start_battle), sends the scenario's forced storm ring and events every step, ends the battle at its horizon, keeps a
 trace and puts the scores / pass into the agent's episode row ("scn").
@@ -50,7 +53,7 @@ every player two gears of different kinds (div "gear", offline.c my_player_ctor 
 brawler may carry (gear_boosts.csv: Rare gears all, the others the listed heroes that are not HeroDeprecated; libg's
 0xae2aa4) whose effect gear_check confirmed (gear_check.LIVE); a brawler with fewer gets fewer. The policy does not see them.
 """
-import argparse, functools, json, os, sys, time
+import argparse, collections, functools, json, os, sys, time
 import numpy as np
 from nbpc import diversity as D, proto as P, fair as FAIR
 from nbpc.maenv import MAEnv
@@ -188,6 +191,34 @@ def with_hyper(cfg):
     return {**cfg, "div": {**cfg["div"], "hyper": list(range(len(cfg["tag"]["chr"])))}}
 
 
+NATIVE_PROFILES = ("none", "human", "hard", "brutal")   # the host's NB_BOT_PROFILE (botfx.c); none = plain native bots
+
+
+def native_profiles(spec):
+    """--native-profile "none,human,hard" -> ["none", "human", "hard"] (instance i plays profile [i % len]); "" -> None"""
+    if not spec: return None
+    ps = [p.strip() for p in spec.split(",") if p.strip()]
+    bad = [p for p in ps if p not in NATIVE_PROFILES]
+    if bad: raise SystemExit("--native-profile: unknown %s (one of %s)" % (bad, ", ".join(NATIVE_PROFILES)))
+    return ps
+
+
+def profile_env(profiles):
+    """MAEnv inst_env for a profile list: instance i boots with NB_BOT_PROFILE = profiles[i % len] (None: no extra env)"""
+    if not profiles: return None
+    return lambda i: {"NB_BOT_PROFILE": profiles[i % len(profiles)]} if profiles[i % len(profiles)] != "none" else None
+
+
+def plain_inst(profiles, i):
+    """instance i plays plain native bots (evals go only to these, so their numbers stay comparable)"""
+    return not profiles or profiles[i % len(profiles)] == "none"
+
+
+def with_native_lead(cfg, frac):
+    """battle cfg -> every native player leads its shots at frac ("native + lead"; MAEnv masks out the controlled players)"""
+    return {**cfg, "lead_mask": (1 << 10) - 1, "lead_frac": float(frac)} if frac > 0 else cfg
+
+
 @functools.lru_cache(None)
 def hyper_brawlers():
     """brawlers (characters.csv Name) with a hypercharge card (cards.csv MetaType 6, Target = the brawler)"""
@@ -199,6 +230,47 @@ def locations():
     bad = set(_skip().get("locations", []))
     return [n for n, (_, r) in D.table("locations.csv").items()
             if r.get("GameModeVariation") == "Showdown" and r.get("Disabled") != "true" and n not in bad]
+
+
+SOLO_N, TRIO_N = 10, 12   # players of a Solo / Duo Showdown battle (variation 6) and of a Trio Showdown battle (variation 38, 4 x 3)
+MAXN = TRIO_N             # most players of any battle: the sizes of the aux labels and of the per-player defaults
+
+
+def battle_n(team_size):
+    """players in a battle of this team size: 12 for trio (the real mode), else 10"""
+    return TRIO_N if team_size == 3 else SOLO_N
+
+
+def tag_n(tag):
+    """players of the battle a cfg tag describes: tag "n", else the length of its groups, else 10 (tags of older runs / tests)"""
+    tag = tag or {}
+    return int(tag.get("n") or len(tag.get("groups") or ()) or SOLO_N)
+
+
+def rank10(rank, n):
+    """a rank of an n-player battle on the 10-player scale (1 -> 1, n -> 10): the PFSP weights and their 5.5 prior are 10-player ranks"""
+    return 1 + (rank - 1) * (SOLO_N - 1.0) / (n - 1.0)
+
+
+def trio_for(loc, trio, rng):
+    """a trio location for the map of the solo location `loc` (the same Map; a random one of `trio` when that map has none)"""
+    T = D.table("locations.csv"); m = T[loc][1]["Map"] if loc in T else None
+    same = [t for t in trio if T[t][1]["Map"] == m]
+    return (same or trio)[int(rng.integers(len(same or trio)))]
+
+
+def trio_of(loc):
+    """the trio location on the map of the solo location `loc` (first in locations.csv order), None if its map has none"""
+    t = trio_locations([loc]); return t[0] if t else None
+
+
+def trio_locations(locs):
+    """the enabled TrioShowdown locations (locations.csv) whose map is one of the maps of `locs` (solo locations): trio battles
+    play the solo pool's maps, with the 12 spawn tiles of the map's '3' layer"""
+    bad = set(_skip().get("locations", [])); T = D.table("locations.csv")
+    maps = {T[n][1]["Map"] for n in locs if n in T}
+    return [n for n, (_, r) in T.items() if r.get("GameModeVariation") == "TrioShowdown" and r.get("Disabled") != "true"
+            and n not in bad and r.get("Map") in maps]
 
 
 WORK = os.path.expanduser(os.environ.get("SIM_WORK", "~/nb68/rl"))   # run outputs + generated maps (env.sh sets it)
@@ -223,7 +295,7 @@ def make_battle_fn(agents=10, seed0=10_000_000, roster=None, locs=None, p_team=0
     gadgets: every player gets a random gadget card of its brawler (none if it has none); hyper: every player gets its
     brawler's hypercharge card (with_hyper); star_powers: every player gets a random live star power card of its brawler
     (with_star_powers); gears: every player gets two live gears of its brawler (with_gears)"""
-    roster = roster or heroes(); locs = locs or locations(); gen = gen or {}
+    roster = roster or heroes(); locs = locs or locations(); gen = gen or {}; trio = trio_locations(locs)
     seeds = iter(range(seed0, seed0 + 10 ** 9))
 
     def battle_fn(rng, i):
@@ -233,13 +305,19 @@ def make_battle_fn(agents=10, seed0=10_000_000, roster=None, locs=None, p_team=0
         if not g and i in gen and loc == GEN_BASE: loc = locs[(locs.index(loc) + 1) % len(locs)]   # shipped map not on this instance
         div = D.make_div(location=loc, chr=br)
         size = int(rng.integers(2, 4)) if rng.random() < p_team else 1
-        groups = [0] * 10                                    # group id per player, 0 = alone (host: nbhost_rl)
-        if size > 1:
-            for k, p in enumerate(rng.permutation(10)[:10 // size * size]): groups[int(p)] = k // size + 1
-            div["team_groups"] = groups
-        ctl = sorted(int(p) for p in rng.choice(10, size=agents, replace=False))
+        if size == 3 and (g or not trio): size = 2          # no trio location for a generated layout / a pool without one: duo
+        n = battle_n(size)
+        if size == 3:                                        # the real Trio Showdown: 12 players, a trio location on a pool map
+            br += [roster[int(rng.integers(len(roster)))] for _ in range(n - len(br))]
+            loc = trio[int(rng.integers(len(trio)))]; div = D.make_div(location=loc, chr=br)
+        groups = [0] * n                                     # group id per player, 0 = alone (host: nbhost_rl; trio: libg builds 4 x 3 itself, same ids)
+        if size == 3: groups = [p // 3 + 1 for p in range(n)]   # the host's teams are players 3k..3k+2 (reserved[2] = p // 3); brawlers / ctl are random anyway
+        elif size > 1:
+            for k, p in enumerate(rng.permutation(n)[:n // size * size]): groups[int(p)] = k // size + 1
+        if size > 1: div["team_groups"] = groups
+        ctl = sorted(int(p) for p in rng.choice(n, size=agents, replace=False))
         cfg = {"seed": next(seeds), "ctl": ctl, "end": "agents", "div": div,
-               "tag": {"loc": os.path.basename(os.path.dirname(g)) if g else loc, "chr": br, "team_size": size, "groups": groups}}
+               "tag": {"loc": os.path.basename(os.path.dirname(g)) if g else loc, "chr": br, "team_size": size, "groups": groups, "n": n}}
         cfg = with_gadgets(cfg, rng) if gadgets else cfg   # drawn last: the rest of the battle is the same without gadgets
         cfg = with_star_powers(cfg, rng) if star_powers else cfg   # after the gadgets: their draws stay the same
         cfg = with_gears(cfg, rng) if gears else cfg               # after the star powers, for the same reason
@@ -325,7 +403,7 @@ def gas_margin(x, y, ring, W, H):
 
 
 def fair_vis(x, y, inb, W):
-    """the fair visibility of nbpc.fair on true positions (10,): screen[q, p] = p is on q's screen (camera x clamped to
+    """the fair visibility of nbpc.fair on true positions (n,): screen[q, p] = p is on q's screen (camera x clamped to
     [3000, W x 300 - 3000], |dx| < 4500, -3500 < dy < 2900), sees[q, p] = and not hidden in a bush (on a bush tile,
     > 900 away); d = distances (units). shortcut: no reveal while attacking from a bush (the host's observation has it,
     issue #92: env.c g_attack); the intents' hide / quiet tests use this rule"""
@@ -335,7 +413,7 @@ def fair_vis(x, y, inb, W):
     return screen, screen & ~(inb[None, :] & (d > 900)), d
 
 
-def slider_terms(sl, pl, n=10, ring=0):
+def slider_terms(sl, pl, n=None, ring=0):
     """(n, len(SLIDERS)) slider reward terms of one env step, order SLIDERS; pl = the response's players. Units as MAEnv's terms
     (1000 damage = 1), before the weights and slider_norm. A respawning player (reserved[3] > 0) counts as out. Enemy
     damage taken `te` = damage_taken - gas_damage (the host's damage_taken includes the gas). The host reports damage per
@@ -355,7 +433,8 @@ def slider_terms(sl, pl, n=10, ring=0):
       leash         0.002 per step with the nearest living mate 1.5-4 tiles away, -0.002 under 1 tile (clumping into AoE)
       gas_safe      -0.01 per step in the gas, -0.002 per step within 2 tiles of it while the safe zone is >= 4 tiles
                     across from the centre (the endgame zone is all near the gas); ring = the latched storm step
-    Also accumulates sl["beh"] (BEH)."""
+    Also accumulates sl["beh"] (BEH). n = the battle's players (default: the rows of sl)."""
+    n = len(sl["w"]) if n is None else n
     A = np.array([[getattr(pl[p], k) for k in _PL] + [pl[p].reserved[2], pl[p].alive and not pl[p].eliminated and pl[p].reserved[3] <= 0]
                   for p in range(n)], np.float64)
     x, y, hp, mhp, dealt, bomb, taken, gasd, box, cubes, held, ingas, kills, team, alive = A.T
@@ -413,12 +492,12 @@ def slider_terms(sl, pl, n=10, ring=0):
     return T
 
 
-# Env.aux_now row layout (float32): name -> (offset, shape). tpos = the 10 players' true positions (tiles), talive = an
-# alive, not respawning enemy of mine, me = own player index, gm = gas margin (tiles, < 0 in the gas), be = per 45-degree
+# Env.aux_now row layout (float32): name -> (offset, shape). tpos = the players' true positions (tiles; MAXN rows, a 10-player
+# battle leaves rows 10, 11 at 0), talive = an alive, not respawning enemy of mine (False for the rows past the battle's players), me = own player index, gm = gas margin (tiles, < 0 in the gas), be = per 45-degree
 # sector (0 = right, clockwise as the y-down screen; centred on k x 45 degrees) an enemy hidden from me (fair rule) in a
 # bush within 5 tiles (1500 units: the design's "hidden enemy near me", beyond the 900-unit bush reveal)
-AUX = {"tpos": (0, (10, 2)), "talive": (20, (10,)), "me": (30, ()), "gm": (31, ()), "be": (32, (8,))}
-AUX_W = 40
+AUX = {"tpos": (0, (MAXN, 2)), "talive": (2 * MAXN, (MAXN,)), "me": (3 * MAXN, ()), "gm": (3 * MAXN + 1, ()), "be": (3 * MAXN + 2, (8,))}
+AUX_W = 3 * MAXN + 10   # labels only (no checkpoint holds them): the layout may change freely
 BUSH_NEAR = 1500.0
 
 
@@ -443,19 +522,19 @@ def hyper_ready(r, p):
                 and pl.reserved[0] >= pl.reserved[1] and pl.alive and not pl.eliminated and pl.reserved[3] <= 0)
 
 
-def player_ranks(r):
-    """(10,) rank each player has / would get if its episode ended now (MAEnv._finish_step's rule), (10,) eliminated"""
-    done, alive = bool(r.done), int(r.alive or 0); pr = np.zeros(10); dead = np.zeros(10, bool)
-    for p in range(10):
+def player_ranks(r, n=SOLO_N):
+    """(n,) rank each player has / would get if its episode ended now (MAEnv._finish_step's rule), (n,) eliminated"""
+    done, alive = bool(r.done), int(r.alive or 0); pr = np.zeros(n); dead = np.zeros(n, bool)
+    for p in range(n):
         pl = r.pl[p]
-        if pl.eliminated or not pl.alive: pr[p] = pl.elim_rank if pl.elim_rank > 0 else 10; dead[p] = True
+        if pl.eliminated or not pl.alive: pr[p] = pl.elim_rank if pl.elim_rank > 0 else n; dead[p] = True
         elif done: pr[p] = 1 if (r.winner == p or alive <= 1) else max(1, alive)
         else: pr[p] = (1 + alive) / 2.0
     return pr, dead
 
 
 def team_ranks(groups, pr, dead, over):
-    """(10,) placement per player: group 0 = own rank; a group = the best rank among its members (alive members outrank
+    """(n,) placement per player: group 0 = own rank; a group = the best rank among its members (alive members outrank
     eliminated ones), nan while a member lives and the battle goes on.
     shortcut: a battle cut short (end "agents" once every agent is out, max_ticks) ranks a living native mate by MAEnv's
     truncation estimate (1 + alive) / 2; exact only with end "done"."""
@@ -537,7 +616,7 @@ class Env(MAEnv):
             team[pl[ok, 0]] = pl[ok, 1]
             bid[pl[ok, 0]] = np.where((pl[ok, 3] != 0) & (pl[ok, 3] != -2 ** 31), pl[ok, 3], pl[ok, 2])
             own = ch[:, 2]; br = (ch[:, 18] == 0) & (own >= 0) & (own < 16) & (ch[:, 0] == bid[np.clip(own, 0, 15)])
-            hero = np.array([O.id_row(c) for c in ((s.cfg.get("tag") or {}).get("chr") or [""] * 10)] + [-1] * 16, np.int64)[:16]
+            hero = np.array([O.id_row(c) for c in ((s.cfg.get("tag") or {}).get("chr") or [""] * SOLO_N)] + [-1] * 16, np.int64)[:16]
             held = np.full(16, -1, np.int64)               # cubes per player: the HUD numbers of this poll (_hud)
             if getattr(s, "hud", None): held[:len(s.hud[0])] = s.hud[0][:16]
             for c in np.flatnonzero(br):                 # the character on the map names the brawler
@@ -616,18 +695,19 @@ class Env(MAEnv):
         s.hold = {}                                      # player -> its final transition, held until the team's rank is known
         s.it = {}                                        # player -> intent state (Env.intents)
         tag = s.cfg.get("tag") or {}
-        s.sl = slider_state(s.map_tiles, s.W, s.H, tag.get("chr", []), self.rng, w=tag.get("sliders"), mode=self.slider_sample)
+        n = s.n = tag_n(tag)                             # the battle's players: 10 solo / duo, 12 trio
+        s.sl = slider_state(s.map_tiles, s.W, s.H, tag.get("chr", []), self.rng, n=n, w=tag.get("sliders"), mode=self.slider_sample)
         s.map_hash = int(r.map_hash)
-        s.pos = {p: (r.pl[p].x, r.pl[p].y) for p in range(10)}; s.ptick = r.tick; s.pjump = set(); s.wprev = set()
-        s.cprev = {p: int(r.pl[p].cubes_total) for p in range(10)}
+        s.pos = {p: (r.pl[p].x, r.pl[p].y) for p in range(n)}; s.ptick = r.tick; s.pjump = set(); s.wprev = set()
+        s.cprev = {p: int(r.pl[p].cubes_total) for p in range(n)}
         s.hud = self._hud(s, r)
 
     def _hud(self, s, r):
         """the two Showdown HUD numbers per player: own cubes held (cubes_total: 0 after a team knock-out, as B3), teams
         left (a group with a member not eliminated, or a solo player still in)"""
-        g = (s.cfg.get("tag") or {}).get("groups") or [0] * 10; inn = [not r.pl[p].eliminated for p in range(10)]
-        left = len({g[p] for p in range(10) if inn[p] and g[p]}) + sum(1 for p in range(10) if inn[p] and not g[p])
-        return [int(r.pl[p].cubes_total) for p in range(10)], left
+        tag = s.cfg.get("tag") or {}; n = tag_n(tag); g = tag.get("groups") or [0] * n; inn = [not r.pl[p].eliminated for p in range(n)]
+        left = len({g[p] for p in range(n) if inn[p] and g[p]}) + sum(1 for p in range(n) if inn[p] and not g[p])
+        return [int(r.pl[p].cubes_total) for p in range(n)], left
 
     def dead(self, ids):
         """(B,) bool: the agent is respawning (its observation is all zeros, its actions are ignored by the host)"""
@@ -643,16 +723,17 @@ class Env(MAEnv):
         n0, e0 = len(self._trans), len(self.episodes)
         lab = self._labels(s, r) if self.record and s.cfg.get("native_ctl") else {}
         if getattr(s, "scn", None) is not None: SC().trace(s.scn, r, lab.get(0) if s.cfg.get("native_ctl") else s.acts.get(0))
-        s.pos = {p: (r.pl[p].x, r.pl[p].y) for p in range(10)}; s.ptick = r.tick; s.pjump = {int(r.jumps[k][0]) for k in range(r.njumps)}
-        g = np.array((s.cfg.get("tag") or {}).get("groups") or [0] * 10)
-        if g.any(): pr, dead = player_ranks(r); b0 = s.battle   # read r before a reset reuses it
-        wait = {p for p in range(10) if r.pl[p].reserved[3] > 0}; agents = dict(s.agents); elim = {p for p in range(10) if r.pl[p].eliminated}
+        n = tag_n(s.cfg.get("tag"))
+        s.pos = {p: (r.pl[p].x, r.pl[p].y) for p in range(n)}; s.ptick = r.tick; s.pjump = {int(r.jumps[k][0]) for k in range(r.njumps)}
+        g = np.array((s.cfg.get("tag") or {}).get("groups") or [0] * n)
+        if g.any(): pr, dead = player_ranks(r, n); b0 = s.battle   # read r before a reset reuses it
+        wait = {p for p in range(n) if r.pl[p].reserved[3] > 0}; agents = dict(s.agents); elim = {p for p in range(n) if r.pl[p].eliminated}
         back = s.wprev - wait                            # respawned this step (or wiped out with the team)
         self.resp["out"] += len(wait - s.wprev); self.resp["wiped"] += len(back & elim); self.resp["back"] += len(back - elim)
         for p, aid in agents.items(): (self.dead_aids.add if p in wait else self.dead_aids.discard)(aid)
         s.wprev = wait
         shaped = {}; s.hud = self._hud(s, r)             # cond's HUD numbers for the next poll (a reset sets them anew)
-        te = [max(r.pl[p].damage_taken - r.pl[p].gas_damage, 0) / 1000.0 for p in range(10)]   # enemy damage taken (aux hit label)
+        te = [max(r.pl[p].damage_taken - r.pl[p].gas_damage, 0) / 1000.0 for p in range(n)]   # enemy damage taken (aux hit label)
         irew = self._intent_step(s, r) if self.intent_scale and getattr(s, "it", None) else {}   # from r before a reset
         if self.cube_k:                                  # B3, from r before super() may reset the instance
             for p in list(s.ep):
@@ -676,7 +757,7 @@ class Env(MAEnv):
                 if self._trans[k][2] and g[p]: s.hold[p] = self._trans.pop(k)
             tr = team_ranks(g, pr, dead, s.battle != b0)
             for p in [p for p in s.hold if not np.isnan(tr[p])]:
-                aid, rew, fin, t, rank = s.hold.pop(p); place = (10 - tr[p]) / 9.0; win = float(tr[p] == 1)
+                aid, rew, fin, t, rank = s.hold.pop(p); place = (n - tr[p]) / (n - 1.0); win = float(tr[p] == 1)
                 rew += self.w.get("place", 0) * (place - t["place"]) + self.w.get("win", 0) * (win - t["win"])
                 self._trans.append((aid, rew, fin, {**t, "team_place": place}, rank))
         for row in self.episodes[e0:]:
@@ -746,11 +827,12 @@ class Env(MAEnv):
     def _world(self, s, r=None):
         """true state of a battle for the intents: positions, up (alive, not respawning), team, own tile, bush, fair_vis"""
         r = r if r is not None else s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape
-        x = np.array([pl[q].x for q in range(10)], np.float64); y = np.array([pl[q].y for q in range(10)], np.float64)
-        up = np.array([bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(10)])
+        n = tag_n(s.cfg.get("tag"))
+        x = np.array([pl[q].x for q in range(n)], np.float64); y = np.array([pl[q].y for q in range(n)], np.float64)
+        up = np.array([bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(n)])
         tx, ty = np.clip(x // 300, 0, W - 1).astype(int), np.clip(y // 300, 0, H - 1).astype(int); inb = s.sl["bush"][ty, tx]
         screen, sees, _ = fair_vis(x, y, inb, W)
-        return {"x": x, "y": y, "up": up, "team": np.array([pl[q].reserved[2] for q in range(10)]), "tx": tx, "ty": ty, "inb": inb,
+        return {"x": x, "y": y, "up": up, "team": np.array([pl[q].reserved[2] for q in range(n)]), "tx": tx, "ty": ty, "inb": inb,
                 "screen": screen, "sees": sees, "W": W, "H": H, "ring": int(r.reserved[0])}
 
     def _scene(self, s, p, b, w):
@@ -769,7 +851,7 @@ class Env(MAEnv):
             boxes = at(bx[bx[:, 0] > 0.5]); cubes = at(it[(it[:, 0] > 0.5) & (it[:, 3] > 0.5)])
         return {"me": (x[p], y[p]), "range": float(s.sl["range"][p]), "W": w["W"], "H": w["H"], "ring": w["ring"],
                 "walk": s.sl["walk"], "bush": s.sl["bush"], "foes": foes, "mates": mates, "boxes": boxes, "cubes": cubes,
-                "super": sup, "super_range": float(s.sl.get("srange", np.zeros(10))[p]), "ammo": ammo}
+                "super": sup, "super_range": float(s.sl.get("srange", np.zeros(MAXN))[p]), "ammo": ammo}
 
     def _choose(self, s, p, b, w, o, cond):
         """a steered agent's planner tick with no active intent -> an intent.new candidate or None (none for this second).
@@ -807,7 +889,7 @@ class Env(MAEnv):
         tx, ty = (w["x"][c["q"]], w["y"][c["q"]]) if c.get("q", -1) >= 0 else c["pt"]
         d0 = np.hypot(tx - w["x"][p], ty - w["y"][p]) / 300.0
         st["act"] = I.new(c, d0, s.sl["range"][p] / 300.0, steps_per_s=max(1, 20 // self.ticks),
-                          super_t=s.sl.get("srange", np.zeros(10))[p] / 300.0); st["cnt"][c["kind"]][0] += 1
+                          super_t=s.sl.get("srange", np.zeros(MAXN))[p] / 300.0); st["cnt"][c["kind"]][0] += 1
         st["act"]["rule"] = c.get("rule")                # the planner rule (None: a random intent, never preempted)
         if c["kind"] == "check_bush": st["cb_n"] = st["n"]   # planner: the last bush check (its cooldown)
 
@@ -829,8 +911,8 @@ class Env(MAEnv):
         act = {p: st for p, st in s.it.items() if st["act"] is not None}
         if not act: return {}
         w = self._world(s, r); pl = r.pl; x, y, up, team = w["x"], w["y"], w["up"], w["team"]; out = {}
-        dk = np.array([(pl[q].damage_dealt + pl[q].bomb_damage) / 1000.0 for q in range(10)])
-        te = np.array([max(pl[q].damage_taken - pl[q].gas_damage, 0) for q in range(10)])
+        n = len(x); dk = np.array([(pl[q].damage_dealt + pl[q].bomb_damage) / 1000.0 for q in range(n)])
+        te = np.array([max(pl[q].damage_taken - pl[q].gas_damage, 0) for q in range(n)])
         for p, st in act.items():
             it = st["act"]; k, q, t, sps = it["kind"], it["q"], it["t"] + 1, it["sps"]   # t: the step being scored
             px, py = (x[q], y[q]) if q >= 0 else it["pt"]; d = float(np.hypot(px - x[p], py - y[p]) / 300.0)
@@ -917,13 +999,13 @@ class Env(MAEnv):
         ids = np.asarray(ids, np.int64); B = len(ids); out = np.zeros((B, AUX_W), np.float32)
         if not B: return out
         by = {s.battle: s for s in self.I}; ub, inv = np.unique(ids >> 4, return_inverse=True)
-        tab = np.zeros((len(ub), 5, 10)); geo = np.zeros((len(ub), 3))
+        tab = np.zeros((len(ub), 5, MAXN)); tab[:, 3] = -1; geo = np.zeros((len(ub), 3))   # rows past a battle's players: dead, on no team
         for u, k in enumerate(ub):
-            s = by[int(k)]; r = s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape
-            x = np.array([pl[q].x for q in range(10)], np.float64); y = np.array([pl[q].y for q in range(10)], np.float64)
+            s = by[int(k)]; r = s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape; n = tag_n(s.cfg.get("tag"))
+            x = np.array([pl[q].x for q in range(n)], np.float64); y = np.array([pl[q].y for q in range(n)], np.float64)
             tx, ty = np.clip(x // 300, 0, W - 1).astype(int), np.clip(y // 300, 0, H - 1).astype(int)
-            tab[u] = [x, y, [bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(10)],
-                      [pl[q].reserved[2] for q in range(10)], s.sl["bush"][ty, tx]]
+            tab[u, :, :n] = [x, y, [bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(n)],
+                             [pl[q].reserved[2] for q in range(n)], s.sl["bush"][ty, tx]]
             geo[u] = int(r.reserved[0]), W, H
         x, y, al, team, inb = tab[inv].transpose(1, 0, 2); ring, W, H = geo[inv].T; me = ids & 15; ar = np.arange(B)
         mx, my = x[ar, me], y[ar, me]; dx, dy = x - mx[:, None], y - my[:, None]; d = np.hypot(dx, dy)
@@ -933,7 +1015,7 @@ class Env(MAEnv):
         hb = en & (inb > 0.5) & ~sees & (d <= BUSH_NEAR)
         sec = (np.floor((np.degrees(np.arctan2(dy, dx)) + 22.5) % 360.0 / 45.0)).astype(int) % 8
         col = lambda k: AUX[k][0]
-        out[:, :20] = (np.stack([x, y], -1) / 300.0).reshape(B, 20); out[:, col("talive"):col("talive") + 10] = en
+        out[:, :2 * MAXN] = (np.stack([x, y], -1) / 300.0).reshape(B, 2 * MAXN); out[:, col("talive"):col("talive") + MAXN] = en
         out[:, col("me")] = me; out[:, col("gm")] = gas_margin(mx, my, ring, W, H)[0]
         for k in range(8): out[:, col("be") + k] = (hb & (sec == k)).any(1)
         return out
@@ -982,11 +1064,11 @@ class Env(MAEnv):
 
 def _check():
     from types import SimpleNamespace as NS
-    def players(**over):
+    def players(n=10, **over):
         pl = [NS(x=1650 + 3000 * (p % 5), y=1650 + 6000 * (p // 5), hp=3000, max_hp=4000, damage_dealt=0, bomb_damage=0, damage_taken=0,
                  box_damage=0, cubes=0, cubes_total=0, gas_damage=0, in_gas=0, kills=0, reserved=[0, 0, p, 0], alive=1, eliminated=0,
-                 super_charge=0, super_max=1000, ammo=3000) for p in range(10)]
-        for k, v in over.items(): setattr(pl[int(k[1])], k[3:], v)
+                 super_charge=0, super_max=1000, ammo=3000, present=1, elim_rank=0) for p in range(n)]
+        for k, v in over.items(): setattr(pl[int(k[1:].split("_", 1)[0])], k.split("_", 1)[1], v)
         return pl
     cub, left = Env._hud(None, NS(cfg={"tag": {"groups": [1, 1, 1, 2, 2, 2, 3, 3, 3, 0]}}),   # cond's HUD numbers
                          NS(pl=players(p0_eliminated=1, p3_eliminated=1, p4_eliminated=1, p5_eliminated=1, p9_cubes_total=4)))
@@ -1114,6 +1196,7 @@ def _check():
     finally: MAEnv._finish_step = sup
     assert np.isclose(env._trans[-1][3]["te"], 0.5), env._trans[-1][3]          # aux hit label: enemy damage only
     _check_aux(players, tiles, bush, NS)
+    _check_trio(players, tiles, bush, NS)
     _check_intents(players, tiles, NS)
     _check_planner(players, tiles, NS)
     _check_who(NS)
@@ -1122,7 +1205,17 @@ def _check():
     _check_gears()
     _check_hyper(NS)
     _check_roster()
-    print("env_v5 sliders, aux labels, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
+    _check_profiles()
+    print("env_v5 sliders, aux labels, trio 12-player battles, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
+
+
+def _check_profiles():
+    ps = native_profiles("none, human,hard"); assert ps == ["none", "human", "hard"] and native_profiles("") is None
+    f = profile_env(ps); assert f(0) is None and f(1) == {"NB_BOT_PROFILE": "human"} and f(5) == {"NB_BOT_PROFILE": "hard"}
+    assert profile_env(None) is None and plain_inst(ps, 3) and not plain_inst(ps, 4) and plain_inst(None, 4)
+    try: native_profiles("human,easy"); raise AssertionError("bad profile accepted")
+    except SystemExit: pass
+    c = with_native_lead({"seed": 1}, 0.7); assert c["lead_mask"] == 1023 and c["lead_frac"] == 0.7 and with_native_lead({"seed": 1}, 0) == {"seed": 1}
 
 
 def _check_roster():
@@ -1220,13 +1313,67 @@ def _check_aux(players, tiles, bush, NS):
                  p6_x=3900, p6_y=3600)
     pl[2].reserved = [0, 0, 0, 0]; pl[4].reserved = [0, 0, 4, 50]   # p2: p0's mate; p4: respawning
     env = Env.__new__(Env)
-    env.I = [NS(battle=1, inst=NS(resp=NS(pl=pl, reserved=[3, 0, 0, 0])), sl=slider_state(tl.ravel(), 60, 40, [], np.random.default_rng(0)))]
+    env.I = [NS(battle=1, inst=NS(resp=NS(pl=pl, reserved=[3, 0, 0, 0])), sl=slider_state(tl.ravel(), 60, 40, [], np.random.default_rng(0)),
+                cfg={"tag": {"groups": [0] * 10}})]
     A = aux_split(env.aux_now([16, 17, 18]))
     assert np.allclose(A["tpos"][0, 0], [15.5, 14.5]) and np.allclose(A["tpos"][1], A["tpos"][0]) and list(A["me"]) == [0, 1, 2]
-    assert A["talive"][0].tolist() == [0, 1, 0, 1, 0, 1, 1, 1, 1, 1] and A["talive"][1, 0] == 1 and A["talive"][2, 0] == 0
+    assert A["talive"][0].tolist() == [0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 0] and A["tpos"].shape == (3, MAXN, 2) and A["talive"][1, 0] == 1 and A["talive"][2, 0] == 0
     assert A["gm"][0] == 14 - 3, A["gm"]                    # tile (15, 14) on a 60 x 40 map, storm ring 3
     assert np.flatnonzero(A["be"][0]).tolist() == [2, 5], A["be"][0]   # p1 below (90 deg), p6 up-left (225 deg)
     assert np.flatnonzero(A["be"][2]).tolist() == [3] and env.aux_now([]).shape == (0, AUX_W)   # p2: p1 down-left 1485 away; p3 750 away = seen
+
+
+def _check_trio(players, tiles, bush, NS):
+    """the real Trio Showdown (12 players, 4 x 3) wherever the sim sized things for 10: battle_fn, slider state, HUD numbers, ranks
+    and places, the aux labels and MAEnv's own place; solo / duo stay 10"""
+    assert (battle_n(1), battle_n(2), battle_n(3), tag_n(None), tag_n({"groups": [0] * 12}), tag_n({"n": 12, "groups": [0]})) == (10, 10, 12, 10, 12, 12)
+    assert rank10(1, 12) == 1 and rank10(12, 12) == 10 and rank10(7, 10) == 7 and np.isclose(rank10(6.5, 12), 1 + 5.5 * 9 / 11)
+    T = D.table("locations.csv"); pool = {T[n][1]["Map"] for n in locations()}
+    tl = trio_locations(locations()); assert len(tl) >= 20 and all(T[n][1]["Map"] in pool and T[n][1]["GameModeVariation"] == "TrioShowdown" for n in tl)
+    assert trio_of("Survival612") == "SurvivalTrio612" and trio_of("Survival_nope") is None and trio_locations(["Survival612"]) == ["SurvivalTrio612"]
+    bf = make_battle_fn(10, seed0=7, p_team=1.0); seen = collections.Counter(); rng = np.random.default_rng(3)
+    for k in range(60):
+        c = bf(rng, 0); tag = c["tag"]; ts, n = tag["team_size"], tag["n"]; seen[ts] += 1
+        assert n == battle_n(ts) == len(tag["chr"]) == len(tag["groups"]) == len(c["div"]["team_groups"]) and set(c["ctl"]) <= set(range(n)) and len(c["ctl"]) == 10
+        assert D.players_of(c["div"]["location"]) == n and all(c["div"]["chr"][p] for p in range(n)) and not any(c["div"]["chr"][n:])
+        if ts == 3:
+            assert tag["groups"] == [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4] and tag["loc"] in tl and T[tag["loc"]][1]["Map"] in pool
+        else:
+            assert max(tag["groups"]) == 5 and tag["groups"].count(0) == 0 and sorted(tag["groups"]) == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+    assert seen[2] > 10 and seen[3] > 10 and seen[1] == 0, seen
+    solo = [make_battle_fn(10, seed0=7, p_team=0.0)(np.random.default_rng(k), 0) for k in range(3)]
+    assert all(c["tag"]["n"] == 10 and c["tag"]["groups"] == [0] * 10 and "team_groups" not in c["div"] and D.players_of(c["div"]["location"]) == 10 for c in solo)
+    g12 = make_battle_fn(10, seed0=7, p_team=1.0, gen={0: "/x/genmap/game"}, p_gen=1.0)
+    assert all(g12(np.random.default_rng(k), 0)["tag"]["team_size"] <= 2 for k in range(20))   # a generated layout has no trio spawns: duo
+    # per-battle state of 12 players
+    sl = slider_state(tiles.ravel(), 60, 40, ["Sniper"] * 12, np.random.default_rng(0), n=12)
+    assert sl["w"].shape == (12, len(SL)) and sl["beh"].shape[0] == 12 and slider_terms(sl, players(12)).shape == (12, len(SL))
+    g = [p // 3 + 1 for p in range(12)]; tag = {"groups": g, "n": 12}
+    cub, left = Env._hud(None, NS(cfg={"tag": tag}), NS(pl=players(12, p0_eliminated=1, p3_cubes_total=5, p11_cubes_total=2)))
+    assert len(cub) == 12 and cub[3] == 5 and cub[11] == 2 and left == 4
+    pl = players(12, **{"p%d_eliminated" % p: 1 for p in range(3, 6)})
+    cub, left = Env._hud(None, NS(cfg={"tag": tag}), NS(pl=pl)); assert left == 3
+    for p, k in ((3, 12), (4, 11), (5, 9)): pl[p].elim_rank = k
+    pr, dd = player_ranks(NS(done=0, alive=9, winner=-1, pl=pl), 12)
+    assert len(pr) == len(dd) == 12 and list(pr[3:6]) == [12, 11, 9] and dd[3:6].all() and pr[0] == 5.0 and not dd[:3].any()
+    tr = team_ranks(g, pr, dd, False); assert list(tr[3:6]) == [9, 9, 9] and np.isnan(tr[:3]).all() and np.isnan(tr[6:]).all()
+    pl[0].eliminated = pl[1].eliminated = pl[2].eliminated = 1; pl[0].elim_rank, pl[1].elim_rank, pl[2].elim_rank = 8, 7, 6
+    pr, dd = player_ranks(NS(done=0, alive=6, winner=-1, pl=pl), 12); tr = team_ranks(g, pr, dd, False); assert list(tr[:6]) == [6, 6, 6, 9, 9, 9]
+    pl = players(12); pr, dd = player_ranks(NS(done=1, alive=3, winner=9, pl=pl), 12)   # the end: the winner's team is 1, the rest of its living mates
+    assert pr[9] == 1 and list(team_ranks(g, pr, dd, True)[9:]) == [1, 1, 1]
+    # MAEnv's own rank / place with 12 players: eliminated without a rank = last, place (n - rank) / (n - 1)
+    class M(MAEnv):
+        def _battle_over(self, i, r): return False
+        def _end_agent(self, *a, **k): pass
+    m = M.__new__(M); m.w = collections.defaultdict(float); m.stats = collections.Counter(); m._trans = []; m.ticks = 2; m.max_ticks = 10 ** 6
+    for n in (12, 10):
+        pl = players(n, p0_eliminated=1, p1_eliminated=1); pl[0].elim_rank = 3                  # p0 out 3rd; p1 out with no rank: last
+        for q in pl: q.hits = q.gas_ticks = 0; q.elim_gas = 0
+        s = NS(state="stepping", ep={p: {"steps": 0, "ret": 0.0, "terms": collections.defaultdict(float), "attack_steps": 0, "super_steps": 0, "move_steps": 0} for p in (0, 1)},
+               prev={0: (3000, 3000), 1: (3000, 3000)}, agents={0: 16, 1: 17}, acts={}, nplayers=n, start_tick=0)
+        m.I = [s]; m._finish_step(0, NS(pl=pl, done=0, alive=n - 2, tick=5, reserved=[0] * 8))
+        got = {a & 15: t["place"] for a, rw, fin, t, rk in m._trans}; m._trans = []
+        assert np.isclose(got[1], 0.0) and np.isclose(got[0], (n - 3) / (n - 1.0)), (n, got)
 
 
 def _check_who(NS):
@@ -1451,6 +1598,8 @@ def main():
     ap.add_argument("--native", type=int, default=0, help="1 = the native AI plays the agents (observed; the slider-norm reference)")
     ap.add_argument("--episodes", default="", help="also write every episode row to this jsonl")
     ap.add_argument("--norm", default="", help="RUN dir or episodes jsonl -> slider_norm factors (no game)")
+    ap.add_argument("--native-profile", default="", help="instance i boots with NB_BOT_PROFILE = LIST[i %% len] (none / human / hard / brutal; botfx.c)")
+    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: every native player leads its shots at FRAC (cfg lead_mask / lead_frac)")
     ap.add_argument("--check", action="store_true", help="slider reward self-check (no game)")
     a = ap.parse_args()
     if a.check: return _check()
@@ -1459,8 +1608,9 @@ def main():
         f, m = norm_from([json.loads(l) for l in open(fn)])
         print("mean |term| per player and battle:", {k: round(v, 4) for k, v in m.items()}); print(json.dumps(f)); return
     bf = make_battle_fn(a.agents, gen=use_genmaps(a.gen) if a.gen else None)
-    battle_fn = (lambda rng, i: {**bf(rng, i), "native_ctl": True}) if a.native else bf
-    env = Env(a.n, battle_fn, ticks=a.ticks, fair=True, max_ticks=4000)
+    bf0 = (lambda rng, i: {**bf(rng, i), "native_ctl": True}) if a.native else bf
+    battle_fn = lambda rng, i: with_native_lead(bf0(rng, i), a.native_lead)
+    env = Env(a.n, battle_fn, ticks=a.ticks, fair=True, max_ticks=4000, inst_env=profile_env(native_profiles(a.native_profile)))
     rng = np.random.default_rng(0); t0 = None; steps = 0
     try:
         while t0 is None or time.time() - t0 < a.minutes * 60:

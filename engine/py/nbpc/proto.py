@@ -38,7 +38,8 @@ class Div(C.Structure):
                 ("setup_unprotect_mask", C.c_uint32),                        # SETUP: bit i = clear player i's spawn protection
                 ("reserved", C.c_int32 * 2),
                 ("hyper_mask", C.c_uint32),   # hypercharge round (bsrl-sim issue #4): bit i = equip player i's hypercharge card
-                ("gear", (C.c_int32 * 2) * MAXP)]   # gear round (bsrl-sim issue #51): per player two gear_boosts.csv 62xxxxxx ids (0 = none)
+                ("gear", (C.c_int32 * 2) * MAXP),   # gear round (bsrl-sim issue #51): per player two gear_boosts.csv 62xxxxxx ids (0 = none)
+                ("team_hi", C.c_uint32)]   # trio round: the groups of players 10..15 (3 bits each) of the team encoding in reserved[0]
 
 
 DIV_MAGIC = 0x31564944   # Hdr.reserved[0] of a game host that understands Cmd.div / Resp.div_*

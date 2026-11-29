@@ -159,7 +159,9 @@ static int player_char_id(void *p) { int c = I32(p, 0x1e4); return c ? c : I32(p
  * while a teammate lives is kept (hp back to max), parked off the map at the game's own 'unplaced' spot, invulnerable,
  * inputs and native AI off, dumped with hp 0 (= dead for every observation), and after RESP_TICKS (17 s) put at a living
  * teammate's position. Its team wiped meanwhile: hp 0 -> eliminated as usual. The client libg has no respawn (server code). */
-static uint32_t g_div_team;
+static uint32_t g_div_team, g_div_team_hi;   /* g_div_team_hi: the groups of players 10..15 (3 bits each, player 10 + k at bit 3 * k); Trio's 12 players */
+#define VAR_SOLO 6    /* game_mode_variations.csv: Solo Showdown (the PLAY battle) */
+#define VAR_TRIO 38   /* TrioShowdown: TeamSize 3, TeamCount 4 = 12 players; libg builds them on the '3' spawn layer, teams of 3 in a row */
 #define RESP_TICKS 340     /* game_mode_variations.csv RespawnSeconds 17 (Duo / Trio Showdown) */
 #define RESP_PROTECT 60    /* spawn protection after a respawn: +0x4f0 = tick + 60 (3 s; the wiki's Duo / Trio Showdown pages:
                             * "immunity shield for 3 seconds"). Not in the client data; 60 is also the post-intro protection
@@ -197,6 +199,11 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
+/* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
+extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
+int botfx_move(uint8_t *ch, int i, int *tx, int *ty); int botfx_speed(uint8_t *ch, int i, int base);
+int botfx_damage(uint8_t *a, int ai, uint8_t *v, int vi, int dmg, int proj); int botfx_charge(int i, uint8_t *ch, int d);
+void botfx_aim(void *sim, uint8_t *ch, int i, int *ax, int *ay);
 /* issue #19: status effects (superfix_status.c, mirrors its StMods) */
 typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, recv_ba; } StMods;
 int superfix_status_speed(uint8_t *ch, int base) __attribute__((weak));
@@ -246,10 +253,16 @@ static void cubes_add(int id) {
  * mirrors its own count there (item_tick, respawn knock-out). The battle is Solo Showdown (variation 6, max 5) underneath;
  * Trio Showdown's max is 2 (game_mode_variations.csv): for a player in a group of 3 the mirror is capped at 3 (3 / 3 + 1 = 2).
  * Nothing else in the sim derives stats from +0x874 (pickup +400 HP / +10 % damage are env's); cube84_w shows the larger. */
+static int div_group(int j) { return j < 0 || j >= NBE_MAXP ? 0 : j < 10 ? (g_div_team >> (3 * j)) & 7 : (g_div_team_hi >> (3 * (j - 10))) & 7; }   /* RESET's group of player j, 0 = alone */
 static int sd_group_size(int i) {
-    if (!(g_div_team >> 31) || i < 0 || i >= 10) return 1;
-    int g = (g_div_team >> (3 * i)) & 7, n = 0; if (!g) return 1;
-    for (int j = 0; j < 10; j++) n += ((g_div_team >> (3 * j)) & 7) == g;
+    if (!(g_div_team >> 31) || i < 0 || i >= NBE_MAXP) return 1;
+    if (E.sim && I32(E.sim, 0x104) == VAR_TRIO) {   /* Trio: libg's own teams (player +0xc) are the groups, whatever the request says */
+        int np, n = 0; void **ps = players(E.sim, &np); if (i >= np || !ps[i]) return 1;
+        for (int j = 0; j < np; j++) n += ps[j] && I32(ps[j], 12) == I32(ps[i], 12);
+        return n;
+    }
+    int g = div_group(i), n = 0; if (!g) return 1;
+    for (int j = 0; j < NBE_MAXP; j++) n += div_group(j) == g;
     return n;
 }
 static void sd_mirror_cubes(void *sim, uint8_t *ch);
@@ -516,6 +529,11 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     }
     if (dmg > 0 && !E.split_hit && hyper_shield_absorb && victim && VTOF(victim) == VT_CHAR) {   /* hypercharge: Poco's overheal shield (hyper.c) */
         int nd = hyper_shield_absorb(victim, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
+    if (g_bf_on && dmg > 0 && !E.split_hit && mode3 && E.sim && victim && !E.in_own_call) {   /* botfx: bots' damage, who hit whom */
+        int ai = attacker && VTOF(attacker) == VT_CHAR ? brawler_owner(E.sim, attacker) : -1, vi = VTOF(victim) == VT_CHAR ? brawler_owner(E.sim, victim) : -1;
+        int nd = botfx_damage(ai >= 0 ? (uint8_t *)attacker : NULL, ai, vi >= 0 ? (uint8_t *)victim : NULL, vi, dmg, src && VTOF(src) == VT_PROJ);
+        if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
+    }
     int vchar = victim && VTOF(victim) == VT_CHAR, before = vchar ? I32(victim, 0x3c4) : 0;
     if (vchar && mode3 && just_popped(victim)) { E.charge_level = saved_level; return 0; }
     int ow = vchar && mode3 && resp_on() && E.sim ? brawler_owner(E.sim, victim) : -1;
@@ -585,6 +603,10 @@ static uint64_t my_charge(void *p, int d, int a2, int a3, void *a4, int a5) {
         uint8_t *ch = obj_by_id(E.sim, player_char_id(p));
         int pct = ch && VTOF(ch) == VT_CHAR ? superfix_status_charge_pct(ch) : 0;
         if (pct > 0) d = jround(d * (100 + pct) / 100.0);
+    }
+    if (g_bf_on && root && d > 0 && p && E.sim) {   /* botfx: faster super charge of a bot */
+        int np; void **ps = players(E.sim, &np);
+        for (int i = 0; i < np && i < NBE_MAXP; i++) if (ps[i] == p) { d = botfx_charge(i, obj_by_id(E.sim, player_char_id(p)), d); break; }
     }
     return o_charge(p, d, a2, a3, a4, a5);
 }
@@ -1376,12 +1398,15 @@ static void rec_move(uint64_t *ctx) {
             if (ts > 0) { sp = ts; ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)ts; }
         }
         if (VTOF(ch) == VT_CHAR) { int tx, ty; if (taunt_target(ch, &tx, &ty)) {   /* issue #19: the native AI's moves too */
-            ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; E.st_taunt_moves++; } }
+            ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; E.st_taunt_moves++; }
+            else if (g_bf_on && p) { tx = (int)ctx[1]; ty = (int)ctx[2];   /* botfx: a bot's intent / the safe ring */
+                if (botfx_move(ch, i, &tx, &ty)) { ctx[1] = (uint64_t)(uint32_t)tx; ctx[2] = (uint64_t)(uint32_t)ty; } } }
         if (superfix_status_speed && VTOF(ch) == VT_CHAR) {
             int base = sp > 0 ? sp : base_speed(ch), ss = superfix_status_speed(ch, base);
             if (ss == 0) { ctx[1] = (uint64_t)(uint32_t)I32(ch, 0x38); ctx[2] = (uint64_t)(uint32_t)I32(ch, 0x3c); E.st_roots++; }
             else if (ss > 0 && ss != base) { ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)ss; E.st_moves++; }
         }
+        if (g_bf_on && p) { int bs = botfx_speed(ch, i, ctx[3] ? (int)ctx[4] : base_speed(ch)); if (bs > 0) { ctx[3] = 1; ctx[4] = (uint64_t)(uint32_t)bs; } }
     }
 }
 static void rec_stop(uint64_t *ctx) { rec_put(2, (uint8_t *)ctx[0], 0, 0, 0, 0); }
@@ -1418,6 +1443,10 @@ static void lead_aim(uint64_t *ctx) {
 }
 static void lead_set(const NbeCmd *c) { g_lead_mask = c->lead_mask; g_lead_dt = c->lead_dt; g_lead_speed = c->lead_speed > 0 ? c->lead_speed : 197.0f; g_lead_frac = c->lead_frac; }
 static void my_skill_block(uint64_t *ctx) {   /* 0xb487c4 onEnter: no attack/super while airborne */
+    if (g_bf_on && E.sim && ctx[0] && ctx[9] == (uint64_t)(g_libg->base + 0xb8dd3c) && !(ctx[6] & 1)) {   /* botfx: the AI's main attack */
+        int ow = brawler_owner(E.sim, (uint8_t *)ctx[0]), ax = (int)ctx[2], ay = (int)ctx[3];
+        if (ow >= 0) { botfx_aim(E.sim, (uint8_t *)ctx[0], ow, &ax, &ay); ctx[2] = (uint64_t)(uint32_t)ax; ctx[3] = (uint64_t)(uint32_t)ay; }
+    }
     if (g_lead_mask) lead_aim(ctx);
     if (E.njobs && ctx[0]) { int id = I32(ctx[0], 8); if (leaping(id)) { ctx[1] = 1; E.sf_blocked++; } }
     if (ctx[0] && VTOF((uint8_t *)ctx[0]) == VT_CHAR && superfix_status_taunt) {   /* issue #19: taunted / feared: no attack */
@@ -1653,6 +1682,7 @@ static void pre_snapshot(void *sim) {   /* 0xb63b0c, once per tick: storm hits, 
         if (tj[i].kind == 1) sf_spawn_box(sim, tj[i].p, tj[i].a, tj[i].b, tj[i].c);
         else if (tj[i].kind == 2) { Bomb b = {tj[i].d, tj[i].a, tj[i].b, tj[i].c}; sf_explode(sim, &b); }
     }
+    if (g_bf_on) botfx_tick(sim);
     int li = local_index(), np; void **ps = players(sim, &np);
     if (li >= 0 && li < np && ps[li]) {   /* local_ai: the native AI drives the local player while its bit is set */
         /* the phone agent (demo_record local_ai) sets char+0x469 in the pre-snapshot of the first tick after the pause = the
@@ -1737,7 +1767,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
     if (--E.depth > 0) return;
     record_positions(sim);
     hyper_tick(sim);
-    if (I32(sim, 0x104) != 6) return;
+    if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
     item_tick(sim);
     elimination_tick(sim);
     { extern void sd_mods_tick(void *); sd_mods_tick(sim); }   /* issue #21: event modifiers (showdown_mods.c), before the
@@ -2129,7 +2159,7 @@ static void div_reset(const NbeCmd *c) {   /* a RESET was accepted: set up the n
     g_div_err = 0; void *loc = NULL;
     if (c->div.location) {
         loc = div_data(c->div.location);
-        if (!loc || c->div.location / 1000000 != 15 || loc_variation(loc) != loc_variation(g_play_loc)) { g_div_err |= 1 << 30; loc = NULL; }
+        if (!loc || c->div.location / 1000000 != 15 || (loc_variation(loc) != loc_variation(g_play_loc) && !(loc_variation(g_play_loc) == VAR_SOLO && loc_variation(loc) == VAR_TRIO))) { g_div_err |= 1 << 30; loc = NULL; }
     }
     if (PTR(G, 0) != (loc ? loc : g_play_loc)) PTR(G, 0) = loc ? loc : g_play_loc;
     g_div_cl_loc = loc;
@@ -2139,7 +2169,8 @@ static void div_reset(const NbeCmd *c) {   /* a RESET was accepted: set up the n
         if (th && own && tgt && c->div.theme / 1000000 == data_id(own) / 1000000) { g_theme_loc = tgt; g_theme_orig = PTR(tgt, 0x58); PTR(tgt, 0x58) = th; }
         else g_div_err |= 1u << 31;
     }
-    g_div_team = (uint32_t)c->div.reserved[0];
+    g_div_team = (uint32_t)c->div.reserved[0]; g_div_team_hi = c->div.team_hi;
+    if (loc && loc_variation(loc) == VAR_TRIO) g_div_team |= 1u << 31;   /* Trio: teams are libg's; the flag turns on respawn and the team-based end */
     g_div_hyper = c->div.hyper_mask;   /* hypercharge round: offline.c my_player_ctor */
     g_div_map_loc = c->div.reserved[1] ? div_data(c->div.reserved[1]) : NULL;
     if (c->div.reserved[1] && (!g_div_map_loc || c->div.reserved[1] / 1000000 != 15)) { g_div_err |= 1 << 30; g_div_map_loc = NULL; }
@@ -2951,16 +2982,116 @@ static void frame_hook(uint64_t *ctx) {   /* AndroidMain frame 0xeaa9f0 entry (m
         if (r) { E.reset_req = 0; if (E.sim) publish(E.sim, g_served, -10 + r, "reset injection failed"); }
     }
 }
+/* NB_BOT_LEVEL=0..4 (notes/native_bot_level.md): pin the native AI's bot level. Unset = the account's level (2 in the host,
+ * already the strongest level that changes anything). Set: sim+0x11c = level, every player's override +0x1ac = -1 (use
+ * the sim's) and sim+0x50b = 0 (no dynamic adjuster 0xc25300), after every build. */
+static int g_bot_level = -1;
+static void bot_level_apply(void *sim) {
+    if (g_bot_level < 0 || !sim) return;
+    static int nb; int old = I32(sim, 0x11c), adj = U8(sim, 0x50b), np; void **ps = players(sim, &np);
+    I32(sim, 0x11c) = g_bot_level; U8(sim, 0x50b) = 0;
+    for (int i = 0; i < np; i++) if (ps[i]) I32(ps[i], 0x1ac) = -1;
+    if (nb++ % 500 == 0) LOG("[botlevel] build %d: level %d -> %d, adjuster %d -> 0, %d players\n", nb, old, g_bot_level, adj, np);
+}
+/* botfx.c's view of the battle */
+void *env_bf_sim(void) { return E.sim; }
+int env_bf_chars(void *sim, uint8_t **ch, int *team, int max) {
+    int np; void **ps = players(sim, &np); if (np > max) np = max; if (np > NBE_MAXP) np = NBE_MAXP;
+    for (int i = 0; i < np; i++) {
+        ch[i] = NULL; team[i] = -1 - i; if (!ps[i]) continue; team[i] = I32(ps[i], 12);
+        uint8_t *c = obj_by_id(sim, player_char_id(ps[i]));
+        if (c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 && !waiting(i) && !E.elim[i]) ch[i] = c;
+    }
+    return np;
+}
+int env_bf_safe(void *sim, int *x0, int *y0, int *x1, int *y1) {   /* the tiles in_gas_tile's formula leaves out */
+    int W, Hh; if (!E.gas_on || !map_wh(sim, &W, &Hh)) return 0;
+    int st = gas_test_step(sim); *x0 = st; *y0 = st; *x1 = W - 1 - st; *y1 = Hh - 1 - st;
+    if (*x1 < *x0) *x0 = *x1 = W / 2; if (*y1 < *y0) *y0 = *y1 = Hh / 2;
+    return 1;
+}
+int env_bf_bush(void *sim, int x, int y) { return bush_at(sim, x, y); }
+int env_bf_walk(void *sim, int x, int y) { return walkable(sim, x, y); }
+void env_bf_move(void *sim, int i, int x, int y) { apply_input(sim, i, 2, x, y, NULL); }
+void env_bf_fire(void *sim, int i, uint8_t *ch, int x, int y) {
+    int X = I32(ch, 0x38), Y = I32(ch, 0x3c); fire_input_now(sim, i, ch, 0, atan2(y - Y, x - X) * 180 / M_PI, 1, X, Y);
+}
+int env_bf_attacking(int i) { return i >= 0 && i < 16 && g_attack[i]; }
+int env_bf_range(uint8_t *ch) { void *sd = SKILL_ATTACK(ch); int cr = sd ? ((int (*)(void *))B(0xb0d948))(sd) : 0; return cr > 0 ? cr * 100 : 3000; }
+int env_bf_ammo(uint8_t *ch) { int a = s2_skill_word(ch, 0, 0x18); return a == NIL ? 0 : a; }
+int env_bf_projs(void *sim, int32_t *out, int max) {
+    int n, k = 0; void **o = objvec(sim, &n); if (!o || n < 0 || n > MAXOBJ) return 0;
+    for (int i = 0; i < n && k < max; i++) if (o[i] && VTOF(o[i]) == VT_PROJ) {
+        out[k * 4] = I32(o[i], 8); out[k * 4 + 1] = I32(o[i], 0x80); out[k * 4 + 2] = I32(o[i], 0x38); out[k * 4 + 3] = I32(o[i], 0x3c); k++; }
+    return k;
+}
+void env_bf_lead(uint32_t mask, float frac) { if (!g_lead_mask) { g_lead_mask = mask; g_lead_frac = frac; } }
+/* Trio round: libg builds the 12 players and their teams of a Trio Showdown battle (variation 38) but, in this offline build, leaves
+ * every brawler at (-150, 150) (the spawn step is the server's: ShouldSpawnCloseToTeammate), so the host places them. The map's
+ * spawn grid (map +0x68 -> grid +0x68: int32 tile codes, width at +0, height at +4, data at +8; the one 0xa50968 reads) holds the
+ * layer's markers as ASCII; '3' marks the 12 Trio spawns, 3 tiles per team. A team's tiles need not be in a row (they can be
+ * vertical, or two teams can share rows), so the tiles are grouped by distance: greedy, the first unassigned tile in row-major
+ * order plus its 2 nearest unassigned ones. Each team takes a random triple (seeded by the battle seed), its members the
+ * triple's tiles in player order. */
+static void trio_spawn(void *sim) {
+    void *map = PTR(sim, 0x68), *grid = map ? PTR(map, 0x68) : NULL; int32_t *d = grid ? PTR(grid, 8) : NULL;
+    if (!d) { LOG("[trio] no spawn grid\n"); return; }
+    int W = I32(grid, 0), H = I32(grid, 4), n = 0, tx[24], ty[24];
+    if (W < 1 || H < 1 || W > 256 || H > 256) { LOG("[trio] bad spawn grid %dx%d\n", W, H); return; }
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) if (d[y * W + x] == '3' && n < 24) { tx[n] = x; ty[n] = y; n++; }
+    int np; void **ps = players(sim, &np); if (np > NBE_MAXP) np = NBE_MAXP;
+    int nt = n / 3, team_of[NBE_MAXP], tid[NBE_MAXP], ntm = 0, member[NBE_MAXP];
+    LOG("[trio] grid %dx%d, %d '3' markers, %d players\n", W, H, n, np);
+    if (nt < 1) return;
+    int gx[24], gy[24], used[24] = {0}, ng = 0;   /* tiles reordered so that gx[3 * t .. 3 * t + 2] is triple t */
+    for (int a = 0; a < n && ng + 3 <= n; a++) {
+        if (used[a]) continue;
+        used[a] = 1; gx[ng] = tx[a]; gy[ng] = ty[a]; ng++;
+        for (int k = 0; k < 2; k++) {
+            int best = -1, bd = 0;
+            for (int b = 0; b < n; b++) {
+                if (used[b]) continue;
+                int dx = tx[b] - tx[a], dy = ty[b] - ty[a], d = dx * dx + dy * dy;
+                if (best < 0 || d < bd) { best = b; bd = d; }
+            }
+            if (best < 0) break;
+            used[best] = 1; gx[ng] = tx[best]; gy[ng] = ty[best]; ng++;
+        }
+    }
+    if (ng != 3 * nt) nt = ng / 3;   /* leftover markers (n not a multiple of 3): the last triple may be short, left out */
+    for (int t = 0; t < nt; t++) {
+        int md = 0; for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) { int dx = gx[3*t+i] - gx[3*t+j], dy = gy[3*t+i] - gy[3*t+j]; if (dx*dx + dy*dy > md) md = dx*dx + dy*dy; }
+        LOG("[trio] triple %d: (%d,%d) (%d,%d) (%d,%d) max pair d^2 %d\n", t, gx[3*t], gy[3*t], gx[3*t+1], gy[3*t+1], gx[3*t+2], gy[3*t+2], md);
+    }
+    memcpy(tx, gx, sizeof gx); memcpy(ty, gy, sizeof gy);
+    for (int i = 0; i < np; i++) {   /* a team's index (order of first player) and the player's place in it */
+        team_of[i] = -1; member[i] = 0; if (!ps[i]) continue;
+        int t = I32(ps[i], 12), k = -1; for (int j = 0; j < ntm; j++) if (tid[j] == t) k = j;
+        if (k < 0) { tid[ntm] = t; k = ntm++; }
+        team_of[i] = k; for (int j = 0; j < i; j++) member[i] += team_of[j] == k;
+    }
+    int perm[8], m = nt < 8 ? nt : 8; for (int j = 0; j < m; j++) perm[j] = j;
+    uint32_t r = (uint32_t)E.reset_seed * 2654435761u + 12345u;
+    for (int j = m - 1; j > 0; j--) { r = r * 1664525u + 1013904223u; int k = (int)((r >> 8) % (uint32_t)(j + 1)), t = perm[j]; perm[j] = perm[k]; perm[k] = t; }
+    for (int i = 0; i < np; i++) {
+        if (team_of[i] < 0) continue;
+        uint8_t *c = obj_by_id(sim, player_char_id(ps[i])); if (!c) continue;
+        int q = perm[team_of[i] % m] * 3 + member[i] % 3;
+        I32(c, 0x38) = tx[q] * 300 + 150; I32(c, 0x3c) = ty[q] * 300 + 150;
+    }
+}
 static void apply_teams(void *sim) {   /* after every build (both reset paths) */
+    bot_level_apply(sim);
+    botfx_build(sim);
     if (g_div_team && sim) {   /* teams: player +0xc = team, its character +0x84 = team (as projectiles / items).
                                   bit 31 clear: bit i = player i joins player 0's team. rl round, bit 31 set: 3 bits per player
-                                  (player i at bit 3 * i) = its group, 0 = stays alone; a group takes its lowest player's team */
+                                  (player i < 10 at bit 3 * i of g_div_team, 10..15 in g_div_team_hi) = its group, 0 = stays alone; a group takes its lowest player's team */
         int np; void **ps = players(sim, &np);
         for (int i = 1; i < np && i < NBE_MAXP; i++) {
             int lead = -1;
             if (g_div_team >> 31) {
-                int g = i < 10 ? (g_div_team >> (3 * i)) & 7 : 0;
-                for (int j = 0; g && j < i; j++) if (((g_div_team >> (3 * j)) & 7) == g) { lead = j; break; }
+                int g = div_group(i);
+                for (int j = 0; g && j < i; j++) if (div_group(j) == g) { lead = j; break; }
             } else if ((g_div_team >> i) & 1) lead = 0;
             if (lead < 0 || !ps[i] || !ps[lead]) continue;
             uint8_t *c = obj_by_id(sim, player_char_id(ps[i])); int t = I32(ps[lead], 12);
@@ -2968,6 +3099,7 @@ static void apply_teams(void *sim) {   /* after every build (both reset paths) *
             I32(ps[i], 12) = t; if (c) I32(c, 0x84) = t;
         }
     }
+    if (sim && I32(sim, 0x104) == VAR_TRIO) trio_spawn(sim);   /* after the teams: a spawn triple per team */
 }
 void env_after_build(void *battle) {   /* builder returned: the new battle's sim */
     void *sim = PTR(battle, 0x30);
@@ -3068,6 +3200,9 @@ void env_install(void) {
     hook_enter(g_libg, 0x863d88, my_joy_enter);
     o_root = hook_replace(g_libg, 0xb422d0, my_root);
     o_mkarea = hook_replace(g_libg, 0xb2aefc, my_mkarea);   /* issue #22: heal areas at power 11 */
+    { const char *e = getenv("NB_BOT_LEVEL"); if (e && *e) { char *end; long v = strtol(e, &end, 10);
+        if (!*end && v >= 0 && v <= 4) { g_bot_level = (int)v; LOG("[botlevel] NB_BOT_LEVEL=%d\n", g_bot_level); }
+        else LOG("[botlevel] NB_BOT_LEVEL=%s ignored (0..4)\n", e); } }
     if (getenv("NB_HEAL_SCALE")) g_heal_scale = atoi(getenv("NB_HEAL_SCALE"));
     if (getenv("NB_AUTOCHARGE")) g_autocharge = atoi(getenv("NB_AUTOCHARGE"));   /* the super's charge over time (auto_charge) */
     o_charge = hook_replace(g_libg, 0xc420d8, my_charge);
@@ -3078,6 +3213,7 @@ void env_install(void) {
         if (*(uint32_t *)B(0xc2f570) == 0x940001a9) hook_bl(g_libg, 0xc2f570, (void *)no_trains);   /* bl 0xc2fc14 */
         else LOG("[env] 0xc2f570: not the train creation call, trains left in\n");
     }
+    botfx_install();   /* harder native bots (botfx.c): NB_BOT_* */
     hyper_install();   /* hypercharge round: Character::isOvercharged (hyper.c) */
     gear_install();    /* gear round (issue #51): NB_GEARS */
     { extern void gadget_install(void); gadget_install(); }   /* gadget round (issue #46): the next-attack gadgets' hooks */
