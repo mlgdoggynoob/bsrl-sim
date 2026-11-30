@@ -76,7 +76,8 @@ flowchart LR
     U -->|"frozen copy"| EV["Evals"] --> SC["scorecard.py"]
 ```
 
-Reward: placement, damage, survival, slider terms × `--slider-scale`, intent following (`i_rew`, ≤ 0.15). The update
+Reward: placement, damage, survival, slider terms × `--slider-scale`, intent following (`i_rew`, ≤ 0.15; with
+`--int-adv W` it gets its own critic and advantage stream, weight W). The update
 adds a KL anchor and the aux loss. Evals play vs the native AI (presets, 7 hard scenarios, planner vs free play);
 `viz.html` shows the curves and replays with planner reasons.
 
@@ -161,10 +162,10 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `policy_video.py` | A checkpoint's battles rendered by the real game client as MP4s: N battles, the best one motion-interpolated to 30 fps, loadouts from the run's `config.json`, brawlers turned to their aim (`facing_sync`). Procedure: [docs/RECORDING.md](docs/RECORDING.md). `xvfb-run -a python -m policy_video --ckpt CKPT --out DIR --tries 5`, `--check`; `--overlay 1` draws det-class boxes and the rule planner's pick and path |
 | `overlay.py` | What `policy_video --overlay 1` draws: a box per rendered entity with its showdown-vision det class tag, an A* path over the walkable tiles, a text panel; projection = `engine/py/proj.py`. `python -m overlay` |
 | `fast_obs.py`, `fast_act.py` | Batched, vectorised versions of the observation builder and the actor for the multi-process trainer (bit-equal to the reference paths). |
-| `model.py` | Policy: entity set + tile grid + conditioning -> GRU -> move (17) / fire (5: none, attack, super, gadget, hypercharge; each of the last three masked until ready) / aim (360, pointer over targets; `--aim-lead 1` centres each target's bump on where a shot fired now meets it) / distance heads, critic with a privileged branch; heads that never act: a live value without the privileged input (`--vlive`) and aux predictions of the true state (enemy positions in 1 s, being hit, gas, hidden bush enemies; `--aux-w`). `python -m model` |
+| `model.py` | Policy: entity set + tile grid + conditioning -> GRU -> move (17) / fire (5: none, attack, super, gadget, hypercharge; each of the last three masked until ready) / aim (360, pointer over targets; `--aim-lead 1` centres each target's bump on where a shot fired now meets it; trainer `--aim-focus W` adds a loss that pulls a main attack's aim onto an enemy in range) / distance heads, critic with a privileged branch; heads that never act: a live value without the privileged input (`--vlive`) and aux predictions of the true state (enemy positions in 1 s, being hit, gas, hidden bush enemies; `--aux-w`). `python -m model` |
 | `train_ppo.py` | Behaviour cloning from the native AI, then PPO with a KL anchor, league / self-play, evals, replays; live value / aux head targets and readouts. `python -m train_ppo --check` |
 | `imitation.py` | Imitation rows for `train_ppo` / `train_fast` `--imit-*` (issue #49, pro play as a training signal): the .npz shard format, writer, loader, sequence sampler. `python -m imitation` |
-| `train_fast.py` | Same trainer with environment collection split over worker processes (shared memory). |
+| `train_fast.py` | Same trainer with environment collection split over worker processes (shared memory). Evals only go to workers with a plain eval instance; an eval open > 90 min logs `[eval] STALLED`. `python -m train_fast --check` |
 | `scorecard.py` | Skill metrics of a run from its logs: placement, win rate, trade, hit rate, aim lead, cube and gas stats; behaviour per slider preset (pass rules vs balanced) and per-slider effect slopes. `python scorecard.py --check` |
 | `super_audit.py` | Per-brawler super audit: fires every brawler's super at a target and records what happened (works / partial / unverified / no effect / not fired / crash); checklist in issue #6; `--hyper` audits the hypercharged supers (hypercharge first, expects the hypercharged super's own effects). `python -m super_audit [--n 2] [--only A,B] [--hyper]`, `--check` |
 | `scenarios.py` | Hard-scenario eval set: 7 seeded situations (gas endgame, third party, assassin rush, low HP with an enemy close, cube-rich enemy at low HP, teammate under fire, bush memory) x 2 maps x 2 brawler picks x 4 layouts, set up by teleports and a forced storm, each with episode scores and a pass rule. Trainer `--eval-scenarios 1` (every `--scenario-every`-th eval) -> `scenarios.jsonl`, replays in `replays/scn/` (viz: failures first). `python -m scenarios --check`, `python -m scenarios --ckpt X --n 2` |
@@ -233,7 +234,7 @@ Self-checks (no battle is booted; `obs_v5` / `env_v5` read the game's data table
 
 ```bash
 python -m obs_v5 && python -m intent && python -m planner && python -m roles && python -m model && python -m fast_obs && python -m imitation
-python -m env_v5 --check && python -m train_ppo --check && python -m scenarios --check && python -m export_policy --check
+python -m env_v5 --check && python -m train_ppo --check && python -m train_fast --check && python -m scenarios --check && python -m export_policy --check
 python -m gadget_check --check && python -m hyper_check --check && python -m charge_check --check && python -m gear_check --check
 python -m showdown_check --check && python -m status_check --check && python -m super_audit --check
 python -m star_audit --check && python -m star_check --check && python -m desc_audit --check && python -m desc_values --check

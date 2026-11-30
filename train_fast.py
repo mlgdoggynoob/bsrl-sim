@@ -16,7 +16,7 @@ What changes (HISTORY 69):
   weights, so the PPO ratio covers it). Evals and checkpoints are only started between updates in this mode.
 Statistically the same algorithm, not bit-identical: every worker has its own battle / noise RNG streams, the rows
 of one forward come from whichever instances were ready, and actions are sampled by Gumbel-max (fast_act.sample).
-Non-acting heads (--vlive, --aux-w): as train_ppo (its helpers: targets / readouts in prepare(), losses in train()); the
+Non-acting heads (--vlive, --aux-w, --int-adv's intent value): as train_ppo (its helpers: targets / readouts in prepare(), losses in train()); the
 aux labels (env_v5.Env.aux_now) are computed in the workers next to priv and reach the main process in a second shared
 memory block; the replay readout (train_ppo.aux_readout of the recorded row) goes back with the actions.
 Intents (--intent-scale > 0, --p-plan, --eval-plan: train_ppo's flags): env_v5.Env.intents (and the rule planner) runs in
@@ -84,6 +84,12 @@ def parse(argv=None):
     ap.add_argument("--cmd-vel", type=int, default=0, help="1 = own velocity in the obs = commanded move x speed, as live (A2)")
     ap.add_argument("--cube-shaping", type=float, default=0.0, help="K: cube reward = K x (gamma x held_after - held_before) (B3)")
     ap.add_argument("--roster", default="", help="training battles' brawlers: '' = --brawler only, 'all' = env_v5.heroes(), or codes a,b,c (A3)")
+    ap.add_argument("--opp-roster", default="", help="'' = off; 'all' = env_v5.heroes() or names a,b,c: in training battles every player "
+                    "the learner does not play (native AI, league snapshots) gets a random brawler of it, the learner keeps --brawler")
+    ap.add_argument("--update-threads", type=int, default=0, help="torch threads for the PPO update when it does not overlap the "
+                    "collection (the hosts wait then); 0 = unchanged (OMP_NUM_THREADS). 4 cores: 4")
+    ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
+                    "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
     ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
                     "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
     ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
@@ -103,6 +109,27 @@ def parse(argv=None):
     return a
 
 
+EVAL_STALL_S = 90 * 60   # an eval (8 + 8 battles on one plain instance: ~30-60 min) still open after this is reported as stalled
+
+
+def eval_workers(a, pr, cut):
+    """workers that get eval items: those holding an eval instance (the last --eval-n) that plays plain natives. A worker
+    without one never plays its share (--native-profile none,human,hard,brutal on 2 workers: worker 1 has hard / brutal only),
+    so the eval would never finish and block every later one (r54, 2026-11-29)."""
+    import env_v5 as E
+    return [w for w in range(len(cut) - 1) if any(i >= a.n - a.eval_n and E.plain_inst(pr, i) for i in range(cut[w], cut[w + 1]))]
+
+
+def _check_eval_workers():
+    from types import SimpleNamespace as NS
+    import env_v5 as E
+    pr = E.native_profiles("none,human,hard,brutal"); cut = np.linspace(0, 4, 3).round().astype(int)
+    assert eval_workers(NS(n=4, eval_n=99), pr, cut) == [0]                       # worker 1 (hard, brutal) gets nothing
+    assert eval_workers(NS(n=4, eval_n=99), None, cut) == [0, 1]                  # plain natives: every worker
+    assert eval_workers(NS(n=4, eval_n=1), pr, cut) == []                         # the last instance is brutal: none (startup refuses)
+    print("eval workers ok")
+
+
 # ------------------------------------------------------------------------------------------------ worker process
 def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
     """instances lo..hi-1 of the run (local index i = global lo + i). Loop: poll -> build -> rows into shm -> message ->
@@ -116,6 +143,14 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         st = dict(init); evq = []; rng_b = np.random.default_rng(a.seed + 7 + 1000 * w)
         kmix = [int(x) for x in a.kmix.split(",")]; M = a.opp_slots; NW = a.workers
         roster = E.heroes() if a.roster == "all" else [x for x in a.roster.split(",") if x]
+        oroster = E.heroes() if a.opp_roster == "all" else [x for x in a.opp_roster.split(",") if x]
+        rng_o = np.random.default_rng(a.seed + 11 + 1000 * w)   # --opp-roster's draws (rng_b's stay the same)
+
+        def opp_mix(cfg, learner, rng):
+            """--opp-roster: every player not in learner gets a random oroster brawler (div chr and tag chr)"""
+            ch = [a.brawler if p in learner else str(oroster[int(rng.integers(len(oroster)))]) for p in range(E.tag_n(cfg["tag"]))]
+            div = dict(cfg["div"]); div["chr"] = D.make_div(chr=ch)["chr"]
+            return {**cfg, "div": div, "tag": {**cfg["tag"], "chr": ch}}
         locs = E.locations() if loc == "all" else [loc]
         gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
 
@@ -159,6 +194,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 sd, kd, pre = evq.pop(0); b = kd == "evalb"
                 if kd == "evalscn": return SC.battle_cfg(pre)   # hard scenario (its own map / brawlers / teams)
                 if a.eval_team > 1: cfg = teams(cfg, tag, a.eval_team); tag = cfg["tag"]
+                if oroster and a.eval_opp_roster and not b: cfg = opp_mix(cfg, {0}, np.random.default_rng(sd)); tag = cfg["tag"]
                 n = E.tag_n(tag)
                 return {**cfg, "seed": sd, "ctl": list(range(n)) if b else [0], "end": "player0",
                         "tag": {**tag, "kind": kd, "opp": list(range(1, n)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
@@ -180,12 +216,14 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                     us = units(tag["groups"]); opp = sorted(p for u in us[:int(rng_b.integers(0, len(us)))] for p in u)
                 else:
                     opp = sorted(rng_b.choice(n, int(rng_b.integers(0, 8)), replace=False).tolist())
+                if oroster: cfg = opp_mix(cfg, set(range(n)) - set(opp), rng_o); tag = cfg["tag"]
                 return {**cfg, "seed": sd, "ctl": list(range(n)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": st["lname"][k]}}
             k = int(rng_b.choice(kmix))
             if any(tag["groups"]):                       # vs native: the learner plays k whole units (teamwork with itself)
                 us = units(tag["groups"]); ctl = sorted(p for u in us[:max(1, min(k, len(us) - 1))] for p in u)
             else:
                 ctl = sorted(rng_b.choice(n, k, replace=False).tolist())
+            if oroster: cfg = opp_mix(cfg, set(ctl), rng_o); tag = cfg["tag"]
             return {**cfg, "seed": sd, "ctl": ctl, "tag": {**tag, "kind": "k%d" % k}}
 
         class WEnv(E.Env):
@@ -271,7 +309,7 @@ def main(argv=None):
     import env_v5 as E, obs_v5 as O
     from train_ppo import Buffer, chunks, eval_summary, eval_items, eval_presets, eval_plan, split_params, gae, expl_var, live_targets, head_loss
     from train_ppo import aux_targets, aux_readout, scenario_items, scenario_eval, intent_stats, load_opt
-    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead
+    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean
     import scenarios as SC
     from fast_act import StackedActor, OBS_W, _OFF
     NS = O.N_S
@@ -296,6 +334,7 @@ def main(argv=None):
     if pr and not any(E.plain_inst(pr, i) for i in range(max(0, a.n - a.eval_n), a.n)):
         raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
     NWk = a.workers; cut = np.linspace(0, a.n, NWk + 1).round().astype(int)
+    if not eval_workers(a, pr, cut): raise SystemExit("no worker has a plain eval instance: evals could never finish")
     ctx = mp.get_context("fork"); procs, conns, shms, ashms = [], [], [], []
     init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}
     for w in range(NWk):
@@ -360,9 +399,9 @@ def main(argv=None):
         nonlocal enet
         enet = frozen(anet.state_dict())
         items = eval_items(a) + scenario_items(a, ev.get("n", 0), upd); ev.update(n=ev.get("n", 0) + 1, t_scn=None)
-        cap = [w for w in range(NWk) if cut[w + 1] > a.n - a.eval_n] or list(range(NWk))   # workers with eval instances
+        cap = eval_workers(a, pr, cut)
         for j, it in enumerate(items): extra[cap[j % len(cap)]].setdefault("eval", []).append(it)
-        push(); ev.update(active=True, update=upd, steps=agent_steps, t0=time.time(), n0=len(episodes), ver=ctl["ver"])
+        push(); ev.update(active=True, warned=False, update=upd, steps=agent_steps, t0=time.time(), n0=len(episodes), ver=ctl["ver"])
         save(os.path.join(out, "ckpt_u%04d.pt" % upd))
 
     def finish_eval():
@@ -381,7 +420,7 @@ def main(argv=None):
     def prepare():
         """GAE + the update's tensors (a copy: the buffer can be refilled while a thread trains on this)"""
         is_bc = bc(); n = buf.n
-        adv, ret = gae(traj, pending, final, buf.rew[:n], buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
+        adv, ret = gae(traj, pending, final, ext_rew(a, buf, n), buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
         use = [r for r in traj.values() if bool(buf.bc[r[0]]) == is_bc]
         C = torch.as_tensor(chunks(use, a.seq), device=dev); nrow = int((C >= 0).sum())
         g = {k: T(getattr(buf, k)[:n], dt) for k, dt in (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8),
@@ -395,6 +434,8 @@ def main(argv=None):
         if a.vlive:
             _, retl, xrow["expl_var_live"] = live_targets(a, net, g, buf, traj, pending, final, n, rows); X["RETL"] = T(retl)
         if a.aux_w: X.update(aux_targets(a, net, g, buf, traj, final, n, rows, xrow, T))
+        if a.int_adv and not is_bc:
+            advi, reti, sti = intent_targets(a, net, g, buf, traj, pending, final, n, rows); X.update(ADVI=T(advi), RETI=T(reti)); xrow.update(sti)
         if X: xrow["extra_s"] = round(time.time() - tx, 2)
         return {"is_bc": is_bc, "C": C, "nrow": nrow, "g": g, "ADV": T(adv), "RET": T(ret), "LIVE": T(~buf.dead[:n], torch.float32),
                 "expl": expl, "acts": acts, "beta": beta, "X": X, "xrow": xrow}
@@ -402,6 +443,8 @@ def main(argv=None):
     def train(P_):
         """train_ppo's update loop, unchanged"""
         tu = time.time(); is_bc, C, g, ADV, RET, LIVE, beta, X = P_["is_bc"], P_["C"], P_["g"], P_["ADV"], P_["RET"], P_["LIVE"], P_["beta"], P_["X"]
+        nt0 = torch.get_num_threads()
+        if a.update_threads and not a.overlap_update: torch.set_num_threads(a.update_threads)   # the hosts wait meanwhile: their cores are free
         for pg_ in opt.param_groups + opt_x.param_groups: pg_["lr"] = a.bc_lr if is_bc else a.lr
         stats = []; xst = []; mb = min(a.chunks, len(C))
         for _ in range(a.epochs if mb else 0):
@@ -416,13 +459,17 @@ def main(argv=None):
                     loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
                 else:
                     ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
+                    if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
                     pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
                     kl = torch.zeros((), device=dev)
                     if beta > 0:
                         with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                        kl = masked_kl([x[mk] for x in lr_], lg).mean()
+                        kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
                     loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
                     st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
+                    if a.aim_focus:
+                        af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
+                        loss = loss + a.aim_focus * af; xst.append(afs)
                 if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
                 if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
                     il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
@@ -432,6 +479,7 @@ def main(argv=None):
                 stats.append(st)
         for k in sorted({k for d in xst for k in d}): P_["xrow"][k] = round(float(np.mean([d[k] for d in xst if k in d])), 5)
         P_["stats"] = stats; P_["update_s"] = time.time() - tu
+        torch.set_num_threads(nt0)
         return P_
 
     def compact():
@@ -570,7 +618,10 @@ def main(argv=None):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"].startswith("eval") and r["player"] == 0 and r["tag"]["kind"] != "evalscn": evepf.write(json.dumps(r) + "\n")
                 n_ep = len(episodes)
-                if ev["active"]: finish_eval()
+                if ev["active"]:
+                    finish_eval()
+                    if ev["active"] and not ev.get("warned") and time.time() - ev["t0"] > EVAL_STALL_S:   # loud, once per eval (watchdog greps it)
+                        print("[eval] STALLED: eval of update %d running %.0f min" % (ev["update"], (time.time() - ev["t0"]) / 60), flush=True); ev["warned"] = True
                 elif not a.overlap_update and not bc() and time.time() - ev["t_last"] > a.eval_min * 60: start_eval()
             if stop["now"]: break
             collect_s = time.time() - dec_t; dps = dec_n / max(1e-9, collect_s)
@@ -599,4 +650,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]: _check_eval_workers(); sys.exit(0)   # no-battle self-check
     sys.exit(main())

@@ -197,6 +197,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
+void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
 /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
 extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
@@ -545,6 +546,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
+    if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
+        starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));

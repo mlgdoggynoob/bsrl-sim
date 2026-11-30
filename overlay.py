@@ -10,7 +10,12 @@
   path(walk, a, b)              -> [(tx, ty)] 8-neighbour A* over the walkable tiles from tile a to tile b (no corner
                                    cutting past a wall); [] when b cannot be reached
   ground(tiles, view?, cam, W, H) -> image pixels of tile centres at z = 0
-  draw(img, boxes, line, text)  -> the RGB frame with the boxes (class tag above each), the path polyline and a text panel
+  wedges(x, y, cam, W, H)       -> 8 ground wedges (image-pixel polygons) around world point (x, y), sector k centred on
+                                   45 k degrees (atan2(dy, dx), world axes), as env_v5.aux_now's bush sectors
+  draw(img, boxes, line, text, target, fut, bush) -> the RGB frame with the boxes (class tag above each), the path
+                                   polyline, a text panel and policy_video --aux's layer: fut [(seen, predicted)] image
+                                   points (an arrow per enemy slot, 1 s ahead) and bush [(polygon, p)] (wedges filled by
+                                   probability, the percent written in the likelier ones)
 
 Projection: engine/py/proj.py (the PC client's fitted battle camera, 2400 x 1080 full-res pixels, scaled to W x H), the
 camera anchor from the host response (cam_x, cam_y), entity positions from the client object's rendered position when
@@ -118,6 +123,17 @@ def ground(tiles, cam, W, H, P=None):
     return list(zip((u * W / proj.FULL[0]).tolist(), (v * H / proj.FULL[1]).tolist()))
 
 
+def wedges(x, y, cam, W, H, r0=360.0, r1=1500.0, P=None):
+    """[polygon] x 8: ground wedges from r0 to r1 world units around (x, y); r1 = env_v5.BUSH_NEAR (the label's 5 tiles)"""
+    P = P or params(); out = []
+    for k in range(8):
+        a = np.radians(np.linspace(45 * k - 22.5, 45 * k + 22.5, 7))
+        rr = np.concatenate([np.full(7, r1), np.full(7, r0)]); aa = np.concatenate([a, a[::-1]])
+        u, v = proj.project(x + rr * np.cos(aa), y + rr * np.sin(aa), np.zeros(14), cam, P)
+        out.append(list(zip((u * W / proj.FULL[0]).tolist(), (v * H / proj.FULL[1]).tolist())))
+    return out
+
+
 _FONT = {}
 
 
@@ -129,10 +145,29 @@ def font(size):
     return _FONT[size]
 
 
-def draw(img, bxs, line=(), text=(), target=None):
+AUX_COL = (230, 90, 255)       # --aux layer colour (fut arrows, bush wedges)
+
+
+def draw(img, bxs, line=(), text=(), target=None, fut=(), bush=()):
     """img (H, W, 3) uint8 -> the same frame with the overlays (a new array)"""
     from PIL import Image, ImageDraw
-    im = Image.fromarray(np.ascontiguousarray(img)); d = ImageDraw.Draw(im); H = im.size[1]; lw = max(2, H // 300)
+    im = Image.fromarray(np.ascontiguousarray(img)); H = im.size[1]; lw = max(2, H // 300)
+    if bush:
+        lay = Image.new("RGBA", im.size, (0, 0, 0, 0)); dl = ImageDraw.Draw(lay)
+        for poly, p in bush:
+            dl.polygon([tuple(q) for q in poly], fill=AUX_COL + (int(12 + 160 * p),), outline=AUX_COL + (110,))
+        im = Image.alpha_composite(im.convert("RGBA"), lay).convert("RGB")
+    d = ImageDraw.Draw(im)
+    if bush:
+        fb = font(max(11, H // 60))
+        for poly, p in bush:
+            if p < 0.25: continue
+            cx, cy = np.mean(np.asarray(poly, np.float64), 0); s = "%d%%" % round(100 * p)
+            d.text((cx - d.textlength(s, font=fb) / 2, cy - fb.size / 2), s, fill=(255, 255, 255), font=fb, stroke_width=2, stroke_fill=(0, 0, 0))
+    for (x0, y0), (x1, y1) in fut:
+        d.line([(x0, y0), (x1, y1)], fill=AUX_COL, width=lw + 1); r = H // 80
+        d.ellipse([x1 - r, y1 - r, x1 + r, y1 + r], outline=AUX_COL, width=lw + 1)
+        r2 = max(2, r // 3); d.ellipse([x0 - r2, y0 - r2, x0 + r2, y0 + r2], fill=AUX_COL)
     if len(line) >= 2: d.line([tuple(p) for p in line], fill=(255, 255, 255), width=lw + 2, joint="curve")
     if target is not None:
         r = H // 60; d.ellipse([target[0] - r, target[1] - r, target[0] + r, target[1] + r], outline=(255, 255, 255), width=lw + 1)
@@ -183,6 +218,12 @@ def _check():
     img = draw(np.zeros((864, 1920, 3), np.uint8), boxes(v, 0, cam, 1920, 864, P), ground(p, cam, 1920, 864, P),
                ["planner: farm", "cube 3 tiles S: picking up"])
     assert img.shape == (864, 1920, 3) and img.any()
+    wd = wedges(3000, 3000, cam, 1920, 864, P=P); c0 = np.mean(wd[0], 0); c2 = np.mean(wd[2], 0); c4 = np.mean(wd[4], 0)
+    assert len(wd) == 8 and all(len(w) == 14 for w in wd) and c0[0] > c4[0] + 50 and c2[1] > c0[1], (c0, c2, c4)   # 0 = +x, 2 = +y (down)
+    base = draw(np.zeros((864, 1920, 3), np.uint8), [])
+    img2 = draw(np.zeros((864, 1920, 3), np.uint8), [], fut=[((900, 400), (1000, 420))], bush=[(wd[0], 0.9), (wd[4], 0.0)])
+    assert not base.any() and img2[410, 950].any() and img2[int(c0[1]), int(c0[0])].any() and img2[int(c4[1]), int(c4[0])].any()
+    assert img2[int(c0[1]), int(c0[0])].sum() > img2[int(c4[1]), int(c4[0])].sum()   # p 0.9 wedge brighter than p 0
     print("overlay check ok (%d boxes, path %d tiles)" % (len(got), len(p)))
 
 

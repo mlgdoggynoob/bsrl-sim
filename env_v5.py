@@ -29,7 +29,11 @@ Battles tagged "intent": "plan" (evalp_plan) ask the planner at every tick; any 
 _finish_step on the true positions: reward += intent_scale x intent.step_reward, transition term "i_rew" (the scaled
 part; the trainers' rew_int), episode rows "intents" {kind: [started, achieved, timeout, invalid]} (a preempted intent
 has no end), "plan_rules" {rule: [picked, started, preempted]} (planner agents), "intent_mode" free | steered and terms
-"i_rew". `Env.last_why` = per row of the last intents() call the reason of the active intent ("random" or the planner's)
+"i_rew". Two optional end / pay rules (trainer flags, default off): int_gas (--int-gas 1) ends an intent as invalid when I
+stand in the gas or its point / tile target is in the gas (the gas wins over any goal); int_quiet (--int-quiet 1) pays no
+intent reward (the potential still moves, so nothing is caught up later) for move_to / hold / farm / regroup / plain hide
+while an enemy I see is within my main attack range, so the intent stream never pays for walking away from a fight
+(engage, super, check_bush, avoid, hide quiet keep their pay). `Env.last_why` = per row of the last intents() call the reason of the active intent ("random" or the planner's)
 or of the planner's none (replay frames). The planner's role rules' modes (intent.py "Modes": super escape, hide quiet)
 are scored in _intent_step from the true state: the threat's distance / my sight of it, a main attack fired (acts fire 1
 and an ammo bar spent).
@@ -544,6 +548,9 @@ def team_ranks(groups, pr, dead, over):
     return out
 
 
+QUIET_KINDS = ("move_to", "hold", "farm", "regroup", "hide")   # --int-quiet: no pay while an enemy is in my range
+
+
 class Env(MAEnv):
     """MAEnv + a log of every instance restart with the battle that caused it + the slider rewards: every player gets
     weights 0-2 per battle (tag "sliders": fixed, one vector for every player or one per player; else sample_sliders
@@ -571,6 +578,7 @@ class Env(MAEnv):
     intent_scale = 0.0             # train --intent-scale (start 0.25)
     p_steer, p_rand_intent = 0.7, 0.3   # train --p-steer, --p-rand-intent (design 4.4)
     p_plan, planner = 0.0, None    # train --p-plan: the rule planner's share at a tick; planner.RulePlanner (None = off)
+    int_gas, int_quiet = 0, 0      # train --int-gas / --int-quiet (module doc; r54: r53 followed intents into the gas and stopped shooting)
     intent_jitter = O.NOISE["jitter"]   # per-episode sigma range of the target offset noise (10-tile units; trainer --noise 0: none)
     INTENT_EVERY = 10              # decisions between planner ticks (1 s at ticks 2)
 
@@ -986,8 +994,15 @@ class Env(MAEnv):
                             ev["near"] = bool(up[th]) and np.hypot(x[th] - x[p], y[th] - y[p]) / 300.0 <= float(it["near"] or 0.0)
                             ev["gone"] = not up[th] or not w["sees"][p, th]
             it["unseen"] = 0 if seen else it["unseen"] + 1
+            if self.int_gas and not got:                  # the gas ends it: me in the gas, or a point / tile target in it
+                tx_, ty_ = min(max(int(px // 300), 0), w["W"] - 1), min(max(int(py // 300), 0), w["H"] - 1)
+                if I.gas_margin_t(int(w["tx"][p]), int(w["ty"][p]), w["ring"], w["W"], w["H"]) < 0 or \
+                        (q < 0 and I.gas_margin_t(tx_, ty_, w["ring"], w["W"], w["H"]) < 0): lost = True
             ev["lost"] = lost or (not got and it["unseen"] >= I.SEEN_S * sps); ev["got"] = got
             out[p], end = I.step_reward(it, ev)
+            if self.int_quiet and out[p] and (k in QUIET_KINDS and not (k == "hide" and it["mode"] == "quiet")):
+                en = up & (team != team[p]) & w["sees"][p]
+                if (en & (np.hypot(x - x[p], y - y[p]) <= float(s.sl["range"][p]))).any(): it["tot"] -= out[p]; out[p] = 0.0
             if end: st["cnt"][k][1 + I.END.index(end)] += 1; st["act"] = None; st["replan"] = end == "achieved"
         return out
 
@@ -1510,11 +1525,27 @@ def _check_intents(players, tiles, NS):
     step(mk(p0_ammo=1000)); assert st["act"] is None and st["cnt"]["hide"][3] == n_inv + 1
     s.sl["bush"][5, 5] = False
     s.acts = {}
+    # --int-gas: me in the gas (ring 6 covers p0's tile 5) or a point target in it -> invalid, no pay; off: kept
+    gas = lambda: NS(**{**vars(mk(p0_x=2250)), "reserved": [6] + [0] * 7})
+    st["act"] = mv(); step(gas()); assert st["act"] is not None                                          # off: still on
+    env.int_gas = 1; st["act"] = mv(); n_inv = st["cnt"]["move_to"][3]; tr = step(gas())
+    assert tr[0][0] == 0 and st["act"] is None and st["cnt"]["move_to"][3] == n_inv + 1
+    st["act"] = I.new(dict(kind="move_to", q=-1, pt=(1650.0 + 900, 1650.0 + 9000)), 9.0)                   # target tile (8, 35): in the gas at ring 6
+    tr = step(NS(**{**vars(mk(p0_x=1650 + 2400, p0_y=1650 + 2400)), "reserved": [6] + [0] * 7})); assert st["act"] is None and tr[0][0] == 0
+    env.int_gas = 0
+    # --int-quiet: a move_to step toward its target pays 0 while an enemy I see is within my range (p1 3 tiles away), the
+    # potential still moves (no catch-up later); off / an engage intent / the enemy out of range: paid
+    far = lambda: I.new(dict(kind="move_to", q=-1, pt=(1650.0 + 2700, 1650.0)), 9.0)
+    st["act"] = far(); assert step(mk(p0_x=2250, p1_x=2550, p1_y=1650))[0][0] > 0                                # off: paid
+    env.int_quiet = 1; st["act"] = far(); tr = step(mk(p0_x=2250, p1_x=2550, p1_y=1650))
+    assert tr[0][0] == 0 and st["act"]["tot"] == 0 and st["act"]["phi"] < 9.0                                  # quiet, phi moved
+    assert step(mk(p0_x=2850, p1_x=12000))[0][0] > 0                                                            # p1 back far: paid again
+    env.int_quiet = 0
     st["act"] = mv(); st["cnt"]["move_to"][0] += 1
     tr = step(mk(p0_eliminated=1)); assert tr[0][0] == 0 and st["cnt"]["move_to"][3] >= 1                  # knocked out: invalid
     row = env.episodes[-1]; got = sum(t.get("i_rew", 0.0) for a, _, _, t, _ in env._trans if a == 16)
     assert np.isclose(row["terms"]["i_rew"], round(got, 4)) and np.isclose(row["ret"], got) and row["intent_mode"] == "steered"
-    assert row["intents"] == {k: v for k, v in st["cnt"].items() if v[0]} and row["intents"]["move_to"][3] == 1, row
+    assert row["intents"] == {k: v for k, v in st["cnt"].items() if v[0]} and row["intents"]["move_to"][3] == 3, row   # 1 knocked out + 2 --int-gas ends
 
 
 def _check_planner(players, tiles, NS):

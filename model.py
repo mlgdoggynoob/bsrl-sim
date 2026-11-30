@@ -49,6 +49,8 @@ Heads the actor never runs (NONACT; fast_act / act_stacked skip them, old checkp
 fresh ones; built on their own RNG stream, so Policy() under a given seed has the acting weights it had without them):
 * live value `vl` (trainer --vlive): MLP on the detached cat[x, h], no priv, so it works live (priv does not exist
   there) and never changes the policy; zero-initialised. Target: the return without the intent reward.
+* intent value `vi` (trainer --int-adv): the same MLP shape on the detached cat[x, h], zero-initialised; target = the
+  lambda-return of the intent reward alone at the trainer's --int-gamma. Its advantage is the trainer's second stream.
 * aux heads `aux` (trainer --aux-w; labels from the sim's true state at train time only, env_v5.AUX): fut = each
   enemy-block slot's position 1 s ahead (the slot's seen position + a zero-initialised offset: it starts at "stays
   where seen"), hit = P(enemy damage taken in the next 1 s), gas = gas margin, bush = P(an enemy hidden in a bush within
@@ -57,6 +59,7 @@ fresh ones; built on their own RNG stream, so Policy() under a given seed has th
 
     lg, v, xc = net.seq(s, ent, grid, h0, priv, feats=True)  # + xc = cat[x, h] (N * L, d + HID) for the heads below
     vl = net.value_live(xc)                                   # (N * L,)
+    vi = net.value_intent(xc)                                 # (N * L,)
     xc = net.row_feats(s, ent, grid, h)                       # cat[x, h'] of single decisions from their stored h (no grad)
     aux = net.aux_out(xc, ent, s); loss, per_head = aux_losses(aux, labels)
 """
@@ -72,7 +75,7 @@ NVEC, HID = [17, N_FIRE, 360, 8], 256
 PRIV = 12 * 4   # critic-only: 12 players (Trio Showdown; env_v5.MAXN) x (offset x, y, hp, alive); a 10-player battle leaves rows 10, 11 at 0. Old 40-wide checkpoints: vp.0's priv columns are the tail, pad_param zero-pads them
 _SUPER, _GADGET = O.FIRE.index("super"), O.FIRE_READY[O.FIRE.index("gadget")]   # super's class; gadget-ready self column
 _GATE = [(c, k) for c, k in enumerate(O.FIRE_READY) if k is not None]   # fire class -> the self column that allows it
-NONACT = ("vl.", "aux.")                              # parameter prefixes acting never uses (skipped by fast_act / act_stacked)
+NONACT = ("vl.", "aux.", "vi.")                              # parameter prefixes acting never uses (skipped by fast_act / act_stacked)
 AUX_SLOTS = 9                                         # fut head: the enemy block (ent 0-8)
 AUX_REL = {"fut": 1.0, "hit": 0.5, "gas": 0.5, "bush": 0.5}   # relative aux loss weights (behaviour design 5; x --aux-w)
 _CAND = list(range(0, 9)) + list(range(25, 31))       # ent slots that can be aimed at: the enemy block + the power boxes
@@ -113,6 +116,24 @@ def lead_deg(c, on):
     learned offset only). r51 left the intercept to the learned +-25 deg offset and aimed behind movers (scorecard lead
     slope -0.19, aim_err 11.7 deg)."""
     return torch.rad2deg(torch.asin(c[..., -N_LEAD].clamp(-1.0, 1.0))) * on
+
+
+AIM_WIN = 10.0            # degrees: a shot this close to a foe's bearing (+ lead) counts as aimed at it (Piper's shot is
+                          # narrow; r52 put ~35 % of its aim mass outside this window with an enemy in view)
+_ENEMY = 1 + O.ENT.index("enemy")
+
+
+def aim_on_enemy(ai, ent, s, on):
+    """(B,) log of the aim head's probability within AIM_WIN degrees of a visible enemy within 1.1 x my attack range
+    (its bearing + the lead() intercept times `on`, as lead_deg), and (B,) bool: such an enemy exists. ai (B, 360) aim
+    log-probabilities, ent (B, N_ENT, F_ENT), s (B, N_S); own range = cond stats[0] x 10 tiles (planner's rule)."""
+    c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1)
+    d = torch.hypot(c[..., O.XY], c[..., O.XY + 1]) * 10.0
+    foe = (c[..., 0] > 0.5) & (c[..., _ENEMY] > 0.5) & (d <= 1.1 * (s[:, O.N_SELF] * 10.0).clamp_min(2.0)[:, None])
+    mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, on)
+    dd = (torch.arange(360, device=ai.device, dtype=ai.dtype) - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
+    near = ((dd <= AIM_WIN) & foe[..., None]).any(1)                     # (B, 360) bins near any such enemy
+    return torch.logsumexp(ai.masked_fill(~near, -1e9), -1), foe.any(1)
 
 
 def _widen(lin, old_row):
@@ -189,6 +210,10 @@ class Policy(nn.Module):
             self.aux = nn.ModuleDict({"fut": mlp(d + HID + F55, 2), "hit": mlp(d + HID, 1), "gas": mlp(d + HID, 1), "bush": mlp(d + HID, 8)})
             nn.init.zeros_(self.aux["fut"][2].weight); nn.init.zeros_(self.aux["fut"][2].bias)
             with torch.no_grad(): _widen(self.aux["fut"][0], O.F_ENT_V55)
+        with torch.random.fork_rng(devices=[]):          # intent value (--int-adv), own stream: registered after aux = the
+            torch.default_generator.manual_seed((torch.initial_seed() + 3) % 2 ** 63)   # tail of the non-acting Adam's list
+            self.vi = nn.Sequential(nn.Linear(d + HID, 256), nn.ReLU(), nn.Linear(256, 1))
+            nn.init.zeros_(self.vi[2].weight); nn.init.zeros_(self.vi[2].bias)
         with torch.random.fork_rng(devices=[]):          # v5.7 extra fire classes: zero-init, no draw from the acting stream;
             self.fire_x = nn.Linear(d + HID, N_FX)       # registered last = the tail of the main Adam's parameter list
         nn.init.zeros_(self.fire_x.weight); nn.init.zeros_(self.fire_x.bias)
@@ -264,6 +289,11 @@ class Policy(nn.Module):
     def value_live(self, xc):
         """(N,) live value from cat[x, h]: no priv, detached input (a probe: its loss reaches only `vl`)"""
         return self.vl(xc.detach()).squeeze(-1)
+
+    def value_intent(self, xc):
+        """(N,) intent value from cat[x, h]: the return of the intent reward alone (--int-adv), detached input (its loss
+        reaches only `vi`)"""
+        return self.vi(xc.detach()).squeeze(-1)
 
     def aux_out(self, xc, ent, s):
         """aux predictions from cat[x, h] (not detached) and the entity rows (N, N_ENT, F_ENT): fut (N, 9, 2) each
@@ -404,11 +434,12 @@ def _check():
     _check_live(net, s, ent, grid, pv)
     _check_stage2()
     _check_aim_lead()
+    _check_aim_on_enemy()
     print("model ok: %d parameters" % sum(x.numel() for x in net.parameters()))
 
 
 def _check_live(net, s, ent, grid, pv):
-    """vl: zero at init, its loss reaches only vl.*, feats / row_feats are the acting features, acting ignores NONACT"""
+    """vl / vi: zero at init, each loss reaches only its own head, feats / row_feats are the acting features, acting ignores NONACT"""
     N = s.shape[0]; h0 = torch.zeros(N, HID); net.zero_grad(set_to_none=True)
     lg, v, xc = net.seq(s, ent, grid, h0, pv, feats=True); lg0, v0 = net.seq(s, ent, grid, h0, pv)
     assert all(torch.equal(a, b) for a, b in zip(lg, lg0)) and torch.equal(v, v0) and xc.shape == (s.shape[0] * s.shape[1], 512 + HID)
@@ -416,6 +447,9 @@ def _check_live(net, s, ent, grid, pv):
     vl = net.value_live(xc); assert not vl.any()
     ((vl - 1.0) ** 2).mean().backward()
     assert all(p.grad is None for k, p in net.named_parameters() if not k.startswith("vl.")) and net.vl[2].weight.grad.abs().sum() > 0
+    net.zero_grad(set_to_none=True); vi = net.value_intent(xc); assert not vi.any()          # vi: the same, its loss reaches only vi.*
+    ((vi - 1.0) ** 2).mean().backward()
+    assert all(p.grad is None for k, p in net.named_parameters() if not k.startswith("vi.")) and net.vi[2].weight.grad.abs().sum() > 0
     xs = [(s[:, 0], ent[:, 0], grid[:, 0], h0, pv[:, 0])]
     with torch.no_grad():
         r0 = act_stacked([net], xs)
@@ -649,6 +683,18 @@ def _check_fire():
     pf = torch.softmax(l3[1].float(), -1); kl = [(torch.softmax(a_, -1) * (torch.log_softmax(a_, -1) - torch.log_softmax(b_, -1))).sum(-1) for a_, b_ in zip(l3, l3n)]
     assert torch.allclose(masked_kl(l4, l4n), kl[0] + kl[1] + (1 - pf[:, 0]) * kl[2] + pf[:, 2] * kl[3], atol=1e-5)
 
+
+
+def _check_aim_on_enemy():
+    """aim_on_enemy: the aim mass within AIM_WIN of an enemy in range; no such enemy (out of range, a teammate) -> False"""
+    s = torch.zeros(3, O.N_S); s[:, O.N_SELF] = 0.5                       # range 5 tiles, projectile speed 0 (no lead)
+    ent = torch.zeros(3, O.N_ENT, O.F_ENT); ent[:, 0, 0] = 1; ent[:, 0, _ENEMY] = 1; ent[:, 0, O.XY] = torch.tensor([0.3, 0.9, 0.3])
+    ent[2, 0, _ENEMY] = 0; ent[2, 0, 1 + O.ENT.index("teammate")] = 1      # 3 tiles E in range / 9 tiles E out of range / a mate
+    ai = torch.full((3, 360), -1e9); ai[:, 5] = 0.0; ai[0, :] = torch.log_softmax(torch.where(torch.arange(360) < 180, 0.0, -1e9), -1)
+    lm, has = aim_on_enemy(ai, ent, s, torch.zeros(()))
+    assert has.tolist() == [True, False, False], has
+    assert abs(lm[0].exp().item() - 11 / 180) < 1e-4, lm[0].exp()          # bins 0..10 of a uniform 0..179 (350..359 hold none)
+    ai[0] = torch.full((360,), -1e9); ai[0, 357] = 0.0; assert abs(aim_on_enemy(ai, ent, s, torch.zeros(()))[0][0].item()) < 1e-5   # wraps
 
 
 def _check_aim_lead():

@@ -12,6 +12,7 @@ damage every time at the same distance) is the attacker for the cards that chang
   steal_souls           Undertaker_unique         a brawler it defeats gives it V1 % of its max hp
   steal_souls2          HammerDude_unique         after defeating a brawler its hits do (1 + V1 %) x for V2 s, then the same again
   speed below hp        TrickshotDude_unique_2    below 40 % hp (its component's Values 40 / 35) the walk is 1 + 35 % faster
+  reload_on_hit         Sniper_unique_2           a main attack hit on a brawler gives V1 % of an ammo bar back at once; a miss nothing
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
 super full at spawn, trait InstantChargeSuperPercentAtStart 100).
@@ -32,7 +33,8 @@ HITS_MAX = 14         # Piper bullets spent walking a victim down
 # star_audit.LIVE (the 8 host effects of starfx.c, Trickshot's speed there too, and the 2 trait cards libg runs itself)
 LIVE = frozenset({
     "Driller_unique_2", "BullDude_unique_2", "DoorMan_unique", "Crow_unique_2", "BullDude_unique", "AssaultShotgun_unique_2",
-    "Undertaker_unique", "HammerDude_unique", "TrickshotDude_unique_2", "Gunslinger_unique", "PowerLeveler_unique_2"})
+    "Undertaker_unique", "HammerDude_unique", "TrickshotDude_unique_2", "Gunslinger_unique", "PowerLeveler_unique_2",
+    "Sniper_unique_2"})   # Snappy Sniping: 2026-11-28, starfx.c reload_on_hit
 
 # name -> (effect, [Value1..Value3] from cards.csv, brawler). The values are READ from cards.csv at run time and compared
 # with this table by the self-check: a change of the game data shows up there.
@@ -45,6 +47,7 @@ CARDS = {
     "AssaultShotgun_unique_2": ("heal_continuous", (15, 40, 0), "AssaultShotgun"),
     "Undertaker_unique": ("steal_souls", (20, 0, 0), "Undertaker"),
     "HammerDude_unique": ("steal_souls2", (15, 12, 0), "HammerDude"),
+    "Sniper_unique_2": ("reload_on_hit", (40, 0, 0), "Sniper"),
 }
 GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("PowerLeveler", 100),   # trait effect: % speed / % super at spawn
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])
@@ -256,6 +259,32 @@ def main():
             g0, g1 = ammo_gain(bt, 0), ammo_gain(bt, 1)
             ok1, t1_ = ratio_ok(g0, g1, 2.0, AMMO_TOL); need(ok1 and lo and bt.S(0)["stat"][2] > 0, "BullDude_unique below %d %% hp: ammo regained %s" % (v[0], t1_))
             if ok0 and ok1 and lo: ok_cards.add("BullDude_unique")
+
+        # ------------------------------------------------------------ reload_on_hit: Piper's hit gives V1 % of a bar back
+        if "Sniper_unique_2" in want:
+            eff, v, br = CARDS["Sniper_unique_2"]
+            bt = Bat(["BullDude", "BullDude"], {SLOT: "Sniper_unique_2"}); equip_ok(bt, SLOT, "Sniper_unique_2")
+            def pair_shot(aim_up):
+                """Pipers 9 (carrier) and 8 (control) fire together at victims 0 / 1 (or up, into nothing) -> ammo 9 - ammo 8 after"""
+                bt.put(0, opens[0]); bt.put(1, opens[1]); bt.put(SLOT, (opens[0][0] - 600, opens[0][1])); bt.put(8, (opens[1][0] - 600, opens[1][1]))
+                t = 0
+                while any(bt.S(p)["ammo"] < 3000 for p in (SLOT, 8)) and t < 400: bt.step(); t += TICKS   # both full
+                hp0 = [bt.S(0)["hp"], bt.S(1)["hp"]]; aim = 270.0 if aim_up else 0.0
+                bt.step({SLOT: (-1, 1, aim, 0.0), 8: (-1, 1, aim, 0.0)})
+                for _ in range(30 // TICKS):
+                    bt.step()
+                    if bt.S(0)["hp"] < hp0[0] and bt.S(1)["hp"] < hp0[1]: break
+                bt.step()
+                hit = bt.S(0)["hp"] < hp0[0] and bt.S(1)["hp"] < hp0[1]
+                return bt.S(SLOT)["ammo"] - bt.S(8)["ammo"], hit
+            d_hit, hit = pair_shot(False); n_hit = bt.S(SLOT)["stat"][2]
+            d_miss, _ = pair_shot(True)
+            want_d = v[0] * 10
+            ok_h = hit and abs(d_hit - want_d) <= AMMO_TOL * want_d + 30 and n_hit >= 1   # 30: a tick of reload (~22) if the hits land a tick apart
+            ok_m = abs(d_miss) <= 30 and bt.S(SLOT)["stat"][2] == n_hit
+            need(ok_h, "Sniper_unique_2 hit: carrier ammo - control ammo %d (want %d), both hit %s, host reloads %d" % (d_hit, want_d, hit, n_hit))
+            need(ok_m, "Sniper_unique_2 miss: carrier ammo - control ammo %d (want 0)" % d_miss)
+            if ok_h and ok_m: ok_cards.add("Sniper_unique_2")
 
         # ------------------------------------------------------------ heal_continuous: Griff regains V1 % of the missing hp every V2 ticks
         if "AssaultShotgun_unique_2" in want:
