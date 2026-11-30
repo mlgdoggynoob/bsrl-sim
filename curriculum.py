@@ -5,7 +5,8 @@ set-up of a step, for train_fast --curriculum.
     python -m curriculum --check    # gates, replay weights, battle configs (no host)
 
 A step's battles are scenarios.py duels on its arena: player 0 = the learner as Piper, its k native enemies on one team,
-their shots led at a fraction drawn from the step's "lead" per battle. Steps 4-8 are in the table but not built
+their shots led at a fraction drawn from the step's "lead" per battle; the step's "reward" overrides MAEnv REWARD_W in
+training (--reward-w on top). Steps 4-8 are in the table but not built
 (built False): train_fast refuses to run one.
 Gate (Curriculum.passed): over the last gate_n scored episodes of the step itself (kind "curr", no BC): survive rate >=
 gate survived and mean e_hit_rate <= gate e_hit_rate (no enemy shot at all counts as passing that part).
@@ -24,12 +25,14 @@ PLR_EPS = 0.05    # replay weight floor: a passed step still comes back sometime
 WINDOW = 400      # recent episodes kept per step
 NLAY = 16         # duel layouts per (duel, arena) in training (evals: 4)
 
+DUEL_REWARD = {"place": 0.0, "win": 0.0}   # MAEnv REWARD_W overrides in duels: a death paid place ~ +4 while a 60 s
+                                           # survivor ends truncated (no place), so dying was not worse (owner, 2026-11-29)
 # gate e_hit_rate = the step 0 native baseline of the same duel (notes/curriculum.md; hits per shot, Colt's 6 bullets
 # count 6, so > 1); survived = the plan's first guesses
 STEPS = {
-    1: dict(duels=("duel_1v1",), lead=(0.0,), arena="empty", profile="", gate={"survived": 0.70, "e_hit_rate": 2.62}),
-    2: dict(duels=("duel_2v1",), lead=(0.0, 0.7), arena="empty", profile="", gate={"survived": 0.60, "e_hit_rate": 2.01}),
-    3: dict(duels=("duel_3v1",), lead=(0.7,), arena="empty", profile="none,hard", gate={"survived": 0.50, "e_hit_rate": 1.31}),
+    1: dict(reward=DUEL_REWARD, duels=("duel_1v1",), lead=(0.0,), arena="empty", profile="", gate={"survived": 0.70, "e_hit_rate": 2.62}),
+    2: dict(reward=DUEL_REWARD, duels=("duel_2v1",), lead=(0.0, 0.7), arena="empty", profile="", gate={"survived": 0.60, "e_hit_rate": 2.01}),
+    3: dict(reward=DUEL_REWARD, duels=("duel_3v1",), lead=(0.7,), arena="empty", profile="none,hard", gate={"survived": 0.50, "e_hit_rate": 1.31}),
     4: dict(built=False, desc="empty arena, 1-3 hard enemies, random intents"),
     5: dict(built=False, desc="step 4 + storm"),
     6: dict(built=False, desc="sparse walls + bushes"),
@@ -42,8 +45,8 @@ def built(s): return s in STEPS and STEPS[s].get("built", True)
 
 
 def boot(s):
-    """what the instances boot with for step s: (arena, native profile); a change between steps = relaunch"""
-    sp = STEPS[s]; return (sp.get("arena"), sp.get("profile"))
+    """what the instances boot with for step s: (arena, native profile, reward overrides); a change between steps = relaunch"""
+    sp = STEPS[s]; return (sp.get("arena"), sp.get("profile"), sorted((sp.get("reward") or {}).items()))
 
 
 class Curriculum:
@@ -112,6 +115,7 @@ def _check():
     c2.gate_off = True; assert c2.passed()
     assert c.replay_w() == {}
     assert c.promote() is False and c.step == 2 and c.replay_w() == {1: 1.0}   # same arena / profile: no relaunch
+    assert boot(1) == boot(2) and dict(boot(3)[2]) == DUEL_REWARD
     assert c.promote() is True and c.step == 3                 # step 3 boots hard natives: relaunch
     c.plr = True; c.hist[2] = [[0, None]] * 4                  # step 1 survive 0.75 (gap 0 -> eps), step 2 survive 0 (gap 0.6)
     w = c.replay_w(); assert abs(w[2] / w[1] - (0.6 + PLR_EPS) / PLR_EPS) < 1e-9 and abs(sum(w.values()) - 1) < 1e-9, w

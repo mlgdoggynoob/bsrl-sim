@@ -34,7 +34,8 @@ Hard scenarios (--eval-scenarios): every worker records its scenario episodes (s
 index entries; the main process writes replays/scn/index.json and, at the eval's end, scenarios.jsonl.
 Curriculum (--curriculum STEP, default 0 = off; notes/curriculum.md): every training battle is a curriculum.py duel of the
 current step (or a replayed earlier one, --curr-plr weights), kind "curr" (BC: "bc", player 0's native AI labels);
-the instances boot the step's arena and native profile (--native-profile is replaced by the step's), evals unchanged
+the instances boot the step's arena, native profile (--native-profile is replaced by the step's) and reward overrides
+(curriculum.DUEL_REWARD: place / win 0; --reward-w on top), evals unchanged
 (the first location, plain instances). After each update the step's gate is checked on its last --curr-gate-n
 episodes (progress.jsonl curr_*); a passed step moves on in place or, when the next step boots other instances, the
 run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_curriculum.sh relaunches with --resume.
@@ -249,10 +250,11 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 if self.I[i].state == "resetting": self.I[i].battle = self.battles * NW + w
 
         E.Env.slider_scale = a.slider_scale; E.Env.record = st["record"]
+        rw = {**((CU.STEPS[st["cstep"]].get("reward") or {}) if a.curriculum else {}), **(json.loads(a.reward_w) if a.reward_w else {})}   # --reward-w wins
         E.Env.cube_k, E.Env.cube_gamma = a.cube_shaping, a.gamma
         E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
         env = WEnv(hi - lo, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed + 1000 * w, tag="pf%d_%d" % (os.getpid(), w),
-                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=json.loads(a.reward_w) if a.reward_w else None)
+                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=rw or None)
         ob = FO.FastObsV5(noise=O.NOISE if a.noise else None, seed=a.seed + 1000 * w)
         rec = Recorder(out) if lo == 0 else None
         srec = SC.Recorder(out) if a.eval_scenarios else None   # every scenario episode of this worker's instances
