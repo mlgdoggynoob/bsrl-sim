@@ -43,3 +43,22 @@ with idle extras on the map both sides farmed free kills on them (kills did not 
 | 3v1 | 0.00 | 0.00 | 3.3 | 1.31 | 1.90 |
 
 r51-r54 checkpoints: not on this machine yet (cloud runs); their rows go here once measured.
+
+## Training (built: steps 1-3)
+`curriculum.py` holds the step table (duels, enemy lead per battle, native profile, arena, gate), the gate check and
+the replay of earlier steps; `train_fast --curriculum STEP` plays it. Every training battle is a duel of the current
+step (kind `curr`; no self-play, the league is idle) or, from step 2, 20 % a replay of an earlier step (`--curr-plr 1`:
+by gap to the gate, else uniform). BC (`--bc-updates`) imitates the native Piper in the same duels. Evals are the
+usual ones on the first location. After each update the gate is checked on the step's last `--curr-gate-n` (200)
+episodes: survive >= gate and mean e_hit_rate <= the step 0 baseline of that duel (1v1 2.62, 2v1 2.01, 3v1 1.31).
+progress.jsonl has `curr_step`, `curr_n`, `curr_survived`, `curr_e_hit_rate`, `curr_replay`.
+Step 3 boots `none,hard` natives (half the instances, evals on the plain ones), so 2 -> 3 is a relaunch: the run
+saves `ckpt_last.pt` (with `curr`) and exits 3; `launch_curriculum.sh` restarts it with `--resume`. Steps 4-8 are not
+built: reaching step 4 stops the run.
+
+    source env.sh; bash launch_curriculum.sh --run c1 --curriculum 1 --n 12 --update-threads 8 --aux-w 0.1 --vlive 1 --curr-plr 1
+
+Not done yet: PLR over duel layouts (steps only), roster widening from step 2 (`--opp-roster` is ignored in duels),
+the reward at the 60 s horizon: a survivor ends truncated (value bootstrap, no place term) while a death pays
+place 5 x (10 - rank) / 9 (~ +4 with the extras already out), so dying is not clearly worse than surviving; only the
+hp term pushes survival. Candidate: `--reward-w '{"place": 0, "win": 0}'` for duel steps (owner's call).
