@@ -39,7 +39,8 @@ the instances boot the step's arena, native profile (--native-profile is replace
 (the first location, plain instances). After each update the step's gate is checked on its last --curr-gate-n
 episodes (progress.jsonl curr_*); a passed step moves on in place or, when the next step boots other instances, the
 run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_curriculum.sh relaunches with --resume.
-A resumed checkpoint's step wins over --curriculum.
+A passed step whose next step is not built keeps training (logged once). A step with "intents" sets --intent-scale 0
+to curriculum.INTENT_SCALE. A resumed checkpoint's step wins over --curriculum.
 progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for workers, build per worker (mean),
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
 "wall_dps" (learner decisions per wall second incl. the update).
@@ -345,6 +346,7 @@ def main(argv=None):
         cur = CU.Curriculum(a.curriculum, (ck or {}).get("curr"), plr=bool(a.curr_plr), gate_n=a.curr_gate_n, gate_off=bool(a.curr_gate_off))
         if not CU.built(cur.step): raise SystemExit("curriculum step %d is not built yet (curriculum.py STEPS)" % cur.step)
         a.native_profile = CU.STEPS[cur.step]["profile"]; ar = CU.STEPS[cur.step]["arena"]
+        if CU.STEPS[cur.step].get("intents") and not a.intent_scale: a.intent_scale = CU.INTENT_SCALE   # workers' set_intents reads it
         if not os.path.isdir(arena.game_dir(ar)): arena.build([ar])
         print("[curr] step %d: %s" % (cur.step, CU.STEPS[cur.step]), flush=True)
     cst = lambda: {"cstep": cur.step, "cplr": cur.replay_w()} if cur else {"cstep": 0, "cplr": {}}
@@ -536,7 +538,10 @@ def main(argv=None):
             json.dump(pf, open(pf_path, "w"))
         if anet is not net: anet.load_state_dict(net.state_dict())
         cs = (cur.stats(cur.step) or {}) if cur else None   # --curriculum: the gate numbers of the step played so far
-        if cur and cur.passed():
+        if cur and cur.passed() and not CU.built(cur.step + 1):   # nothing to move on to: keep training this step
+            if not stop.get("capped"): print("[curr] step %d passed %s; step %d not built: training on" % (cur.step, json.dumps(cs), cur.step + 1), flush=True)
+            stop["capped"] = True
+        elif cur and cur.passed():
             old = cur.step; relaunch = cur.promote()
             print("[curr] step %d passed %s -> step %d%s" % (old, json.dumps(cs), cur.step, " (new instances: exit 3)" if relaunch else ""), flush=True)
             if relaunch: stop.update(now=True, relaunch=True)   # the workers keep the old step until they stop

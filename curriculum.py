@@ -6,8 +6,10 @@ set-up of a step, for train_fast --curriculum.
 
 A step's battles are scenarios.py duels on its arena: player 0 = the learner as Piper, its k native enemies on one team,
 their shots led at a fraction drawn from the step's "lead" per battle; the step's "reward" overrides MAEnv REWARD_W in
-training (--reward-w on top). Steps 4-8 are in the table but not built
-(built False): train_fast refuses to run one.
+training (--reward-w on top). A step with "intents" switches intents on (train_fast: --intent-scale 0 -> INTENT_SCALE;
+random intents, no planner; its battles drop the scenarios' fixed "intent": "none" tag, replayed steps 1-3 keep it). Steps 5-8 are in
+the table but not built (built False): train_fast refuses to start one, and a run whose next step is not built keeps
+training the passed step (no exit, so an unattended run never idles).
 Gate (Curriculum.passed): over the last gate_n scored episodes of the step itself (kind "curr", no BC): survive rate >=
 gate survived and mean e_hit_rate <= gate e_hit_rate (no enemy shot at all counts as passing that part).
 Replay: from step 2 on, REPLAY of the battles play an earlier step, uniform, or with plr by gap = gate survived - that
@@ -24,6 +26,7 @@ REPLAY = 0.2      # share of battles from earlier steps (no forgetting)
 PLR_EPS = 0.05    # replay weight floor: a passed step still comes back sometimes
 WINDOW = 400      # recent episodes kept per step
 NLAY = 16         # duel layouts per (duel, arena) in training (evals: 4)
+INTENT_SCALE = 0.25   # --intent-scale for steps with "intents" when the flag is 0 (train_ppo's suggested start)
 
 DUEL_REWARD = {"place": 0.0, "win": 0.0}   # MAEnv REWARD_W overrides in duels: a death paid place ~ +4 while a 60 s
                                            # survivor ends truncated (no place), so dying was not worse (owner, 2026-11-29)
@@ -33,7 +36,9 @@ STEPS = {
     1: dict(reward=DUEL_REWARD, duels=("duel_1v1",), lead=(0.0,), arena="empty", profile="", gate={"survived": 0.70, "e_hit_rate": 2.62}),
     2: dict(reward=DUEL_REWARD, duels=("duel_2v1",), lead=(0.0, 0.7), arena="empty", profile="", gate={"survived": 0.60, "e_hit_rate": 2.01}),
     3: dict(reward=DUEL_REWARD, duels=("duel_3v1",), lead=(0.7,), arena="empty", profile="none,hard", gate={"survived": 0.50, "e_hit_rate": 1.31}),
-    4: dict(built=False, desc="empty arena, 1-3 hard enemies, random intents"),
+    # step 4 gate: e_hit_rate <= the 3v1 baseline (strictest of the mixed duels; first guess, c1 passed step 3 at 0.85)
+    4: dict(reward=DUEL_REWARD, duels=("duel_1v1", "duel_2v1", "duel_3v1"), lead=(0.7,), arena="empty", profile="none,hard",
+            intents=True, gate={"survived": 0.60, "e_hit_rate": 1.31}),
     5: dict(built=False, desc="step 4 + storm"),
     6: dict(built=False, desc="sparse walls + bushes"),
     7: dict(built=False, desc="real maps"),
@@ -45,8 +50,8 @@ def built(s): return s in STEPS and STEPS[s].get("built", True)
 
 
 def boot(s):
-    """what the instances boot with for step s: (arena, native profile, reward overrides); a change between steps = relaunch"""
-    sp = STEPS[s]; return (sp.get("arena"), sp.get("profile"), sorted((sp.get("reward") or {}).items()))
+    """what the instances boot with for step s: (arena, native profile, reward overrides, intents); a change between steps = relaunch"""
+    sp = STEPS[s]; return (sp.get("arena"), sp.get("profile"), sorted((sp.get("reward") or {}).items()), bool(sp.get("intents")))
 
 
 class Curriculum:
@@ -99,6 +104,7 @@ def battle(step, replay_w, rng, bc=False, replay=REPLAY, nlay=NLAY):
     cfg = SC.battle_cfg(it, native=bc, nlay=nlay)
     cfg["seed"] = int(rng.integers(10_000_000, 2 ** 31 - 1))      # a new battle every time (the item seed only picks the layout)
     cfg["tag"] = {**cfg["tag"], "kind": "bc" if bc else "curr", "cstep": s, "replay": s != step}
+    if sp.get("intents"): cfg["tag"].pop("intent", None)          # scenarios tag "intent": "none" (fixed: no intents)
     return E.with_native_lead(cfg, float(rng.choice(sp["lead"])))
 
 
@@ -121,7 +127,9 @@ def _check():
     w = c.replay_w(); assert abs(w[2] / w[1] - (0.6 + PLR_EPS) / PLR_EPS) < 1e-9 and abs(sum(w.values()) - 1) < 1e-9, w
     c.plr = False; assert c.replay_w() == {1: 0.5, 2: 0.5}
     r = Curriculum(1, state=c.state()); assert r.step == 3 and r.hist == c.hist   # resume: the checkpoint's step wins
-    assert c.promote() is True and not built(4)                # step 4 not built
+    assert boot(4) != boot(3) and STEPS[4]["intents"]          # step 4 switches intents on: relaunch
+    assert c.promote() is True and c.step == 4 and built(4) and not built(5)
+    assert set(c.replay_w()) == {1, 2, 3}
     # battle configs on a synthetic arena (no layout.txt needed)
     SC.grid = lambda loc: SC._synth_grid()
     rng = np.random.default_rng(0); steps = []
@@ -133,6 +141,8 @@ def _check():
         assert cfg.get("lead_frac", 0.0) in STEPS[s]["lead"] and t["chr"][0] == "Sniper"
         k_ = int(t["scn"][5]); assert cfg["div"]["team_groups"][1:k_ + 1] == [1] * k_ and cfg["div"]["team_groups"][0] == 0
     assert {1, 2, 3} <= set(steps) and 10 < steps.count(3) < 32, steps
+    scn4 = {battle(4, {}, rng)["tag"]["scn"] for _ in range(30)}; assert scn4 == set(STEPS[4]["duels"]), scn4
+    assert "intent" not in battle(4, {}, rng, replay=0)["tag"] and battle(3, {}, rng)["tag"]["intent"] == "none"   # intents only in step 4
     print("curriculum ok: %d steps (%d built), gate, replay weights, battles" % (len(STEPS), sum(built(s) for s in STEPS)))
 
 
