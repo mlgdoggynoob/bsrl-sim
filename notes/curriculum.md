@@ -59,7 +59,9 @@ Step 3 boots `none,hard` natives (half the instances, evals on the plain ones), 
 saves `ckpt_last.pt` (with `curr`) and exits 3; `launch_curriculum.sh` restarts it with `--resume`.
 Step 4 (built 2026-11-30): duel_1v1 / 2v1 / 3v1 mixed, lead 0.7, `none,hard`, intents on (random intents, no planner;
 `--intent-scale` 0 becomes `curriculum.INTENT_SCALE` 0.25; step 4 battles drop the scenarios' `"intent": "none"` tag,
-replayed steps 1-3 keep it, so they stay intent-free). Gate: survive >= 0.60 and e_hit_rate <= 1.31 (3v1 baseline; first guess). 3 -> 4 is a relaunch (intents on).
+replayed steps 1-3 keep it, so they stay intent-free). Gate: survive >= 0.60, e_hit_rate <= 1.31 (3v1 baseline) and follow >= 0.5 (achieved / started of move_to / avoid /
+hold; engage / farm / super are mostly impossible in a duel; owner 2026-11-30: gate intents before step 5; first
+guesses; progress.jsonl `curr_follow`). c1 passed survive / hit at u124 with follow ~0.12, so the gate was added. 3 -> 4 is a relaunch (intents on).
 Steps 5-8 are not built: a passed step whose next step is not built keeps training (`[curr] ... not built: training
 on`), so an unattended run never idles.
 

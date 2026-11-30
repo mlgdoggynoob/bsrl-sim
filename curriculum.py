@@ -11,7 +11,8 @@ random intents, no planner; its battles drop the scenarios' fixed "intent": "non
 the table but not built (built False): train_fast refuses to start one, and a run whose next step is not built keeps
 training the passed step (no exit, so an unattended run never idles).
 Gate (Curriculum.passed): over the last gate_n scored episodes of the step itself (kind "curr", no BC): survive rate >=
-gate survived and mean e_hit_rate <= gate e_hit_rate (no enemy shot at all counts as passing that part).
+gate survived and mean e_hit_rate <= gate e_hit_rate (no enemy shot at all counts as passing that part); a gate with
+"follow" also needs intents achieved / started of FOLLOW_KINDS >= it (no intent started = not passed).
 Replay: from step 2 on, REPLAY of the battles play an earlier step, uniform, or with plr by gap = gate survived - that
 step's recent survive rate (+ PLR_EPS): worse steps replay more (Prioritized Level Replay, Jiang et al. 2021). Replayed
 episodes feed that step's history (its replay weight), never the current gate.
@@ -27,6 +28,8 @@ PLR_EPS = 0.05    # replay weight floor: a passed step still comes back sometime
 WINDOW = 400      # recent episodes kept per step
 NLAY = 16         # duel layouts per (duel, arena) in training (evals: 4)
 INTENT_SCALE = 0.25   # --intent-scale for steps with "intents" when the flag is 0 (train_ppo's suggested start)
+FOLLOW_KINDS = ("move_to", "avoid", "hold")   # gate "follow": achieved / started of these (engage / farm / super are
+                                              # mostly invalid or impossible in a duel: c1 u132 achieved 0-1 %)
 
 DUEL_REWARD = {"place": 0.0, "win": 0.0}   # MAEnv REWARD_W overrides in duels: a death paid place ~ +4 while a 60 s
                                            # survivor ends truncated (no place), so dying was not worse (owner, 2026-11-29)
@@ -36,9 +39,10 @@ STEPS = {
     1: dict(reward=DUEL_REWARD, duels=("duel_1v1",), lead=(0.0,), arena="empty", profile="", gate={"survived": 0.70, "e_hit_rate": 2.62}),
     2: dict(reward=DUEL_REWARD, duels=("duel_2v1",), lead=(0.0, 0.7), arena="empty", profile="", gate={"survived": 0.60, "e_hit_rate": 2.01}),
     3: dict(reward=DUEL_REWARD, duels=("duel_3v1",), lead=(0.7,), arena="empty", profile="none,hard", gate={"survived": 0.50, "e_hit_rate": 1.31}),
-    # step 4 gate: e_hit_rate <= the 3v1 baseline (strictest of the mixed duels; first guess, c1 passed step 3 at 0.85)
+    # step 4 gate: e_hit_rate <= the 3v1 baseline (strictest of the mixed duels; first guess, c1 passed step 3 at 0.85);
+    # follow 0.5 = first guess (owner 2026-11-30: gate intents before step 5; c1 u132 was 0.12 on these kinds)
     4: dict(reward=DUEL_REWARD, duels=("duel_1v1", "duel_2v1", "duel_3v1"), lead=(0.7,), arena="empty", profile="none,hard",
-            intents=True, gate={"survived": 0.60, "e_hit_rate": 1.31}),
+            intents=True, gate={"survived": 0.60, "e_hit_rate": 1.31, "follow": 0.5}),
     5: dict(built=False, desc="step 4 + storm"),
     6: dict(built=False, desc="sparse walls + bushes"),
     7: dict(built=False, desc="real maps"),
@@ -66,19 +70,23 @@ class Curriculum:
         """an episode row of a curriculum battle (tag kind "curr", "cstep"); rows without scores (set-up failed) are skipped"""
         sc = row.get("scn")
         if not sc: return
-        h = self.hist.setdefault(int(row["tag"]["cstep"]), []); h.append([sc["scores"]["survived"], sc["scores"].get("e_hit_rate")])
+        it = [v for k, v in (row.get("intents") or {}).items() if k in FOLLOW_KINDS]   # [started, achieved, ...] per kind
+        h = self.hist.setdefault(int(row["tag"]["cstep"]), [])
+        h.append([sc["scores"]["survived"], sc["scores"].get("e_hit_rate"), sum(v[0] for v in it), sum(v[1] for v in it)])
         del h[:-WINDOW]
 
     def stats(self, s):
         h = self.hist.get(s, [])[-self.gate_n:]
         if not h: return None
-        hr = [x[1] for x in h if x[1] is not None]
-        return {"n": len(h), "survived": round(float(np.mean([x[0] for x in h])), 3), "e_hit_rate": round(float(np.mean(hr)), 3) if hr else None}
+        hr = [x[1] for x in h if x[1] is not None]; started = sum(x[2] for x in h if len(x) > 2)   # older entries: no intents
+        return {"n": len(h), "survived": round(float(np.mean([x[0] for x in h])), 3), "e_hit_rate": round(float(np.mean(hr)), 3) if hr else None,
+                "follow": round(sum(x[3] for x in h if len(x) > 2) / started, 3) if started else None}
 
     def passed(self):
         st = self.stats(self.step); g = STEPS[self.step]["gate"]
         if st is None or st["n"] < self.gate_n: return False
-        return self.gate_off or (st["survived"] >= g["survived"] and (st["e_hit_rate"] is None or st["e_hit_rate"] <= g["e_hit_rate"]))
+        return self.gate_off or (st["survived"] >= g["survived"] and (st["e_hit_rate"] is None or st["e_hit_rate"] <= g["e_hit_rate"])
+                                 and ("follow" not in g or (st["follow"] or 0.0) >= g["follow"]))
 
     def replay_w(self):
         """{earlier step: probability} of a replayed battle"""
@@ -115,10 +123,16 @@ def _check():
     for _ in range(3): c.add(row(1, 1, 1.0))
     assert not c.passed()                                      # 3 < gate_n
     c.add({"tag": {"kind": "curr", "cstep": 1}, "scn": None}); assert c.stats(1)["n"] == 3   # failed set-up: skipped
-    c.add(row(1, 0, None)); assert c.stats(1) == {"n": 4, "survived": 0.75, "e_hit_rate": 1.0} and c.passed()
-    c.add(row(1, 1, 3.0)); assert c.stats(1) == {"n": 4, "survived": 0.75, "e_hit_rate": 1.667} and c.passed()   # the last 4 only
+    c.add(row(1, 0, None)); assert c.stats(1) == {"n": 4, "survived": 0.75, "e_hit_rate": 1.0, "follow": None} and c.passed()
+    c.add(row(1, 1, 3.0)); assert c.stats(1) == {"n": 4, "survived": 0.75, "e_hit_rate": 1.667, "follow": None} and c.passed()   # the last 4 only
     c2 = Curriculum(1, gate_n=2); [c2.add(row(1, 1, 3.0)) for _ in range(2)]; assert not c2.passed()   # survive 1.0, hit 3.0 > 2.62
     c2.gate_off = True; assert c2.passed()
+    # step 4 follow gate: achieved / started of FOLLOW_KINDS only; old 2-field entries (resumed state) count no intents
+    c4 = Curriculum(4, gate_n=3); ir = lambda it: {**row(4, 1, 0.5), "intents": it}
+    c4.hist[4] = [[1, 0.5]]; c4.add(ir({"move_to": [4, 1, 3, 0], "engage": [5, 0, 5, 0]})); c4.add(ir({"avoid": [2, 1, 1, 0]}))
+    assert c4.stats(4)["follow"] == round(2 / 6, 3) and not c4.passed()   # engage not counted; 0.333 < 0.5
+    c4.add(ir({"hold": [2, 2, 0, 0]})); assert c4.stats(4)["follow"] == 0.5 and c4.passed()   # the last 3: 4 of 8
+    c5 = Curriculum(4, gate_n=1); c5.add(row(4, 1, 0.5)); assert c5.stats(4)["follow"] is None and not c5.passed()
     assert c.replay_w() == {}
     assert c.promote() is False and c.step == 2 and c.replay_w() == {1: 1.0}   # same arena / profile: no relaunch
     assert boot(1) == boot(2) and dict(boot(3)[2]) == DUEL_REWARD

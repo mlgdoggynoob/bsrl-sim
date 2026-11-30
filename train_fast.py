@@ -568,7 +568,7 @@ def main(argv=None):
         row["pfsp"] = {os.path.basename(p)[:-3]: [round(pfr(p), 2), pf.get(os.path.basename(p), [0, 0])[1]] for p in pool}
         for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
         if a.intent_scale: row.update(intent_stats(recent))
-        if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"),
+        if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
                            curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()})
         row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in P_["xrow"].items()})
         prf.write(json.dumps(row) + "\n"); prf.flush()
