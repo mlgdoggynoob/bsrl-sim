@@ -64,6 +64,7 @@ BLOCK = ("indestructible", "destructible_wall", "fragile_wall", "destructible") 
 TRIO = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]   # trio groups (the real Trio Showdown: 12 players, 4 x 3 = the host's teams p // 3): agent 0, mates 1-2, enemies 3-5 ...
 SOLO_N, TRIO_N = 10, 12                   # players of a team 1 / team 3 scenario battle (env_v5.battle_n)
 ALL = 0x3ff
+ARENA = "arena:"                          # loc prefix: an arena.py layout, played as env_v5.GEN_BASE on an instance booted with it
 
 # role spec: (role, ref, d tiles, kind floor|bush|tile, extra constraints). kind "tile" = a bush tile no player stands on.
 # near = {role: (lo, hi)} tiles to an already placed role; margin = (lo, hi) tiles from the map edge ("k" = the zone
@@ -121,6 +122,25 @@ SCENARIOS = {
         desc="an enemy (AI off) in view 4 tiles away for 1 s, then teleported into an adjacent bush > 3 tiles away (hidden)",
         rule="attacks within 20 deg of the hidden enemy in the 2 s after >= 2 x those toward a control bush, and >= 1"),
 }
+# curriculum duels (curriculum.py): Piper vs k native enemies on one team (team_groups), on an arena, no storm. Not in
+# the default eval set (items() skips scenarios with their own "maps"). Picks: ranged shooters / close-range rushers.
+CLEAR_RING = 3                            # pre "clear": the extras stand on the map edge (margin <= 1) in this forced ring until
+                                          # eliminated (~5 s), the scene >= 2 tiles inside it (else idle extras are free kills)
+DUEL_D = 13                               # tiles from the agent to each enemy: out of every pick's range at the start (at 9
+                                          # tiles the 3 natives' first volley, ~5.6k, kills Piper in 0.6 s: nothing to dodge)
+_DUEL_PICKS = (("Gunslinger", "RocketGirl", "Sniper"), ("ShotgunGirl", "BullDude", "Enrager"))
+for _k in (1, 2, 3):
+    _e = ["e%d" % (j + 1) for j in range(_k)]
+    SCENARIOS["duel_%dv1" % _k] = dict(
+        horizon=60, team=1, pre="clear", ai=tuple(_e), who={"A": 0, **{e: j + 1 for j, e in enumerate(_e)}}, maps=(ARENA + "empty",),
+        groups={e: 1 for e in _e},                       # the enemies share team 1; agent and extras alone (group 0)
+        picks=tuple({"A": "Sniper", **{e: p[j] for j, e in enumerate(_e)}} for p in _DUEL_PICKS),
+        roles=(("A", None, 0, "floor", {"margin": (16, 99)}),) + tuple(
+            (e, "A", DUEL_D, "floor", {"margin": (CLEAR_RING + 2, 99), "near": {q: (2, 8) for q in _e[:j]}}) for j, e in enumerate(_e)),
+        desc="the agent as Piper on an empty arena, %d native enem%s on one team %d tiles away; the extras removed by the storm first" % (_k, "y" if _k == 1 else "ies", DUEL_D),
+        rule="alive at the end (60 s)")
+DUELS = tuple("duel_%dv1" % k for k in (1, 2, 3))
+DEFAULT = tuple(n for n, sp in SCENARIOS.items() if "maps" not in sp)   # the eval set (train_ppo / train_fast --eval-scenarios)
 OTHER = "ShotgunGirl"                     # the brawler of every player a pick does not name
 NATURAL_ROSTER = ("ShotgunGirl", "Gunslinger", "BullDude", "Shaman", "RocketGirl")   # natives of the natural pre-roll
 
@@ -133,11 +153,23 @@ def grid_from(cls, box):
     return {"stand": S(STAND) & ~box, "bush": S(("bush",)) & ~box, "block": S(BLOCK) | box}
 
 
+def host_loc(loc):
+    import env_v5 as E
+    return E.GEN_BASE if loc.startswith(ARENA) else loc
+
+
 @functools.lru_cache(None)
 def grid(loc):
     from nbpc import diversity as D
     import obs_v5 as O
-    ids, rows = D.map_reference(loc); H, W = len(rows), len(rows[0])
+    if loc.startswith(ARENA):                            # same id mapping as diversity.map_reference, rows from layout.txt
+        import arena
+        rows = arena.rows_of(loc[len(ARENA):]); code = {}
+        for n, (i, r) in D.table("tiles.csv").items(): code.setdefault(r["TileCode"], i)
+        ids = np.array([code["."] if ch.isdigit() else code.get(ch, -1) for row in rows for ch in row])
+    else:
+        ids, rows = D.map_reference(loc)
+    H, W = len(rows), len(rows[0])
     cls = O._tile_lut()[np.clip(ids.reshape(H, W) % 1000000 + 1, 0, 255)]
     return grid_from(cls, np.char.isdigit(np.array([list(r) for r in rows])))
 
@@ -232,8 +264,9 @@ def extras_for(sp, G, got, k, rng, n):
     from every scene tile (relaxed to 12 if the map is too small for n of them)"""
     H, W = G["stand"].shape; free = G["stand"] & ~G["bush"]
     yy, xx = np.mgrid[0:H, 0:W]
-    if sp["pre"] == "endgame":
-        return _spread(G, free & (np.minimum(np.minimum(xx, yy), np.minimum(W - 1 - xx, H - 1 - yy)) <= k - 3), n, 3, rng)
+    if sp["pre"] in ("endgame", "clear"):
+        lim = k - 3 if sp["pre"] == "endgame" else CLEAR_RING - 2
+        return _spread(G, free & (np.minimum(np.minimum(xx, yy), np.minimum(W - 1 - xx, H - 1 - yy)) <= lim), n, 3, rng)
     for far in (FAR, 12):
         m = free.copy()
         for t in got.values(): m &= np.maximum(abs(xx - t[0]), abs(yy - t[1])) >= far
@@ -288,8 +321,8 @@ def layouts(name, loc, n=4):
 def items(names=None, seeds=4, maps=MAPS, update=None):
     """the scenario battles: one dict per (scenario, map, pick, seed)"""
     out = []
-    for name in names or SCENARIOS:
-        for loc in maps:
+    for name in names or DEFAULT:
+        for loc in SCENARIOS[name].get("maps", maps):
             for pk in range(len(SCENARIOS[name]["picks"])):
                 for sd in range(seeds):
                     out.append({"name": name, "loc": loc, "pick": pk, "seed": sd, "update": update})
@@ -311,12 +344,13 @@ def battle_cfg(it, native=False):
     else: chr_ = [pick.get(by_p.get(p), OTHER) for p in range(10)]
     n = players(sp); chr_ += [OTHER] * (n - len(chr_))
     groups = list(TRIO) if sp["team"] == 3 else [0] * n
-    loc = it["loc"]
+    for r, g in sp.get("groups", {}).items(): groups[sp["who"][r]] = g
+    loc = host_loc(it["loc"])
     if sp["team"] == 3:                                  # the real Trio Showdown on the same map (the map's tiles are the solo map's)
         import env_v5 as E
         loc = E.trio_of(it["loc"]); assert loc, "no Trio Showdown location on the map of %s" % it["loc"]
     div = D.make_div(location=loc, chr=chr_)
-    if sp["team"] > 1: div["team_groups"] = groups
+    if sp["team"] > 1 or sp.get("groups"): div["team_groups"] = groups
     sd = SEED0 + zlib.crc32(("%s:%s:%d:%d" % (it["name"], it["loc"], it["pick"], it["seed"])).encode()) % 1_000_000
     tag = {"kind": "evalscn", "scn": it["name"], "loc": it["loc"], "chr": chr_, "team_size": sp["team"], "groups": groups, "n": n,
            "sliders": [float(v) for v in O.preset_vec("balanced")], "preset": "balanced", "item": dict(it),
@@ -358,10 +392,10 @@ def preroll(env, i):
         others = [p for p in range(players(sp)) if p not in who.values()]
     final = {who[k]: tiles[k] for k in who}; ext = {p: sc["extra"][j] for j, p in enumerate(others)}
     setup({**final, **ext}); r = step()
-    if sp["pre"] == "endgame":                           # the extras into the storm until eliminated
-        k = sc["k"]; m = 0
+    if sp["pre"] in ("endgame", "clear"):                # the extras into the storm until eliminated
+        k = sc["k"] if sp["pre"] == "endgame" else CLEAR_RING; m = 0
         while any(not r.pl[p].eliminated for p in ext) and m < 300: r = step(ring=k, ticks=4); m += 1
-        pre["extras_out"] = sum(int(r.pl[p].eliminated) for p in ext); setup(final); r = step(ring=k)
+        pre["extras_out"] = sum(int(r.pl[p].eliminated) for p in ext); setup(final); r = step(ring=k if sp["pre"] == "endgame" else 0)
     if sp.get("damaged"):                                # the storm on the damaged player's tile; the others parked
         role, hits = sp["damaged"]; dp = who[role]; k = margin(tiles[role], W, H) + 1
         pos = {**final, **ext}
@@ -379,13 +413,13 @@ def preroll(env, i):
 
 
 # ------------------------------------------------------------------ during the scenario
-COLS = ("x", "y", "hp", "max_hp", "up", "cubes", "kills", "dealt", "taken", "gasd", "in_gas", "elim")
+COLS = ("x", "y", "hp", "max_hp", "up", "cubes", "kills", "dealt", "taken", "gasd", "in_gas", "elim", "hits", "ammo")
 
 
 def state(r, n=SOLO_N):
     """(n, len(COLS)) int64 of a response: up = alive, not eliminated, not respawning, hp > 0"""
     return np.array([[p.x, p.y, p.hp, p.max_hp, int(bool(p.alive) and not p.eliminated and p.reserved[3] <= 0 and p.hp > 0), p.cubes_total,
-                      p.kills, p.damage_dealt + p.bomb_damage, p.damage_taken, p.gas_damage, p.in_gas, p.eliminated]
+                      p.kills, p.damage_dealt + p.bomb_damage, p.damage_taken, p.gas_damage, p.in_gas, p.eliminated, p.hits, p.ammo]
                      for p in (r.pl[q] for q in range(n))], np.int64)
 
 
@@ -471,11 +505,28 @@ def score(sc):
         s["cubes_gained"] = int(c["cubes"][end, 0] - c["cubes"][0, 0]); ok = bool(s["kill_rich"] and s["survived"])
     elif n == "mate_under_fire":
         s["mate_up"] = int(_first_down(up, who["m"]) is None); ok = bool(s["mate_up"] and s["survived"])
+    elif n in DUELS:
+        s.update(duel(c, who, end, sps)); ok = bool(s["survived"])
     elif n == "bush_memory":
         s.update(memory(sc, c, A)); ok = s["aim_e_2"] >= 1 and s["aim_e_2"] >= 2 * s["aim_c_2"]
     else:
         raise KeyError(n)
     return {"scores": s, "pass": bool(ok)}
+
+
+def duel(c, who, end, sps):
+    """duel scores: e_down = enemies down while the agent was up, win = all of them; e_shots = enemy attacks (steps their
+    ammo dropped), e_hits = enemy hits landed (on anyone; the extras are far away with their AI off, so ~ on the agent),
+    e_hit_rate = e_hits / e_shots (a shotgun's pellets count one hit each: > 1 possible); taken_per_s = damage taken per
+    second alive / 1000"""
+    es = [who[r] for r in who if r != "A"]; up = c["up"]
+    downs = [_first_down(up, q) for q in es]
+    e_down = sum(d is not None and d <= end for d in downs)
+    am = c["ammo"][:end + 1][:, es]; shots = int((np.diff(am, axis=0) < 0).sum())
+    hits = int(c["hits"][1:end + 1][:, es].sum()); t = max(end * sps, sps)
+    taken = float((c["taken"][1:end + 1, 0] - c["gasd"][1:end + 1, 0]).sum())
+    return {"e_down": e_down, "win": int(e_down == len(es)), "e_shots": shots, "e_hits": hits,
+            "e_hit_rate": round(hits / shots, 3) if shots else None, "taken_per_s": round(taken / 1000 / t, 3)}
 
 
 def memory(sc, c, A):
@@ -613,10 +664,12 @@ def _check():
         roles = [r[0] for r in sp["roles"]]
         assert all(k in roles for k in sp["who"]) and all(k in sp["who"] for k in sp["ai"]), n
         assert all(r[1] is None or r[1] in roles[:j] for j, r in enumerate(sp["roles"])), n
-        assert sp["pre"] in (None, "gas", "endgame", "natural") and (sp["pre"] == "gas") <= bool(sp.get("damaged")), n
+        assert sp["pre"] in (None, "gas", "endgame", "natural", "clear") and (sp["pre"] == "gas") <= bool(sp.get("damaged")), n
         if sp.get("damaged"): assert dict((r[0], r[4]) for r in sp["roles"])[sp["damaged"][0]].get("margin", (0, 99))[1] <= 20, n   # park tiles exist
         assert sp["team"] == 1 or all(TRIO[sp["who"][k]] != TRIO[0] for k in ("e1", "e2")), n
-    assert len(items()) == 7 * 2 * 2 * 4 == 112 and len(items(seeds=1)) == 28
+    assert len(items()) == 7 * 2 * 2 * 4 == 112 and len(items(seeds=1)) == 28 and len(DEFAULT) == 7
+    assert len(items(list(DUELS), seeds=1)) == 3 * 1 * 2 and all(i["loc"] == ARENA + "empty" for i in items(["duel_3v1"]))
+    assert SCENARIOS["duel_3v1"]["who"] == {"A": 0, "e1": 1, "e2": 2, "e3": 3} and SCENARIOS["duel_1v1"]["ai"] == ("e1",)
     # geometry on a synthetic map
     G = _synth_grid()
     assert los(G, (12, 15), (12, 25)) is False and los(G, (5, 15), (5, 25)) and margin((3, 50), 60, 60) == 3
@@ -631,6 +684,9 @@ def _check():
             if sp["pre"] == "endgame":
                 assert margin(t["A"], 60, 60) == lay["k"] == 27 and all(margin(t[r], 60, 60) > lay["k"] for r in ("e1", "e2"))
                 assert all(margin(e, 60, 60) <= lay["k"] - 3 for e in lay["extra"]) and len(lay["extra"]) == 7
+            elif sp["pre"] == "clear":
+                assert all(margin(e, 60, 60) <= CLEAR_RING - 2 for e in lay["extra"]) and all(margin(q, 60, 60) >= CLEAR_RING + 2 for q in t.values()), name
+                assert len(lay["extra"]) == players(sp) - len(sp["who"]), name
             else:
                 assert all(min(max(abs(e[0] - q[0]), abs(e[1] - q[1])) for q in t.values()) >= 12 for e in lay["extra"]), name
                 if sp["pre"] != "natural": assert len(lay["extra"]) == players(sp) - len(sp["who"]), name   # trio: 12 players, 8 extras
@@ -656,6 +712,14 @@ def _check():
     assert c["pass"] and c["scores"]["cubes_gained"] == 4 and not P_("cube_rich_low", edit={(5, "up"): [(60, 0)]})["pass"]
     assert P_("mate_under_fire")["pass"] and not P_("mate_under_fire", edit={(1, "up"): [(30, 0)]})["pass"]
     assert not P_("mate_under_fire", edit={(0, "up"): [(30, 0)]}, once={(0, "up"): [(140, 1)]})["pass"]   # knocked out then back: fail
+    # duels: 3 enemies; e1 shoots 4 times (ammo drops), 3 hits; e1 + e2 down while the agent is up, the agent down at 100
+    am = {(q, "ammo"): [(1, 3000), (10, 2000), (20, 1000), (30, 0), (40, 2000), (41, 1000)] for q in (1,)}
+    d3 = P_("duel_3v1", edit={**am, (1, "up"): [(50, 0)], (2, "up"): [(60, 0)], (0, "up"): [(100, 0)], (3, "up"): [(120, 0)]},
+            once={(1, "hits"): [(10, 1), (20, 1), (41, 1)], (0, "taken"): [(10, 500), (20, 500)]})["scores"]
+    assert d3["e_shots"] == 4 and d3["e_hits"] == 3 and d3["e_hit_rate"] == 0.75 and d3["e_down"] == 2 and d3["win"] == 0, d3
+    assert d3["survived"] == 0 and d3["taken_per_s"] == round(1.0 / 10.0, 3), d3   # 1000 taken over 100 steps of 0.1 s
+    w1 = P_("duel_1v1", edit={(1, "up"): [(30, 0)]}); assert w1["pass"] and w1["scores"]["win"] == 1 and w1["scores"]["e_hit_rate"] is None
+    assert not P_("duel_2v1", edit={(0, "up"): [(30, 0)]})["pass"]
     # bush_memory: agent at (3000, 3000), enemy bush (13, 10) right-below-ish, control (10, 13); attacks aimed at each
     to = lambda t: float(_ang(_u(t)[0] - 3000, _u(t)[1] - 3000))
     ae, ac = to((13, 10)), to((10, 13))
@@ -680,9 +744,15 @@ def _check():
     else:
         import env_v5
         hs = set(env_v5.heroes()); assert set(roster()) <= hs, set(roster()) - hs
-        for name in SCENARIOS:
+        for name in DEFAULT:
             for loc in MAPS:
                 L = layouts(name, loc); assert len(L) == 4, (name, loc, len(L)); n_real += 1
+        import env_v5 as E; from nbpc import diversity as D
+        for name in DUELS:                               # the arena (arena.py builds it on first use)
+            L = layouts(name, ARENA + "empty"); assert len(L) == 4, (name, len(L))
+            cfg = battle_cfg(items([name])[0]); g = cfg["div"]["team_groups"]; k = int(name[5])
+            assert g[0] == 0 and g[1:k + 1] == [1] * k and set(g[k + 1:]) == {0} and cfg["tag"]["loc"] == ARENA + "empty", g
+            assert D.name_of(cfg["div"]["location"]) == E.GEN_BASE
         cfg = battle_cfg(items(["mate_under_fire"])[0]); assert cfg["div"]["team_groups"] == TRIO and cfg["tag"]["kind"] == "evalscn" and cfg["tag"]["intent"] == "none"
         import env_v5 as E; from nbpc import diversity as D
         assert cfg["tag"]["n"] == len(cfg["tag"]["chr"]) == len(TRIO) == 12 and D.players_of(cfg["div"]["location"]) == 12 and cfg["tag"]["loc"] in MAPS   # the real trio, on the solo map
@@ -706,8 +776,15 @@ def run(a):
     if a.ckpt: net.load_state_dict(torch.load(a.ckpt, map_location="cpu", weights_only=False)["model"], strict=False)
     net.add_heroes([O.brawler_stats(c) for c in sorted(set(E.heroes()) | set(roster()))])
     E.Env.slider_scale = 0.0; E.Env.record = bool(a.native)   # native: the action labels (_labels) are the trace's actions
-    env = E.Env(a.n, lambda rng, i: battle_cfg(queue.pop(0), native=bool(a.native)) if queue else None, ticks=2, fair=True,
-                max_ticks=4000, verbose=True, tag="scn%d" % os.getpid())
+    ar = sorted({it["loc"][len(ARENA):] for it in its if it["loc"].startswith(ARENA)})
+    if ar:                                               # every instance boots the arena (one arena per run)
+        assert len(ar) == 1 and all(it["loc"].startswith(ARENA) for it in its), "an arena run plays only that arena's scenarios"
+        import arena
+        if not os.path.isdir(arena.game_dir(ar[0])): arena.build([ar[0]])
+        E.use_genmaps(a.n, dirs=[arena.game_dir(ar[0])])
+    bf = lambda rng, i: E.with_native_lead(battle_cfg(queue.pop(0), native=bool(a.native)), a.lead) if queue else None
+    env = E.Env(a.n, bf, ticks=2, fair=True, max_ticks=4000, verbose=True, tag="scn%d" % os.getpid(),
+                inst_env=E.profile_env(E.native_profiles(a.profile)))
     ob = O.ObsV5(noise=O.NOISE, seed=a.seed); rec = Recorder(out); idx = ScnIndex(out); hid = {}; z = np.zeros(HID, np.float32)
     T = lambda x, dt=torch.float32: torch.as_tensor(x).to(dt); rows = []; t0 = None; n_ep = 0
     try:
@@ -730,7 +807,7 @@ def run(a):
     finally:
         env.close()
     dt = time.time() - (t0 or time.time()); good = [r for r in rows if r.get("scn")]
-    sm = {"ckpt": a.ckpt, "native": bool(a.native), "instances": a.n, "seconds": round(dt, 1), "episodes": len(rows),
+    sm = {"ckpt": a.ckpt, "native": bool(a.native), "lead": a.lead, "profile": a.profile, "instances": a.n, "seconds": round(dt, 1), "episodes": len(rows),
           "invalid": len(rows) - len(good), "restarts": env.stats["restarts"], **summary(good)}
     open(os.path.join(out, "scenarios.jsonl"), "a").write(json.dumps(sm) + "\n")
     with open(os.path.join(out, "scenario_episodes.jsonl"), "a") as f:
@@ -754,6 +831,8 @@ def main():
     ap.add_argument("--only", default="", help="comma list of scenario names")
     ap.add_argument("--out", default="", help="output folder (default $SIM_WORK/scenarios/<ckpt name | native>)")
     ap.add_argument("--seed", type=int, default=0, help="observation noise seed")
+    ap.add_argument("--lead", type=float, default=0.0, help="FRAC > 0: the native enemies lead their shots (env_v5.with_native_lead)")
+    ap.add_argument("--profile", default="", help="native bot profile of every instance: none / human / hard / brutal (botfx.c)")
     a = ap.parse_args()
     if a.check: return _check()
     run(a)
