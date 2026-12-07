@@ -29,6 +29,7 @@ docstrings and comments are the spec.
 | `issue63.md` | #63 the four masked REPEAT gadgets (Darryl, Fang, Bea, Amber): causes, fixes, live numbers | #74 |
 | `issue46_swap_cook.patch` | #46 batch 4 leftovers: SWAP (Jae-Yong) and COOK (Pearl), never committed; a header says how to port it | #89 |
 | `behaviour_design.md` | sliders, intents, planner, scenarios, enemy identity: the approved design + as-built notes (steps C, S, D, BI, E, the #9 port) | #10, #11 (this note: #76) |
+| `curriculum.md` | Piper curriculum (empty arena 1v1 -> full Showdown): steps, gates, the duel scenarios, measured baselines | - |
 | `cloud_runs.md` | #48 runs r48-r51 on a 4-core CPU container: settings, what broke, keeping a run alive | #76 |
 | `findings.md` | loose measurements and owner decisions with no issue of their own; BrawlAPI | #76 |
 | `issue46_b34.md` | #46 batches 3b and 4: the summon gadgets (SUMMON) and the Charge-skill gadgets (CHARGE), Maisie's stun and Clancy's reload on their dashes; live numbers, guesses | #78 |

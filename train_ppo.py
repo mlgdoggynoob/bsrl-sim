@@ -22,6 +22,8 @@
 * Eval = a frozen copy of the weights: "eval" vs 9 native (sanity gate) and "evalb" vs 9 copies of --base (default: the
   --resume checkpoint; from scratch: the BC snapshot) -> b_rank in evals.jsonl: 5.5 = equal to base, lower = stronger.
 * Evals run on the last --eval-n instances only; the others keep training.
+* A --resume evaluates first, except a restart of the same run (a checkpoint under its own run dir saved with no eval
+  running): there the eval clock goes on from the checkpoint's eval_age_s, so a reclaimed run does not repeat an eval.
 * Sliders (env_v5): --slider-scale x sum(weight x --slider-norm factor x term); weights per battle from --slider-sample.
   Evals use sampled weights unless --eval-sliders balanced; --eval-presets a,b adds "evalp" battles (same seeds vs 9
   native, player 0 on the preset's weights, + balanced) -> p_<preset> in evals.jsonl, scorecard.py per preset.
@@ -449,6 +451,20 @@ def gae(traj, pending, final, rew, val, gamma, lam, done):
     return adv, ret
 
 
+def eval_t_last(resume, ck, out, now):
+    """ev["t_last"] at startup: now for a fresh run; 0 (eval first) for a --resume, except a checkpoint of this same run
+    (under out) with an eval_age_s: now minus that age. Checkpoints without one (older, or saved while an eval ran) eval first."""
+    if not resume: return now
+    age = (ck or {}).get("eval_age_s")
+    same = os.path.realpath(os.path.dirname(os.path.abspath(resume))) == os.path.realpath(out)
+    return now - age if same and age is not None else 0.0
+
+
+def eval_age(ev, now):
+    """the eval clock's age for a checkpoint: None while an eval runs (a restart then redoes it)"""
+    return None if ev["active"] else round(now - ev["t_last"], 1)
+
+
 def expl_var(ret, val):
     return 1 - float(((ret - val) ** 2).mean() / (ret.var() + 1e-8)) if len(ret) else 0.0
 
@@ -836,7 +852,7 @@ def main():
         return m
     net = Policy().to(dev); ref = bnet = enet = None; main_p, x_p = split_params(net)
     opt = torch.optim.Adam(main_p, lr=a.bc_lr, eps=1e-5); opt_x = torch.optim.Adam(x_p, lr=a.bc_lr, eps=1e-5)
-    upd = 0; agent_steps = 0
+    upd = 0; agent_steps = 0; ck = None
     if a.resume:
         ck = torch.load(a.resume, map_location="cpu", weights_only=False)
         net.load_state_dict(ck["model"], strict=False); upd, agent_steps = ck["update"], ck["agent_steps"]
@@ -847,7 +863,7 @@ def main():
         bnet = frozen(torch.load(a.base, map_location="cpu", weights_only=False)["model"] if a.base else ck["model"])
     set_aim_lead(a, net, ref)
     kmix = [int(x) for x in a.kmix.split(",")]; rng_b = np.random.default_rng(a.seed + 7)
-    eval_queue = []; ev = {"active": False, "t_last": 0.0 if a.resume else time.time()}      # resumed: eval first
+    eval_queue = []; ev = {"active": False, "t_last": eval_t_last(a.resume, ck, out, time.time())}   # resumed: eval first, unless a restart
     os.makedirs(os.path.join(out, "league"), exist_ok=True); M = a.opp_slots
     lnets = [frozen(net.state_dict()) for _ in range(M)]; lname = [None] * M     # loaded league opponents / their file names
     pool = sorted(glob.glob(os.path.join(out, "league", "u*.pt"))); pf_path = os.path.join(out, "league", "pfsp.json")
@@ -910,7 +926,8 @@ def main():
 
     def save(path):
         torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "opt_x": opt_x.state_dict(), "ref": ref.state_dict() if ref else None, "update": upd,
-                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION}, path)
+                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION,
+                    "eval_age_s": eval_age(ev, time.time())}, path)
 
     def start_eval():
         nonlocal enet

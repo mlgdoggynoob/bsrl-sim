@@ -4,7 +4,12 @@ RL environment + trainer for a top-down battle royale. Python, numpy, PyTorch. F
 `python -m <module>` from the root after `source env.sh`.
 
 ## Before you change anything
-- Read README.md (file map, setup) and the docstring of the file you touch: the docstrings are the spec.
+- Read README "What is here" (the file map) and the docstring of the file you touch: the docstrings are the spec.
+  Open the rest of README, SETUP.md and `notes/` only when the task needs them. `notes/` is dated history (its
+  README.md indexes it); `notes/desc_audit.md` is generated (130 KB), so grep it rather than read it.
+- A fresh cloud container has no game files and no torch. With a CPU torch (`pip install torch --index-url
+  https://download.pytorch.org/whl/cpu`) and `source env.sh`, the self-checks that skip the game tables run: `intent`,
+  `model`, `train_fast --check`. Say which checks you could not run.
 - `engine/` is nirkt's code (`engine/NOTICE.md`), not under this repo's licence. Keep changes there small and record
   each one in `engine/patches/*.patch` (a diff on top of the earlier patches, paths relative to `engine/`; add its name at the
   end of `engine/patches/series` and run `engine/patches/check_chain.sh`).
@@ -31,3 +36,7 @@ RL environment + trainer for a top-down battle royale. Python, numpy, PyTorch. F
   branch from `main` before adding anything (no new commits on a merged branch).
 - To carry an old branch's work over, merge that branch; re-applying or cherry-picking makes duplicate commits.
 - Subagent worktrees end committed and merged, or removed. None is left with uncommitted edits.
+
+## Sessions
+- One task, one session, one PR. A long session re-reads its whole context on every turn, so when a PR merges,
+  suggest a fresh session for the next task and leave a short "next" line in the PR body instead of a handoff file.
