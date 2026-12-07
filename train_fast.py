@@ -144,6 +144,18 @@ def _check_eval_workers():
     print("eval workers ok")
 
 
+def _check_eval_clock():
+    from train_ppo import eval_t_last, eval_age
+    run = os.path.join(os.sep, "w", "runs", "r1")
+    assert eval_t_last(None, None, run, 1000.0) == 1000.0                                          # fresh run: clock starts now
+    assert eval_t_last(run + "/ckpt_last.pt", {"eval_age_s": 600.0}, run, 1000.0) == 400.0         # restart: keeps its age
+    assert eval_t_last(run + "/ckpt_last.pt", {}, run, 1000.0) == 0.0                              # older checkpoint: eval first
+    assert eval_t_last(run + "/ckpt_last.pt", {"eval_age_s": None}, run, 1000.0) == 0.0            # saved mid-eval: redo it
+    assert eval_t_last("/w/runs/r0/ckpt_u0100.pt", {"eval_age_s": 600.0}, run, 1000.0) == 0.0      # another run's checkpoint
+    assert eval_age({"active": False, "t_last": 400.0}, 1000.0) == 600.0 and eval_age({"active": True, "t_last": 0.0}, 9.0) is None
+    print("eval clock ok")
+
+
 # ------------------------------------------------------------------------------------------------ worker process
 def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
     """instances lo..hi-1 of the run (local index i = global lo + i). Loop: poll -> build -> rows into shm -> message ->
@@ -329,7 +341,7 @@ def main(argv=None):
     import env_v5 as E, obs_v5 as O
     from train_ppo import Buffer, chunks, eval_summary, eval_items, eval_presets, eval_plan, split_params, gae, expl_var, live_targets, head_loss
     from train_ppo import aux_targets, aux_readout, scenario_items, scenario_eval, intent_stats, load_opt
-    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean
+    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean, eval_t_last, eval_age
     import scenarios as SC
     from fast_act import StackedActor, OBS_W, _OFF
     NS = O.N_S
@@ -406,7 +418,7 @@ def main(argv=None):
     def push(**kw):
         ctl.update(kw); ctl["ver"] += 1
     ack, busy, restarts = [0] * NWk, [0] * NWk, [0] * NWk; tw = np.zeros((NWk, 4))
-    ev = {"active": False, "t_last": 0.0 if a.resume else time.time()}
+    ev = {"active": False, "t_last": eval_t_last(a.resume, ck, out, time.time())}   # resumed: eval first, unless a restart
     episodes = []; waiting = set()                    # workers whose message has no reply yet
     buf = Buffer(a.rollout + 8192)
     pending, traj, final, hid = {}, {}, set(), {}
@@ -424,7 +436,7 @@ def main(argv=None):
     def save(path):
         torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "opt_x": opt_x.state_dict(), "ref": ref.state_dict() if ref else None, "update": upd,
                     "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION,
-                    "curr": cur.state() if cur else None}, path)
+                    "curr": cur.state() if cur else None, "eval_age_s": eval_age(ev, time.time())}, path)
 
     def start_eval():
         nonlocal enet
@@ -695,5 +707,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--check"]: _check_eval_workers(); sys.exit(0)   # no-battle self-check
+    if sys.argv[1:] == ["--check"]: _check_eval_workers(); _check_eval_clock(); sys.exit(0)   # no-battle self-checks
     sys.exit(main())
