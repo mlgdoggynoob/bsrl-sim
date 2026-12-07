@@ -334,11 +334,12 @@ def roster(names=None):
     return sorted({OTHER, *NATURAL_ROSTER} | {b for n in (names or SCENARIOS) for p in SCENARIOS[n]["picks"] for b in p.values()})
 
 
-def battle_cfg(it, native=False):
-    """MAEnv battle config of one item: player 0 = the agent (native=True: observed, played by its native AI)"""
+def battle_cfg(it, native=False, nlay=4):
+    """MAEnv battle config of one item: player 0 = the agent (native=True: observed, played by its native AI); the item's
+    seed picks one of the first nlay layouts (curriculum training: more than the evals' 4)"""
     from nbpc import diversity as D
     import obs_v5 as O
-    sp = SCENARIOS[it["name"]]; pick = sp["picks"][it["pick"]]; L = layouts(it["name"], it["loc"]); lay = L[it["seed"] % len(L)]   # seed >= 4: a layout again, new battle seed
+    sp = SCENARIOS[it["name"]]; pick = sp["picks"][it["pick"]]; L = layouts(it["name"], it["loc"], nlay); lay = L[it["seed"] % len(L)]   # seed >= 4: a layout again, new battle seed
     by_p = {p: r for r, p in sp["who"].items() if p is not None}
     if sp["pre"] == "natural": chr_ = [pick["A"]] + [NATURAL_ROSTER[p % len(NATURAL_ROSTER)] for p in range(1, 10)]
     else: chr_ = [pick.get(by_p.get(p), OTHER) for p in range(10)]
@@ -589,6 +590,7 @@ class Recorder:
         for b in range(len(ids)):
             s = by.get(int(ids[b]) >> 4)
             if s is None or getattr(s, "scn", None) is None or s.scn["battle"] != s.battle or int(ids[b]) & 15: continue
+            if (s.cfg or {}).get("tag", {}).get("kind") != "evalscn": continue   # curriculum training duels: not recorded
             c = self.cur.get(s.battle)
             if c is None: c = self.cur[s.battle] = replay_head(s, (s.scn["item"] or {}).get("update") or 0)
             c["frames"].append(replay_frame(s, ids, b, o, act))

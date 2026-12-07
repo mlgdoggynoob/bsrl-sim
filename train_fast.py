@@ -32,6 +32,14 @@ to every minibatch (in the update thread with --overlap-update, which is then th
 Hypercharge (--hyper 1, train_ppo's flag): the same with env_v5.with_hyper and env_v5.Env.hyper (self 4).
 Hard scenarios (--eval-scenarios): every worker records its scenario episodes (scenarios.Recorder) and sends their
 index entries; the main process writes replays/scn/index.json and, at the eval's end, scenarios.jsonl.
+Curriculum (--curriculum STEP, default 0 = off; notes/curriculum.md): every training battle is a curriculum.py duel of the
+current step (or a replayed earlier one, --curr-plr weights), kind "curr" (BC: "bc", player 0's native AI labels);
+the instances boot the step's arena, native profile (--native-profile is replaced by the step's) and reward overrides
+(curriculum.DUEL_REWARD: place / win 0; --reward-w on top), evals unchanged
+(the first location, plain instances). After each update the step's gate is checked on its last --curr-gate-n
+episodes (progress.jsonl curr_*); a passed step moves on in place or, when the next step boots other instances, the
+run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_curriculum.sh relaunches with --resume.
+A resumed checkpoint's step wins over --curriculum.
 progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for workers, build per worker (mean),
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
 "wall_dps" (learner decisions per wall second incl. the update).
@@ -103,6 +111,11 @@ def parse(argv=None):
     ap.add_argument("--gears", type=int, default=0, help="1 = players carry two gears of their brawler whose effect gear_check confirmed (gear_check.LIVE; issue #51; not in the observation)")
     ap.add_argument("--gadgets", type=int, default=0, help="1 = players carry a gadget, the policy sees it ready (self 3) and may use it (obs v5.7, issue #3; needs a host that activates its kind)")
     ap.add_argument("--hyper", type=int, default=0, help="1 = players carry their hypercharge card, the policy sees it ready (self 4) and may activate it (obs v5.8, issue #4; needs a host with hyper.c)")
+    ap.add_argument("--curriculum", type=int, default=0, help="STEP > 0: curriculum.py duels from this step (a resumed checkpoint's step wins); "
+                    "a step change that needs new instances saves and exits 3 (launch_curriculum.sh)")
+    ap.add_argument("--curr-plr", type=int, default=0, help="1 = earlier steps replay by their gap to the gate (PLR); 0 = uniform")
+    ap.add_argument("--curr-gate-n", type=int, default=200, help="episodes of the current step per gate check")
+    ap.add_argument("--curr-gate-off", type=int, default=0, help="1 = a step passes after --curr-gate-n episodes whatever the scores (plumbing tests)")
     a = ap.parse_args(argv)
     if a.smoke: a.n, a.rollout, a.chunks, a.bc_updates, a.eval_episodes, a.evalb_episodes, a.hours, a.scenario_seeds = a.smoke_n, 2048, 64, 1, 4, 4, 0.2, 1
     a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
@@ -153,6 +166,10 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
             return {**cfg, "div": div, "tag": {**cfg["tag"], "chr": ch}}
         locs = E.locations() if loc == "all" else [loc]
         gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
+        if a.curriculum:                                # every instance boots the step's arena (location GEN_BASE plays it)
+            import curriculum as CU, arena
+            gen = {}; E.use_genmaps(hi - lo, dirs=[arena.game_dir(CU.STEPS[st["cstep"]]["arena"])])
+            rng_c = np.random.default_rng(a.seed + 13 + 1000 * w)   # the curriculum's draws
 
         trio = E.trio_locations(locs)
 
@@ -198,6 +215,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 n = E.tag_n(tag)
                 return {**cfg, "seed": sd, "ctl": list(range(n)) if b else [0], "end": "player0",
                         "tag": {**tag, "kind": kd, "opp": list(range(1, n)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
+            if a.curriculum: return CU.battle(st["cstep"], st["cplr"], rng_c, bc=bc)
             if roster or len(locs) > 1 or gen:           # A3: random brawlers / map per training battle
                 g = gen.get(li) if li in gen and rng_b.random() < a.p_gen else None
                 lc = E.GEN_BASE if g else locs[int(rng_b.integers(len(locs)))]
@@ -232,10 +250,11 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 if self.I[i].state == "resetting": self.I[i].battle = self.battles * NW + w
 
         E.Env.slider_scale = a.slider_scale; E.Env.record = st["record"]
+        rw = {**((CU.STEPS[st["cstep"]].get("reward") or {}) if a.curriculum else {}), **(json.loads(a.reward_w) if a.reward_w else {})}   # --reward-w wins
         E.Env.cube_k, E.Env.cube_gamma = a.cube_shaping, a.gamma
         E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
         env = WEnv(hi - lo, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed + 1000 * w, tag="pf%d_%d" % (os.getpid(), w),
-                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=json.loads(a.reward_w) if a.reward_w else None)
+                   inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=rw or None)
         ob = FO.FastObsV5(noise=O.NOISE if a.noise else None, seed=a.seed + 1000 * w)
         rec = Recorder(out) if lo == 0 else None
         srec = SC.Recorder(out) if a.eval_scenarios else None   # every scenario episode of this worker's instances
@@ -320,6 +339,15 @@ def main(argv=None):
     # ---- what the workers need before they boot (no CUDA yet: they are forked)
     ck = torch.load(a.resume, map_location="cpu", weights_only=False) if a.resume else None
     upd, agent_steps = (ck["update"], ck["agent_steps"]) if ck else (0, 0)
+    cur = None
+    if a.curriculum:                                 # before the fork: the step decides what the instances boot
+        import curriculum as CU, arena
+        cur = CU.Curriculum(a.curriculum, (ck or {}).get("curr"), plr=bool(a.curr_plr), gate_n=a.curr_gate_n, gate_off=bool(a.curr_gate_off))
+        if not CU.built(cur.step): raise SystemExit("curriculum step %d is not built yet (curriculum.py STEPS)" % cur.step)
+        a.native_profile = CU.STEPS[cur.step]["profile"]; ar = CU.STEPS[cur.step]["arena"]
+        if not os.path.isdir(arena.game_dir(ar)): arena.build([ar])
+        print("[curr] step %d: %s" % (cur.step, CU.STEPS[cur.step]), flush=True)
+    cst = lambda: {"cstep": cur.step, "cplr": cur.replay_w()} if cur else {"cstep": 0, "cplr": {}}
     rng_b = np.random.default_rng(a.seed + 7)
     os.makedirs(os.path.join(out, "league"), exist_ok=True); M = a.opp_slots
     pool = sorted(glob.glob(os.path.join(out, "league", "u*.pt"))); pf_path = os.path.join(out, "league", "pfsp.json")
@@ -336,7 +364,7 @@ def main(argv=None):
     NWk = a.workers; cut = np.linspace(0, a.n, NWk + 1).round().astype(int)
     if not eval_workers(a, pr, cut): raise SystemExit("no worker has a plain eval instance: evals could never finish")
     ctx = mp.get_context("fork"); procs, conns, shms, ashms = [], [], [], []
-    init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}
+    init = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0, **cst()}
     for w in range(NWk):
         shm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * E.MAXN) * OBS_W * 4)     # anonymous shared: up to 12 agents per instance (trio)
         ashm = mmap.mmap(-1, max(1, (cut[w + 1] - cut[w]) * E.MAXN) * E.AUX_W * 4) if a.aux_w else None   # aux labels, same rows
@@ -360,7 +388,7 @@ def main(argv=None):
         if ck.get("ref"): ref = frozen(ck["ref"])
         bnet = frozen(torch.load(a.base, map_location="cpu", weights_only=False)["model"] if a.base else ck["model"])
     ck = None; set_aim_lead(a, net, ref)
-    print("hero table rows: %d" % net.add_heroes([O.brawler_stats(c) for c in sorted(set(E.heroes()) | {a.brawler})]), flush=True)
+    print("hero table rows: %d" % net.add_heroes([O.brawler_stats(c) for c in sorted(set(E.heroes()) | {a.brawler} | (set(SC.roster()) if cur else set()))]), flush=True)
     ds_i, imit_batch = imit_open(a)                  # --imit-*: own rng; the update thread (overlap) is the only one sampling during PPO
     imit_pre = lambda: imit_pretrain(a, net, opt, main_p, imit_batch, dev)
     if a.imit_updates and not bc(): imit_pre()       # no BC phase (resumed): before the first collect
@@ -372,7 +400,7 @@ def main(argv=None):
     anet = frozen(net.state_dict()) if a.overlap_update else net     # the weights that act
     actor = StackedActor(dev)
     # ---- control state for the workers (sent with the next reply when it changed)
-    ctl = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0}; sent = [0] * NWk; extra = [dict() for _ in range(NWk)]
+    ctl = {"bc": bc(), "lname": list(lname), "upd": upd, "record": a.bc_updates > 0, "ver": 0, **cst()}; sent = [0] * NWk; extra = [dict() for _ in range(NWk)]
     def push(**kw):
         ctl.update(kw); ctl["ver"] += 1
     ack, busy, restarts = [0] * NWk, [0] * NWk, [0] * NWk; tw = np.zeros((NWk, 4))
@@ -393,7 +421,8 @@ def main(argv=None):
 
     def save(path):
         torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "opt_x": opt_x.state_dict(), "ref": ref.state_dict() if ref else None, "update": upd,
-                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION}, path)
+                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION,
+                    "curr": cur.state() if cur else None}, path)
 
     def start_eval():
         nonlocal enet
@@ -506,7 +535,13 @@ def main(argv=None):
                 load_slot(k)
             json.dump(pf, open(pf_path, "w"))
         if anet is not net: anet.load_state_dict(net.state_dict())
-        extra[0]["rec_want"] = True; push(bc=bc(), lname=list(lname), upd=upd)   # rec_want: the worker with instance 0 records
+        cs = (cur.stats(cur.step) or {}) if cur else None   # --curriculum: the gate numbers of the step played so far
+        if cur and cur.passed():
+            old = cur.step; relaunch = cur.promote()
+            print("[curr] step %d passed %s -> step %d%s" % (old, json.dumps(cs), cur.step, " (new instances: exit 3)" if relaunch else ""), flush=True)
+            if relaunch: stop.update(now=True, relaunch=True)   # the workers keep the old step until they stop
+        extra[0]["rec_want"] = True   # rec_want: the worker with instance 0 records
+        push(bc=bc(), lname=list(lname), upd=upd, **({} if stop.get("relaunch") else cst()))
         stats, acts = P_["stats"], P_["acts"]; fired = acts[acts[:, 1] > 0]
         s = np.mean(stats, 0) if stats else np.zeros(5); nonlocal ep_rows; recent = ep_rows[-400:]; ep_rows = recent
         ok = [r for r in recent if r["rank"] is not None and not r["truncated"]]
@@ -528,6 +563,8 @@ def main(argv=None):
         row["pfsp"] = {os.path.basename(p)[:-3]: [round(pfr(p), 2), pf.get(os.path.basename(p), [0, 0])[1]] for p in pool}
         for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
         if a.intent_scale: row.update(intent_stats(recent))
+        if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"),
+                           curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()})
         row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in P_["xrow"].items()})
         prf.write(json.dumps(row) + "\n"); prf.flush()
         print(json.dumps({k: v for k, v in row.items() if not k.endswith("_hist") and k != "pfsp"}), flush=True)
@@ -610,6 +647,7 @@ def main(argv=None):
                     episodes.extend(m_["eps"])
                     if m_.get("scn_rep"): sidx.add(m_["scn_rep"]); ev["t_scn"] = time.time()
                 for r in episodes[n_ep:]:
+                    if cur and r["tag"]["kind"] == "curr": cur.add(r)
                     tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
                     if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
                             and r["rank"] is not None and not r["truncated"]):
@@ -644,9 +682,11 @@ def main(argv=None):
         except Exception: traceback.print_exc()
         save(os.path.join(out, "ckpt_last.pt"))
         shutdown(conns, procs, waiting)
-        if a.smoke and sys.exc_info()[0] is None:
+        if stop.get("relaunch"): print("[curr] saved %s: relaunch with --resume (exit 3)" % os.path.join(out, "ckpt_last.pt"), flush=True)
+        elif a.smoke and sys.exc_info()[0] is None:
             assert upd >= smoke_end and os.path.getsize(os.path.join(out, "progress.jsonl")) > 0
             print("smoke ok: %d updates, %d steps, replays %s" % (upd, agent_steps, sorted(os.listdir(os.path.join(out, "replays")))))
+    return 3 if stop.get("relaunch") else None
 
 
 if __name__ == "__main__":
