@@ -6,6 +6,7 @@ the super's BehaviorType), overridden field by field for the brawlers researched
     python -m roles --checklist   # writes notes/super_research/CHECKLIST.md (the per-brawler status table)
 
     pf = profile("Sniper")        # {cls, roles, ambush, trigger, lurk, src, ...}
+    wp = weapon("ShotgunGirl")    # the main attack's numbers for the planner's ambush duel check (#92); attack_at(wp, d)
 
 Profile fields:
   cls      characters.csv ClassArchetype: damage_dealer, tank, assassin, support, controller, marksman, artillery
@@ -154,6 +155,39 @@ def facts(name):
                 sbul=int(num(u, "NumBulletsInOneAttack")), sspread=num(u, "Spread"),        # the super's bullets, spread
                 slob=up.get("Indirect") == "true", sheal=num(up, "HealOwnPercent") > 0,     # lobbed; heals (Poco's wave)
                 sjump=bool(u.get("ChargeType")), sspawn=bool(u.get("SpawnedItem")))        # a jump attack; drops an item
+
+
+RELOAD_DEF = 1.5          # s: an ammo bar's reload when skills.csv has no RechargeTime (about the table's median)
+GAP_MIN = 0.25            # s: shortest time between two attacks with ammo (a dash attack with Cooldown 0: Mortis)
+
+
+@functools.lru_cache(None)
+def weapon(name):
+    """the main attack of a brawler for the planner's ambush duel check (#92), from skills.csv / projectiles_logic.csv at
+    power 1 (the planner scales by its POWER): dmg = Damage x bullets x volleys per attack, where bullets =
+    NumBulletsInOneAttack (1 when the projectile has DamageOnlyWithOneProj: Poco's wave hits a target once) and volleys = 1 +
+    (ActiveTime - 150) / MsBetweenAttacks (Colt 6, Edgar 2, Pam 9: the burst of one attack); at close range every bullet
+    hits. range (tiles), reload (s per ammo bar: RechargeTime), gap (s between two attacks with ammo: Cooldown +
+    ActiveTime, >= GAP_MIN), ammo (bars: MaxCharge), pct = (start %, end %, start, end promille of the range) when the
+    damage changes with distance (Piper: 20 % up close to 100 % at 85 % of her range), else None"""
+    ch, sk = _rows(); w = sk.get(ch[name][1].get("WeaponSkill"), {})
+    import obs_v5 as O
+    p = O._tables()[1].get(w.get("Projectiles"), {})
+    num = lambda r, k: float(r.get(k) or 0)
+    ms, at = num(w, "MsBetweenAttacks"), num(w, "ActiveTime")
+    vol = 1 + (int(round(max(at - 150.0, 0.0) / ms)) if ms > 0 else 0)    # 150 ms = one volley's ActiveTime
+    bul = 1 if p.get("DamageOnlyWithOneProj") == "true" else max(int(num(w, "NumBulletsInOneAttack")), 1)
+    pct = tuple(num(p, k) for k in ("DamagePercentStart", "DamagePercentEnd", "DamageChangeStartPromille", "DamageChangeEndPromille"))
+    return dict(dmg=num(w, "Damage") * bul * vol, range=num(w, "CastingRange") / 3.0, reload=num(w, "RechargeTime") / 1000.0 or RELOAD_DEF,
+                gap=max((num(w, "Cooldown") + at) / 1000.0, GAP_MIN), ammo=max(int(num(w, "MaxCharge")), 1),
+                pct=pct if pct[0] or pct[1] else None)
+
+
+def attack_at(wp, d):
+    """damage of one attack of weapon(name) wp at d tiles (power 1); beyond its range at its range (it closes in)"""
+    if wp["pct"] is None or wp["range"] <= 0: return wp["dmg"]
+    p0, p1, m0, m1 = wp["pct"]; f = 1000.0 * min(d, wp["range"]) / wp["range"]
+    return wp["dmg"] * (p0 + (p1 - p0) * float(np.clip((f - m0) / max(m1 - m0, 1.0), 0.0, 1.0))) / 100.0
 
 
 def default(f):
@@ -308,6 +342,14 @@ def _check():
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
     assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("MinigunDude")) == "lobbed no dmg"
     assert kind(facts("DeadMariachi")) == "heal" and kind(facts("BullDude")) == "dash" and kind(facts("Rosa")) == "Shield"
+    # weapon (the ambush duel check): bullets, bursts and Piper's damage over distance from the tables
+    wp = {n: weapon(n) for n in ("ShotgunGirl", "Sniper", "Enrager", "Gunslinger", "DeadMariachi", "BullDude", "Undertaker")}
+    assert wp["ShotgunGirl"]["dmg"] == 1500 and wp["BullDude"]["dmg"] == 2200 and wp["DeadMariachi"]["dmg"] == 760   # one wave
+    assert wp["Enrager"]["dmg"] == 1080 and wp["Gunslinger"]["dmg"] == 6 * 360 and weapon("MinigunDude")["dmg"] == 9 * 300
+    assert np.isclose(wp["ShotgunGirl"]["gap"], 0.4) and wp["Sniper"]["reload"] == 2.3 and wp["Undertaker"]["gap"] == GAP_MIN
+    assert attack_at(wp["Sniper"], 0) == 360 and attack_at(wp["Sniper"], 8.5) == 1800 and attack_at(wp["Sniper"], 12) == 1800
+    assert np.isclose(attack_at(wp["Sniper"], 3), 1800 * (20 + 80 * 300 / 850) / 100) and attack_at(wp["ShotgunGirl"], 9) == 1500
+    assert all(weapon(n)["dmg"] >= 0 and weapon(n)["reload"] > 0 and weapon(n)["ammo"] >= 1 for n in names)
     n_def = sum(profile(n)["src"] == "class default" for n in names)
     print("roles ok: %d playable brawlers, %d researched, %d on class defaults" % (len(names), len(BRAWLERS), n_def))
 
