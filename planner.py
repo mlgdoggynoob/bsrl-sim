@@ -97,7 +97,8 @@ for a dash super), cap 12.
                    or passes the engage test (weak) -> super it        "Sniper 7 tiles E at 40 %: jumping in (super)"
   Brawler rules (a profile's `rules`: on only for the brawlers that list them; roles.py module doc). Some switch on
   from the game tables for every brawler with the mechanic (roles.MECHANIC: dash_escape, point_blank, barrel_zone,
-  heal_mate / heal_panic, charge_cover, avoid_brawl), the others come from the research notes:
+  heal_mate / heal_panic, charge_cover, avoid_brawl; super_finish with a super_audit json), the others come from the
+  research notes:
   B1 dash_escape   (after super_escape) a main attack that dashes, >= 1 ammo bar, and the low_hp case (hp below its
                    threshold, an enemy within 1.2 x its reach) or an enemy of R >= 1.5 within its reach + 2 -> move_to a
                    walkable reachable tile 1.5-2.5 dashes away, not toward it (> ~70 deg off), the farthest from every enemy (a bush + 1; profile
@@ -111,7 +112,9 @@ for a dash super), cap 12.
                    walkable tile 1-2 tiles behind me (mode escape: out of its sight or 3 tiles farther)
                                                                        "hp 30 %, Gunslinger 6 tiles N: dropping the sandstorm, slipping S"
   B4 heal_panic    my super ready, the low_hp case and no bush for low_hp to hide in -> super, mode heal on the mate in
-                   my super range with the lowest hp, else on me (achieved: fired, then its hp rises >= 10 % in a step)
+                   my super range with the lowest hp, else on me (achieved: fired, then its hp rises >= 10 % in a step;
+                   a turret (profile hslow, Pam): heal_s = intent.HEAL_SLOW_S, the window after the fire). The reason
+                   names the profile's hword (Encore, turret, splash)
                                                                        "hp 30 %, Undertaker 3 tiles N, no bush: Encore to heal"
   B5 point_blank   my attack super ready, the nearest enemy within the profile's pb (Shelly 3 tiles, full damage) below
                    60 % or R < 1.2, or me below the low_hp threshold (the knockback) -> super it; rule 4 then fires for
@@ -127,11 +130,13 @@ for a dash super), cap 12.
   B8 dive_ranged   (after super_engage) my super ready, hp >= 0.6, a KNOWN enemy of range >= 4 tiles beyond my range
                    within my super range, R < 0.9 or below 40 % -> super it   "Sniper 5 tiles E at 80 % (range 10): jumping on it (super)"
   B9 heal_mate     team size > 1, my super ready, a mate within my super range below 60 % (or two below 80 %) -> super,
-                   mode heal on the lowest (the wave passes walls)    "mate 6 tiles E at 35 %: Encore to heal"
+                   mode heal on the lowest (the wave passes walls; Byron's vial / Pam's turret land on it; heal_s as
+                   heal_panic)                                         "mate 6 tiles E at 35 %: Encore to heal"
   B10 super_finish my attack super ready, an enemy within my super range whose hit points (hp x (POWER x max hp + 400
-                   cubes), known stats, else mine) the super's POWER x sdmg x (1 + 0.1 my cubes) kills, and (ammo < 1 bar
-                   or beyond one dash) -> super it, lowest first; else, me below 50 % and no enemy within 3 tiles of R >= 1
-                   -> super the nearest (its damage heals me). Replaces rule 4 for the brawler
+                   cubes), known stats, else mine) the super's whole damage x (1 + 0.1 my cubes) kills (the profile's
+                   measured sfin, else POWER x sdmg), and (ammo < 1 bar or beyond one dash) -> super it, lowest first;
+                   else, role heal_self (Mortis), me below 50 % and no enemy within 3 tiles of R >= 1 -> super the
+                   nearest (its damage heals me). Replaces rule 4 for the brawler
                                                                        "Sniper 8 tiles E at 15 %: bats (finish)"
   B11 finish_jump  >= 1 ammo bar, an enemy within one dash (adash) whose hit points POWER x admg kills -> engage it
                                                                        "Sniper 3 tiles E at 25 %: jump (finish)"
@@ -614,11 +619,16 @@ class RulePlanner:
         k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
         if (v.bush & (v.td >= 1.0) & (v.td <= 4.0) & (np.hypot(v.ox - ex, v.oy - ey) >= v.d[k] + 1.0)).any(): return None   # low_hp hides
         ms = [m for m in v.mates if v.d[m] <= v.srng]
-        why = "hp %d %%, %s, no bush" % (round(100 * v.hp), self._who(v, k))
+        why = "hp %d %%, %s, no bush" % (round(100 * v.hp), self._who(v, k)); hw, hs = self._heal_word(v)
         if ms:
             m = min(ms, key=lambda j: v.ehp[j])
-            return pick("heal_panic", "super", *v.xy[m], slot=m, mode="heal", reason=why + ": Encore over my mate %s %s" % (tiles(v.d[m]), dir8(*v.xy[m])))
-        return pick("heal_panic", "super", *self._mytile(v), mode="heal", reason=why + ": Encore to heal")
+            return pick("heal_panic", "super", *v.xy[m], slot=m, mode="heal", reason=why + ": %s over my mate %s %s" % (hw, tiles(v.d[m]), dir8(*v.xy[m])), **hs)
+        return pick("heal_panic", "super", *self._mytile(v), mode="heal", reason=why + ": %s to heal" % hw, **hs)
+
+    def _heal_word(self, v):
+        """the heal super's word for the reasons (roles hword: Encore, turret, splash) and the pick's extra: a turret heals
+        once it lands, then once a second (heal_s = intent.HEAL_SLOW_S, the achieved window after the fire)"""
+        return v.prof.get("hword") or "Encore", (dict(heal_s=I.HEAL_SLOW_S) if v.prof.get("hslow") else {})
 
     def _point_blank(self, v):
         if not (self._has(v, "point_blank") and v.sup and v.satk and len(v.foes)): return None
@@ -664,17 +674,19 @@ class RulePlanner:
         ms = [m for m in v.mates if v.d[m] <= v.srng]
         hurt = [m for m in ms if v.ehp[m] < HEAL_MATE] or ([m for m in ms if v.ehp[m] < HEAL_TWO] if sum(v.ehp[m] < HEAL_TWO for m in ms) >= 2 else [])
         if not hurt: return None
-        m = min(hurt, key=lambda j: (v.ehp[j], v.d[j]))
-        return pick("heal_mate", "super", *v.xy[m], slot=m, mode="heal", reason="mate %s %s at %d %%%s: Encore to heal" % (
-            tiles(v.d[m]), dir8(*v.xy[m]), round(100 * v.ehp[m]), " behind a wall" if v.wall[m] else ""))
+        m = min(hurt, key=lambda j: (v.ehp[j], v.d[j])); hw, hs = self._heal_word(v)
+        return pick("heal_mate", "super", *v.xy[m], slot=m, mode="heal", reason="mate %s %s at %d %%%s: %s to heal" % (
+            tiles(v.d[m]), dir8(*v.xy[m]), round(100 * v.ehp[m]), " behind a wall" if v.wall[m] else "", hw), **hs)
 
     def _super_finish(self, v):
         if not (self._has(v, "super_finish") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
-        dmg = POWER * float(v.prof.get("sdmg") or 0.0) * (1.0 + CUBE_DMG * v.cubes); dash = float(v.prof.get("adash") or 0.0)
+        whole = float(v.prof.get("sfin") or 0.0) or POWER * float(v.prof.get("sdmg") or 0.0)   # measured (power 11), else the table's
+        dmg = whole * (1.0 + CUBE_DMG * v.cubes); dash = float(v.prof.get("adash") or 0.0)
         ks = [k for k in v.foes if v.d[k] <= v.srng and v.hit_points(k) <= dmg and (v.ammo < 1.0 / 3 - 1e-3 or v.d[k] > dash)]
         if ks:
             k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
-            return pick("super_finish", "super", *v.xy[k], slot=k, reason="%s at %d %%: bats (finish)" % (self._who(v, k), round(100 * v.ehp[k])))
+            return pick("super_finish", "super", *v.xy[k], slot=k, reason="%s at %d %%: %s (finish)" % (
+                self._who(v, k), round(100 * v.ehp[k]), "bats" if self._role(v, "heal_self") else "super"))
         if not self._role(v, "heal_self") or v.hp >= FIN_SUP_HP or any(v.d[j] <= 3.0 and v.R[j] >= 1.0 for j in v.foes): return None
         ks = [k for k in v.foes if v.d[k] <= v.srng]
         if not ks: return None
@@ -937,6 +949,7 @@ class RulePlanner:
         if pk.get("mode") == "place": c.update(mode="place", pt=(x, y)); return c   # cloak: a point super
         if pk.get("mode") == "heal":                     # heal super: on a mate on my screen, or on me (slot -1)
             c["mode"] = "heal"
+            if pk.get("heal_s"): c["heal_s"] = pk["heal_s"]   # a turret: a longer achieved window (intent.HEAL_SLOW_S)
             if pk["slot"] < 0: c["pt"] = (mx, my); return c
             oth = w["up"].copy(); oth[p] = False; ok = oth & (w["team"] == w["team"][p]) & w["screen"][p]
             d = np.where(ok, np.hypot(w["x"] - x, w["y"] - y) / TILE, np.inf)
@@ -1290,6 +1303,32 @@ def _check():
     pk = want(rrun(me="DeadMariachi", sup=True, hp=0.3, foes=[((0, -3), 1.0, "Undertaker", False)]), "heal_panic", "super", "hp 30 %, Undertaker 3 tiles N, no bush: Encore to heal")
     assert pk["mode"] == "heal" and pk["slot"] == -1 and abs(pk["dx"]) < 0.6
     assert rrun(me="DeadMariachi", sup=True, hp=0.3, foes=[((0, -3), 1.0, "Undertaker", False)], grid=grid(bush=[(14, 16, 11, 14)]))["rule"] == "low_hp"
+    # heal supers from their areas / summons (roles.MECHANIC): Pam's turret on a mate 4 tiles E at 35 % (its window
+    # heal_s: it lands, then heals once a second), on herself at hp 30 % with Mortis close; Byron's vial on a mate at 40 %
+    pk = want(rrun(me="MinigunDude", sup=True, team=3, mates=[((4, 0), 0.35, None, False)]), "heal_mate", "super", "mate 4 tiles E at 35 %: turret to heal", sx=1)
+    assert pk["mode"] == "heal" and pk["slot"] == 0 and pk["heal_s"] == I.HEAL_SLOW_S
+    assert rrun(me="MinigunDude", sup=True, team=3, mates=[((7, 0), 0.35, None, False)])["rule"] != "heal_mate"   # beyond 5 tiles
+    pk = want(rrun(me="MinigunDude", sup=True, hp=0.3, foes=[((0, -3), 1.0, "Undertaker", False)]), "heal_panic", "super", "no bush: turret to heal")
+    assert pk["slot"] == -1 and pk["heal_s"] == I.HEAL_SLOW_S and run(me="MinigunDude", sup=True, foes=[((4, 0), 0.3, None, False)])["rule"] == "super"
+    assert rrun(me="MinigunDude", sup=True, foes=[((4, 0), 0.3, None, False)])["rule"] != "super"     # the turret is no finisher
+    pk = want(rrun(me="SnakeOil", sup=True, team=3, mates=[((6, 0), 0.4, None, True)]), "heal_mate", "super", "mate 6 tiles E at 40 % behind a wall: splash to heal", sx=1)
+    assert pk["mode"] == "heal" and "heal_s" not in pk and rrun(me="SnakeOil", sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)])["rule"] == "barrel_zone"
+    # the "to review" cases out by their table rows (roles._check): Frank's stun wave is no point-blank shotgun (rule 4 at
+    # a weak enemy), Tara's pull and Ruffs's drop no barrel super
+    assert rrun(me="HammerDude", sup=True, foes=[SN((2, 0), 0.4)])["rule"] == "super"
+    for me in ("BlackHole", "Ruffs"): assert rrun(me=me, sup=True, foes=[((5, 0), 1.0, None, False), ((6, 1), 1.0, None, False)])["rule"] != "barrel_zone"
+    # super_finish from a super_audit json (roles.use_audit): Frank's measured 2480 kills a Piper 6 tiles E at 15 % (840 hp)
+    # -> super; at 45 % (2520 hp) it does not (and rule 4 stays off for him); without the json rule 4 fires at 45 %
+    import json, os, tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump({"brawlers": [{"name": "HammerDude", "class": "works", "attempts": [{"class": "works", "m": {"consumed": True, "damage": 2480}}]}]}, fh)
+    try:
+        RO.use_audit(fh.name)
+        want(rrun(me="HammerDude", sup=True, foes=[SN((6, 0), 0.15)]), "super_finish", "super", "Sniper 6 tiles E at 15 %: super (finish)", sx=1)
+        assert rrun(me="HammerDude", sup=True, foes=[SN((6, 0), 0.45)])["rule"] not in ("super", "super_finish")
+    finally:
+        RO.use_audit(None); os.unlink(fh.name)
+    assert rrun(me="HammerDude", sup=True, foes=[SN((6, 0), 0.45)])["rule"] == "super"
     # Sandy cloak_escape: hp 30 %, Colt 6 tiles N -> the sandstorm 1-2 tiles S (mode escape); not with it 3 tiles off, not
     # with a thrower in range (its splash hits the cloud)
     pk = want(rrun(me="Sandstorm", sup=True, hp=0.3, foes=[CO((0, -6), 1.0)]), "cloak_escape", "super", "hp 30 %, Gunslinger 6 tiles N: dropping the sandstorm, slipping S", sy=1)

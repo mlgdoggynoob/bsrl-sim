@@ -58,26 +58,36 @@ planner module doc "Brawler rules" (B1-B14), self-check scenes in `planner._chec
 
 ## Round 4: rules from the game tables (`roles.MECHANIC`)
 These rules switch on for every brawler whose skills.csv / projectiles_logic.csv rows show the mechanic (35 of 106
-brawlers have own rules now, 12 before; `roles._check` lists who gets each one). They are a starting default until the
+brawlers had own rules on 2026-11-28, 12 before; 32 after round 4b below, 2026-12-07; `roles._check` lists who gets each one). They are a starting default until the
 brawler's own research confirms that it plays the mechanic exactly that way (see "Rule principle"); where it plays it
 differently it gets its own rule instead (Frank's stun wave under point_blank is the first to check). The checklist
-marks these unconfirmed rules with `?` (`roles.unconfirmed`: 27 brawlers on 2026-11-28; of the pilot 9 only Mico's
+marks these unconfirmed rules with `?` (`roles.unconfirmed`: 27 brawlers on 2026-11-28, 24 after round 4b; of the pilot 9 only Mico's
 avoid_brawl, which mico.md does not back). The 9 pilot notes got a "Unique mechanics" table (light pass, no new web
 research) in section 6:
 
 | rule | test in the tables | brawlers |
 |---|---|---|
-| point_blank | attack super, >= 4 bullets with a spread, >= 2000 damage in all | Shelly, Frank, Griff, Mender |
-| barrel_zone | lobbed attack super, >= 800 damage, not a jump, no dropped item | Dynamike, Barley, Brock, Tara, Byron, Ruffs, Squeak, Grom, Chester |
-| heal_mate, heal_panic | the super's projectile has HealOwnPercent | Poco |
+| point_blank | attack super, >= 4 bullets with a spread that each hit (no DamageOnlyWithOneProj), >= 2000 damage in all | Shelly, Griff |
+| barrel_zone | lobbed attack super, >= 800 damage, not a jump, no dropped item, no pull | Dynamike, Barley, Brock, Byron, Squeak, Grom, Chester |
+| heal_mate, heal_panic | an aimed / lobbed super that heals: its projectile (HealOwnPercent), or a heal area its projectile or summon brings (`super_audit.effect_tree`) | Poco, Byron, Pam |
 | charge_cover | tank with a Charge super | Bull, El Primo, Darryl, Ollie, Trunk, Gladiator |
 | avoid_brawl | assassin with range <= 4 tiles | Edgar, Mortis, Mico, Fang, Buzz, Sam, Lily, Shade, Kaze, Alli, Gigi, Katanakid, Samurai |
 | dash_escape | main attack is a Charge | Mortis, Mico, Kaze, Alli, Samurai |
+| super_finish | attack super whose whole damage measured by `super_audit` is >= 1800 (no summon); only with `$ROLES_SUPER_AUDIT` | Mortis (research) without the json |
 
-Not from the tables: super_finish (skills.csv Damage is per hit: a whole super's damage needs `super_audit`), and the
-other heal supers (Byron, Pam, ...) heal through area effects / summons the projectile row does not show. To review in
-play: Frank's super is a stun wave (point_blank holds it beyond 3 tiles unless it finishes); Tara's pull and Ruffs's
-drop fire on barrel_zone's "next to the gas" / "walled pocket" cases too.
+Round 4b (#91, tables only): the area / summon heals switch heal_mate / heal_panic on for Byron (SnakeOilUltiExplosion,
+HealAndDamage) and Pam (her turret HealingStation's AreaEffect HealingStationHeal, Hot; it is no longer a `finisher`, so
+rule 4 stops throwing it at a weak enemy). Not Berry (a Charge: he heals a mate by dashing through, env.c type 21) and not
+Jae (an AreaBuff aura on him): their own rules after research. A turret heal's achieved window is
+`intent.HEAL_SLOW_S` = 3.5 s after the fire (it lands <= 1.25 s later, then heals 14 % of Pam's max hp once a second,
+superfix.c), not 2 s; no OBS change. The "to review in play" cases are out by their table rows: Frank's and Mender's 4
+projectiles are one wave (DamageOnlyWithOneProj: 1240 / 750 a target; Frank's stuns 2 s), Tara's super pulls
+(BlackHoleUltiSuck PushbackStrength -150 over 4 tiles: the "pull: area super" family), Ruffs's drops a power-up
+(RuffsSupplyExplosion SpawnItem RuffsBuff, CanBePickedUp). super_finish reads a whole super's damage from a
+`super_audit.json` when `$ROLES_SUPER_AUDIT` names one (`python -m roles --audit FILE` lists who gets it); without it
+nothing changes. To check in play: Byron's heal_panic assumes his splash heals him too (the game text: "heals
+friendlies"); Griff's coins do more damage the farther they fly (DamagePercentStart 50 -> End 100), which point_blank's
+premise does not match.
 
 ## Rule principle (owner, 2026-11-28)
 - **Every playable brawler gets web research and its own brawler rules** for its unique mechanics: main attack, super
@@ -115,7 +125,7 @@ lobbed damage (barrel_zone), single-shot attack supers (rule 4), Poco's heal, at
 | main-attack mechanics | throwers in general; healing attacks (Byron, Pam, Gus) | throwers keep a wall between them and non-throwers; heal a mate with the attack | weapon projectile `Indirect`; heal on the weapon |
 
 Known issue: the ~30 Attack supers with no skills.csv Damage ("lobbed no dmg", "attack no dmg") default to the
-`finisher` role, so rule 4 can fire them at a weak enemy (Pam's turret, Sprout's wall). Check `area_effects.csv` /
+`finisher` role, so rule 4 can fire them at a weak enemy (Sprout's wall; Pam's turret is a heal_team since round 4b). Check `area_effects.csv` /
 summons before relabelling: some deal their damage through an area effect (Jacky).
 
 The profiles, rules and checklist built on this: `roles.py`, planner role rules, [WORKFLOW.md](WORKFLOW.md),

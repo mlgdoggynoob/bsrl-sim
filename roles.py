@@ -4,6 +4,7 @@ the super's BehaviorType), overridden field by field for the brawlers researched
 
     python -m roles               # self-check (needs the game files: characters.csv / skills.csv)
     python -m roles --checklist   # writes notes/super_research/CHECKLIST.md (the per-brawler status table)
+    python -m roles --audit work/super_audit.json   # who gets super_finish from that json's whole-super damage
 
     pf = profile("Sniper")        # {cls, roles, ambush, trigger, lurk, src, ...}
 
@@ -29,15 +30,16 @@ Profile fields:
              charge_cover    hold a charge super in the open vs an enemy that out-ranges me: bush / wall cover (Bull)
              avoid_brawl     stay away from a close fighter (shotgun / tank) at about even strength (Edgar, Mortis)
              dive_ranged     jump super onto a ranged enemy I nearly match (R < 0.9) at hp >= 60 % (Edgar)
-             heal_mate       heal super on a hurt mate in its range, through walls (Poco)
-             heal_panic      heal super on myself at low hp with an enemy close and no bush to hide in (Poco)
+             heal_mate       heal super on a hurt mate in its range, through walls (Poco; Pam's turret, Byron's vial)
+             heal_panic      heal super on myself at low hp with an enemy close and no bush to hide in (Poco, Pam, Byron)
              cloak_escape    cloak super behind me at low hp with no enemy within its 4-tile reveal distance (Sandy)
              cloak_engage    cloak super ahead of the team toward an enemy we engage (Sandy, team modes)
              cloak_endgame   cloak super on the endgame hold tile (Sandy)
              barrel_zone     area super at a pinned enemy: a second enemy next to it, the gas behind it, or a walled
                              pocket, at any hp (Dynamike)
-             super_finish    attack super where `sdmg` kills (absolute hp, known stats), or as a heal at < 50 % hp;
-                             replaces rule 4 for the brawler (Mortis)
+             super_finish    attack super where its damage kills (absolute hp, known stats: `sfin` when measured, else
+                             POWER x `sdmg`), or as a heal at < 50 % hp (role heal_self); replaces rule 4 for the
+                             brawler (Mortis; with a super_audit json every attack super of >= SFIN_MIN)
              finish_jump     a dash attack (`admg`) that kills an enemy within one dash (Mico)
              no_dive_grouped (guard) no ambush / super dive onto a full-hp enemy with another enemy within 4 tiles (Mico)
   band     (lo, hi) tiles for snipe_band, else None
@@ -46,6 +48,10 @@ Profile fields:
            flight: CastingRange 0), else 0 (= the observation's super range)
   sdmg     the super's skills.csv Damage (a heal amount for Poco), admg the main attack's Damage when it dashes (else 0);
            the planner scales both by its POWER as it does hit points
+  sfin     the whole super's damage on one target at power 11 measured by super_audit (audit_damage: the json in
+           $ROLES_SUPER_AUDIT, or use_audit(path)), else 0 (unset: no json, the profiles as before)
+  hword    the heal super's word in the planner's reasons (Encore, turret, splash); hslow True: a turret heal, its heal
+           intent waits intent.HEAL_SLOW_S after the fire (it lands, then heals once a second)
   src      "class default" or the research note the override came from
 Class defaults (from the research pilot, applied to the brawlers not researched yet):
   roles    super BehaviorType Attack -> finisher; Charge -> escape_dash for the squishy classes (marksman, artillery,
@@ -54,10 +60,13 @@ Class defaults (from the research pilot, applied to the brawlers not researched 
   trigger  a range <= 2.5 tiles (punch / swing): range + 1 tile; else half the range, clipped to 2.5-3.5 tiles (a
            shotgun's full-damage part, #92)
   rules    from the game tables (MECHANIC; on for researched brawlers too): dash_escape (the main attack dashes),
-           point_blank (an attack super of >= 4 bullets with a spread, >= PB_TOTAL damage in all: Shelly, Frank, Griff),
-           barrel_zone (a lobbed attack super of >= ZONE_DMG, not a jump, drops no item: Dynamike, Barley, Brock, ...),
-           heal_mate + heal_panic (the super's projectile heals: Poco; roles heal_team, heal_self), charge_cover (a
-           tank's Charge super: Bull, El Primo, Darryl, ...), avoid_brawl (an assassin with range <= BRAWL_REACH)
+           point_blank (an attack super of >= 4 bullets with a spread that each hit, >= PB_TOTAL damage in all: Shelly,
+           Griff; not Frank's / Mender's one-hit waves), barrel_zone (a lobbed attack super of >= ZONE_DMG, not a jump, no
+           dropped item, no pull: Dynamike, Barley, Brock, Byron, ...; not Tara's pull, Ruffs's power-up drop), heal_mate +
+           heal_panic (an aimed / lobbed super that heals: Poco's projectile, Byron's heal area, Pam's healing turret
+           (super_audit.effect_tree); roles heal_team, + heal_self for Poco's wave), charge_cover (a tank's Charge super:
+           Bull, El Primo, Darryl, ...), avoid_brawl (an assassin with range <= BRAWL_REACH), super_finish (an attack super
+           whose measured whole damage `sfin` >= SFIN_MIN, no summon: only with a super_audit json)
            unconfirmed(name): the rules only MECHANIC switched on, not in the brawler's BRAWLERS rules (checklist: `?`)
   pb       point_blank's full-damage distance: the ambush trigger, else half the super range clipped to 2.5-3.5 tiles
 Status columns of the checklist (STATUS per brawler, the rest is computed): researched (a notes/super_research file),
@@ -76,16 +85,31 @@ PB_TOTAL = 2000.0         # point_blank: a spread super of >= 4 bullets doing th
                           # 7 x 100 slow bees are no shotgun)
 ZONE_DMG = 800.0          # barrel_zone: a lobbed attack super doing at least this (Barley 800; Spike's 400 slow field is not)
 BRAWL_REACH = 4.0         # avoid_brawl: an assassin with a range up to this (a punch / short dash: Edgar 2, Shade 3.7)
+SFIN_MIN = 1800.0         # super_finish from a super_audit json: a whole super (one target, power 11) doing at least this.
+                          # ~25 % (planner FINISH) of the median brawler's max hp (3700 x 2 = 7400): a smaller super kills
+                          # only what engage's FINISH already takes with the main attack, so super_finish (which replaces
+                          # rule 4) would mostly hold it. Mortis's bats (2 x 900), the researched super_finish, sit at it
+AUDIT_ENV = "ROLES_SUPER_AUDIT"   # path of a super_audit.json: whole-super damage per brawler (audit_damage); unset = none
 _attack = lambda f: f["beh"] == "Attack" and f.get("sdmg", 0) > 0
+_heals = lambda f: f.get("sheal") or (f["beh"] == "Attack" and bool(f.get("shealx")))   # an aimed / lobbed heal super
 MECHANIC = (   # brawler rules every brawler gets from the game tables (module doc "Class defaults"; research adds others)
     ("dash_escape", lambda f: f.get("adash", 0.0) > 0),                                          # the main attack dashes
+    # a shotgun super: >= 4 pellets that each hit (Frank's and Mender's 4 projectiles are one wave, DamageOnlyWithOneProj:
+    # 1240 / 750 a target, and Frank's stuns 2 s, StunLengthMS 2000: a stun wave is its own rule, README "Rule principle")
     ("point_blank", lambda f: _attack(f) and f.get("sbul", 0) >= 4 and f.get("sspread", 0) > 0 and not f.get("slob")
-                    and not f.get("sheal") and f["sbul"] * f["sdmg"] >= PB_TOTAL),               # a shotgun super
+                    and not f.get("sheal") and f["sdmg"] * (1 if f.get("sone") else f["sbul"]) >= PB_TOTAL),
+    # a lobbed area super; not Tara's (BlackHoleUltiSuck: PushbackStrength -150 over 4 tiles, a pull, its own family) nor
+    # Ruffs's (RuffsSupplyExplosion SpawnItem RuffsBuff, CanBePickedUp: the supply drop is a power-up for his team)
     ("barrel_zone", lambda f: _attack(f) and f.get("slob") and f["sdmg"] >= ZONE_DMG and not f.get("sjump")
-                    and not f.get("sspawn")),                                                    # a lobbed area super
-    ("heal_mate", lambda f: f.get("sheal", False)), ("heal_panic", lambda f: f.get("sheal", False)),   # a heal super
+                    and not f.get("sspawn") and not f.get("spull") and not f.get("sdrop")),
+    # a heal super: Poco's wave (projectile HealOwnPercent), or a heal area its projectile or summon brings (Byron's vial
+    # SnakeOilUltiExplosion HealAndDamage, Pam's turret HealingStation AreaEffect Hot). Only aimed / lobbed (Attack)
+    # supers: Berry heals by dashing through a mate (Charge, env.c type 21) and Jae's aura sits on him (AreaBuff)
+    ("heal_mate", _heals), ("heal_panic", _heals),
     ("charge_cover", lambda f: f["cls"] == "tank" and f["beh"] == "Charge"),                     # a tank's charge super
     ("avoid_brawl", lambda f: f["cls"] == "assassin" and 0 < f["range"] <= BRAWL_REACH),         # a short-reach diver
+    # a measured whole super (super_audit json) that finishes; not a heal-only super, not a summon's attacks over time
+    ("super_finish", lambda f: f["beh"] == "Attack" and f.get("sfin", 0) >= SFIN_MIN and not f.get("sheal") and not f.get("ssum")),
 )
 
 # researched brawlers (notes/super_research/<file>): overrides of the class default. Numbers checked against the game
@@ -153,7 +177,42 @@ def facts(name):
                 admg=float(w.get("Damage") or 0) if w.get("BehaviorType") == "Charge" else 0.0,
                 sbul=int(num(u, "NumBulletsInOneAttack")), sspread=num(u, "Spread"),        # the super's bullets, spread
                 slob=up.get("Indirect") == "true", sheal=num(up, "HealOwnPercent") > 0,     # lobbed; heals (Poco's wave)
-                sjump=bool(u.get("ChargeType")), sspawn=bool(u.get("SpawnedItem")))        # a jump attack; drops an item
+                sjump=bool(u.get("ChargeType")), sspawn=bool(u.get("SpawnedItem")),        # a jump attack; drops an item
+                sfin=audit_damage().get(name, 0.0), **_tree_facts(c.get("UltimateSkill"), u))   # super_audit's whole damage
+
+
+def _tree_facts(sk_name, u):
+    """facts from the super's effect rows (super_audit.effect_tree: its projectiles, their areas and chains, items, summons):
+    sone (a projectile with DamageOnlyWithOneProj: its bullets hit a target once), spull (an area or projectile with a
+    negative PushbackStrength), sdrop (an item one can pick up), ssum (a summon), shealx ("summon": a summon whose own area
+    heals, Pam's turret; "area": a heal area of the super itself, Byron's vial; else "")"""
+    import super_audit as A
+    T = A._hd_rows(); tr = A.effect_tree(sk_name or "", u)
+    num = lambda r, k: A._num(r, k)
+    sa = {c.get("AreaEffect") for _, c in tr["summon"] if c.get("AreaEffect")}
+    heal = [n for n, lg in tr["area"] if lg.get("Type") in A.HEAL_TYPES]   # area_effects_logic Types that heal
+    return dict(sone=any(lg.get("DamageOnlyWithOneProj") == "true" for _, _, lg in tr["proj"]),
+                spull=any(num(lg, "PushbackStrength") < 0 for lg in [x[2] for x in tr["proj"]] + [x[1] for x in tr["area"]]),
+                sdrop=any(r.get("CanBePickedUp") == "true" for _, r in tr["item"]), ssum=bool(tr["summon"]),
+                shealx="summon" if any(n in sa for n in heal) else "area" if heal else "")
+
+
+@functools.lru_cache(None)
+def audit_damage(path=None):
+    """{brawler: whole-super damage on one target (power 11, HP units)} from a super_audit.json (python -m super_audit; per
+    brawler its best attempt's measured damage = the target's hp lost or the shooter's damage_dealt over the watch, skipped
+    when a foreign summon was near or the super did not fire; the target stood 0.35-0.6 x its range off, DIST_F); path None =
+    $ROLES_SUPER_AUDIT, unset or missing = {} (no super_finish from the tables). A kill caps it at the target's hp: a lower
+    bound, so the finishes it calls hold"""
+    path = path or os.environ.get(AUDIT_ENV, "")
+    if not path or not os.path.exists(path): return {}
+    import json
+    out = {}
+    for r in json.load(open(path)).get("brawlers", []):
+        at = r.get("attempts") or []
+        m = next((a["m"] for a in at if a.get("class") == r.get("class")), at[0]["m"] if at else {})
+        if m.get("consumed") and not m.get("foreign_near") and m.get("damage", 0) > 0: out[r["name"]] = float(m["damage"])
+    return out
 
 
 def default(f):
@@ -164,20 +223,23 @@ def default(f):
     reach = f["range"] <= 2.5                     # a punch / swing (Edgar 2 tiles): its reach + 1 tile
     trigger = (f["range"] + 1.0 if reach else float(np.clip(0.5 * f["range"], 2.5, 3.5))) if ambush else 0.0
     rules = tuple(r for r, test in MECHANIC if test(f))
-    if "heal_mate" in rules: roles = ("heal_team", "heal_self")      # an Attack super that heals is no finisher
-    if "barrel_zone" in rules: roles = ("finisher", "zone")
+    if "heal_mate" in rules:   # an Attack super that heals is no finisher unless it also hurts (Byron's vial); heal_self:
+        # the super heals me as it lands (Poco's wave); the area heals reach me only where I stand in them (heal_panic)
+        roles = (("finisher",) if f.get("shealx") and f["sdmg"] > 0 else ()) + (("heal_team", "heal_self") if f.get("sheal") else ("heal_team",))
+    if "barrel_zone" in rules: roles = tuple(dict.fromkeys(("finisher", "zone") + roles))
     return dict(cls=cls, roles=roles, ambush=ambush, trigger=trigger, lurk=not ambush, rules=rules, band=None, lane=False,
                 sreach=0.0, src="class default")
 
 
 def kind(f):
-    """the super's mechanic from facts f, for the checklist (README "Mechanics without a rule yet"): shotgun, heal,
-    lobbed (damage), lobbed jump, lobbed no dmg (summons / turrets / placed areas), attack, attack no dmg (pulls, stuns,
+    """the super's mechanic from facts f, for the checklist (README "Mechanics without a rule yet"): shotgun, heal (heal
+    area / heal summon: through an area or a summon), lobbed (damage), lobbed jump, lobbed no dmg (summons / turrets / placed areas), attack, attack no dmg (pulls, stuns,
     summons: the damage is not in skills.csv), dash (Charge), else the BehaviorType (Shield, Invisibility, AreaBuff, ...)"""
     beh = f["beh"]
     if beh == "Charge": return "dash"
     if beh != "Attack": return beh or "-"
     if f.get("sheal"): return "heal"
+    if f.get("shealx"): return "heal " + f["shealx"]       # heal area (Byron's vial), heal summon (Pam's turret)
     if dict(MECHANIC)["point_blank"](f): return "shotgun"
     if f.get("slob"): return "lobbed jump" if f.get("sjump") else "lobbed" if f.get("sdmg") else "lobbed no dmg"
     return "attack" if f.get("sdmg") else "attack no dmg"
@@ -194,8 +256,16 @@ def profile(name):
         p["src"] = NOTE + o["file"]
     # point_blank's full-damage distance: the ambush trigger, else half the super range (a shotgun's full-damage part)
     p["pb"] = float(o["pb"]) if o and "pb" in o else p["trigger"] if p["ambush"] else float(np.clip(0.5 * f["srange"], 2.5, 3.5))
-    p["roles"] = tuple(p["roles"]); p["adash"], p["sdmg"], p["admg"] = f["adash"], f["sdmg"], f["admg"]
+    p["roles"] = tuple(p["roles"]); p["adash"], p["sdmg"], p["admg"], p["sfin"] = f["adash"], f["sdmg"], f["admg"], f["sfin"]
+    # heal rules: the super's word in the reason, and a turret's longer achieved window (intent.HEAL_SLOW_S)
+    p["hword"] = "Encore" if f["sheal"] else {"summon": "turret", "area": "splash"}.get(f["shealx"], "")
+    p["hslow"] = f["shealx"] == "summon" and not f["sheal"]
     return p
+
+
+def use_audit(path):
+    """read the whole-super damage from this super_audit.json from now on (None / "": none), as $ROLES_SUPER_AUDIT does"""
+    os.environ[AUDIT_ENV] = path or ""; audit_damage.cache_clear(); profile.cache_clear()
 
 
 def unconfirmed(name):
@@ -269,10 +339,48 @@ def _check():
         sreach=0.0, src="class default")
     # rules from the game tables (MECHANIC): who gets each one (a new brawler or a table change shows up here)
     has = lambda r: sorted(n for n in names if r in default(facts(n))["rules"])
-    assert has("point_blank") == ["AssaultShotgun", "HammerDude", "Mender", "ShotgunGirl"], has("point_blank")
-    assert has("barrel_zone") == ["Barkeep", "BlackHole", "CrossBomber", "Jester", "RocketGirl", "Ruffs", "SnakeOil", "StickyBomb",
-                                  "TntDude"], has("barrel_zone")
-    assert has("heal_mate") == has("heal_panic") == ["DeadMariachi"] and "heal_team" in default(facts("DeadMariachi"))["roles"]
+    assert has("point_blank") == ["AssaultShotgun", "ShotgunGirl"], has("point_blank")
+    assert has("barrel_zone") == ["Barkeep", "CrossBomber", "Jester", "RocketGirl", "SnakeOil", "StickyBomb", "TntDude"], has("barrel_zone")
+    # the "to review" cases (README Round 4), out by their table rows: Frank's / Mender's 4 projectiles hit a target once
+    # (DamageOnlyWithOneProj; Frank's stun StunLengthMS 2000), Tara's super pulls (BlackHoleUltiSuck PushbackStrength
+    # -150), Ruffs's drops a power-up (RuffsSupplyExplosion SpawnItem RuffsBuff, CanBePickedUp)
+    fr, ta, ru = facts("HammerDude"), facts("BlackHole"), facts("Ruffs")
+    assert fr["sone"] and fr["sbul"] == 4 and fr["sdmg"] == 1240 and facts("Mender")["sone"] and not facts("ShotgunGirl")["sone"]
+    assert ta["spull"] and not ta["sdrop"] and ru["sdrop"] and not ru["spull"] and not ru["sspawn"] and ta["slob"] and ru["slob"]
+    assert not any(facts(n)["spull"] or facts(n)["sdrop"] for n in has("barrel_zone"))
+    # heal supers (MECHANIC heal_mate / heal_panic): Poco's projectile, and the heals its areas / summons bring
+    # (super_audit.effect_tree): Pam's turret (HealingStation AreaEffect HealingStationHeal, Hot), Byron's vial
+    # (SnakeOilUltiExplosion, HealAndDamage). Not Berry (a Charge: he heals by dashing through), Jae (an AreaBuff aura)
+    assert has("heal_mate") == has("heal_panic") == ["DeadMariachi", "MinigunDude", "SnakeOil"], has("heal_mate")
+    assert [facts(n)["shealx"] for n in ("MinigunDude", "SnakeOil", "DeadMariachi")] == ["summon", "area", ""]
+    assert facts("Painter")["shealx"] == "area" and facts("Painter")["beh"] == "Charge" and "heal_mate" not in profile("Painter")["rules"]
+    assert sorted(n for n in names if facts(n)["shealx"]) == ["MinigunDude", "Painter", "SnakeOil"]
+    assert default(facts("MinigunDude"))["roles"] == ("heal_team",)              # no longer a finisher (rule 4 fired the turret)
+    assert default(facts("SnakeOil"))["roles"] == ("finisher", "zone", "heal_team") and "heal_team" in default(facts("DeadMariachi"))["roles"]
+    assert profile("MinigunDude")["hslow"] and profile("MinigunDude")["hword"] == "turret" and profile("SnakeOil")["hword"] == "splash"
+    assert profile("DeadMariachi")["hword"] == "Encore" and not profile("DeadMariachi")["hslow"] and not profile("SnakeOil")["hslow"]
+    assert kind(facts("MinigunDude")) == "heal summon" and kind(facts("SnakeOil")) == "heal area"
+    # super_finish from a super_audit json (audit_damage): none without one; with one, attack supers of >= SFIN_MIN
+    # measured damage, not a summon's (Jessie's turret), not a heal-only super, not a missed / contaminated attempt
+    assert has("super_finish") == [] and all(profile(n)["sfin"] == 0 for n in names), has("super_finish")
+    import json, tempfile
+    att = lambda dmg, cls="works", **m: dict(name=None, **{"class": cls}, attempts=[{"class": cls, "m": dict(consumed=cls != "not_fired", damage=dmg, **m)}])
+    rows = dict(Undertaker=att(1800), BlackHole=att(1700), HammerDude=att(2480), MinigunDude=att(0, "unverified"), Gunslinger=att(5000),
+                Ruffs=att(2000, foreign_near=True), TntDude=att(4400, "not_fired"), Mechanic=att(2500), DeadMariachi=att(4200, "partial"),
+                ShotgunGirl=att(7400, target_dead=True))
+    rows["Gunslinger"]["attempts"].insert(0, {"class": "partial", "m": dict(consumed=True, damage=100)})
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump({"meta": {}, "brawlers": [dict(r, name=n) for n, r in rows.items()]}, fh); tmp = fh.name
+    try:
+        assert audit_damage(tmp) == dict(Undertaker=1800, BlackHole=1700, HammerDude=2480, Gunslinger=5000, Mechanic=2500, DeadMariachi=4200,
+                                         ShotgunGirl=7400)
+        use_audit(tmp)
+        assert has("super_finish") == ["Gunslinger", "HammerDude", "ShotgunGirl", "Undertaker"], has("super_finish")   # 1700 < SFIN_MIN
+        assert profile("HammerDude")["sfin"] == 2480 and "super_finish" in unconfirmed("HammerDude") and unconfirmed("Undertaker") == ()
+        assert facts("Mechanic")["ssum"] and "super_finish" not in profile("Mechanic")["rules"]   # Jessie's turret
+    finally:
+        use_audit(None); os.unlink(tmp)
+    assert has("super_finish") == [] and profile("Undertaker")["sfin"] == 0
     assert has("charge_cover") == ["BarrelBot", "BullDude", "Domain", "Gladiator", "Luchador", "Skater"], has("charge_cover")
     assert len(has("avoid_brawl")) == 13 and {"Enrager", "Undertaker", "KickerDude"} <= set(has("avoid_brawl")), has("avoid_brawl")
     assert "BeeSniper" not in has("point_blank") and "Cactus" not in has("barrel_zone")   # 7 x 100 bees; Spike's 400 field
@@ -301,12 +409,12 @@ def _check():
     assert np.isclose(default(dict(cls="tank", beh="Attack", range=5.33, srange=5, melee=False))["trigger"], 2.665)
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
-    assert unconfirmed("HammerDude") == ("point_blank",) and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
+    assert unconfirmed("AssaultShotgun") == ("point_blank",) and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
     assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper"] and unconfirmed("Leaper") == ("avoid_brawl",)   # mico.md: no avoid_brawl
     assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
-    assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("MinigunDude")) == "lobbed no dmg"
+    assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("Mechanic")) == "lobbed no dmg"
     assert kind(facts("DeadMariachi")) == "heal" and kind(facts("BullDude")) == "dash" and kind(facts("Rosa")) == "Shield"
     n_def = sum(profile(n)["src"] == "class default" for n in names)
     print("roles ok: %d playable brawlers, %d researched, %d on class defaults" % (len(names), len(BRAWLERS), n_def))
@@ -318,5 +426,13 @@ if __name__ == "__main__":
         p = os.path.join(os.path.dirname(os.path.abspath(__file__)), NOTE, "CHECKLIST.md")
         with open(p, "w") as fh: fh.write(checklist(E.heroes()))
         print("wrote", p)
+    elif "--audit" in sys.argv:
+        import env_v5 as E
+        use_audit(sys.argv[sys.argv.index("--audit") + 1]); dm = audit_damage()
+        on = [n for n in E.heroes() if "super_finish" in profile(n)["rules"]]
+        print("%d brawlers measured; super_finish (>= %d) on %d:" % (len(dm), SFIN_MIN, len(on)))
+        for n in sorted(on, key=lambda n: -profile(n)["sfin"]):
+            pf = profile(n); print("  %-16s %-12s %s" % (n, facts(n)["display"], "%d measured" % pf["sfin"] if pf["sfin"] else
+                                                          "research (%s), skills.csv Damage %d" % (pf["src"], pf["sdmg"])))
     else:
         sys.exit(_check())
