@@ -12,8 +12,12 @@ What changes (HISTORY 69):
   (fast_act.StackedActor: stacked weights cached between polls, hand-written batched forward, one upload / download).
   While it acts on one batch the other workers' instances keep stepping.
 * --overlap-update (default OFF, a behaviour change): the PPO update runs in a thread while the next rollout is
-  collected with the weights from before that update (one-update-stale data; logp / value come from the acting
-  weights, so the PPO ratio covers it). Evals and checkpoints are only started between updates in this mode.
+  collected; that rollout's rows are acted by a frozen copy (anet) with the weights from before the update until the
+  thread ends, then with the new ones (data at most one update stale; each row's logp / value come from the weights
+  that acted on it, so the PPO ratio covers it). The update trains on copies of the rollout's rows (update_tensors):
+  until issue #82 they shared memory with the buffer on CPU runs, so the next rollout overwrote logp / grid under the
+  thread (r50: kl_bc 3.1, clipfrac 0.93 in 4 updates). Not yet re-run on a host since that fix: compare kl_bc /
+  clipfrac with a flag-off run before a long run. Evals and checkpoints are only started between updates in this mode.
 Statistically the same algorithm, not bit-identical: every worker has its own battle / noise RNG streams, the rows
 of one forward come from whichever instances were ready, and actions are sampled by Gumbel-max (fast_act.sample).
 Non-acting heads (--vlive, --aux-w, --int-adv's intent value): as train_ppo (its helpers: targets / readouts in prepare(), losses in train()); the
@@ -87,7 +91,8 @@ def parse(argv=None):
     ap.add_argument("--pfsp-p", type=float, default=2.0)
     # new
     ap.add_argument("--workers", type=int, default=0, help="collection processes (0 = one per 2 instances)")
-    ap.add_argument("--overlap-update", type=int, default=0, help="1 = train while collecting the next rollout (one-update-stale data)")
+    ap.add_argument("--overlap-update", type=int, default=0, help="1 = train while collecting the next rollout (data up to one update stale; "
+                    "r50 broke with it before the issue #82 fix, not re-verified since: compare kl_bc / clipfrac with a flag-off run first)")
     ap.add_argument("--smoke-n", type=int, default=2, help="instances for --smoke")
     # BSRL P6 (sim_plan; all off by default = s4 unchanged)
     ap.add_argument("--cmd-vel", type=int, default=0, help="1 = own velocity in the obs = commanded move x speed, as live (A2)")
@@ -121,6 +126,41 @@ def parse(argv=None):
     if a.smoke: a.n, a.rollout, a.chunks, a.bc_updates, a.eval_episodes, a.evalb_episodes, a.hours, a.scenario_seeds = a.smoke_n, 2048, 64, 1, 4, 4, 0.2, 1
     a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
     return a
+
+
+def to_dev(x, dev, dt=torch.float32):
+    """numpy -> tensor on dev that never shares memory with x. torch.as_tensor(x).to(dt) alone shares it on the CPU when
+    x already has dtype dt (buffer logp / val float32, grid uint8): compact() and the next rollout then rewrite the rows
+    the update trains on (issue #82: --overlap-update on a CPU run, kl_bc 3.1 and clipfrac 0.93 in 4 updates)"""
+    return torch.as_tensor(x).to(device=dev, dtype=dt, copy=True)
+
+
+UPD_KEYS = (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8), ("h", torch.float32), ("priv", torch.float32),
+            ("act", torch.long), ("logp", torch.float32), ("val", torch.float32))
+
+
+def update_tensors(buf, n, dev):
+    """the update's buffer rows 0..n-1 as tensors (UPD_KEYS), copies: logp / val are the acting weights' at collection
+    (the PPO ratio's denominator), so they must stay the rollout's while compact() and the next collect reuse the rows"""
+    return {k: to_dev(getattr(buf, k)[:n], dev, dt) for k, dt in UPD_KEYS}
+
+
+def _check_update_copy():
+    """issue #82: the update's tensors keep the rollout's rows (logp of the weights that acted, grid, ...) after compact()
+    and the next rollout's rows overwrite the buffer, as with --overlap-update while the thread trains"""
+    from train_ppo import Buffer
+    buf = Buffer(64); n = 40; r = np.arange(n)
+    buf.add(**{k: np.broadcast_to((r + 1).reshape((n,) + (1,) * len(sh)), (n,) + sh).astype(dt) for k, (sh, dt) in Buffer.F.items()})
+    want = {k: getattr(buf, k)[:n].copy() for k, _ in UPD_KEYS}
+    g = update_tensors(buf, n, torch.device("cpu"))
+    for k, dt in UPD_KEYS:
+        assert g[k].dtype == dt and not np.shares_memory(g[k].numpy(), getattr(buf, k)), k
+    buf.compact([n - 3, n - 1])                     # prepare(); compact(): the pending rows move to the front
+    nb = 30; buf.add(**{k: np.full((nb,) + sh, 99).astype(dt) for k, (sh, dt) in Buffer.F.items()})   # next rollout
+    for k, _ in UPD_KEYS:
+        assert np.array_equal(g[k].numpy(), want[k].astype(g[k].numpy().dtype)), k
+    assert float(g["logp"][0]) == 1.0 and float(buf.logp[0]) == n - 2   # the ratio's row 0 is still the row that was trained
+    print("update copy ok")
 
 
 EVAL_STALL_S = 90 * 60   # an eval (8 + 8 battles on one plain instance: ~30-60 min) still open after this is reported as stalled
@@ -430,7 +470,7 @@ def main(argv=None):
     sidx = SC.ScnIndex(out) if a.eval_scenarios else None    # replays/scn/index.json (the workers write the replays)
     t0 = time.time(); n_ep = 0; ep_rows = []; stop = {"now": False}; z = np.zeros(HID, np.float32)
     signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
-    T = lambda x, dt=torch.float32: torch.as_tensor(x, device=dev).to(dt)
+    T = lambda x, dt=torch.float32: to_dev(x, dev, dt)   # always a copy (issue #82)
     th = {"t": None, "res": None}; t_wall = [time.time(), agent_steps]
 
     def save(path):
@@ -461,13 +501,13 @@ def main(argv=None):
         subprocess.Popen([sys.executable, os.path.join(HERE, "scorecard.py"), out], stdin=subprocess.DEVNULL)
 
     def prepare():
-        """GAE + the update's tensors (a copy: the buffer can be refilled while a thread trains on this)"""
+        """GAE + the update's tensors, all copies (update_tensors, T): compact() runs next and, with --overlap-update, the
+        next rollout refills the buffer while a thread trains on this"""
         is_bc = bc(); n = buf.n
         adv, ret = gae(traj, pending, final, ext_rew(a, buf, n), buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
         use = [r for r in traj.values() if bool(buf.bc[r[0]]) == is_bc]
         C = torch.as_tensor(chunks(use, a.seq), device=dev); nrow = int((C >= 0).sum())
-        g = {k: T(getattr(buf, k)[:n], dt) for k, dt in (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8),
-             ("h", torch.float32), ("priv", torch.float32), ("act", torch.long), ("logp", torch.float32), ("val", torch.float32))}
+        g = update_tensors(buf, n, dev)
         rows = C[C >= 0].cpu().numpy()
         expl = expl_var(ret[rows], buf.val[rows])
         acts = buf.act[rows].copy()
@@ -707,5 +747,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--check"]: _check_eval_workers(); _check_eval_clock(); sys.exit(0)   # no-battle self-checks
+    if sys.argv[1:] == ["--check"]: _check_eval_workers(); _check_eval_clock(); _check_update_copy(); sys.exit(0)   # no-battle self-checks
     sys.exit(main())
