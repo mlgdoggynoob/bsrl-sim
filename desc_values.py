@@ -260,6 +260,36 @@ def _skill_area_dmg(sk):   # 0x90d7c4: skill data +0xa0 read as AreaEffectObject
     a = area(_get(sk, "AreaEffectObject")) or {}
     return _tdiv(_n(a, "Damage") * _n(a, "CustomValue"), 100) if _n(a, "CustomValue") >= 1 else _n(sk, "Damage")
 def _named_area_pct(name): return lambda c: _tdiv(-(_n(area(name) or {}, "Damage") * _hp(c)), 100)   # a heal area's negative Damage % of HP
+def _pet(c): return char(_get(c["char"], "Pet")) or {}                         # CharacterData +0x250 = Pet (loader 0xab0298)
+def _true(row, k): return (_get(row, k) or "").lower() == "true"
+
+
+def bullets_per_attack(sk):
+    """libg 0xb0e1f0 on a SkillData: the projectiles one attack fires. In order: a SpawnedItem (+0xd8) of some item Types ->
+    an item field (not read here: None); an AreaEffectObject (+0xa0) of Type BulletExplosion (5, the area Type enum at
+    0xa96604) with CustomValue >= 1 -> that CustomValue; the first projectile's SpawnAreaEffectObject (+0x128) with a
+    BulletExplosionItem (+0x80) -> its CustomValue; AttackPattern 11 (with a field at +0x1a4: None here); else waves x
+    bullets: waves = max(ActiveTime, 1) / MsBetweenAttacks (1 when MsBetweenAttacks < 1), bullets = 1 when the first
+    projectile has DamageOnlyWithOneProj (+0x1ed), else NumBulletsInOneAttack"""
+    if not sk: return None
+    if _get(sk, "SpawnedItem"): return None
+    a = area(_get(sk, "AreaEffectObject"))
+    if a and _get(a, "Type") == "BulletExplosion" and _n(a, "CustomValue") >= 1: return int(_n(a, "CustomValue"))
+    p = proj(_get(sk, "Projectiles")) or {}
+    sa = area(_get(p, "SpawnAreaEffectObject"))
+    if sa and _get(sa, "BulletExplosionItem"): return int(_n(sa, "CustomValue"))
+    if _n(sk, "AttackPattern") == 11: return None
+    ms = _n(sk, "MsBetweenAttacks"); waves = _tdiv(max(int(_n(sk, "ActiveTime")), 1), int(ms)) if ms >= 1 else 1
+    return (1 if _true(p, "DamageOnlyWithOneProj") else int(_n(sk, "NumBulletsInOneAttack"))) * waves
+
+
+def _less_pct(col, total):
+    """100 - the accessory's status total x 100 / the weapon projectile's (codes 75 / 76, 0x90e46c / 0x90e158)"""
+    def f(c):
+        wp = proj(_get(_weapon(c), "Projectiles")) or {}
+        base = status_total(status(_get(wp, col)) or {}, total); g = status_total(_st(c, col), total)
+        return 100 - _tdiv(g * 100, base) if base else None
+    return f
 
 
 CODES = {   # code -> (formula(ctx) -> number, unit, what libg reads); the case address is the jump table's target
@@ -323,6 +353,20 @@ CODES = {   # code -> (formula(ctx) -> number, unit, what libg reads); the case 
     82: (_secs(lambda c: _n(_st(c, "StatusEffectAlly"), "DurationTicks")), "s", "StatusEffectAlly DurationTicks"),
     83: (lambda c: _n(_st(c, "StatusEffectAlly"), "SpeedBoostPercent"), "", "StatusEffectAlly SpeedBoostPercent"),
     85: (lambda c: lvl(_n(skill(_get(c["acc"], "Skill")) or {}, "Damage")), "", "Skill Damage"),
+    # 2026-12-07, read at the case addresses (jump table 0x1fc2e0), column names from the loaders' name strings:
+    47: (lambda c: _tdiv(int(_n(_obj_proj(c), "SilenceDurationMS")), 50) / TICK_S, "s",   # 0x90d87c: proj +0x1d8 = ms / 50 (0xaf742c)
+         "CustomObject projectile SilenceDurationMS (as ticks)"),
+    49: (lambda c: (lambda n: _tdiv(int(_acc(c, "CustomValue1")), n) if n else None)(bullets_per_attack(_weapon(c))), "",   # 0x90dd78
+         "CustomValue1 / the weapon's projectiles per attack (0xb0e1f0)"),
+    60: (lambda c: _tdiv(lvl(_n(_pet(c), "Hitpoints")) * _acc(c, "CustomValue1"), 100), "",   # 0x90e180
+         f"Pet Hitpoints at power {LEVEL} x CustomValue1 %"),
+    65: (lambda c: _tdiv(lvl(_n(skill(_get(_pet(c), "WeaponSkill")) or {}, "Damage")) * _acc(c, "CustomValue4"), 100), "",   # 0x90e00c
+         f"Pet weapon Damage at power {LEVEL} x CustomValue4 %"),
+    67: (lambda c: (lambda st: lvl(_n(st, "Damage")) if _true(st, "ScaleWithUpgrades") else _n(st, "Damage"))(   # 0x90dbb8
+         status(_get(area(_get(c["acc"], "CustomObject")) or {}, "StatusEffectEnemy")) or {}), "",
+         "CustomObject area's StatusEffectEnemy Damage (at the power when ScaleWithUpgrades, status +0x13a)"),
+    75: (_less_pct("StatusEffectEnemy", "Damage"), "", "100 - StatusEffectEnemy total damage x 100 / the weapon projectile's"),
+    76: (_less_pct("StatusEffectAlly", "Healing"), "", "100 - StatusEffectAlly total healing x 100 / the weapon projectile's"),
 }
 for _a, _b in ((19, 18), (46, 11), (84, 82), (86, 23), (64, 59)): CODES[_a] = CODES[_b]
 NO_VALUE = (33, 69)   # the case shows nothing (0x90d5a4)
@@ -422,6 +466,11 @@ def _check():
     assert v("Ruffs_Cover") == 3 and v("Ruffs_Cover", 1) == 40        # 1 / 4
     assert v("InsectMan_Fly") == 1 and v("InsectMan_Fly", 1) == 660  # 20 ticks; 71: 2200 x 15 % at power 11
     assert v("Sniper_HandGun") == 180 and v("BeeSniper_ExtraBee") == 4 and v("BlackHole_Shadows") == 6   # 50, 19, 30
+    assert v("Cocooner_SpawnPets") == 3 and v("Duelist_Silence") == 1           # 49: 3 / 1 per attack; 47: 1000 ms = 20 ticks
+    assert v("MechaDude_Heal") == 518 and v("CannonGirl_Dash") == 2320          # 60: 7 % of 7400; 65: 1160 x 200 %
+    assert v("Whirlwind_Trail") == 600 and v("SnakeOil_Spread", 1) == 20 and v("SnakeOil_Spread", 2) == 40   # 67; 75 / 76: 912 / 1140, 684 / 1140
+    assert bullets_per_attack({"ActiveTime": "150", "MsBetweenAttacks": "100", "NumBulletsInOneAttack": "3"}) == 3
+    assert bullets_per_attack({"ActiveTime": "300", "MsBetweenAttacks": "100", "NumBulletsInOneAttack": "2"}) == 6 and bullets_per_attack({"SpawnedItem": "x"}) is None
     print("desc_values: ok")
 
 
