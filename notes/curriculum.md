@@ -44,7 +44,7 @@ with idle extras on the map both sides farmed free kills on them (kills did not 
 
 r51-r54 checkpoints: not on this machine yet (cloud runs); their rows go here once measured.
 
-## Training (built: steps 1-3)
+## Training (built: steps 1-4)
 `curriculum.py` holds the step table (duels, enemy lead per battle, native profile, arena, gate), the gate check and
 the replay of earlier steps; `train_fast --curriculum STEP` plays it. Every training battle is a duel of the current
 step (kind `curr`; no self-play, the league is idle) or, from step 2, 20 % a replay of an earlier step (`--curr-plr 1`:
@@ -56,9 +56,18 @@ Reward in duels: `curriculum.DUEL_REWARD` = place / win 0 (owner, 2026-11-29). W
 dealt and kills terms carry it. `--reward-w` still overrides.
 progress.jsonl has `curr_step`, `curr_n`, `curr_survived`, `curr_e_hit_rate`, `curr_replay`.
 Step 3 boots `none,hard` natives (half the instances, evals on the plain ones), so 2 -> 3 is a relaunch: the run
-saves `ckpt_last.pt` (with `curr`) and exits 3; `launch_curriculum.sh` restarts it with `--resume`. Steps 4-8 are not
-built: reaching step 4 stops the run.
+saves `ckpt_last.pt` (with `curr`) and exits 3; `launch_curriculum.sh` restarts it with `--resume`.
+Step 4 (built 2026-11-30): duel_1v1 / 2v1 / 3v1 mixed, lead 0.7, `none,hard`, intents on (random intents, no planner;
+`--intent-scale` 0 becomes `curriculum.INTENT_SCALE` 0.25; step 4 battles drop the scenarios' `"intent": "none"` tag,
+replayed steps 1-3 keep it, so they stay intent-free). Gate: survive >= 0.60, e_hit_rate <= 1.31 (3v1 baseline) and follow >= 0.5 (achieved / started of move_to / avoid /
+hold; engage / farm / super are mostly impossible in a duel; owner 2026-11-30: gate intents before step 5; first
+guesses; progress.jsonl `curr_follow`). c1 passed survive / hit at u124 with follow ~0.12, so the gate was added. 3 -> 4 is a relaunch (intents on).
+Steps 5-8 are not built: a passed step whose next step is not built keeps training (`[curr] ... not built: training
+on`), so an unattended run never idles.
 
-    source env.sh; bash launch_curriculum.sh --run c1 --curriculum 1 --n 12 --update-threads 8 --aux-w 0.1 --vlive 1 --curr-plr 1
+    source env.sh; bash launch_curriculum.sh --run c1 --curriculum 1 --n 14 --update-threads 8 --aux-w 0.1 --vlive 1 --curr-plr 1
+
+`--n 14` on the local 26 GB WSL (n 16 risked OOM at boot). Run c1 (2026-11-29): steps 1 -> 3 in ~3.5 h (u80 step 2,
+u119 step 3, passed at u120: survive 0.53, e_hit_rate 0.85 in 3v1; native baseline 0.00 / 1.31).
 
 Not done yet: PLR over duel layouts (steps only), roster widening from step 2 (`--opp-roster` is ignored in duels).
