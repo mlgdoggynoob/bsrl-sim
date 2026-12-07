@@ -7,7 +7,8 @@ its EN text with the <VALUEn> placeholders kept, cards.csv Value / Value2 / Valu
 CustomObject projectile / area / item rows it uses.
   kind    a gadget's super_audit.gadget_kind (the Python mirror of gadget.c's classify functions; None = the host does not run
           it), also for a super_audit.MASKED row (masked: the kind it classifies as, left unusable); a star power's "live"
-          (star_audit.LIVE: the game's own native reader runs it) or "off"
+          (star_audit.LIVE: the game's own native reader runs it), "host" (star_check.LIVE: engine/native/loader/starfx.c
+          re-implements it), "trait" (star_check.LIVE: libg attaches its trait at spawn, star_check confirmed the effect) or "off"
   flags   on rows with a kind (masked gadgets too, so the table shows why they are masked); the others are listed unflagged
     effect  the text names an effect (heal, shield, speed, stun, slow, push, invisible; EFFECT_WORDS) that the host's effect
             set for the kind lacks, or says it deals damage while the host only heals. The host's set comes from the kind
@@ -47,8 +48,17 @@ CustomObject projectile / area / item rows it uses.
     The four behaviour flags read host_traits() (text with <placeholders> stripped) and, like the others, apply to rows with a kind.
     number  a count the text gives as a number (desc_values: "<VALUE1> bees", "<!...chainbullets> smaller bullets") next to a
             shot noun (COUNT_NOUNS) differs from the shots the kind fires (host_count). Only shot / repeat / auto_aim rows; a
-            SubType 1 repeat row (one shot per target) is not compared.
-  Star powers: the host runs the game's own reader, so there is nothing of ours to compare; they are never flagged.
+            SubType 1 repeat row (one shot per target) is not compared. Also: a row the host gives a shield (host_shield: an
+            area row's ShieldPercent for ShieldTicks, Tick; gadget_self.c SHIELD, Hank and Lou) whose text shows another
+            percent, or another number of seconds (beyond SHIELD_TOL_S). The shield's numbers are the row's host_numbers.
+  Star powers: a "live" one runs the game's own reader (nothing of ours to compare) and an "off" one is not handed out: neither
+  is flagged. A "host" / "trait" one (star_check.LIVE, what --star-powers 1 hands out besides star_audit.LIVE) is compared
+  with the host's model of it (star_host: STAR_FX by the card's Type for starfx.c's effects, STAR_TRAIT for the trait cards;
+  host effects, and the numbers the host uses with their units, from the card's Values and starfx.c's #defines):
+    effect  the text's effects (STAR_WORDS: heal, shield, speed, reload, stun, slow, damage_dealt, damage_taken, super) differ
+            from the host's, either way
+    number  a number the text shows (desc_values, resolved) is not one the host uses (seconds against seconds, else by value)
+  star_check (--check too) fails on a flagged one.
   numbers every placeholder of the text with the number the game shows at power 11 (desc_values: <!path> from the data, a
           gadget's <VALUEn> code from libg's description builder; None = not decoded). The table's text has them filled in.
 
@@ -64,7 +74,8 @@ measured. Result per claim: ok, low, high, capped or unchecked (with why); low /
 python -m desc_audit            summary and flagged rows; writes notes/desc_audit.md
 python -m desc_audit --check    flag rules on made-up rows, plus sanity asserts on the real data when the game data is there
 python -m desc_audit --live DIR the numbers against the live gadget audits in DIR; writes DIR/desc_numbers.md / .json
-flagged(live_only=True) returns the flagged rows (dicts, "flags" a list) for gadget_check."""
+flagged(live_only=True, type="gadget") returns the flagged rows (dicts, "flags" a list) for gadget_check; type="star" for
+star_check."""
 import argparse, os, re, sys
 
 # text -> effect category. Each keyword is a regex on the lower-cased EN text.
@@ -264,6 +275,109 @@ def number_flag(kind, text, nums, acc=None, skill=None):
     return any(c["what"] == "count_shot" and n is not None and int(c["value"]) != n for c in claims(text, nums))
 
 
+def host_shield(kind, acc=None):
+    """the shield the host gives the brawler (percent of damage taken away, seconds) or None: an area row's own ShieldPercent
+    for ShieldTicks from the fire (gadget.c area_fire -> superfix_status_shield, capped at 100; Tick), gadget_self.c SHIELD
+    (Hank, Lou): the same two columns of the accessory row (getters 0xa93368 / 0xa93378)"""
+    a = acc or {}; pct, ticks = _num(a.get("ShieldPercent")), _num(a.get("ShieldTicks"))
+    if kind in ("area", "shield") and pct > 0 and ticks > 0: return min(pct, 100.0), ticks / 20.0
+    return None
+
+
+SHIELD_TOL_S = 0.05   # one tick: Tick's ShieldTicks 21 cover its 20-tick ActivationDelay (the text's "for 1 seconds") and the burst
+
+
+def shield_flag(text, nums, sh):
+    """a resolved shield number of the text differs from the host's shield sh = (percent, seconds): a number followed by "%"
+    against the percent (a row with a shield names no other percent), a number in seconds against the seconds +- one tick"""
+    if not sh: return False
+    for x in nums:
+        v = x.get("value")
+        if v is None: continue
+        aft = _TAG.sub("", text[x["at"] + len(x["ph"]):x["at"] + len(x["ph"]) + 20]).lower()
+        if x.get("unit") == "s" or re.match(r"\s*(?:seconds?|secs?)\b", aft):
+            if abs(float(v) - sh[1]) > SHIELD_TOL_S + 1e-9: return True
+        elif re.match(r"\s*%", aft) and abs(float(v) - sh[0]) > 1e-6: return True
+    return False
+
+
+# ------------------------------------------------------------------ star powers the host runs itself
+# text -> effect category for star power texts (their own words: "regains", "reload speed", "damage he takes")
+STAR_WORDS = {
+    "heal": r"\bheal(?!th)|restor|regenerat|\bregain|\brecover",
+    "shield": r"\bshield",
+    "speed": r"movement speed|\b(?:runs?|moves?|walks?)\b[^.]{0,30}\bfaster|(?<!reload )\bspeed boost",   # not "reload speed"
+    "reload": r"\breload",
+    "stun": r"\bstun", "slow": r"\bslow",
+    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
+    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage",
+    "super": r"super charge|charges? (?:his |her |their )?super",
+}
+# starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
+# Value columns, as (Value index, unit) with the host's conversion: a damage-taken cut is the text's "shield" for Bull (the
+# text: "a shield that reduces all damage he takes"); heal_continuous's V2 is ticks (20 a second); reload_on_hit gives V1 x 10
+# of a 1000 ammo bar (V1 / 100 ammo)
+STAR_FX = {
+    "reduce_all_damage": ({"damage_taken"}, ((1, "%"),)),
+    "low_health_shield": ({"damage_taken", "shield"}, ((1, "%"), (2, "%"))),
+    "reduce_damage_full_health": ({"damage_taken"}, ((1, "%"),)),
+    "prey_on_the_weak": ({"damage_dealt"}, ((1, "%"), (2, "%"))),
+    "berserker": ({"reload"}, ((1, "%"),)),
+    "heal_continuous": ({"heal"}, ((1, "%"), (2, "ticks"))),
+    "steal_souls": ({"heal"}, ((1, "%"),)),
+    "steal_souls2": ({"damage_dealt"}, ((1, "%"), (2, "s"))),
+    "reload_on_hit": ({"reload"}, ((1, "ammo/100"),)),
+}
+STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
+    "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
+    "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
+    "PowerLeveler_unique_2": {"super"},    # libg's trait InstantChargeSuperPercentAtStart; star_check's number
+}
+STARFX_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine", "native", "loader", "starfx.c")
+
+
+def starfx_consts():
+    """the #define numbers of starfx.c (SPEED_LOWHP_BELOW_PCT, SPEED_LOWHP_PCT, ...): the host's own constants"""
+    try: src = open(STARFX_C, encoding="utf-8").read()
+    except OSError: return {}
+    return {m.group(1): int(m.group(2)) for m in re.finditer(r"^#define\s+(\w+)\s+(-?\d+)\b", src, re.M)}
+
+
+def star_text_effects(text):
+    t = re.sub(NEGATED, " ", re.sub(r"<[^>]*>", " n ", _TAG.sub("", text or "")).lower())   # placeholders hold dots: a word
+    return {k for k, rx in STAR_WORDS.items() if re.search(rx, t)}
+
+
+def star_host(name, ctype, values):
+    """a star_check.LIVE card -> (the effects the host runs, its numbers [(value, unit "%" / "s" / "")]); None: not one the
+    host runs itself. values: the card's Value .. Value3 as numbers"""
+    import star_check as SC
+    if name not in SC.LIVE: return None
+    if name in STAR_TRAIT:
+        if name == "TrickshotDude_unique_2":
+            k = starfx_consts(); return STAR_TRAIT[name], [(k.get("SPEED_LOWHP_BELOW_PCT"), "%"), (k.get("SPEED_LOWHP_PCT"), "%")]
+        return STAR_TRAIT[name], [(SC.GENERIC[name][1], "%")]
+    fx = STAR_FX.get(ctype)
+    if not fx: return set(), []
+    conv = {"%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
+    return set(fx[0]), [conv[u](values[i - 1]) for i, u in fx[1]]
+
+
+def star_flags(text, nums, hfx, hnums):
+    """flags of a star power the host runs itself: effect (the text's effects and the host's differ, either way), number (a
+    number the text shows that the host does not use, with its unit: seconds against seconds)"""
+    fl = []
+    if star_text_effects(text) != set(hfx): fl.append("effect")
+    for x in nums:
+        v = x.get("value")
+        if v is None: continue
+        aft = _TAG.sub("", text[x["at"] + len(x["ph"]):x["at"] + len(x["ph"]) + 20]).lower()
+        u = "s" if x.get("unit") == "s" or re.match(r"\s*(?:seconds?|secs?)\b", aft) else ""
+        if not any(hv is not None and abs(float(hv) - float(v)) < 1e-6 and (hu == "s") == (u == "s") for hv, hu in hnums):
+            fl.append("number"); break
+    return fl
+
+
 def judge(c, m, n_shots=None, watch=None):
     """one claim against one attempt's measurements m -> (status, measured, why)"""
     import super_audit as S
@@ -389,34 +503,44 @@ def rows():
                     ao = p.get(k) or ""
                     if ao: tr |= host_traits(kind, T["alog"].get(T["askin"].get(ao, {}).get("Logic") or ao, {}))
             fl = flags_for(kind, text, a, sk, hfx, sk.get("BehaviorType") == "AimableArea", tr) if kind else []
-            nums = V.values(an, text)
-            if kind and number_flag(kind, text, nums, a, sk): fl.append("number")
+            nums = V.values(an, text); sh = host_shield(kind, a)
+            if kind and (number_flag(kind, text, nums, a, sk) or shield_flag(text, nums, sh)): fl.append("number")
             out.append({"type": "gadget", "brawler": b, "card": an, "id": cid, "kind": kind, "masked": masked, "tid": tid, "text": text,
                         "numbers": nums, "filled": V.fill(an, text),
                         "values": [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")], "accessory": _pick(a),
                         "data": {"projectile": _pick(projs[0]) if projs else {}, "area": _pick(area), "item": _pick(it), "skill": _pick(sk)},
-                        "host_effects": sorted(hfx or ()), "host_count": host_count(kind, a, sk) if kind else None, "flags": fl})
+                        "host_effects": sorted(hfx or ()), "host_numbers": ["%s%% shield" % V.fmt(sh[0]), "%ss" % V.fmt(sh[1])] if sh else [],
+                        "host_count": host_count(kind, a, sk) if kind else None, "flags": fl})
     k = 0
     for r in D._rows("cards.csv"):
         if not r[next(iter(r))]: continue
         if r.get("MetaType") == "4" and r.get("Target") and (r.get("Disabled") or "").lower() != "true":
-            tid, text = desc(r); live = r["Name"] in SA.LIVE
-            out.append({"type": "star", "brawler": r["Target"], "card": r["Name"], "id": 23 * 1000000 + k, "kind": "live" if live else "off", "masked": False,
-                        "tid": tid, "text": text, "numbers": V.values(r["Name"], text), "filled": V.fill(r["Name"], text), "values": [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")],
-                        "accessory": {}, "data": {"type": r.get("Type", ""), "projectiles": r.get("Projectiles", "")}, "host_effects": [], "host_count": None, "flags": []})
+            tid, text = desc(r); nums = V.values(r["Name"], text)
+            vals = [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")]
+            host = star_host(r["Name"], r.get("Type", ""), [_num(v) for v in vals])
+            kind = "live" if r["Name"] in SA.LIVE else ("trait" if r["Name"] in STAR_TRAIT and r["Name"] != "TrickshotDude_unique_2" else "host") if host else "off"
+            hfx, hnums = host or (set(), [])
+            out.append({"type": "star", "brawler": r["Target"], "card": r["Name"], "id": 23 * 1000000 + k, "kind": kind, "masked": False,
+                        "tid": tid, "text": text, "numbers": nums, "filled": V.fill(r["Name"], text), "values": vals,
+                        "accessory": {}, "data": {"type": r.get("Type", ""), "projectiles": r.get("Projectiles", "")},
+                        "host_effects": sorted(hfx), "host_numbers": [V.fmt(v) + u for v, u in hnums], "host_count": None,
+                        "flags": star_flags(text, nums, hfx, hnums) if host else []})
         k += 1
     return out
 
 
-def flagged(live_only=True):
-    """the rows with at least one flag (live_only: gadgets the host runs, not masked; star powers never flag)"""
-    return [r for r in rows() if r["flags"] and (not live_only or r["kind"] not in (None, "off") and not r["masked"])]
+def flagged(live_only=True, type="gadget"):
+    """the rows with at least one flag (live_only: gadgets the host runs, not masked, and the star powers star_check.LIVE
+    hands out; type: "gadget", "star" or None for both)"""
+    return [r for r in rows() if r["flags"] and (type is None or r["type"] == type)
+            and (not live_only or r["kind"] not in (None, "off") and not r["masked"])]
 
 
 def markdown(rs):
     import desc_values as V
     L = ["# desc_audit: card descriptions vs the host", "", "Generated by `python -m desc_audit` (do not edit by hand). Flags: " + ", ".join(FLAGS) + ".", "",
-         "Text: the EN description with the numbers the game shows at power %d filled in (desc_values; a placeholder left in the text is not decoded). Numbers: each placeholder's value and source." % V.LEVEL, "",
+         "Text: the EN description with the numbers the game shows at power %d filled in (desc_values; a placeholder left in the text is not decoded). Numbers: each placeholder's value and source. "
+         "Host effects of a host / trait star power: in brackets the numbers the host uses." % V.LEVEL, "",
          "| brawler | card | kind | flags | text | numbers | Value / 2 / 3 | host effects | host count | accessory | data |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     cell = lambda x: str(x).replace("|", "\\|").replace("\n", " ")
     for r in rs:
@@ -424,7 +548,7 @@ def markdown(rs):
         d = "; ".join(f"{k}: " + ", ".join(f"{a}={b}" for a, b in v.items() if a in ("Type", "Damage", "Radius", "PushbackStrength", "StunLengthMS", "StunTicks", "HealOwnPercent", "NumBulletsInOneAttack", "BehaviorType", "Projectiles", "AreaEffectObject")) if isinstance(v, dict) and v else f"{k}: {v}" for k, v in r["data"].items() if v)
         nums = "; ".join(f"{V.fmt(x['value'])}{x['unit']} ({x['src'] if x['value'] is not None else x['why']})" for x in r.get("numbers", []))
         L.append("| " + " | ".join(cell(x) for x in (r["brawler"], f"{r['card']} ({r['id']})", r["kind"] + (" (masked)" if r["masked"] else "") if r["kind"] else r["kind"], " ".join(r["flags"]), f"{r['tid']}: {r.get('filled', r['text'])}",
-                 nums, "/".join(v or "-" for v in r["values"]), " ".join(r["host_effects"]), r["host_count"] if r["host_count"] is not None else "", acc, d)) + " |")
+                 nums, "/".join(v or "-" for v in r["values"]), " ".join(r["host_effects"]) + (" (%s)" % ", ".join(r["host_numbers"]) if r.get("host_numbers") else ""), r["host_count"] if r["host_count"] is not None else "", acc, d)) + " |")
     return "\n".join(L) + "\n"
 
 
@@ -498,6 +622,23 @@ def _check():
     assert judge(heal, {"heal": 600, "pre_hit": 600})[0] == "capped" and judge(heal, {"heal": 3200, "pre_hit": 4000})[0] == "ok"
     assert judge(heal, {"heal": 1000, "pre_hit": 4000})[0] == "low" and judge(heal, {"heal": 0, "pre_hit": 0})[0] == "unchecked"
     assert judge({"what": "count_summon", "value": 3}, {"summons": ["a", "b", "c"]})[0] == "ok"
+    # a shield's numbers (#58): percent and seconds against the row's ShieldPercent / ShieldTicks
+    assert host_shield("area", {"ShieldPercent": "50", "ShieldTicks": "21"}) == (50.0, 1.05) and host_shield("shot", {"ShieldPercent": "50", "ShieldTicks": "21"}) is None
+    t = "Tick gains a <VALUE3>% shield for <VALUE1> seconds."; ph3 = [{"ph": "<VALUE3>", "at": 13, "value": 50, "unit": ""}, {"ph": "<VALUE1>", "at": t.index("<VALUE1>"), "value": 1, "unit": "s"}]
+    assert not shield_flag(t, ph3, (50.0, 1.05)) and shield_flag(t, ph3, (40.0, 1.05)) and shield_flag(t, ph3, (50.0, 2.0))
+    # star powers the host runs itself: their own text words, and the flags against the host's model
+    assert star_text_effects("When Bull falls below <VALUE1>% health, his reload speed doubles!") == {"reload"}
+    assert star_text_effects("Rico runs <!card.component[0].values[2]>% faster when his health falls below 40%.") == {"speed"}
+    assert star_text_effects("Every 2 seconds, Griff regains up to 15% of his missing health.") == {"heal"}
+    assert star_text_effects("he gains a shield that reduces all damage he takes by <VALUE2>%.") == {"shield", "damage_taken"}
+    assert star_text_effects("Crow deals <c00cc00>+<VALUE1>%</c> damage with his attack") == {"damage_dealt"}
+    t = "Every <!card.value2.ticksasseconds> seconds, Griff regains up to <!card.value1>% of his missing health."
+    nm = [{"ph": "<!card.value2.ticksasseconds>", "at": 6, "value": 2, "unit": "s"}, {"ph": "<!card.value1>", "at": t.index("<!card.value1>"), "value": 15, "unit": ""}]
+    assert star_flags(t, nm, {"heal"}, [(15, "%"), (2.0, "s")]) == []
+    assert star_flags(t, nm, {"heal"}, [(15, "%"), (40, "s")]) == ["number"]          # V2 read as seconds, not ticks
+    assert star_flags(t, nm, {"heal"}, [(2, "%"), (15, "%")]) == ["number"]           # the 2 s is no percent
+    assert star_flags(t, nm, {"damage_dealt"}, [(15, "%"), (2.0, "s")]) == ["effect"]
+    assert star_flags("Moves 20% faster", [], {"speed", "reload"}, []) == ["effect"]   # the host does more than the text
     try:
         rs = rows()
     except Exception as e:
@@ -536,7 +677,15 @@ def _check():
         got = [(x["what"], x["value"]) for x in claims(by[c]["text"], by[c]["numbers"])]
         assert got == want, (c, got)
     assert "<VALUE" not in by["JetpackGirl_DamageTower"]["filled"] and "200 damage per second" in by["JetpackGirl_DamageTower"]["filled"]
-    print(f"desc_audit: ok ({len(rs)} rows, {len(flagged())} flagged, "
+    assert by["ClusterBombDude_Explosion"]["host_numbers"] == ["50% shield", "1.05s"] and "number" not in by["ClusterBombDude_Explosion"]["flags"]
+    import star_check as SC
+    sp = {r["card"]: r for r in rs if r["type"] == "star"}
+    assert {c for c, r in sp.items() if r["kind"] in ("host", "trait")} == set(SC.LIVE), "star_check.LIVE rows"
+    assert sp["AssaultShotgun_unique_2"]["host_numbers"] == ["15%", "2s"] and sp["TrickshotDude_unique_2"]["host_numbers"] == ["40%", "35%"]
+    assert [x["value"] for x in sp["TrickshotDude_unique_2"]["numbers"]] == [35, 40] and [x["value"] for x in sp["Gunslinger_unique"]["numbers"]] == [13]
+    assert sp["BullDude_unique"]["host_effects"] == ["reload"] and sp["Gunslinger_unique"]["kind"] == "trait"
+    assert all(not r["flags"] for r in sp.values() if r["kind"] in ("live", "off"))
+    print(f"desc_audit: ok ({len(rs)} rows, {len(flagged())} gadgets and {len(flagged(type='star'))} star powers flagged, "
           f"{sum(x['value'] is not None for r in g for x in r['numbers'])} of {sum(len(r['numbers']) for r in g)} gadget numbers resolved)")
 
 
@@ -558,7 +707,8 @@ def main():
         return 1 if bad else 0
     rs = rows(); fl = [r for r in rs if r["flags"]]
     gd = [r for r in rs if r["type"] == "gadget"]; st = [r for r in rs if r["type"] == "star"]
-    print(f"{len(gd)} gadget rows ({sum(r['kind'] is not None for r in gd)} implemented), {len(st)} star rows ({sum(r['kind'] == 'live' for r in st)} live); {len(fl)} flagged")
+    print(f"{len(gd)} gadget rows ({sum(r['kind'] is not None for r in gd)} implemented), {len(st)} star rows ({sum(r['kind'] == 'live' for r in st)} live, "
+          f"{sum(r['kind'] in ('host', 'trait') for r in st)} host / trait); {len(fl)} flagged")
     for r in fl: print(f"  {r['brawler']:15} {r['card']:28} {r['kind']:10} {' '.join(r['flags'])}" + ("   (masked)" if r["masked"] else ""))
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notes", "desc_audit.md")
     open(p, "w", encoding="utf-8").write(markdown(rs)); print("wrote", p)

@@ -88,9 +88,11 @@ Janet's speaker (63): 10 % of 2000 = 200 damage per second at power 11.
 ## Paths
 
 Descriptions that do not use codes embed paths such as `<!card.accessory.skill.damage.scaleToLevel>`, which name the data
-directly. `desc_values.resolve_path` walks them (links and modifiers in its docstring). Left unresolved: component / trait
-paths (brawler-specific components), `maxAmmo`, `cactusMinionHealing`, `bulletExplosionTriggerCount`, and
-`actionsOnCancelOnDamage`. With the codes, 181 of the 195 placeholders in gadget texts resolve.
+directly. `desc_values.resolve_path` walks them (links and modifiers in its docstring). Component and trait paths (2026-12-07)
+follow the card's or the character's Components / Traits into character_components_logic.csv (whose columns are arrays:
+the unnamed lines under a row) and traits.csv, with `[i]` indexes. Left unresolved: the `arcade` root, `maxAmmo`,
+`cactusMinionHealing`, `bulletExplosionTriggerCount`, and `actionsOnCancelOnDamage`. With the codes, 184 of the 195
+placeholders in gadget texts resolve.
 
 Star power cards fill their `<VALUEn>` from their own card type's code (the values are numbers like 15000 or 2050, not
 codes). That code is not read here.

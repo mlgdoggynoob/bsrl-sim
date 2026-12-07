@@ -8,14 +8,17 @@ A texts.csv description has two kinds of placeholder:
             areaEffect, customObjectItem / customObjectProjectile; skill -> projectile (the first of Projectiles),
             summonedCharacter, spawnedItem, areaEffect / areaEffectObject2, activationSelfStatusEffect; projectile ->
             statusEffectEnemy / Ally / SelfOnHit, spawnAreaEffectObject; character -> weaponSkill, areaEffect; area ->
-            statusEffect (Enemy, else Ally, else Self) and the three by name; item -> triggerAreaEffect, statusEffectAlly / Enemy.
+            statusEffect (Enemy, else Ally, else Self) and the three by name; item -> triggerAreaEffect, statusEffectAlly / Enemy;
+            card / character -> component (character_components_logic.csv, its Components), trait (traits.csv, its Traits);
+            component -> statusEffect, trait, projectile, areaEffect, skill. A component's columns are arrays (the unnamed lines
+            below its row): "link[i]" and "column[i]" pick the i-th entry (no index: the first).
             Columns: any column of the current row by name, case ignored, plus the aliases in ALIAS (duration = DurationTicks,
             maxHealth = Hitpoints, activeTime = ActiveTicks, an accessory's value1 = CustomValue1, healingTotal = the status's
             total heal, below). Modifiers: scaleToLevel / scaleStatToLevel (the power-LEVEL number, `lvl`), ticksAsSeconds
             (/ 20), msAsSeconds (/ 1000), scaleAccessoryValueN (x the accessory's CustomValueN %), scaleCardValueN (x the card's
             ValueN %), scaleWeaponDamageLevel (x the brawler's weapon Damage at LEVEL %).
-            Not resolved (None, with the reason): component / trait / arcade roots (brawler-specific components), and names
-            the data has no column for (cactusMinionHealing, maxAmmo).
+            Not resolved (None, with the reason): the arcade root (8-Bit's own data), and names the data has no column for
+            (cactusMinionHealing, maxAmmo).
   <VALUEn>  cards.csv Value / Value2 / Value3 is a code, not the number. For an accessory card (a gadget) libg's description
             builder switches on it: 0x90d5ac, halfword jump table 0x1fc2e0 (index code - 1, target 0x90d548 + 4 x entry), read
             in libg v68.279 with every getter mapped to its column (CODES; the mapping is in notes/desc_values.md). The codes
@@ -63,7 +66,21 @@ def _t():
         if r.get("Name"): cards.setdefault(r["Name"], r)
     return {"card": cards, "acc": named("accessories.csv"), "char": named("characters.csv"), "skill": named("skills.csv"),
             "plog": named("projectiles_logic.csv"), "pskin": named("projectiles_skin.csv"), "alog": named("area_effects_logic.csv"),
-            "askin": named("area_effects_skin.csv"), "item": named("items.csv"), "status": named("status_effects_logic.csv")}
+            "askin": named("area_effects_skin.csv"), "item": named("items.csv"), "status": named("status_effects_logic.csv"),
+            "trait": named("traits.csv"), "comp": _arrays("character_components_logic.csv")}
+
+
+def _arrays(f):
+    """a table whose rows continue on the unnamed rows below them (character_components_logic.csv: Values, StatusEffects,
+    Traits, ... are arrays): {name: row}, each row with its first values as columns and "_arr" = {column: [value per line]}"""
+    from nbpc import diversity as D
+    out, cur = {}, None
+    for r in D._rows(f):
+        n = r[next(iter(r))]
+        if n: cur = out[n] = {**r, "_arr": {k: [v] for k, v in r.items()}}
+        elif cur is not None:
+            for k, v in r.items(): cur["_arr"].setdefault(k, []).append(v)
+    return out
 
 
 @functools.lru_cache(maxsize=None)
@@ -92,6 +109,24 @@ def status(name): return _row("status", name)
 def skill(name): return _row("skill", name)
 def char(name): return _row("char", name)
 def item(name): return _row("item", name)
+def trait(name): return _row("trait", name)
+def comp(name): return _row("comp", name)
+
+
+def _list(row, col):
+    """the entries of a list column: an array row's lines (components), else its ;-separated value"""
+    arr = (row or {}).get("_arr") or {}
+    k = next((c for c in arr if c.lower() == col.lower()), None)
+    if k: return arr[k]
+    return (_get(row, col) or "").split(";")
+
+
+def _nth(f, col):
+    """a link through the i-th entry of a list column (path word "link[i]"; no index = the first)"""
+    def link(r, i=0):
+        xs = _list(r, col); return f(xs[i]) if i < len(xs) and xs[i] else None
+    link.indexed = True
+    return link
 
 
 def _area_status(a):
@@ -100,7 +135,8 @@ def _area_status(a):
 
 # row kind -> link name (lower case) -> next row
 LINKS = {
-    "card": {"accessory": lambda r: _row("acc", r.get("Skill")), "character": lambda r: char(r.get("Target"))},
+    "card": {"accessory": lambda r: _row("acc", r.get("Skill")), "character": lambda r: char(r.get("Target")),
+             "component": _nth(comp, "Components"), "trait": _nth(trait, "Traits")},
     "acc": {"skill": lambda r: skill(r.get("Skill")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
             "statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")), "statuseffectself": lambda r: status(r.get("StatusEffectSelf")),
             "areaeffect": lambda r: area(r.get("AreaEffect")), "customobjectitem": lambda r: item(r.get("CustomObject")),
@@ -112,7 +148,10 @@ LINKS = {
     "projectile": {"statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
                    "statuseffectselfonhit": lambda r: status(r.get("StatusEffectSelfOnHit")),
                    "spawnareaeffectobject": lambda r: area(r.get("SpawnAreaEffectObject"))},
-    "char": {"weaponskill": lambda r: skill(r.get("WeaponSkill")), "areaeffect": lambda r: area(r.get("AreaEffect"))},
+    "char": {"weaponskill": lambda r: skill(r.get("WeaponSkill")), "areaeffect": lambda r: area(r.get("AreaEffect")),
+             "component": _nth(comp, "Components"), "trait": _nth(trait, "Traits")},
+    "comp": {"statuseffect": _nth(status, "StatusEffects"), "trait": _nth(trait, "Traits"), "projectile": _nth(proj, "Projectiles"),
+             "areaeffect": _nth(area, "AreaEffects"), "skill": _nth(skill, "Skills")},
     "area": {"statuseffect": _area_status, "statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")),
              "statuseffectally": lambda r: status(r.get("StatusEffectAlly")), "statuseffectself": lambda r: status(r.get("StatusEffectSelf"))},
     "item": {"triggerareaeffect": lambda r: area(r.get("TriggerAreaEffect")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
@@ -122,6 +161,7 @@ ALIAS = {   # (row kind, path word) -> column; None kind = any row
     (None, "duration"): "DurationTicks", (None, "maxhealth"): "Hitpoints", ("acc", "activetime"): "ActiveTicks",
     ("acc", "value1"): "CustomValue1", ("acc", "value2"): "CustomValue2", ("acc", "value3"): "CustomValue3",
     ("area", "customvalue1"): "CustomValue", ("card", "value1"): "Value", ("card", "value"): "Value",
+    ("comp", "value"): "Values", ("comp", "values"): "Values",
 }
 def _link_by_column(row, w):
     """a column whose value names a row of another table (a star card's StatusEffect, Projectile, ...): that row"""
@@ -135,12 +175,16 @@ def _link_by_column(row, w):
 UNIT = {"ticksasseconds": "s", "msasseconds": "s"}
 
 
-def _leaf(kind, row, word):
-    """(value, src) of a column word on a row, or (None, why)"""
+def _leaf(kind, row, word, idx=None):
+    """(value, src) of a column word on a row (idx: the idx-th entry of an array column), or (None, why)"""
     if kind == "status" and word == "healingtotal": return status_total(row, "Healing"), "Healing total"
     if kind == "status" and word == "damagetotal": return status_total(row, "Damage"), "Damage total"
     col = ALIAS.get((kind, word)) or ALIAS.get((None, word)) or word
     v = _get(row, col)
+    if idx is not None or kind == "comp":   # an array: the idx-th line (no index: the first)
+        xs = _list(row, col) if v is not None else []
+        if (idx or 0) >= len(xs): return None, f"no {word}[{idx or 0}] in the {kind} row"
+        v = xs[idx or 0]; col = f"{col}[{idx or 0}]"
     if v is None: return None, f"no column {word} in the {kind} row"
     n = _num(v)
     return (n, col) if n is not None else (None, f"{col} = {v!r} is not a number")
@@ -168,17 +212,24 @@ def resolve_path(path, ctx):
     words = [w.lower() for w in path.split(".")]
     if not words or words[0] != "card": return None, "", path, f"root {words[0] if words else ''} not resolved"
     kind, row, src, i = "card", ctx["card"], ["card"], 1
+    ix = lambda w: re.fullmatch(r"([a-z0-9_]+)(?:\[(\d+)\])?", w)
     while i < len(words):
-        w = re.sub(r"\[0\]$", "", words[i])
-        if "[" in w: return None, "", ".".join(src), f"index {words[i]} not resolved"
-        nxt = LINKS.get(kind, {}).get(w) or _link_by_column(row, w)
-        if not nxt: break
-        r = nxt(row)
-        if not r: return None, "", ".".join(src), f"{kind} has no {w} row"
+        m = ix(words[i])
+        if not m: return None, "", ".".join(src), f"word {words[i]} not resolved"
+        w, k = m.group(1), int(m.group(2) or 0)
+        nxt = LINKS.get(kind, {}).get(w)
+        if nxt: r = nxt(row, k) if getattr(nxt, "indexed", False) else (nxt(row) if not k else None)
+        else:
+            nxt = _link_by_column(row, w) if not k else None
+            if not nxt: break
+            r = nxt(row)
+        if not r: return None, "", ".".join(src), f"{kind} has no {words[i]} row"
         kind, row = r["_t"], r
-        src.append(w); i += 1
+        src.append(words[i]); i += 1
     if i >= len(words): return None, "", ".".join(src), "the path ends on a row, not a column"
-    v, s = _leaf(kind, row, words[i])
+    m = ix(words[i])
+    if not m: return None, "", ".".join(src), f"word {words[i]} not resolved"
+    v, s = _leaf(kind, row, m.group(1), int(m.group(2)) if m.group(2) else None)
     if v is None: return None, "", ".".join(src), s
     src.append(s); unit = ""
     for w in words[i + 1:]:
@@ -364,6 +415,9 @@ def _check():
     assert v("TrickshotDude_ShootAround") == 2000                     # summonedcharacter.maxhealth (not scaled)
     assert v("Shaman_Shield") == 3 and v("Shaman_Shield", 1) == 35    # activeTime.ticksAsSeconds, accessory.value1
     # codes
+    assert v("TrickshotDude_unique_2") == 35 and v("TrickshotDude_unique_2", 1) == 40   # component[0].values[2] / [0]: 40 / 10 / 35 / 60
+    assert v("Gunslinger_unique") == 13                               # trait.statuseffect.speedboostpercent (ColtSpeedSp)
+    assert v("KatanaKid_Gadget_2") == 1.25                            # character.component[0].statuseffect[0].duration: 25 ticks
     assert v("JetpackGirl_DamageTower") == 200                        # 63: the speaker area's 10 % of 2000
     assert v("Ruffs_Cover") == 3 and v("Ruffs_Cover", 1) == 40        # 1 / 4
     assert v("InsectMan_Fly") == 1 and v("InsectMan_Fly", 1) == 660  # 20 ticks; 71: 2200 x 15 % at power 11

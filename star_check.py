@@ -17,6 +17,8 @@ and, for the cards libg attaches itself (Traits at spawn; the probe's class "gen
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
 super full at spawn, trait InstantChargeSuperPercentAtStart 100).
 LIVE is the list of cards this check confirmed (what star_audit.REIMPL / env_v5.with_star_powers hand out; notes/issue47.md).
+Before the boot (and in --check) no LIVE card may disagree with the game's own description: desc_audit's star flags (effect,
+number; issue #55), minus DESC_OPEN.
 python -m star_check            python -m star_check --check   (no game: the judging rules and the card table)
 python -m star_check --only Driller_unique_2,DoorMan_unique    (a few cards)"""
 import argparse, sys, time, numpy as np
@@ -51,6 +53,20 @@ CARDS = {
 }
 GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("PowerLeveler", 100),   # trait effect: % speed / % super at spawn
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])
+
+
+DESC_OPEN = {}   # flagged star powers with an open fix (card -> issue); none
+
+
+def desc_mismatches():
+    """LIVE cards whose host effect or numbers disagree with the game's own description (desc_audit's star flags, issue #55),
+    minus DESC_OPEN. None: no game data. A new mismatch fails the check: fix the card's effect or take it out of LIVE."""
+    try:
+        import desc_audit
+        rows = desc_audit.flagged(type="star")
+    except (OSError, KeyError, StopIteration):
+        return None
+    return ["%s %s (%s): %s" % (r["brawler"], r["card"], r["kind"], ", ".join(r["flags"])) for r in rows if r["card"] not in DESC_OPEN]
 
 
 def ratio_ok(got, base, want, tol):
@@ -112,7 +128,9 @@ def _check():
         assert gear_check.card_id(n) in E.star_cards(live_only=False).get(b, []), n
     for n, (b, x) in GENERIC.items(): assert rows[n]["Target"] == b and (rows[n]["Traits"] or rows[n]["Components"]), n
     assert LIVE <= set(CARDS) | set(GENERIC)
-    print("star_check self-check ok")
+    bad = desc_mismatches()
+    assert not bad, "star powers that disagree with their description: " + "; ".join(bad)
+    print("star_check self-check ok" + ("" if bad is not None else " (no game data: description audit skipped)"))
 
 
 def main():
@@ -122,6 +140,7 @@ def main():
     ap.add_argument("--log-dir", default=None)
     a = ap.parse_args()
     if a.check: return _check()
+    bad = desc_mismatches(); assert not bad, "star powers that disagree with their description: " + "; ".join(bad)
     from nbpc.instance import Instance
     from nbpc import proto as P, diversity as D
     import gear_check, env_v5 as E
