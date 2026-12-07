@@ -88,7 +88,10 @@ SLIDERS = ("bush_camp", "collect", "protect", "retreat", "kite", "peek", "focus"
 # columns, as v5.6's) and at the end of cond (COND_CLS, before the intent block: model.pad_param inserts their zero
 # columns into a v5.5-v5.10 checkpoint's vec.0 at the old S_INT); and an enemy brawler attacking from a bush is visible
 # while its main attack runs (weapon ActiveTime, the client's reveal: host env.c g_attack / encode.c, issue #92)
-OBS_VERSION = "v5.11"
+# v5.12: no input change. Vision noise mode NOISE_2M (train_fast --noise 2) for BSRL's two-model vision (brain/vision2.py):
+# projectiles are only seen inside the crop set (crop_seen), velocity = learned per-box motion (on first sight, noise "vel"),
+# matching back-shifts each row by that velocity and is one-to-one. NOISE (--noise 1, default) is unchanged.
+OBS_VERSION = "v5.12"
 FIRE = ("none", "attack", "super", "gadget", "hypercharge")   # fire head classes = NbeAction.fire codes 0-4 (host env.c apply_actions)
 FIRE_READY = (None, None, 2, 3, 4)               # self column that must be >= 0.5 for the class to be allowed (model.mask_fire)
 FIRE_AIM = (False, True, True, True, False)      # the aim head counts for the class (the host takes the gadget's aim as its
@@ -126,6 +129,7 @@ S_INT = N_SELF + N_COND
 LEFT0 = {1: 10, 2: 5, 3: 4}              # teams left at the start by team size (trio: 4 teams of 3 = 12 players, the sim as live; solo / duo 10 / 5)
 _S, _E = SEG.index, ENT.index
 _AREA_C = [ENT.index("enemy_area_effect"), ENT.index("teammate_area_effect")]
+_PJ_C = [ENT.index("enemy_projectile"), ENT.index("teammate_projectile")]
 
 # Ranges, sampled once per episode. Measured by rl/measure_noise.py on the v6 models (HISTORY 61): 0 .. 2 x measured.
 VEL_K = 3   # entity velocity = mean of the last <= VEL_K matched one-decision differences (then an EMA 1 / VEL_K): one
@@ -156,6 +160,45 @@ NOISE = {"jitter": (0.0, 0.039),   # box centre sigma, 10-tile units (measured .
          # power cubes (v5.10). GUESSES until BSRL's per-track cube OCR is measured live:
          "cube_known": (0.5, 1.0),     # chance per player and battle that its cube number is ever read (small text, HUD OCR <= 1 Hz)
          "cube_misread": (0.0, 0.1)}   # chance per read row and decision that the count is off by one (+-1, not below 0)
+
+# two-model vision (v5.12, BSRL brain/vision2.py + crops.py): NOISE + projectiles seen only inside the crops, velocity from the
+# learned motion with per-episode sigma "vel" (tiles / tick; GUESS until measured on Model A / B val pairs)
+NOISE_2M = dict(NOISE, crops=True, vel=(0.0, 0.06))
+# crop set in 10-tile units (BSRL crops.py: side 320 of 960 px at the 2x scale ~ 8.5 x 10.7 tiles; lanes 2x side)
+CROP_HX, CROP_HY, CROP_K, CROP_MARGIN, CROP_UNKNOWN = 0.43, 0.53, 3, 0.2, 1.1   # half sides, enemies cropped, margin, unknown reach
+
+
+def crop_seen(ent, who=None):
+    """(B, N_ENT) True where a row lies inside the two-model crop set: a box around me, around the CROP_K enemies ranked
+    threats first (attack / super range + margin reaches me; identity from who, unknown = CROP_UNKNOWN) then nearest, and a
+    lane (capsule) from me to each threat. Rows are relative to me (XY, 10-tile units = range stat units)."""
+    xy = ent[..., XY:XY + 2]; cls = ent[..., 1:1 + len(ENT)].argmax(-1)
+    en = (ent[..., 0] > 0.5) & (cls == _E("enemy"))
+    if who is not None:
+        lut = id_lut()[1]; st = lut[who[..., 1]]; reach = np.where(who[..., 1] >= 0, np.maximum(st[..., 0], st[..., 12]), CROP_UNKNOWN)
+    else: reach = np.full(en.shape, CROP_UNKNOWN, np.float32)
+    dist = np.linalg.norm(xy, axis=-1); threat = dist <= reach + CROP_MARGIN
+    key = np.where(en, dist + 100.0 * ~threat, np.inf)
+    top = np.argsort(key, -1, kind="stable")[..., :CROP_K]
+    ok = np.take_along_axis(key, top, -1) < np.inf; th = ok & np.take_along_axis(threat, top, -1)
+    q = np.take_along_axis(xy, top[..., None], -2)                              # (B, K, 2)
+    box = lambda c: (np.abs(xy[..., 0] - c[..., 0]) <= CROP_HX) & (np.abs(xy[..., 1] - c[..., 1]) <= CROP_HY)
+    seen = box(np.zeros_like(xy))
+    for k in range(CROP_K):
+        c = q[..., k:k + 1, :]; seen |= box(c) & ok[..., k:k + 1]
+        t = np.clip((xy * c).sum(-1) / np.maximum((c * c).sum(-1), 1e-9), 0, 1)
+        seen |= (np.linalg.norm(xy - t[..., None] * c, axis=-1) <= CROP_HX) & th[..., k:k + 1]
+    return seen
+
+
+def one_to_one(dmin, j, gate):
+    """match flags for rows (..., N) with nearest previous row j at distance dmin: within gate, and each previous row kept
+    only by its nearest claimant (the others start new tracks; BSRL adapter.match does the same)"""
+    sh = dmin.shape; n = sh[-1]; K = np.where(dmin < gate, dmin + np.arange(n) * 1e-7, np.inf).reshape(-1, n)
+    J = j.reshape(-1, n); rows = np.repeat(np.arange(K.shape[0]), n).reshape(-1, n)
+    best = np.full(K.shape, np.inf); np.minimum.at(best, (rows, J), K)
+    return ((K < np.inf) & (K == best[rows, J])).reshape(sh)
+
 
 # measured miss chance per class, det_v6 vs labels on 1000 val frames (HISTORY 61), ENT order
 DROP_CLS = np.array([.079, .085, .198, .101, .032, .241, .527, .457, .449, .263], np.float32)
@@ -419,7 +462,7 @@ class ObsV5:
             n, r = self.noise, self.rng
             e = self.ep[aid] = [r.uniform(*n["jitter"]), r.uniform(*n["drop"]), r.uniform(*n["fp"]), r.uniform(*n["seg"]),
                                 int(r.integers(n["latency"][0], n["latency"][1] + 1)), [], None, r.uniform(*n.get("bleed", (0, 0))),
-                                r.uniform(*n.get("drop_cls", (0, 0))), id_draws(n, r)]
+                                r.uniform(*n.get("drop_cls", (0, 0))), id_draws(n, r), r.uniform(*n.get("vel", (0, 0)))]
             if len(self.ep) > 4096:   # shortcut: ended episodes are never reported here, so drop the oldest half
                 for k in list(self.ep)[:2048]: del self.ep[k]
         return e
@@ -444,6 +487,8 @@ class ObsV5:
         false = ~here & (r.random(here.shape) < fp[:, None])
         dcf = np.array([e[8] for e in eps], np.float32)
         pd = drop[:, None] + DROP_CLS[ent[..., 1:1 + len(ENT)].argmax(-1)] * dcf[:, None]
+        if self.noise.get("crops"):   # two-model: a projectile outside every crop is never seen
+            pd = np.where(np.isin(ent[..., 1:1 + len(ENT)].argmax(-1), _PJ_C) & ~crop_seen(ent, who), 1.0, pd)
         ent[here & (r.random(here.shape) < pd)] = 0.0
         nse = r.normal(size=(B, N_ENT, 2)).astype(np.float32) * jit[:, None, None] * ent[..., :1]
         ent[..., XY:XY + 2] += nse
@@ -475,7 +520,22 @@ class ObsV5:
         # velocity as the agent gets it: the difference of two noisy detections, 0 for one not matched to the last decision
         on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
         move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)   # tiles/tick -> 10-tile units per decision
-        for b, e in enumerate(eps):
+        if self.noise.get("crops"):   # two-model (v5.12): learned motion, then one-to-one matching on back-shifted rows
+            vsg = np.array([e[10] for e in eps], np.float32)
+            raw = (ent[..., VEL:VEL + 2] + r.normal(size=(B, N_ENT, 2)).astype(np.float32) * vsg[:, None, None] + err[:, None]) * on[..., None]
+            back = ent[..., XY:XY + 2] - (raw - o["self"][:, None, 6:8]) * (self.ticks / 10)   # where each row was a decision ago
+            for b, e in enumerate(eps):
+                pe, pa = raw[b], np.zeros(N_ENT, np.int64)
+                if e[6] is not None:
+                    pon, pcls, pxy, pn, pest, page = e[6]
+                    d = np.linalg.norm(back[b, :, None] - pxy[None], axis=2)
+                    d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
+                    jj = d.argmin(1); m = one_to_one(d.min(1), jj, self.GATE)
+                    pe, pa = np.where(m[:, None], pest[jj], raw[b]), np.where(m, page[jj], 0)
+                v, age = smooth_vel(raw[b], on[b], pe, pa)
+                e[6] = (on[b], cls[b], ent[b, :, XY:XY + 2].copy(), nse[b], v, age)
+                ent[b, :, VEL:VEL + 2] = v
+        for b, e in enumerate(eps if not self.noise.get("crops") else ()):
             v = np.zeros((N_ENT, 2), np.float32); age = np.zeros(N_ENT, np.int64)
             if e[6] is not None:
                 pon, pcls, pxy, pn, pest, page = e[6]
@@ -617,7 +677,7 @@ def _check():
     assert len(FIRE) == len(FIRE_READY) == len(FIRE_AIM) and FIRE[:3] == ("none", "attack", "super") and FIRE_READY[3] == 3
     oh = from_state2(vec, grid, meta, hyper=np.array([0, 1]))    # self 4 from the host's state, not the fraction
     assert oh["self"][0, 4] == 0 and oh["self"][1, 4] == 1 and np.array_equal(np.delete(oh["self"], 4, 1), np.delete(o["self"], 4, 1))
-    assert FIRE[4] == "hypercharge" and FIRE_READY[4] == 4 and not FIRE_AIM[4] and OBS_VERSION == "v5.11"
+    assert FIRE[4] == "hypercharge" and FIRE_READY[4] == 4 and not FIRE_AIM[4] and OBS_VERSION == "v5.12"
     e = o["ent"][0]; cls = lambda k: ENT[int(e[k, 1:1 + len(ENT)].argmax())]
     got = [(k, cls(k)) for k in np.nonzero(e[:, 0])[0]]
     assert got == [(0, "enemy"), (1, "teammate"), (2, "enemy_summon"), (3, "teammate_summon"), (9, "teammate_projectile"),
@@ -701,10 +761,11 @@ def _check():
     assert pv.shape == (len(PRESETS), len(SLIDERS)) and pv.min() >= 0 and pv.max() <= 2 and (preset_vec("balanced") == 1).all()
     assert preset_vec("bush_camper")[SLIDERS.index("bush_camp")] == 2 and len({tuple(r) for r in pv}) == len(PRESETS)
     assert N_INT == 13 and len(INTENTS) == 10 and INTENTS[0] == "none" and N_S == N_SELF + N_COND + N_INT == 58 and S_INT == 45
-    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.11" and N_INT_V59 == 11 and INTENTS[8:] == ("super", "check_bush")
+    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.12" and N_INT_V59 == 11 and INTENTS[8:] == ("super", "check_bush")
     assert (F_ENT_V55, ID0, ID_KNOWN, LOS, F_ENT_V59, CUB, F_ENT_V510, CLS, F_ENT) == (20, 20, 33, 34, 36, 36, 38, 38, 45)
     _check_id(vec, grid, meta)
     _check_cubes(vec, grid, meta)
+    _check_2m(vec, grid, meta, ids)
     print("obs_v5 ok (%s): %d brawlers, %d thrown, %d melee, cond %d, intent %d, s %d, ent %dx%d" % (
         OBS_VERSION, len(hs), st[:, 6].sum(), st[:, 7].sum(), N_COND, N_INT, N_S, N_ENT, F_ENT))
 
@@ -767,6 +828,23 @@ def _check_id(vec, grid, meta):
     assert not ObsV5(noise=nz).build(v1, g1, m1, [16])["ent"][..., ID0:ID0 + N_ID].any()
     perfect = ObsV5(noise=q0, seed=1).build(v1, g1, m1, [16], who=W)["ent"][0]                # no id_* keys: identity perfect
     assert np.array_equal(perfect[:, ID0:ID0 + N_ID], from_state2(v1, g1, m1, W)["ent"][0, :, ID0:ID0 + N_ID])
+
+
+def _check_2m(vec, grid, meta, ids):
+    """v5.12 two-model noise: crop set, one-to-one matching, velocity on first sight, its noise after smoothing"""
+    e = np.zeros((1, N_ENT, F_ENT), np.float32); e[0, :4, 0] = 1
+    e[0, 0, 1 + _E("enemy")] = 1; e[0, 0, XY:XY + 2] = [0.8, 0.0]                  # a threat (unknown reach 1.1) 8 tiles right
+    for i, p in zip((1, 2, 3), ([0.4, 0.3], [-0.8, -0.9], [0.0, 0.2])):
+        e[0, i, 1 + _E("enemy_projectile")] = 1; e[0, i, XY:XY + 2] = p
+    s = crop_seen(e)[0]
+    assert s[1] and not s[2] and s[3] and s[0], s[:4]                                # lane, outside, my box, the enemy's box
+    assert list(one_to_one(np.array([0.01, 0.02, 0.5]), np.array([0, 0, 1]), 0.1)) == [True, False, False]
+    q = dict(NOISE_2M, jitter=(0, 0), drop=(0, 0), fp=(0, 0), seg=(0, 0), latency=(0, 0), vel=(0, 0))
+    o = ObsV5(noise=q).build(vec, grid, meta, ids)
+    assert np.allclose(o["ent"][0, 0, VEL:VEL + 2], [40 / 300, 0])                  # first sight: the velocity already
+    vj = ObsV5(noise=dict(q, vel=(0.1, 0.1))); dv = [vj.build(vec, grid, meta, ids)["ent"][0, 0, VEL:VEL + 2] - [40 / 300, 0] for _ in range(300)]
+    sd = np.std(dv[5:], 0)   # EMA 1/3 of sigma .1: ~.045
+    assert (0.025 < sd).all() and (sd < 0.07).all(), sd
 
 
 def _check_cubes(vec, grid, meta):

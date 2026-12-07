@@ -36,7 +36,7 @@ class FastObsV5(O.ObsV5):
             n, r = self.noise, self.rng
             e = self.ep[aid] = [r.uniform(*n["jitter"]), r.uniform(*n["drop"]), r.uniform(*n["fp"]), r.uniform(*n["seg"]),
                                 int(r.integers(n["latency"][0], n["latency"][1] + 1)), None, None, r.uniform(*n.get("bleed", (0, 0))),
-                                r.uniform(*n.get("drop_cls", (0, 0))), O.id_draws(n, r), self.free.pop()]
+                                r.uniform(*n.get("drop_cls", (0, 0))), O.id_draws(n, r), self.free.pop(), r.uniform(*n.get("vel", (0, 0)))]
             self.t[e[10]] = 0; self.has[e[10]] = False
             if len(self.ep) > 4096:   # shortcut (ObsV5's): ended episodes are never reported here, so drop the oldest half
                 for k in list(self.ep)[:2048]: self.unfree.append(self.ep.pop(k)[10])
@@ -58,6 +58,8 @@ class FastObsV5(O.ObsV5):
         false = ~here & (r.random(here.shape) < fp[:, None])
         dcf = np.array([e[8] for e in eps], np.float32)
         pd = drop[:, None] + DROP_CLS[ent[..., 1:1 + len(ENT)].argmax(-1)] * dcf[:, None]
+        if self.noise.get("crops"):   # two-model: a projectile outside every crop is never seen
+            pd = np.where(np.isin(ent[..., 1:1 + len(ENT)].argmax(-1), O._PJ_C) & ~O.crop_seen(ent, who), 1.0, pd)
         ent[here & (r.random(here.shape) < pd)] = 0.0
         nse = r.normal(size=(B, N_ENT, 2)).astype(np.float32) * jit[:, None, None] * ent[..., :1]
         ent[..., XY:XY + 2] += nse
@@ -91,12 +93,22 @@ class FastObsV5(O.ObsV5):
         on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
         move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)
         pon, pcls, pxy, pn = self.pon[sl], self.pcls[sl], self.pxy[sl], self.pn[sl]
-        d = np.linalg.norm(ent[:, :, None, XY:XY + 2] - move[:, :, None] - pxy[:, None], axis=3)
-        d[~(on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None]))] = np.inf
-        m = (d.min(2) < self.GATE) & self.has[sl][:, None]; j = d.argmin(2)
-        pj = np.take_along_axis(pn, j[..., None], 1)
-        raw = ent[..., VEL:VEL + 2] + (nse - pj) * (10 / self.ticks) + err[:, None]
-        v, age = smooth_vel(raw, m, np.take_along_axis(self.pest[sl], j[..., None], 1), np.take_along_axis(self.page[sl], j, 1))
+        if self.noise.get("crops"):   # = ObsV5.build two-model: learned motion, one-to-one matching on back-shifted rows
+            vsg = np.array([e[11] for e in eps], np.float32)
+            raw = (ent[..., VEL:VEL + 2] + r.normal(size=(B, N_ENT, 2)).astype(np.float32) * vsg[:, None, None] + err[:, None]) * on[..., None]
+            back = ent[..., XY:XY + 2] - (raw - o["self"][:, None, 6:8]) * (self.ticks / 10)
+            d = np.linalg.norm(back[:, :, None] - pxy[:, None], axis=3)
+            d[~(on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None]))] = np.inf
+            j = d.argmin(2); m = O.one_to_one(d.min(2), j, self.GATE) & self.has[sl][:, None]
+            pe = np.where(m[..., None], np.take_along_axis(self.pest[sl], j[..., None], 1), raw)
+            v, age = smooth_vel(raw, on, pe, np.where(m, np.take_along_axis(self.page[sl], j, 1), 0))
+        else:
+            d = np.linalg.norm(ent[:, :, None, XY:XY + 2] - move[:, :, None] - pxy[:, None], axis=3)
+            d[~(on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None]))] = np.inf
+            m = (d.min(2) < self.GATE) & self.has[sl][:, None]; j = d.argmin(2)
+            pj = np.take_along_axis(pn, j[..., None], 1)
+            raw = ent[..., VEL:VEL + 2] + (nse - pj) * (10 / self.ticks) + err[:, None]
+            v, age = smooth_vel(raw, m, np.take_along_axis(self.pest[sl], j[..., None], 1), np.take_along_axis(self.page[sl], j, 1))
         self.pon[sl], self.pcls[sl], self.pxy[sl], self.pn[sl], self.has[sl] = on, cls, ent[..., XY:XY + 2], nse, True
         self.pest[sl], self.page[sl] = v, age
         ent[..., VEL:VEL + 2] = v
@@ -161,22 +173,23 @@ def _who(rng, vec):
 
 def _check(steps=300):
     rng = np.random.default_rng(1)
-    a, b = O.ObsV5(seed=5), FastObsV5(seed=5)
-    base = _synthetic(rng, 30); bw = _who(rng, base[0]); n_id = n_gad = n_cub = 0
-    for t in range(steps):                               # the same agents drift; random subsets per poll; new agents now and then
-        vec, grid, meta, ids = base
-        vec = vec + rng.normal(size=vec.shape).astype(np.float32) * 0.01 * (vec != 0)
-        pick = rng.random(len(ids)) < 0.7
-        ids2 = ids[pick] + 16 * (t // 50)                # every 50 polls a fresh set of agent ids
-        x = (vec[pick], grid[pick], meta[pick], ids2)
-        cmd = rng.normal(size=(int(pick.sum()), 2)).astype(np.float32) * 0.12 if t % 2 else None   # A2 path every other poll
-        w = bw[pick] if t % 3 else None                  # identities given on 2 of 3 polls
-        gd = (rng.random(len(ids2)) < 0.5).astype(np.float32) if t % 4 else None   # gadget ready (self 3, v5.7) on 3 of 4
-        hy = (rng.random(len(ids2)) < 0.5).astype(np.float32) if t % 3 else None   # hypercharge ready (self 4, v5.8) on 2 of 3
-        oa, ob = (m.build(*[y.copy() for y in x], cmd=cmd, who=w, gadget=gd, hyper=hy) for m in (a, b))
-        assert same(oa, ob), t
-        n_id += int(oa["ent"][..., O.ID_KNOWN].sum()); n_gad += int(oa["self"][:, 3].sum()); n_cub += int(oa["ent"][..., O.CUB + 1].sum())
-    assert n_id > 1000 and n_gad > 100 and n_cub > 300, (n_id, n_gad, n_cub)   # identity path ran (known rows, wrong picks, links), self 3 set, cubes read
+    for nz in (O.NOISE, O.NOISE_2M):                     # the default noise and the two-model one (v5.12)
+      a, b = O.ObsV5(noise=nz, seed=5), FastObsV5(noise=nz, seed=5)
+      base = _synthetic(rng, 30); bw = _who(rng, base[0]); n_id = n_gad = n_cub = 0
+      for t in range(steps):                                 # the same agents drift; random subsets per poll; new agents now and then
+          vec, grid, meta, ids = base
+          vec = vec + rng.normal(size=vec.shape).astype(np.float32) * 0.01 * (vec != 0)
+          pick = rng.random(len(ids)) < 0.7
+          ids2 = ids[pick] + 16 * (t // 50)                # every 50 polls a fresh set of agent ids
+          x = (vec[pick], grid[pick], meta[pick], ids2)
+          cmd = rng.normal(size=(int(pick.sum()), 2)).astype(np.float32) * 0.12 if t % 2 else None   # A2 path every other poll
+          w = bw[pick] if t % 3 else None                  # identities given on 2 of 3 polls
+          gd = (rng.random(len(ids2)) < 0.5).astype(np.float32) if t % 4 else None   # gadget ready (self 3, v5.7) on 3 of 4
+          hy = (rng.random(len(ids2)) < 0.5).astype(np.float32) if t % 3 else None   # hypercharge ready (self 4, v5.8) on 2 of 3
+          oa, ob = (m.build(*[y.copy() for y in x], cmd=cmd, who=w, gadget=gd, hyper=hy) for m in (a, b))
+          assert same(oa, ob), t
+          n_id += int(oa["ent"][..., O.ID_KNOWN].sum()); n_gad += int(oa["self"][:, 3].sum()); n_cub += int(oa["ent"][..., O.CUB + 1].sum())
+      assert n_id > 1000 and n_gad > 100 and n_cub > 300, (n_id, n_gad, n_cub)   # identity path ran (known rows, wrong picks, links), self 3 set, cubes read
     # eviction path: > 4096 agents
     a, b = O.ObsV5(seed=6), FastObsV5(seed=6)
     for t in range(250):
@@ -191,7 +204,8 @@ def _check(steps=300):
     vec, grid, meta, ids = _synthetic(np.random.default_rng(3), 4); vec[:, 12:14] = 0
     for k in range(FAIR.EN_K): vec[:, FAIR.EN0 + k * FAIR.EN_F + 3:FAIR.EN0 + k * FAIR.EN_F + 5] = 0
     cmd = np.tile(np.float32([0.12, 0.0]), (4, 1))
-    for ob in (O.ObsV5(noise=quiet, seed=1), FastObsV5(noise=quiet, seed=1)):
+    quiet2 = dict(quiet, crops=True, vel=(0.0, 0.0))     # two-model: the same reading, on first sight already
+    for ob in (O.ObsV5(noise=quiet, seed=1), FastObsV5(noise=quiet, seed=1), O.ObsV5(noise=quiet2, seed=1), FastObsV5(noise=quiet2, seed=1)):
         ob.build(vec.copy(), grid.copy(), meta.copy(), ids, cmd=cmd); o = ob.build(vec.copy(), grid.copy(), meta.copy(), ids, cmd=cmd)
         on = o["ent"][:, :FAIR.EN_K, 0] > 0.5
         assert np.allclose(o["self"][:, 6:8], cmd) and on.any()
