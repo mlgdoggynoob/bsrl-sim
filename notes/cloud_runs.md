@@ -21,7 +21,8 @@ python -m train_fast --run r51 --hours 23.25 --n 4 --rollout 8192 --chunks 128 -
 - **RAM:** each host is about 1.2 GB. Evals boot their own instances. With 20 + 20 eval episodes, 9 hosts were up, about
   2 GB stayed free, and the first eval finished 5 episodes in 40 min. Evals of 8 + 8 every 120 min fit.
 - **Eval clock:** `train_fast` starts an eval at once after every `--resume` (`ev["t_last"] = 0`), so a restarted run
-  repeats an eval at the same update (r51 has two at u35).
+  repeats an eval at the same update (r51 has two at u35). Fixed since: a restart from the run's own checkpoint keeps its
+  eval clock (`eval_age_s`).
 
 ## What broke
 
