@@ -63,7 +63,7 @@ def parse(argv=None):
     slider_flags(ap); head_flags(ap); scenario_flags(ap); intent_flags(ap)   # sliders; --vlive / --aux-w; --eval-scenarios; --intent-scale
     imit_flags(ap)                                   # --imit-data / --imit-updates / --imit-w / --imit-chunks / --imit-burn
     ap.add_argument("--reward-w", default="", help='JSON overrides of maenv.REWARD_W, e.g. {"taken": -0.25, "dealt": 0.3, "shots": -0.03} (HISTORY 77)')
-    ap.add_argument("--noise", type=int, default=1, help="ObsV5 vision noise + latency")
+    ap.add_argument("--noise", type=int, default=1, help="ObsV5 vision noise + latency (2: NOISE_2M, BSRL two-model vision)")
     ap.add_argument("--eval-min", type=float, default=30.0); ap.add_argument("--eval-episodes", type=int, default=200)
     ap.add_argument("--max-ticks", type=int, default=4000); ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--min-ready", type=int, default=0, help="instances per worker poll (0 = all of the worker's)")
@@ -236,7 +236,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
         env = WEnv(hi - lo, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed + 1000 * w, tag="pf%d_%d" % (os.getpid(), w),
                    inst_env=(lambda li, f=E.profile_env(profiles): f(lo + li)) if profiles else None, reward_w=json.loads(a.reward_w) if a.reward_w else None)
-        ob = FO.FastObsV5(noise=O.NOISE if a.noise else None, seed=a.seed + 1000 * w)
+        ob = FO.FastObsV5(noise={1: O.NOISE, 2: O.NOISE_2M}.get(a.noise) if a.noise else None, seed=a.seed + 1000 * w)
         rec = Recorder(out) if lo == 0 else None
         srec = SC.Recorder(out) if a.eval_scenarios else None   # every scenario episode of this worker's instances
         X = np.frombuffer(shm, np.float32).reshape(-1, OBS_W); n_ep = 0; tw = np.zeros(4)   # poll / build / wait for main / messages
