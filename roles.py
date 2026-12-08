@@ -172,7 +172,7 @@ def weapon(name):
     damage changes with distance (Piper: 20 % up close to 100 % at 85 % of her range), else None"""
     ch, sk = _rows(); w = sk.get(ch[name][1].get("WeaponSkill"), {})
     import obs_v5 as O
-    p = O._tables()[1].get(w.get("Projectiles"), {})
+    p = O.skill_projectile(w)
     num = lambda r, k: float(r.get(k) or 0)
     ms, at = num(w, "MsBetweenAttacks"), num(w, "ActiveTime")
     vol = 1 + (int(round(max(at - 150.0, 0.0) / ms)) if ms > 0 else 0)    # 150 ms = one volley's ActiveTime
