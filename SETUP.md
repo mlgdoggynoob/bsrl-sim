@@ -405,6 +405,14 @@ result with `engine/`:
   she leaves; after the return or the window the blink comes back and the super is spent. `starfx.c`: her star power A
   Helping Hand (Daredevil_unique_2, heal_on_blink) heals her by Value1 at power 11 (2400) at the blink (`starfx_blink`).
   `python -m gigi_check`.
+- `glowy_super.patch` (issue #113, a diff on top of `draco_super.patch`): Glowy's glowbeam tethers (`superfix_status.c`
+  `mender_tick`, `superfix_mender_hit`; one call in `env.c`'s damage root). His Brawler_Mender component (type 15) keeps the
+  client's tether model, but the stubbed status manager drives it and its tick is never called: his beam only did its hit,
+  to enemies and to teammates alike. Now a hit on an enemy brawler makes it his enemy tether, a hit on a teammate deals
+  nothing and makes it his ally tether; every Values[2] (4) ticks in range (CastingRange x 100 + 2 x the projectile's Radius)
+  and in sight an enemy tether deals Values[1] (110, power 1) and an ally tether heals Values[0] (90) x P11_SCALE (charging
+  his super); a tether out of range or sight for the tether status's 30 ticks breaks, and all break when he loses control or
+  is knocked out. Star powers and More Lumens are not modelled. `python -m glowy_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

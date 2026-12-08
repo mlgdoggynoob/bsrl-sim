@@ -503,12 +503,14 @@ static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1,
 void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
 void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
+int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((weak));   /* superfix_status.c: Glowy's tethers */
 void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
 static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
     int mode3 = I32(g_libg->base, 0x12eefb4) == 3;
     E.root_calls++;
     if (superfix_cc_hit) superfix_cc_hit(victim, attacker, src, (uint64_t)__builtin_return_address(0));
+    if (mode3 && superfix_mender_hit && superfix_mender_hit(victim, attacker, src)) return 0;   /* #113: Glowy's beam on a teammate */
     if (spawnfix_proj_hit && dmg > 0) spawnfix_proj_hit(src, victim);
     int saved_level = E.charge_level; E.charge_level = 0;
     if (mode3 && !E.in_own_call && attacker) {   /* agent: entryScale (attackerArg 5) + dmgModelApply */
