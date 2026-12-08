@@ -15,15 +15,15 @@ and the Power Shield's 2 ammo that Aug 4 2026 cut to 1, so the sim's tables are 
 |---|---|---|---|---|
 | damage | 1180 / 2360 | Damage 1180 | yes | [confirmed: [1] 07/04/21 1180 = table] |
 | split damage | 50 % each (590 / 1180) | PowerLevelerProjectile2 DamagePercent 50 | yes | [confirmed: [1] + ldshop [5] = table] |
-| range (stage 0-1) | 6.67 tiles | CastingRange 20 = 6.67 tiles | yes | [wiki-only: [1] gives stage-2 range 8.67 only; table value] |
+| range (stage 0-1) | 6.67 tiles | CastingRange 20 = 6.67 tiles | yes | [wiki-only: [1] gives stage-2 range 8.67 only; table value] [v68 table: table only, skills PowerLevelerWeapon CastingRange = 20 (6.67 tiles)] |
 | range (stage 2+) | 8.67 tiles | no table column seen | ? | [confirmed: [1] + [5] agree on 8.67; sim unknown] |
 | splits | 2 at right angles; 6 from stage 3 | ChainBullets 2 | yes (stage 0) | [confirmed: [1] = table] |
-| split travel | about 4 tiles | ChainTravelDistance 12 (= 4 tiles if x100 u) | likely | [wiki-only: [1]] |
-| reload | 2000 ms ("slow") | RechargeTime 2000 | yes | [wiki-only: gamewith [4] "slow"] |
-| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, gamewith] |
+| split travel | about 4 tiles | ChainTravelDistance 12 (= 4 tiles if x100 u) | likely | [wiki-only: [1]] [v68 table: confirmed, projectiles_logic PowerLevelerProjectile ChainTravelDistance = 12 (4 tiles at 100 u per unit)] |
+| reload | 2000 ms ("slow") | RechargeTime 2000 | yes | [wiki-only: gamewith [4] "slow"] [v68 table: table only, skills PowerLevelerWeapon RechargeTime = 2000] |
+| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills PowerLevelerWeapon MaxCharge = 3] |
 | unload speed | 400 (Nov 2026; 470 Aug-Nov) | not mapped | ? | [confirmed: official [2][3]] |
-| projectile speed | - | 3500 u/s (splits 3000) | n/a | [unconfirmed: tried fandom, gamewith] |
-| projectile radius | - | 150 | n/a | [unconfirmed: tried fandom] |
+| projectile speed | - | 3500 u/s (splits 3000) | n/a | [unconfirmed: tried fandom, gamewith] [v68 table: table only, projectiles_logic PowerLevelerProjectile Speed = 3500] |
+| projectile radius | - | 150 | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic PowerLevelerProjectile Radius = 150] |
 
 **How it works**
 - Straight shot; on an enemy hit it splits into 2 half-damage shots at right angles that fly on about 4 tiles [confirmed: [1] + [5]]. sim: has it (spawnfix.c re-implements ChainBullet: at a recorded hit the split leaves with the hit enemy on its no-hit list).
@@ -38,7 +38,7 @@ and the Power Shield's 2 ammo that Aug 4 2026 cut to 1, so the sim's tables are 
 | jump range | 3.33 tiles | CastingRange 10 = 3.33 tiles | yes | [confirmed: [1] 27/04/22 + [5] = table] |
 | landing damage | 1000 / 2000 | Damage 1000 | yes | [confirmed: gamewith [4] 1000 = table] |
 | knockback | yes, on landing | ChargePushback 100 (env.c: x6 -> 600 u, 2 tiles) | yes (distance ?) | [confirmed: [1] + [5]; distance unconfirmed] |
-| jump speed | - | ChargeSpeed 4000 | n/a | [unconfirmed: tried fandom] |
+| jump speed | - | ChargeSpeed 4000 | n/a | [unconfirmed: tried fandom] [v68 table: table only, skills PowerLevelerUlti ChargeSpeed = 4000] |
 | stage 1 | +140 speed (820) | PowerLevelsSpeedBuff 140 | yes | [confirmed: [2] = table] |
 | stage 2 | range 8.67 tiles | not seen | ? | [confirmed: [1] + [5]] |
 | stage 3 | 6 split shots | not seen | ? | [confirmed: [1] + [5]] |

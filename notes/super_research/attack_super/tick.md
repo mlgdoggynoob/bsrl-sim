@@ -5,8 +5,8 @@ the table and the 16 Sep 2026 ones are not. Web search budget was spent before t
 
 ## 1. Identity
 - Live name Tick, codename ClusterBombDude, class Artillery (sim card), rarity Common (Trophy Road) [wiki-only: fandom (stored copy)].
-- HP: sim 2400 lvl 1; brawlify (stored copy) 2200 lvl 1; wiki "lowest of any brawler" [unconfirmed: tried brawlify (old copy), fandom (no number), seemeta (no Tick card)].
-- Move speed: sim 720; brawlify "Normal" [wiki-only: brawlify].
+- HP: sim 2400 lvl 1; brawlify (stored copy) 2200 lvl 1; wiki "lowest of any brawler" [unconfirmed: tried brawlify (old copy), fandom (no number), seemeta (no Tick card)]. [v68 table: different, characters ClusterBombDude Hitpoints = 2400 (4800 lvl 11); Live 2200 is from an old brawlify stored copy; table matches the sim 2400.]
+- Move speed: sim 720; brawlify "Normal" [wiki-only: brawlify]. [v68 table: table only, characters ClusterBombDude Speed = 720]
 - Playstyle: longest-range thrower; lobs 3 mines that sit and pop on contact or after a fuse; the super sends his head
   over walls to hunt and blow up the nearest enemy.
 
@@ -15,12 +15,12 @@ the table and the 16 Sep 2026 ones are not. Web search budget was spent before t
 |---|---|---|---|---|
 | damage per mine | 680 (since 19/2/20) | Damage 680 | yes | [confirmed] fandom + brawlify 680 = table |
 | mines per attack | 3 | 1 projectile -> 3 ClusterMine items | yes | [confirmed] fandom + brawlify; sim 3 pops (issue63) |
-| range | "longer than other throwers"; brawlify 8.67 (unlabelled) | CastingRange 26 = 8.67 tiles | yes | [wiki-only] brawlify (stored copy) = table |
-| reload | "incredibly slow" | RechargeTime 2400 | ? | [unconfirmed: tried fandom, brawlify] |
-| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, brawlify] |
-| mine fuse | pops after 2 s if untouched | item fuse (TriggerWithDelayMs 900 on the throw) | ? | [wiki-only] fandom |
-| projectile speed | n/a | Speed 450, ConstantFlyTime, Gravity 25 | ? | [unconfirmed: tried fandom] |
-| hits to charge super | 2 full attacks (since 10/9/20) | UltiChargeMul 110 | ? | [wiki-only] fandom (stored copy) |
+| range | "longer than other throwers"; brawlify 8.67 (unlabelled) | CastingRange 26 = 8.67 tiles | yes | [wiki-only] brawlify (stored copy) = table [v68 table: confirmed, skills ClusterBombDudeWeapon CastingRange = 26 (8.67 tiles)] |
+| reload | "incredibly slow" | RechargeTime 2400 | ? | [unconfirmed: tried fandom, brawlify] [v68 table: table only, skills ClusterBombDudeWeapon RechargeTime = 2400] |
+| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, brawlify] [v68 table: table only, skills ClusterBombDudeWeapon MaxCharge = 3] |
+| mine fuse | pops after 2 s if untouched | item fuse (TriggerWithDelayMs 900 on the throw) | ? | [wiki-only] fandom [v68 table: confirmed, items ClusterMine Value2 = 2000 (2 s)] |
+| projectile speed | n/a | Speed 450, ConstantFlyTime, Gravity 25 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic ClusterBombProjectile Speed = 450] |
+| hits to charge super | 2 full attacks (since 10/9/20) | UltiChargeMul 110 | ? | [wiki-only] fandom (stored copy) [v68 table: not in tables; Hits to charge is a formula result, not a table field; UltiChargeMul 110 matches the notes.] |
 
 **How it works**
 - One lobbed bundle flies over walls and splits into 3 mines in a fixed pattern on landing [confirmed: fandom + table Indirect, issue63 3 pops]; sim: has it (spawnfix BulletExplosion -> ClusterMine items, ring offset 15).
@@ -33,11 +33,11 @@ the table and the 16 Sep 2026 ones are not. Web search budget was spent before t
 ## 3. Super: Headfirst
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not given | CastingRange 10 = 3.33 tiles | ? | [unconfirmed: tried fandom, brawlify] |
+| throw range | not given | CastingRange 10 = 3.33 tiles | ? | [unconfirmed: tried fandom, brawlify] [v68 table: table only, skills ClusterBombDudeUlti CastingRange = 10 (3.33 tiles)] |
 | head damage | 2000 lvl 1 | AutoAttackDamage 2000 | yes | [confirmed] brawlify = table |
 | head HP | 1600 lvl 1 | ClusterBombPet Hitpoints 1600 | yes | [confirmed] brawlify = table |
 | head speed | 4 tiles/s | Speed 1200 = 4 tiles/s | yes | [confirmed] brawlify = table |
-| head count | 1 | NumSpawns 1, MaxSpawns 1 | yes | [wiki-only] table |
+| head count | 1 | NumSpawns 1, MaxSpawns 1 | yes | [wiki-only] table [v68 table: table only, skills ClusterBombDudeUlti NumSpawns = 1] |
 
 **How it works**
 - Head is lobbed over walls, waits briefly, then homes on the nearest enemy brawler and explodes on contact [single-source (wiki-only): fandom]; sim: has it (libg Minion_FindEnemies; super_audit Tick works, issue19-final).

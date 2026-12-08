@@ -328,7 +328,9 @@ result with `engine/`:
   `TrioShowdown` location) instead of a fixed 10: `maenv.py` `s.nplayers` (the present players of the reset response) gives the
   default rank n and the place (n - rank) / (n - 1); `diversity.py` `players_of(location)`, `expected` / `check_battle` /
   `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
-- `bolt_ramp_ram.patch` (a diff on top of `star_snappy.patch`): the rest of Bolt's Brawler_Rock component (`superfix_status.c`
+- `summon_spawn_hit.patch` (issue #81, a diff on top of `star_snappy.patch`): a summon's scaled Dot / Damage area (Janet's
+  speaker) deals the summoner-scaled damage on its spawn hit too, not the row's raw value (`superfix.c` `superfix_summon_area`).
+- `bolt_ramp_ram.patch` (a diff on top of `summon_spawn_hit.patch`): the rest of Bolt's Brawler_Rock component (`superfix_status.c`
   `rock_tick`). His speed grows with the distance he drives, from 540 to the component's Values[0] 900 over 8 tiles [?], and
   is lost when he stands still for 2 ticks or jumps (`superfix_status_speed` scales the mover; the super holds it full).
   Moving into an enemy rams it once per contact for 540 [?] .. 760 by speed (power 1, x2 at power 11; no super charge), and

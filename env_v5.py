@@ -52,6 +52,12 @@ Star powers (issue #20, off by default, no observation change): make_battle_fn(s
 from the cards the star power probe found read by this build plus the ones the host re-implements and star_check confirmed
 (star_audit.equipped); a brawler with none gets none. The
 policy does not see which card it carries.
+Shot reveal (issue #92, off by default, no observation change): with Env.shot_reveal (trainer --shot-reveal 1) the
+Python visibility rules on true positions (fair_vis: the intents' hide / quiet tests and scenes, slider_terms: bush_camp /
+bush_control / the visible-enemy counters, aux_now: the hidden-in-a-bush labels) reveal a brawler on a bush tile while
+its main attack runs, as the host's observation already does (bush_attack_reveal.patch: env.c g_attack, encode.c):
+an attack = an ammo drop between two responses, assumed to start halfway between them, running for its weapon
+ActiveTime (attack_ticks; shot_reveal()). Off: a brawler in a bush stays hidden while it shoots (the shortcut before).
 Gears (issue #51, off by default, no observation change): make_battle_fn(gears=True) / with_gears (trainer --gears 1) give
 every player two gears of different kinds (div "gear", offline.c my_player_ctor -> gear.c), drawn from the gears its
 brawler may carry (gear_boosts.csv: Rare gears all, the others the listed heroes that are not HeroDeprecated; libg's
@@ -390,7 +396,9 @@ def slider_state(tiles, W, H, brawlers, rng, n=10, w=None, mode="uniform"):
     rg = [max(float(O.brawler_stats(b)[0]) * 3000, 600.0) if b else 2400.0 for b in (list(brawlers) + [None] * n)[:n]]
     w = sample_sliders(rng, n, mode) if w is None else np.broadcast_to(np.asarray(w, np.float64), (n, len(SL))).copy()
     sr = [float(O.brawler_stats(b)[12]) * 3000 if b else 0.0 for b in (list(brawlers) + [None] * n)[:n]]   # super range (units)
+    at = [attack_ticks(b or None) for b in (list(brawlers) + [None] * n)[:n]]   # shot reveal (Env.shot_reveal)
     return slider_map({"w": w, "range": np.array(rg), "srange": np.array(sr),
+                       "act_t": np.array(at, np.float64), "ammo": np.full(n, np.nan), "shot": np.full(n, -np.inf), "atk": np.zeros(n, bool),
                        "hid": np.zeros(n, bool), "low": np.zeros(n, bool), "hp": np.full(n, np.nan),
                        "held": np.zeros(n), "was": np.zeros(n, bool), "mhit": np.zeros(n),
                        "checked": np.zeros((n, H, W), bool), "sum": np.zeros((n, len(SL))), "sumw": np.zeros((n, len(SL))),
@@ -406,18 +414,46 @@ def gas_margin(x, y, ring, W, H):
     return np.minimum(np.minimum(tx, ty), np.minimum(W - 1 - tx, H - 1 - ty)) - ring, (np.minimum(W, H) - 1) / 2.0 - ring
 
 
-def fair_vis(x, y, inb, W):
+TICK_MS = 50.0            # host ticks: 20 per second
+ATTACK_MS = 150.0         # a main attack's ActiveTime when skills.csv has none (a one-volley shot; Mortis's dash)
+
+
+@functools.lru_cache(None)
+def attack_ticks(name):
+    """host ticks a brawler's main attack runs: its weapon skill's ActiveTime (skills.csv: 150 ms a one-volley shot, 250
+    Edgar, 650 Colt, 950 Pam; ATTACK_MS when empty or no brawler), the time the host shows it attacking from a bush"""
+    if not name: return ATTACK_MS / TICK_MS
+    w = O._tables()[0].get(D.table("characters.csv")[name][1].get("WeaponSkill"), {})
+    return float(w.get("ActiveTime") or ATTACK_MS) / TICK_MS
+
+
+def shot_reveal(sl, pl, tick, ptick, n=None):
+    """(n,) bool: per player, its main attack runs at this response (Env.shot_reveal; module doc). Reads and updates
+    sl["ammo"] (the last ammo), sl["shot"] (the tick its last attack started) and sets sl["atk"]. An attack = an ammo
+    drop since the last response (tick ptick), started halfway between the two (the host's step is 2 ticks: a 150 ms
+    shot is seen at 1 response, Edgar's 250 ms at 2, as the host's g_attack on average)"""
+    n = len(sl["ammo"]) if n is None else n
+    am = np.array([float(pl[p].ammo) for p in range(n)])
+    drop = am < sl["ammo"]                               # nan (first response) compares False
+    sl["shot"] = np.where(drop, tick - 0.5 * max(tick - ptick, 0), sl["shot"]); sl["ammo"] = am
+    sl["atk"] = tick - sl["shot"] < sl["act_t"]
+    return sl["atk"]
+
+
+def fair_vis(x, y, inb, W, atk=None):
     """the fair visibility of nbpc.fair on true positions (n,): screen[q, p] = p is on q's screen (camera x clamped to
     [3000, W x 300 - 3000], |dx| < 4500, -3500 < dy < 2900), sees[q, p] = and not hidden in a bush (on a bush tile,
-    > 900 away); d = distances (units). shortcut: no reveal while attacking from a bush (the host's observation has it,
-    issue #92: env.c g_attack); the intents' hide / quiet tests use this rule"""
+    > 900 away, and not attacking: atk (n,) bool = its main attack runs, shot_reveal; None = never, the shortcut of
+    Env.shot_reveal off); d = distances (units). The host's observation always reveals the attacker (issue #92: env.c
+    g_attack, encode.c). The intents' hide / quiet tests and slider_terms use this rule"""
     d = np.hypot(x[None, :] - x[:, None], y[None, :] - y[:, None])
     camx = np.clip(x, 3000.0, W * 300 - 3000.0); ry = y[None, :] - y[:, None]
     screen = (np.abs(x[None, :] - camx[:, None]) < 4500) & (ry > -3500) & (ry < 2900)
-    return screen, screen & ~(inb[None, :] & (d > 900)), d
+    hid = inb if atk is None else inb & ~np.asarray(atk, bool)
+    return screen, screen & ~(hid[None, :] & (d > 900)), d
 
 
-def slider_terms(sl, pl, n=None, ring=0):
+def slider_terms(sl, pl, n=None, ring=0, atk=None):
     """(n, len(SLIDERS)) slider reward terms of one env step, order SLIDERS; pl = the response's players. Units as MAEnv's terms
     (1000 damage = 1), before the weights and slider_norm. A respawning player (reserved[3] > 0) counts as out. Enemy
     damage taken `te` = damage_taken - gas_damage (the host's damage_taken includes the gas). The host reports damage per
@@ -437,7 +473,8 @@ def slider_terms(sl, pl, n=None, ring=0):
       leash         0.002 per step with the nearest living mate 1.5-4 tiles away, -0.002 under 1 tile (clumping into AoE)
       gas_safe      -0.01 per step in the gas, -0.002 per step within 2 tiles of it while the safe zone is >= 4 tiles
                     across from the centre (the endgame zone is all near the gas); ring = the latched storm step
-    Also accumulates sl["beh"] (BEH). n = the battle's players (default: the rows of sl)."""
+    Also accumulates sl["beh"] (BEH). n = the battle's players (default: the rows of sl). atk = fair_vis's attackers
+    (Env.shot_reveal: shot_reveal(); None = a brawler in a bush stays hidden while it shoots)."""
     n = len(sl["w"]) if n is None else n
     A = np.array([[getattr(pl[p], k) for k in _PL] + [pl[p].reserved[2], pl[p].alive and not pl[p].eliminated and pl[p].reserved[3] <= 0]
                   for p in range(n)], np.float64)
@@ -450,9 +487,7 @@ def slider_terms(sl, pl, n=None, ring=0):
     tx, ty = np.clip(x // 300, 0, W - 1).astype(int), np.clip(y // 300, 0, H - 1).astype(int)
     inb = sl["bush"][ty, tx]
     # screen[q, p]: p is on q's screen (the camera rule of nbpc.fair); sees[q, p]: and not hidden in a bush (> 900 away)
-    camx = np.clip(x, 3000.0, W * 300 - 3000.0); ry = y[None, :] - y[:, None]
-    screen = (np.abs(x[None, :] - camx[:, None]) < 4500) & (ry > -3500) & (ry < 2900)
-    sees = screen & ~(inb[None, :] & (d > 900))
+    screen, sees, _ = fair_vis(x, y, inb, W, atk)
     hid = inb & alive & ~(en & sees).any(0) & (en & screen).any(0)   # the bush is what hides me from someone
     d_en = np.where(en, d, np.inf); near = d_en.min(1); has = np.isfinite(near)
     inr = en & (d <= sl["range"][:, None])
@@ -579,6 +614,7 @@ class Env(MAEnv):
     p_steer, p_rand_intent = 0.7, 0.3   # train --p-steer, --p-rand-intent (design 4.4)
     p_plan, planner = 0.0, None    # train --p-plan: the rule planner's share at a tick; planner.RulePlanner (None = off)
     int_gas, int_quiet = 0, 0      # train --int-gas / --int-quiet (module doc; r54: r53 followed intents into the gas and stopped shooting)
+    shot_reveal = 0                # train --shot-reveal 1: the Python visibility rules reveal a brawler attacking from a bush (module doc)
     intent_jitter = O.NOISE["jitter"]   # per-episode sigma range of the target offset noise (10-tile units; trainer --noise 0: none)
     INTENT_EVERY = 10              # decisions between planner ticks (1 s at ticks 2)
 
@@ -725,7 +761,8 @@ class Env(MAEnv):
         s = self.I[i]; sl = s.sl
         if getattr(r, "map_written", 0) and int(r.map_hash) != s.map_hash:   # a tile changed (bush / wall destroyed): live masks
             s.map_tiles = s.inst.map_tiles(); s.map_hash = int(r.map_hash); slider_map(sl, s.map_tiles, s.W, s.H)
-        T = slider_terms(sl, r.pl, ring=int(r.reserved[0])) if self.slider_scale else np.zeros(np.shape(sl["w"]))   # speed round: off = no reward, skip it (s_* logs 0)
+        atk = shot_reveal(sl, r.pl, int(r.tick), int(s.ptick), n=tag_n(s.cfg.get("tag"))) if self.shot_reveal else None   # before ptick moves on
+        T = slider_terms(sl, r.pl, ring=int(r.reserved[0]), atk=atk) if self.slider_scale else np.zeros(np.shape(sl["w"]))   # speed round: off = no reward, skip it (s_* logs 0)
         Tw = T * sl["w"] * self.slider_norm * self.slider_scale; extra = Tw.sum(1); sl["sum"] += T; sl["sumw"] += Tw; sl["ret"] += extra
         sl["asum"] += np.abs(T)
         n0, e0 = len(self._trans), len(self.episodes)
@@ -839,7 +876,7 @@ class Env(MAEnv):
         x = np.array([pl[q].x for q in range(n)], np.float64); y = np.array([pl[q].y for q in range(n)], np.float64)
         up = np.array([bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(n)])
         tx, ty = np.clip(x // 300, 0, W - 1).astype(int), np.clip(y // 300, 0, H - 1).astype(int); inb = s.sl["bush"][ty, tx]
-        screen, sees, _ = fair_vis(x, y, inb, W)
+        screen, sees, _ = fair_vis(x, y, inb, W, s.sl["atk"][:n] if self.shot_reveal and "atk" in s.sl else None)
         return {"x": x, "y": y, "up": up, "team": np.array([pl[q].reserved[2] for q in range(n)]), "tx": tx, "ty": ty, "inb": inb,
                 "screen": screen, "sees": sees, "W": W, "H": H, "ring": int(r.reserved[0])}
 
@@ -931,7 +968,7 @@ class Env(MAEnv):
                 if it["fire_t"] is None and not full: it["fire_t"] = t
                 if it["fire_t"] is not None:
                     if hh - it.get("hpl", hh) >= I.HEAL_RISE * max(float(pl[h].max_hp), 1.0): got = True
-                    elif not up[h] or t - it["fire_t"] > I.HIT_S * sps: lost = True
+                    elif not up[h] or t - it["fire_t"] > it.get("heal_s", I.HIT_S) * sps: lost = True   # a turret: HEAL_SLOW_S
                 elif not up[h]: lost = True
                 it["hpl"] = hh; seen = bool(w["screen"][p, q]) if q >= 0 else True
             elif q >= 0:
@@ -1010,23 +1047,24 @@ class Env(MAEnv):
         """(B, AUX_W) aux-head labels of the agents of the last poll() from the true state of their battle's current
         response (as train_ppo.priv): AUX layout. The fair visibility rule as nbpc.fair / slider_terms: camera x clamped
         to [3000, W x 300 - 3000], in view iff |dx| < 4500 and -3500 < dy < 2900, a brawler on a bush tile hidden beyond
-        900 units; bushes = the live slider mask sl["bush"]."""
+        900 units (Env.shot_reveal: not while its main attack runs, sl["atk"]); bushes = the live slider mask sl["bush"]."""
         ids = np.asarray(ids, np.int64); B = len(ids); out = np.zeros((B, AUX_W), np.float32)
         if not B: return out
         by = {s.battle: s for s in self.I}; ub, inv = np.unique(ids >> 4, return_inverse=True)
-        tab = np.zeros((len(ub), 5, MAXN)); tab[:, 3] = -1; geo = np.zeros((len(ub), 3))   # rows past a battle's players: dead, on no team
+        tab = np.zeros((len(ub), 6, MAXN)); tab[:, 3] = -1; geo = np.zeros((len(ub), 3))   # rows past a battle's players: dead, on no team
         for u, k in enumerate(ub):
             s = by[int(k)]; r = s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape; n = tag_n(s.cfg.get("tag"))
             x = np.array([pl[q].x for q in range(n)], np.float64); y = np.array([pl[q].y for q in range(n)], np.float64)
             tx, ty = np.clip(x // 300, 0, W - 1).astype(int), np.clip(y // 300, 0, H - 1).astype(int)
             tab[u, :, :n] = [x, y, [bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(n)],
-                             [pl[q].reserved[2] for q in range(n)], s.sl["bush"][ty, tx]]
+                             [pl[q].reserved[2] for q in range(n)], s.sl["bush"][ty, tx],
+                             s.sl["atk"][:n] if self.shot_reveal and "atk" in s.sl else np.zeros(n)]
             geo[u] = int(r.reserved[0]), W, H
-        x, y, al, team, inb = tab[inv].transpose(1, 0, 2); ring, W, H = geo[inv].T; me = ids & 15; ar = np.arange(B)
+        x, y, al, team, inb, atk = tab[inv].transpose(1, 0, 2); ring, W, H = geo[inv].T; me = ids & 15; ar = np.arange(B)
         mx, my = x[ar, me], y[ar, me]; dx, dy = x - mx[:, None], y - my[:, None]; d = np.hypot(dx, dy)
         en = (al > 0.5) & (team != team[ar, me][:, None])
         camx = np.clip(mx, 3000.0, W * 300 - 3000.0)
-        sees = (np.abs(x - camx[:, None]) < 4500) & (dy > -3500) & (dy < 2900) & ~((inb > 0.5) & (d > 900))
+        sees = (np.abs(x - camx[:, None]) < 4500) & (dy > -3500) & (dy < 2900) & ~((inb > 0.5) & (atk < 0.5) & (d > 900))
         hb = en & (inb > 0.5) & ~sees & (d <= BUSH_NEAR)
         sec = (np.floor((np.degrees(np.arctan2(dy, dx)) + 22.5) % 360.0 / 45.0)).astype(int) % 8
         col = lambda k: AUX[k][0]
@@ -1211,6 +1249,7 @@ def _check():
     finally: MAEnv._finish_step = sup
     assert np.isclose(env._trans[-1][3]["te"], 0.5), env._trans[-1][3]          # aux hit label: enemy damage only
     _check_aux(players, tiles, bush, NS)
+    _check_shot_reveal(players, tiles, bush, NS)
     _check_trio(players, tiles, bush, NS)
     _check_intents(players, tiles, NS)
     _check_planner(players, tiles, NS)
@@ -1221,7 +1260,7 @@ def _check():
     _check_hyper(NS)
     _check_roster()
     _check_profiles()
-    print("env_v5 sliders, aux labels, trio 12-player battles, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
+    print("env_v5 sliders, aux labels, shot reveal, trio 12-player battles, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
 
 
 def _check_profiles():
@@ -1336,6 +1375,45 @@ def _check_aux(players, tiles, bush, NS):
     assert A["gm"][0] == 14 - 3, A["gm"]                    # tile (15, 14) on a 60 x 40 map, storm ring 3
     assert np.flatnonzero(A["be"][0]).tolist() == [2, 5], A["be"][0]   # p1 below (90 deg), p6 up-left (225 deg)
     assert np.flatnonzero(A["be"][2]).tolist() == [3] and env.aux_now([]).shape == (0, AUX_W)   # p2: p1 down-left 1485 away; p3 750 away = seen
+
+
+def _check_shot_reveal(players, tiles, bush, NS):
+    """Env.shot_reveal (issue #92): attack_ticks from skills.csv, shot_reveal's timing from ammo drops, fair_vis /
+    slider_terms / Env._world / Env.aux_now reveal an attacker in a bush only with it on, and fair_vis agrees with
+    nbpc.fair on a state2 row whose bush feature the host's encoder clears while the brawler attacks (encode.c)"""
+    assert [attack_ticks(b) for b in ("Sniper", "Enrager", "Gunslinger", "MinigunDude", None)] == [3, 5, 13, 19, 3]
+    sl = slider_state(tiles.ravel(), 60, 40, ["Sniper", "Enrager", "Gunslinger"] + ["Sniper"] * 7, np.random.default_rng(0))
+    seen = []
+    for t, am in ((0, 3000), (2, 2000), (4, 2100), (6, 1100), (8, 1200), (10, 1300), (12, 1400), (14, 1500), (16, 1600)):
+        pl = players(p0_ammo=am, p1_ammo=am, p2_ammo=am); pl[3].ammo = 3000 if t < 8 else 900   # p3: a refill (respawn), then a drop
+        seen.append(shot_reveal(sl, pl, t, max(t - 2, 0))[:4].tolist())
+    a = np.array(seen)                                   # ticks 2 and 6 drop: Piper 1 response each, Edgar 2, Colt 13 ticks from 5
+    assert a[:, 0].tolist() == [0, 1, 0, 1, 0, 0, 0, 0, 0] and a[:, 1].tolist() == [0, 1, 1, 1, 1, 0, 0, 0, 0], a
+    assert a[:, 2].tolist() == [0, 1, 1, 1, 1, 1, 1, 1, 1] and a[:, 3].tolist() == [0, 0, 0, 0, 1, 0, 0, 0, 0], a
+    # p0 in the bush (5, 5), p1 10 tiles E: hidden, unless attacking (slider_terms bush_camp / the beh "hidden" counter)
+    x, y = np.array([1650.0, 4650.0]), np.array([1650.0, 1650.0]); inb = np.array([True, False])
+    assert not fair_vis(x, y, inb, 60)[1][1, 0] and fair_vis(x, y, inb, 60, [True, False])[1][1, 0]
+    assert not fair_vis(x, y, inb, 60, [False, True])[1][1, 0] and fair_vis(x, y, inb, 60, [True, False])[0][1, 0]
+    g = slider_state(tiles.ravel(), 60, 40, ["Sniper"] * 10, np.random.default_rng(0))
+    T0 = slider_terms(g, players()); g = slider_state(tiles.ravel(), 60, 40, ["Sniper"] * 10, np.random.default_rng(0))
+    T1 = slider_terms(g, players(), atk=np.eye(10, dtype=bool)[0])
+    assert T0[0, SL.index("bush_camp")] == 0.002 and T1[0, SL.index("bush_camp")] == 0 and not g["hid"][0]
+    # nbpc.fair on the host's state2 rows: the encoder writes the enemy's bush feature (10) as "on a bush and not
+    # attacking", fair hides by it: the same answer as fair_vis with atk (observer p1 at (4500, 1650), enemy 1500 W / 600 W)
+    for dx in (-1500.0, -600.0):
+        for at in (False, True):
+            vec = np.zeros((1, FAIR.IT0 + FAIR.IT_K * FAIR.IT_F), np.float32); vec[0, 10], vec[0, 11] = 4500.0 / 18000, 1650.0 / 12000
+            e = vec[0, FAIR.EN0:FAIR.EN0 + FAIR.EN_F]; e[0], e[1], e[10] = 1, dx / FAIR.R, float(not at)
+            xx = np.array([4500.0 + dx, 4500.0]); want = fair_vis(xx, np.array([1650.0, 1650.0]), np.array([True, False]), 60, [at, False])[1][1, 0]
+            assert bool(FAIR.enemy_visible(vec, 60, 40)[0, 0]) == bool(want) == (at or dx > -900), (dx, at)
+    # Env: _world and aux_now read sl["atk"] only with shot_reveal on (p1 in a bush 1050 units below p0: aux sector 2)
+    tl = tiles.copy(); tl[18, 15] = bush
+    pl = players(p0_x=4650, p0_y=4350, p1_x=4650, p1_y=5400)
+    env = Env.__new__(Env); g = slider_state(tl.ravel(), 60, 40, [], np.random.default_rng(0)); g["atk"][1] = True
+    env.I = [NS(battle=1, inst=NS(resp=NS(pl=pl, reserved=[3, 0, 0, 0])), sl=g, cfg={"tag": {"groups": [0] * 10}})]
+    assert aux_split(env.aux_now([16]))["be"][0, 2] == 1 and not env._world(env.I[0])["sees"][0, 1]
+    env.shot_reveal = 1
+    assert aux_split(env.aux_now([16]))["be"][0, 2] == 0 and env._world(env.I[0])["sees"][0, 1]
 
 
 def _check_trio(players, tiles, bush, NS):
@@ -1513,6 +1591,13 @@ def _check_intents(players, tiles, NS):
     assert st["act"] is None and st["cnt"]["super"][3] == n_inv + 1
     st["act"] = hl(-1); step(mk(p0_super_charge=1000)); n_ach = st["cnt"]["super"][1]; step(mk(p0_hp=3800))
     assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
+    # a turret heal (candidate heal_s = intent.HEAL_SLOW_S: Pam): no rise 2.5 s after the fire is still pending, a tick
+    # at 3 s is achieved; the intent lasts heal_s + 1 s
+    st["act"] = I.new(dict(kind="super", q=1, pt=None, mode="heal", heal_s=I.HEAL_SLOW_S), 10.0, 10.0, steps_per_s=10, super_t=9.0)
+    assert st["act"]["T"] == 45 and st["act"]["heal_s"] == I.HEAL_SLOW_S
+    step(mk(p0_super_charge=1000, **tm)); n_ach = st["cnt"]["super"][1]
+    for _ in range(25): step(mk(**tm))
+    assert st["act"] is not None; tr = step(mk(p1_hp=3900, **tm)); assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
     # super, mode place (planner cloak_endgame / cloak_engage): achieved once fired
     st["act"] = I.new(dict(kind="super", q=-1, pt=(1650.0 + 1500, 1650.0), mode="place"), 5.0, 10.0, steps_per_s=10, super_t=7.0)
     step(mk(p0_super_charge=1000)); n_ach = st["cnt"]["super"][1]; step(mk()); assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
@@ -1602,6 +1687,7 @@ def _check_planner(players, tiles, NS):
     res = lambda rule, dx, dy, **m: R.resolve(env, sb, 0, 0, wb, PL.pick(rule, "super", dx, dy, reason="r", **m))
     c = res("heal_mate", 10, 0, slot=0, mode="heal"); assert c["mode"] == "heal" and c["q"] == 1 and c["kind"] == "super", c
     c = res("heal_panic", 0, 0, mode="heal"); assert c["q"] == -1 and c["pt"] == (1650.0, 1650.0) and c["mode"] == "heal", c
+    assert res("heal_panic", 0, 0, mode="heal", heal_s=I.HEAL_SLOW_S)["heal_s"] == I.HEAL_SLOW_S and "heal_s" not in c   # Pam's turret
     c = res("cloak_engage", 5, 0, mode="place"); assert c["mode"] == "place" and c["pt"] == (1650.0 + 1500, 1650.0), c
     assert res("heal_mate", 0, 5, slot=0, mode="heal")["kind"] == "none"
 

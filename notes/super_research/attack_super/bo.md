@@ -5,7 +5,7 @@
   characters.csv ClassArchetype controller) [confirmed: texts.csv + table]. Rarity Epic [unconfirmed: tried fandom
   (client_error); from general knowledge only].
 - HP: live 3800 / 7600 [confirmed: S1 seemeta card + table Hitpoints 3800]; sim 3800.
-- Move speed: S1 lists 750; table Speed 720 (2.4 tiles/s) [wiki-only: S1; table differs, see mismatches].
+- Move speed: S1 lists 750; table Speed 720 (2.4 tiles/s) [wiki-only: S1; table differs, see mismatches]. [v68 table: different, characters BowDude Speed = 720 (2.4 tiles/s); S1 (seemeta) uses its own ~+4 % speed scale (bibi.md), so likely not a real change]
 - Playstyle: long-range poke with a 3-arrow fan, area denial with hidden mines that knock back; Super Totem gadget
   speeds allies' super charge.
 
@@ -16,12 +16,12 @@
 | arrows per attack | 3 ("a trio of exploding arrows") | AttackPattern 2, NumBulletsInOneAttack 1 | yes (pattern) | [confirmed: texts.csv TID_BOW_DUDE_WEAPON_DESC + table] |
 | range | 8.67 tiles | CastingRange 26 = 8.67 tiles | yes | [confirmed: S1 + table] |
 | reload | 1.7 s | RechargeTime 1700 | yes | [confirmed: S1 + table] |
-| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] |
-| spread | fan | Spread 30 | n/a | [wiki-only: table] |
-| arrow timing | staggered | MsBetweenAttacks 200, ActiveTime 650 | n/a | [wiki-only: table] |
-| projectile speed / width | not given | Speed 2800 (9.3 tiles/s), Radius 70 | n/a | [wiki-only: table] |
+| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] [v68 table: table only, skills BowDudeWeapon MaxCharge = 3] |
+| spread | fan | Spread 30 | n/a | [wiki-only: table] [v68 table: table only, skills BowDudeWeapon Spread = 30] |
+| arrow timing | staggered | MsBetweenAttacks 200, ActiveTime 650 | n/a | [wiki-only: table] [v68 table: table only, skills BowDudeWeapon MsBetweenAttacks = 200] |
+| projectile speed / width | not given | Speed 2800 (9.3 tiles/s), Radius 70 | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic BowDudeProjectile Speed = 2800 (9.33 tiles/s)] |
 | arrow blast radius | small; hypercharge "increased area damage radius" | BowDudeExplosion / Bo_def_atk_area Radius 300 (1 tile), hyper 400 | yes (text) | [confirmed: texts.csv TID_BOW_DUDE_BUDDY_OVERCHARGE_DIFF + table] |
-| super charge per hit | not given | UltiChargeMul 74 | n/a | [unconfirmed: tried S1, S2] |
+| super charge per hit | not given | UltiChargeMul 74 | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, characters BowDude UltiChargeMul = 74] |
 
 **How it works**
 - Three straight arrows fired one after another in a fan (AttackPattern 2, 200 ms apart), each stopped by the first
@@ -38,13 +38,13 @@
 |---|---|---|---|---|
 | damage per mine | 1440 / 2880 | Damage 1440 | yes | [confirmed: S1 + table] |
 | mines per super | 3 | BoxOfMines Value 3 | yes | [confirmed: texts.csv TID_BOW_DUDE_OVERCHARGE_DESC ("5 instead of 3") + table] |
-| mines kept on map | hyper text implies a cap (">7 possible with hyper") | BoxOfMines Value2 6 | n/a | [unconfirmed: tried S1; table only] |
-| throw range | not given | CastingRange 26 = 8.67 tiles, lobbed (Indirect, Gravity 405) | n/a | [wiki-only: table] |
-| trigger range | not given | Mine TriggerRangeSubTiles 3 | n/a | [wiki-only: table] |
+| mines kept on map | hyper text implies a cap (">7 possible with hyper") | BoxOfMines Value2 6 | n/a | [unconfirmed: tried S1; table only] [v68 table: table only, items BoxOfMines Value2 = 6] |
+| throw range | not given | CastingRange 26 = 8.67 tiles, lobbed (Indirect, Gravity 405) | n/a | [wiki-only: table] [v68 table: table only, skills BowDudeUlti CastingRange = 26 (8.67 tiles)] |
+| trigger range | not given | Mine TriggerRangeSubTiles 3 | n/a | [wiki-only: table] [v68 table: table only, items Mine TriggerRangeSubTiles = 3] |
 | arm / fuse | "explode after a short delay" | Mine Value 800, Value2 1150 (ms) | yes (text) | [confirmed: texts.csv ulti desc + table; exact meaning of 800 unconfirmed] |
-| blast radius | not given | Bo_def_ulti2_area Radius 600 (2 tiles) | n/a | [wiki-only: table] |
+| blast radius | not given | Bo_def_ulti2_area Radius 600 (2 tiles) | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic Bo_def_ulti2_area Radius = 600 (2 tiles)] |
 | knockback | yes | PushbackStrength 70 | yes | [confirmed: texts.csv ulti desc + table] |
-| walls | not given | DestroysEnvironment true | n/a | [wiki-only: table] |
+| walls | not given | DestroysEnvironment true | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic Bo_def_ulti2_area DestroysEnvironment = true] |
 | SP Snare-a-Bear stun | 2 s | card value 40 ticks = 2 s | yes | [confirmed: S1 + desc_audit row] |
 
 **How it works**

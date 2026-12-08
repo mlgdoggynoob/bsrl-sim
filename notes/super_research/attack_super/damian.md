@@ -13,14 +13,14 @@
 |---|---|---|---|---|
 | punch damage (hits 1-2) | 700 -> 800 lvl 1 on 11 Nov 2026 (1400 -> 1600 lvl 11) | GladiatorWeapon Damage 700 | no (patch after build) | [confirmed: S5 official + S6 + sim] |
 | fire punch (3rd hit) | 1200 -> 1000 (13 May), 1000 -> 800 (4 Aug), 800 -> 880 (11 Nov 2026) | GladiatorWeaponFirePunch Damage 1000 | no | [confirmed: S1 + S3 + S5 official] |
-| fire explosion | 700 -> 500 (28 Apr); "1000 -> 800" (4 Aug, unit unclear) | GladiatorFireExplosion Damage 500, Radius 800 | ? | [unconfirmed: S1 vs S3 conflict] |
-| explosion delay | 1 s at launch, +100 % on 13 May 2026 | GladiatorFire status 30 ticks = 1.5 s | about yes | [wiki-only: S6 + S1 (relative only)] |
-| range | "close" | CastingRange 8 = 2.67 tiles | ? | [unconfirmed: tried S6, S7] |
-| reload | not stated | RechargeTime 1200 | ? | [unconfirmed: tried S6, S7] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S6] |
-| width | not stated | Radius 300, ScaleStart 20 -> ScaleEnd 100 (grows) | ? | [unconfirmed: tried S6] |
-| projectile speed | not stated | 5000 | ? | [unconfirmed: tried S6] |
-| kick knockback | ~2 tiles | GladiatorProjectileFire PushbackStrength 200 | ? | [wiki-only: S6] |
+| fire explosion | 700 -> 500 (28 Apr); "1000 -> 800" (4 Aug, unit unclear) | GladiatorFireExplosion Damage 500, Radius 800 | ? | [unconfirmed: S1 vs S3 conflict] [v68 table: confirmed, area_effects_logic GladiatorFireExplosion Damage = 500] |
+| explosion delay | 1 s at launch, +100 % on 13 May 2026 | GladiatorFire status 30 ticks = 1.5 s | about yes | [wiki-only: S6 + S1 (relative only)] [v68 table: different, status_effects_logic GladiatorFire DurationTicks = 30 (1.5 s); 13 May 2026 change; table 1.5 s matches neither 1 s nor 2 s.] |
+| range | "close" | CastingRange 8 = 2.67 tiles | ? | [unconfirmed: tried S6, S7] [v68 table: table only, skills GladiatorWeapon CastingRange = 8 (2.67 tiles)] |
+| reload | not stated | RechargeTime 1200 | ? | [unconfirmed: tried S6, S7] [v68 table: table only, skills GladiatorWeapon RechargeTime = 1200] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S6] [v68 table: table only, skills GladiatorWeapon MaxCharge = 3] |
+| width | not stated | Radius 300, ScaleStart 20 -> ScaleEnd 100 (grows) | ? | [unconfirmed: tried S6] [v68 table: table only, projectiles_logic GladiatorProjectile Radius = 300 (ScaleStart 20, ScaleEnd 100)] |
+| projectile speed | not stated | 5000 | ? | [unconfirmed: tried S6] [v68 table: table only, projectiles_logic GladiatorProjectile Speed = 5000 (16.7 tiles/s)] |
+| kick knockback | ~2 tiles | GladiatorProjectileFire PushbackStrength 200 | ? | [wiki-only: S6] [v68 table: not in tables; Knockback distance is host logic; table holds strength 200 only (host 6x rule would give 4 tiles).] |
 | super charge | trait: from damage taken only (~2.4x max HP); explosions' charge cut 50 % (28 Apr) and "greatly" (13 May) | UltiChargeMul 60; GladiatorFireExplosion SuperChargeScalePercent 46 | ? | [confirmed: S1 official (trait text) + S6] |
 
 **How it works**
@@ -42,7 +42,7 @@
 |---|---|---|---|---|
 | jump distance | 26 -> 18 (28 Apr 2026) | CastingRange 18 = 6.0 tiles | yes | [confirmed: S1 + sim] |
 | jump speed | 3000 -> 2400 (11 Nov 2026) | ChargeSpeed 3000 | no (patch after build) | [confirmed: S5 official + sim] |
-| arena radius | not stated | Radius 1500 = 5 tiles (InnerRadius 1500) | ? | [unconfirmed: tried S6, S7] |
+| arena radius | not stated | Radius 1500 = 5 tiles (InnerRadius 1500) | ? | [unconfirmed: tried S6, S7] [v68 table: table only, area_effects_logic GladiatorUltiArenaAreaEffect Radius = 1500 (5 tiles), InnerRadius 1500] |
 | arena duration | 5 s | TimeMs 5000 | yes | [confirmed: S6 + sim] |
 | speakers | 10 | CustomValue 10 | yes | [confirmed: S6 + sim] |
 | speaker HP | 2000 -> 1500 (4 Aug 2026) | CustomValue2 2000 | no | [confirmed: S3 official + sim] |

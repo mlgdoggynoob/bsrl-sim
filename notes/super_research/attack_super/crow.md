@@ -16,35 +16,35 @@ projectile speed 3261, HP 2800) but not the 4 Aug 2026 maintenance nerf (380 -> 
 | daggers per shot | 3 in a slight spread | NumBulletsInOneAttack 3, Spread 45 | yes | [confirmed] fandom + table |
 | range | 8.67 tiles | CastingRange 26 = 8.67 tiles | yes | [confirmed] fandom + table |
 | reload | 1600 ms (from 1400, June 2026) | 1600 | yes | [confirmed] official + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, official] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, official] [v68 table: table only, skills CrowWeapon MaxCharge = 3] |
 | projectile speed | 3261 (from 3600, 30 Mar 2026) | 3261 | yes | [confirmed] official + table |
-| projectile width | not given | Radius 50 | ? | [unconfirmed: tried fandom] |
+| projectile width | not given | Radius 50 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic CrowProjectile Radius = 50] |
 | poison duration | 3 s (from 4 s, June 2026) | CrowPoison DurationTicks 60 = 3 s | yes | [confirmed] official + table |
-| poison per tick | not given now (75 in a 2022 copy) | 80 / 160, every 1 s (TriggerRate 20) | ? | [unconfirmed: tried fandom (stale), official] |
+| poison per tick | not given now (75 in a 2022 copy) | 80 / 160, every 1 s (TriggerRate 20) | ? | [unconfirmed: tried fandom (stale), official] [v68 table: table only, status_effects_logic CrowPoison Damage = 80 (160 at lvl 11)] |
 | healing reduction | 50 % (from 60 %, 28 Apr 2026) | SuppressHealing 50, 80 ticks (4 s) | yes | [confirmed] official + seemeta + table; the 4 s length table only |
-| hits to charge super | not given (8 daggers in 2018) | UltiChargeMul 82; poison ticks charge 30 % (UltiChargePercent) | ? | [wiki-only] fandom (stale) |
+| hits to charge super | not given (8 daggers in 2018) | UltiChargeMul 82; poison ticks charge 30 % (UltiChargePercent) | ? | [wiki-only] fandom (stale) [v68 table: table only, characters Crow UltiChargeMul = 82] |
 
 How it works
-- Three straight daggers in a narrow fan, no pierce, stopped by the first enemy and by walls. [wiki-only] fandom (spread); pierce/walls [unconfirmed: tried fandom]. Sim: libg's attack code.
+- Three straight daggers in a narrow fan, no pierce, stopped by the first enemy and by walls. [wiki-only] fandom (spread); pierce/walls [unconfirmed: tried fandom]. Sim: libg's attack code. [v68 table: confirmed, skills CrowWeapon NumBulletsInOneAttack = 3]
 - Each hit poisons for 3 s, one tick per second; poison does not stack, a new hit refreshes it. [confirmed] official (3 s) + fandom (one stack) + table Refreshable. Sim: has it (poison ticks seen in notes/issue47.md and issue6-leftovers.md).
-- Each hit also cuts the target's healing by 50 % and stops its passive regeneration. [confirmed] official (50 %) + fandom (no auto-heal) + table SuppressHealing. Sim: has it (libg reads the projectile's SuppressHealing columns [unconfirmed: not measured]).
-- Poison damage also charges his super (30 % of a hit). [unconfirmed: table UltiChargePercent only]. Sim: superfix_status ticks through the damage root.
+- Each hit also cuts the target's healing by 50 % and stops its passive regeneration. [confirmed] official (50 %) + fandom (no auto-heal) + table SuppressHealing. Sim: has it (libg reads the projectile's SuppressHealing columns [unconfirmed: not measured]). [v68 table: confirmed, projectiles_logic CrowProjectile SuppressHealing = 50]
+- Poison damage also charges his super (30 % of a hit). [unconfirmed: table UltiChargePercent only]. Sim: superfix_status ticks through the damage root. [v68 table: table only, status_effects_logic CrowPoison UltiChargePercent = 30]
 - Can move while attacking. [unconfirmed: tried fandom]. Sim: table flag.
 
 ## 3. Super: Swoop
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| leap range | not given | CastingRange 26 = 8.67 tiles | ? | [unconfirmed: tried fandom, official] |
-| leap speed | not given | ChargeSpeed 3000 u/s = 10 tiles/s | ? | [unconfirmed: tried fandom] |
+| leap range | not given | CastingRange 26 = 8.67 tiles | ? | [unconfirmed: tried fandom, official] [v68 table: table only, skills CrowUlti CastingRange = 26 (8.67 tiles)] |
+| leap speed | not given | ChargeSpeed 3000 u/s = 10 tiles/s | ? | [unconfirmed: tried fandom] [v68 table: table only, skills CrowUlti ChargeSpeed = 3000 (10 tiles/s)] |
 | daggers at take-off / landing | 14 + 14 | CrowUltiKnifes CustomValue 14, spawned at take-off and landing | yes | [confirmed] fandom + table + env.c |
-| damage per super dagger | 300 in a 2022 copy (= main then) | 320 / 640 | ? | [wiki-only] fandom (stale) |
-| ring radius | not given | area Radius 300, dagger distance 22 | ? | [unconfirmed: tried fandom] |
+| damage per super dagger | 300 in a 2022 copy (= main then) | 320 / 640 | ? | [wiki-only] fandom (stale) [v68 table: different, skills CrowUlti Damage = 320 (640 at lvl 11); live from a stale 2022 fandom copy, older than v68] |
+| ring radius | not given | area Radius 300, dagger distance 22 | ? | [unconfirmed: tried fandom] [v68 table: table only, area_effects_logic CrowUltiKnifes Radius = 300] |
 | poison on super daggers | yes, same as main | no SuppressHealing column on CrowUltiProjectile | ? | [wiki-only] fandom |
 | hypercharge | daggers return (returning damage -40 %, June 2026) | CrowOverchargedProjectile / OverchargedUltiKnifes rows | ? | [confirmed] official (the -40 % line) ; sim effect unknown |
-| hypercharge stats | not found | Overcharge Speed 20, Damage 5, Shield 5 | ? | [unconfirmed: tried fandom, official] |
+| hypercharge stats | not found | Overcharge Speed 20, Damage 5, Shield 5 | ? | [unconfirmed: tried fandom, official] [v68 table: table only, characters Crow OverchargeSpeedPercent = 20] |
 
 How it works
-- A leap (charge type 2) over walls to a point up to 8.67 tiles away; it hits nobody by contact. [wiki-only] fandom (leap); range table only. Sim: env.c native charge type 2, ChargePushback 0.
+- A leap (charge type 2) over walls to a point up to 8.67 tiles away; it hits nobody by contact. [wiki-only] fandom (leap); range table only. Sim: env.c native charge type 2, ChargePushback 0. [v68 table: table only, skills CrowUlti CastingRange = 26 (8.67 tiles)]
 - A ring of 14 daggers flies outward at take-off and again at landing, each a normal hit. [confirmed] fandom + table. Sim: has it (env.c charge_area "Crow: knives at take-off (and at landing)", notes/issue5.md; charge_check uses Crow's super).
 - The super daggers poison like the main attack. [wiki-only] fandom. Sim: unknown (not measured; the ulti projectile row has no heal-cut columns).
 - Immune to damage while in the air, except damage over time. [wiki-only] fandom. Sim: unknown (no immunity code found for type 2).

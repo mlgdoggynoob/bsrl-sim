@@ -5,7 +5,7 @@
   texts.csv TID_CONDUCTOR_SHORT_DESC says "DAMAGE DEALER" [confirmed: both in the game tables; they disagree].
   Rarity Mythic [unconfirmed: tried fandom (client_error); general knowledge only].
 - HP: live 4400 / 8800 since 1 Sep 2026 (was 4700) [confirmed: S2 official + S1]; sim 4700.
-- Move speed: S1 lists 800; table Speed 770 (2.57 tiles/s) [wiki-only: S1].
+- Move speed: S1 lists 800; table Speed 770 (2.57 tiles/s) [wiki-only: S1]. [v68 table: different, characters Conductor Speed = 770 (2.57 tiles/s); S1 lists 800; may follow the Sep/Nov 2026 reworks after v68, not stated]
 - Playstyle: close-mid steam poke that pierces; throws up to 3 Posts and dashes between them (rail network) for damage,
   engage and escape. Heavily reworked on 1 Sep 2026 and again 11 Nov 2026, both after the build.
 
@@ -16,9 +16,9 @@
 | damage falloff | removed 1 Sep 2026 (was 100 % near -> 50 % far) | DamagePercentStart 100, End 50 (15 %-100 % of travel) | **no** | [confirmed: S2 official + texts.csv "more damage the closer" + table] |
 | range | 18 = 6 tiles (20 -> 18, 1 Sep 2026) | CastingRange 20 = 6.67 tiles | **no** | [confirmed: S2 + S1] |
 | reload | 1.8 s (2000 -> 1800, 11 Nov 2026) | RechargeTime 2000 | **no** | [confirmed: S6 official + S1] |
-| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] |
+| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] [v68 table: table only, skills ConductorWeapon MaxCharge = 3] |
 | projectile speed | 2700 (1750 -> 2700, 1 Sep 2026) | Speed 1750 (5.8 tiles/s) | **no** | [confirmed: S2 + S3] |
-| width | grows | Radius 200, ScaleStart 20 -> ScaleEnd 100 | yes (text "cloud") | [wiki-only: table] |
+| width | grows | Radius 200, ScaleStart 20 -> ScaleEnd 100 | yes (text "cloud") | [wiki-only: table] [v68 table: table only, projectiles_logic ConductorProjectile Radius = 200] |
 | pierce | yes | PiercesCharacters true | yes | [confirmed: texts.csv weapon desc + table] |
 | super charge | auto-charge removed 1 Sep 2026 | ChargeUltiAutomatically 800 (host adds 800/4000 per s) | **no** | [confirmed: S2 + S3; host rate is a guess, env.c] |
 
@@ -37,13 +37,13 @@
 ## 3. Super: Choo-Choo! (place a Post / dash to a Post)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| post throw range | not given | ConductorUltiSpawn CastingRange 30 = 10 tiles, lobbed | n/a | [wiki-only: table] |
+| post throw range | not given | ConductorUltiSpawn CastingRange 30 = 10 tiles, lobbed | n/a | [wiki-only: table] [v68 table: table only, skills ConductorUltiSpawn CastingRange = 30 (10 tiles)] |
 | posts kept | 3 (SP +1) | MaxSpawns 3, UniquePropertyValue1 3 | yes | [confirmed: desc_audit SP text "+1 Post" + table] |
-| post landing damage | not given | Damage 400, ConductorSignArea Radius 550 (1.83 tiles) | n/a | [wiki-only: table] |
+| post landing damage | not given | Damage 400, ConductorSignArea Radius 550 (1.83 tiles) | n/a | [wiki-only: table] [v68 table: table only, skills ConductorUltiSpawn Damage = 400 (800 at lvl 11)] |
 | post landing knockback | removed 1 Sep 2026 | PushbackStrength 100 | **no** | [confirmed: S2 official] |
 | dash damage | 800 / 1600 (1750 -> 800, 1 Sep 2026) | ConductorUltiCharge Damage 1750 | **no** (and dash missing) | [confirmed: S2 + S1] |
 | dash speed | 3200 (3700 -> 3200) | ChargeSpeed 3700 | **no** | [confirmed: S2 + S3] |
-| dash range | to nearest post in sight | CastingRange 20 (6.67 tiles), AlwaysCastAtMaxRange | n/a | [wiki-only: table + texts.csv] |
+| dash range | to nearest post in sight | CastingRange 20 (6.67 tiles), AlwaysCastAtMaxRange | n/a | [wiki-only: table + texts.csv] [v68 table: table only, skills ConductorUltiCharge CastingRange = 20 (6.67 tiles)] |
 | shield while dashing | 35 % (50 -> 35, 1 Sep 2026) | UniquePropertyValue2 50 | **no** | [confirmed: S2 official; table 50 = old value] |
 | super charges held | 4 baseline (1 Sep 2026); kept on death (11 Nov 2026) | not modelled | **no** | [confirmed: S2 + S6 official] |
 

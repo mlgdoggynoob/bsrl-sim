@@ -16,11 +16,11 @@
 | range | 7.33 tiles | CastingRange 22 = 7.33 | yes | [confirmed: S1 + S2 + table] |
 | reload per ammo | 1.6 s | RechargeTime 1600 | yes | [confirmed: S1 + S2 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S2 + table] |
-| time between the two | slowed 20 % on 19 Mar 2026 | MsBetweenAttacks 250, ActiveTime 250 | likely (post-nerf) | [wiki-only: S3 (no number)] |
+| time between the two | slowed 20 % on 19 Mar 2026 | MsBetweenAttacks 250, ActiveTime 250 | likely (post-nerf) | [wiki-only: S3 (no number)] [v68 table: table only, skills ShadowdemonWeapon MsBetweenAttacks = 250; ActiveTime 250] |
 | projectile speed | 2500 | both rows Speed 2500 | yes | [confirmed: S1 + table] |
-| Starr Bomb blast radius | area damage | ShadowdemonIndirectExplosion Radius 450 = 1.5 tiles | n/a | [unconfirmed: tried S1, S2] |
-| Shadow Strike width | single target | Direct Radius 70 | n/a | [unconfirmed: tried S1, S2] |
-| super charge per hit | 25.05 % (4 hits) | UltiChargeMul 167 | likely | [wiki-only: S1] |
+| Starr Bomb blast radius | area damage | ShadowdemonIndirectExplosion Radius 450 = 1.5 tiles | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, area_effects_logic ShadowdemonIndirectExplosion Radius = 450 (1.5 tiles)] |
+| Shadow Strike width | single target | Direct Radius 70 | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, projectiles_logic ShadowdemonProjectileDirect Radius = 70] |
+| super charge per hit | 25.05 % (4 hits) | UltiChargeMul 167 | likely | [wiki-only: S1] [v68 table: not in tables; per-hit charge is a formula result; UltiChargeMul 167 matches notes] |
 | shadow collection | every 4th hit, max 3 stored | Brawler_Shadowdemon Values 4 (and 3) | yes | [confirmed: S1 + S2 + S4 text + table] |
 
 **How it works**
@@ -43,8 +43,8 @@
 | shadow damage | 55 % of the brawler | trait DamageOutputReducePercent 45 | yes | [confirmed: S1 + table] |
 | shadow health | 60 % since 28 Apr 2026 (was 70 %) | trait IncreaseMaxHp -40 (host: Shelly shadow 4680 at P11) | yes | [confirmed: S3 + table; S1 stored copy 70 %] |
 | hypercharged shadows | 70 % damage, 85 % health | Overcharged traits 30 / -15 (host: 6630) | yes | [confirmed: S1 + table] |
-| guard area | aim to give them an area | ShadowdemonMinionTarget Radius 1500 = 5 tiles, 300 s | n/a | [unconfirmed: tried S1, S2] |
-| summon flash | n/a | ShadowdemonMinionSummon Radius 700 (Effect, no damage) | n/a | [unconfirmed: tried S1] |
+| guard area | aim to give them an area | ShadowdemonMinionTarget Radius 1500 = 5 tiles, 300 s | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, area_effects_logic ShadowdemonMinionTarget Radius = 1500 (5 tiles); TimeMs 300000 (300 s)] |
+| summon flash | n/a | ShadowdemonMinionSummon Radius 700 (Effect, no damage) | n/a | [unconfirmed: tried S1] [v68 table: table only, area_effects_logic ShadowdemonMinionSummon Radius = 700 (2.33 tiles); Type Effect] |
 
 **How it works**
 - Pressing the super releases every stored shadow around Sirius at once; each is an AI copy of the brawler hit, with its

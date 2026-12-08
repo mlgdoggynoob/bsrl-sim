@@ -7,22 +7,22 @@ come from official notes, seemeta and the game's own texts and tables.
 
 ## 1. Identity
 - Live name Nani, codename Controller, class Marksman [confirmed: texts.csv TID_CONTROLLER_SHORT_DESC + table ClassArchetype], rarity Epic [unconfirmed: tried official notes, seemeta; table cards.csv Controller_unlock Rarity=epic].
-- HP: sim 2500 lvl 1 / 5000 lvl 11 [unconfirmed: tried official notes, seemeta (no stats)].
-- Move speed: sim 720 [unconfirmed: tried official notes, seemeta].
+- HP: sim 2500 lvl 1 / 5000 lvl 11 [unconfirmed: tried official notes, seemeta (no stats)]. [v68 table: table only, characters Controller Hitpoints = 2500 (5000 lvl 11)]
+- Move speed: sim 720 [unconfirmed: tried official notes, seemeta]. [v68 table: table only, characters Controller Speed = 720 (2.4 tiles/s)]
 - Playstyle: fragile long-range marksman whose three orbs converge on the aim point (full damage only at the right
   distance); her super is a remote-steered drone (Peep) that explodes for big damage, during which she stands exposed.
 
 ## 2. Main attack: Trigger-nometry
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage per orb | n/a | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] |
+| damage per orb | n/a | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills ControllerWeapon Damage = 800 (1600 lvl 11)] |
 | orbs per shot | 3 | NumBulletsInOneAttack 3 | yes | [confirmed] game text "3 light orbs" + table |
-| range | n/a | CastingRange 26 = 8.67 tiles | ? | [unconfirmed: tried official notes, seemeta] |
-| reload | n/a | RechargeTime 1800 | ? | [unconfirmed: tried official notes, seemeta] |
-| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes, seemeta] |
+| range | n/a | CastingRange 26 = 8.67 tiles | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills ControllerWeapon CastingRange = 26 (8.67 tiles)] |
+| reload | n/a | RechargeTime 1800 | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills ControllerWeapon RechargeTime = 1800] |
+| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills ControllerWeapon MaxCharge = 3] |
 | spread | orbs fan out then converge | Spread 50, TravelType 6 | yes (shape) | [confirmed] game text "move at different angles and converge" + table TravelType 6 |
-| projectile speed | n/a | Speed 4000 | ? | [unconfirmed: tried official notes] |
-| width / radius | n/a | Radius 40 (thin) | ? | [unconfirmed: tried official notes] |
+| projectile speed | n/a | Speed 4000 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic ControllerProjectile Speed = 4000 (13.3 tiles/s)] |
+| width / radius | n/a | Radius 40 (thin) | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic ControllerProjectile Radius = 40] |
 
 **How it works**
 - Three orbs leave at different angles and converge on the aimed point, so all three hit only an enemy near the aim
@@ -35,13 +35,13 @@ come from official notes, seemeta and the game's own texts and tables.
 ## 3. Super: Manual Override (Peep)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| explosion damage | n/a | Damage 1800 (3600 lvl 11; measured 3600 in the sim) | ? | [unconfirmed: tried official notes, seemeta] |
-| explosion radius | n/a | ControllerUltiExplosion Radius 500, 700 ms | ? | [unconfirmed: tried official notes] |
-| knockback | n/a | PushbackStrength 150 (sim measured push 900 u) | ? | [unconfirmed: tried official notes] |
-| breaks walls | n/a | DestroysEnvironment true | ? | [unconfirmed: tried official notes; table only] |
-| Peep speed | n/a | Speed 2500 | ? | [unconfirmed: tried official notes] |
-| Peep flight time | until contact | SteerLifeTime 200 ticks = 10 s, SteerStrength 7 | ? | [unconfirmed: tried official notes] |
-| aim range | steered freely | CastingRange 10 = 3.33 tiles (launch aim only) | n/a | [unconfirmed: tried official notes] |
+| explosion damage | n/a | Damage 1800 (3600 lvl 11; measured 3600 in the sim) | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills ControllerUlti Damage = 1800 (3600 lvl 11)] |
+| explosion radius | n/a | ControllerUltiExplosion Radius 500, 700 ms | ? | [unconfirmed: tried official notes] [v68 table: table only, area_effects_logic ControllerUltiExplosion Radius / TimeMs = 500 (1.67 tiles), 700 ms] |
+| knockback | n/a | PushbackStrength 150 (sim measured push 900 u) | ? | [unconfirmed: tried official notes] [v68 table: table only, area_effects_logic ControllerUltiExplosion PushbackStrength = 150] |
+| breaks walls | n/a | DestroysEnvironment true | ? | [unconfirmed: tried official notes; table only] [v68 table: table only, area_effects_logic ControllerUltiExplosion DestroysEnvironment = true] |
+| Peep speed | n/a | Speed 2500 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic ControllerUltiProjectile Speed = 2500 (8.33 tiles/s)] |
+| Peep flight time | until contact | SteerLifeTime 200 ticks = 10 s, SteerStrength 7 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic ControllerUltiProjectile SteerLifeTime / SteerStrength = 200 (10 s), 7] |
+| aim range | steered freely | CastingRange 10 = 3.33 tiles (launch aim only) | n/a | [unconfirmed: tried official notes] [v68 table: table only, skills ControllerUlti CastingRange = 10 (3.33 tiles)] |
 | hypercharge Big Peep | Peep grows during travel | overcharge_projectile_scale Value 100 / Value2 200 | yes (text) | [confirmed] texts.csv + cards.csv |
 
 **How it works**

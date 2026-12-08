@@ -5,8 +5,8 @@ June 2026 super charge 100; no Buzz balance change after the build was found (4 
 
 ## 1. Identity
 - Live name Buzz; codename RopeDude; class Assassin; rarity Chromatic (game8, stored copy) [wiki-only]. Released 21 Jun 2021.
-- HP: sim 5000 lvl 1 / 10000 lvl 11. Live: gamewith 4800 (8 Jun 2025), game8 4200 (2021); no 2025-2026 patch line found for a raise. [unconfirmed: tried game8, gamewith, fandom (no HP), noff, seemeta]
-- Move speed: live "Fast" (game8, gamewith); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [community] game8 + gamewith (qualitative), table number.
+- HP: sim 5000 lvl 1 / 10000 lvl 11. Live: gamewith 4800 (8 Jun 2025), game8 4200 (2021); no 2025-2026 patch line found for a raise. [unconfirmed: tried game8, gamewith, fandom (no HP), noff, seemeta] [v68 table: different, characters RopeDude Hitpoints = 5000; live gamewith Jun 2025 (game8 4200 from 2021); a later buff before v68 likely]
+- Move speed: live "Fast" (game8, gamewith); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [community] game8 + gamewith (qualitative), table number. [v68 table: table only, characters RopeDude Speed = 770 (2.57 tiles/s)]
 - Playstyle: short-range brawler with a passive super charge from nearby enemies; the Super grapples to an enemy or wall and stuns around the landing.
 
 ## 2. Main attack: Buzz Off (whistle)
@@ -15,12 +15,12 @@ June 2026 super charge 100; no Buzz balance change after the build was found (4 
 | damage per hit | 420 / 840 | 420 (RopeDudeWeapon Damage) | yes | [confirmed] game8 + gamewith + table |
 | hits per ammo | 5 in a left-to-right arc | ActiveTime 750 / MsBetweenAttacks 150 = 5 waves, first at once | yes | [confirmed] fandom + game8 + table |
 | bullets per wave | not given | 3 (Spread 165, AttackPattern 2), DamageOnlyWithOneProj | n/a | table only: one wave hits once |
-| range | "Short" | CastingRange 8 = 2.67 tiles | ? | [unconfirmed: tried fandom, game8, gamewith (no number)] |
-| reload | "Very Fast" | 1000 ms | ? | [community] game8 + gamewith (qualitative only) |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, game8] |
-| attack duration | 0.9 s | 750 ms of waves | close | [wiki-only] fandom |
-| spread | reduced 10 % (Mar 2026) | Spread 165 | not flagged (units) | [wiki-only] official 31 Mar 2026 (no from/to) |
-| projectile speed / width | not given | 4000 u/s, Radius 250 | ? | [unconfirmed: tried fandom, game8] |
+| range | "Short" | CastingRange 8 = 2.67 tiles | ? | [unconfirmed: tried fandom, game8, gamewith (no number)] [v68 table: table only, skills RopeDudeWeapon CastingRange = 8 (2.67 tiles)] |
+| reload | "Very Fast" | 1000 ms | ? | [community] game8 + gamewith (qualitative only) [v68 table: table only, skills RopeDudeWeapon RechargeTime = 1000] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, game8] [v68 table: table only, skills RopeDudeWeapon MaxCharge = 3] |
+| attack duration | 0.9 s | 750 ms of waves | close | [wiki-only] fandom [v68 table: different, skills RopeDudeWeapon ActiveTime = 750; MsBetweenAttacks 150, 5 waves; fandom value, date not given] |
+| spread | reduced 10 % (Mar 2026) | Spread 165 | not flagged (units) | [wiki-only] official 31 Mar 2026 (no from/to) [v68 table: table only, skills RopeDudeWeapon Spread = 165] |
+| projectile speed / width | not given | 4000 u/s, Radius 250 | ? | [unconfirmed: tried fandom, game8] [v68 table: table only, projectiles_logic RopeDudeProjectile Speed = 4000 (13.3 tiles/s)] |
 | super charge rate | 100 (from 96, June 2026) | UltiChargeMul 100 | yes | [confirmed] official June 2026 notes + seemeta + table |
 
 How it works
@@ -33,15 +33,15 @@ How it works
 ## 3. Super: Torpedo Throw
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | "Very Long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried fandom, game8, gamewith (no number)] |
-| buoy speed / width | +3 % in Mar 2026 (no number) | 3800 u/s, Radius 150 | ? | [wiki-only] official 31 Mar 2026 |
+| throw range | "Very Long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried fandom, game8, gamewith (no number)] [v68 table: table only, skills RopeDudeUlti CastingRange = 30 (10 tiles)] |
+| buoy speed / width | +3 % in Mar 2026 (no number) | 3800 u/s, Radius 150 | ? | [wiki-only] official 31 Mar 2026 [v68 table: table only, projectiles_logic RopeDudeUltiProjectile Speed = 3800] |
 | stun, minimum | 0.6 s (from 0.5, Mar 2026) | PullRopeStun CustomValue2 12 ticks = 0.6 s; host GR_STUN_MIN 10 = 0.5 s | table yes, host no | [confirmed] official + seemeta + table |
 | stun, maximum | 1.5 s | CustomValue 30 ticks = 1.5 s; host GR_STUN_MAX 30 | yes | [confirmed] fandom + game8 + table |
 | stun radius | 2.33 tiles | PullRopeStun Radius 700 = 2.33 tiles; host GR_STUN_R 600 = 2 tiles | table yes, host no | [confirmed] fandom + table |
-| pull speed | not given | host GR_SPEED 3800 [?] | ? | [unconfirmed: tried fandom, game8] |
+| pull speed | not given | host GR_SPEED 3800 [?] | ? | [unconfirmed: tried fandom, game8] [v68 table: not in tables; no pull-speed field in RopeDudeUlti or PullRopeStun; host GR_SPEED 3800 equals the buoy projectile Speed] |
 | damage | none | none | yes | [confirmed] fandom + table |
 | hypercharge | torpedo reusable after a wall hit | OverchargedProjectiles row; host refills the super on a wall hit | yes | [confirmed] gamewith + noff + host superfix_moves.c |
-| hypercharge stats | gamewith: +25 % speed, +15 % dmg, +15 % shield (2025) | Overcharge Speed 20, Damage 5, Shield 5 | no | [community] gamewith (pre-28/10/25 copy) |
+| hypercharge stats | gamewith: +25 % speed, +15 % dmg, +15 % shield (2025) | Overcharge Speed 20, Damage 5, Shield 5 | no | [community] gamewith (pre-28/10/25 copy) [v68 table: different, characters RopeDude OverchargeSpeedPercent = 20; OverchargeDamagePercent 5, OverchargeShieldPercent 5 vs live 15/15; gamewith copy predates 28 Oct 2025] |
 
 How it works
 - A straight buoy; if it hits an enemy or a wall, Buzz pulls himself there; a miss does nothing. [confirmed] fandom + game8 + noff (hit enemy or wall); the miss case [unconfirmed: tried fandom, game8]. Sim: has it (superfix_moves.c: end reason 2-4 pulls, reason 1 = range end, no pull; task notes: char pull 1200 u, wall pull 1649 u).

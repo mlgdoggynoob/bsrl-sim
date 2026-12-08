@@ -4,7 +4,7 @@
 - Live name Belle (TID_ELECTRO_SNIPER), codename ElectroSniper, class marksman (table ClassArchetype; S1 names none),
   rarity Chromatic in the stored copy [wiki-only: S1].
 - HP: sim Hitpoints 2900 lvl 1 = 5800 lvl 11; live 5800 since 31 Mar 2026 ("HP 5,600 to 5,800") [confirmed: S4 official + table].
-- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1].
+- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1]. [v68 table: table only, characters ElectroSniper Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range marksman whose bolt chains between grouped enemies; marks one priority target with her super so
   the whole team deals +35 % to it until it dies.
 
@@ -14,13 +14,13 @@
 | damage | 1140 lvl 1 since 16 Sep 2026 (was 1040) | Damage 1040 (2080 lvl 11) | no | [confirmed: S2 official, "from" = table] |
 | range | 10 tiles (19/05/21) | CastingRange 30 = 10 tiles | yes | [confirmed: S1 + table] |
 | attack cooldown | 0.5 s | Cooldown 500 | yes | [confirmed: S1 + table] |
-| reload | "quick" | RechargeTime 1400 | ? | [unconfirmed: tried S1] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] |
+| reload | "quick" | RechargeTime 1400 | ? | [unconfirmed: tried S1] [v68 table: table only, skills ElectroSniperWeapon RechargeTime = 1400 (1.4 s)] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] [v68 table: table only, skills ElectroSniperWeapon MaxCharge = 3] |
 | bounces | up to 3 (16/06/21) | CustomUniquePropertyValue 3 (UniqueProperty 3) | yes | [confirmed: S1 + table] |
-| bounce range | 3 tiles | ChainTravelDistance 15 (unit unclear) | ? | [wiki-only: S1] |
-| bounce damage | half of the first hit | not on card | ? | [wiki-only: S1] |
-| projectile speed / width | not stated | 4000 u/s = 13.3 tiles/s, Radius 101 | ? | [unconfirmed: tried S1] |
-| super charge | each bounce charges, later ones half | UltiChargeMul 84 | ? | [wiki-only: S1] |
+| bounce range | 3 tiles | ChainTravelDistance 15 (unit unclear) | ? | [wiki-only: S1] [v68 table: different, projectiles_logic ElectroSniperProjectile ChainTravelDistance = 15; units unknown: 15 thirds = 5 tiles, super_audit's x10 = 0.5 tiles; neither gives 3] |
+| bounce damage | half of the first hit | not on card | ? | [wiki-only: S1] [v68 table: not in tables; no damage percent column on the chain projectile rows] |
+| projectile speed / width | not stated | 4000 u/s = 13.3 tiles/s, Radius 101 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic ElectroSniperProjectile Speed / Radius = 4000 (13.3 tiles/s); 101] |
+| super charge | each bounce charges, later ones half | UltiChargeMul 84 | ? | [wiki-only: S1] [v68 table: not in tables; UltiChargeMul 84 matches notes; no per-bounce charge column found] |
 
 **How it works**
 - Straight fast bolt to 10 tiles; on hitting an enemy it jumps to the nearest other enemy within ~3 tiles, up to 3
@@ -40,9 +40,9 @@
 | range | 10.67 tiles (16/06/21) | CastingRange 32 = 10.67 tiles | yes | [confirmed: S1 + table] |
 | mark: damage taken | +35 % from all sources | ElectroSniperCurse DamageReceivedBoostPercent 35 | yes | [confirmed: S1 + table] |
 | mark duration | until the target dies or a new mark | DurationTicks 99999, RemoveOtherInstances | yes | [confirmed: S1 + table] |
-| projectile speed / width | not stated | 4000 u/s, Radius 150 | ? | [unconfirmed: tried S1] |
-| hypercharge | homing super (table) ; charges faster since 31 Mar 2026 | ElectroSniperOverchargedUltiProjectile TravelType 4, SteerStrength 8 | ? | [wiki-only: S4 for the charge; homing from table] |
-| Grounded (star power) | marked enemy cannot reload 3 s | not on card (card 1000 / 100) | ? | [wiki-only: S1] |
+| projectile speed / width | not stated | 4000 u/s, Radius 150 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic ElectroSniperUltiProjectile Speed / Radius = 4000 (13.3 tiles/s); 150] |
+| hypercharge | homing super (table) ; charges faster since 31 Mar 2026 | ElectroSniperOverchargedUltiProjectile TravelType 4, SteerStrength 8 | ? | [wiki-only: S4 for the charge; homing from table] [v68 table: table only, projectiles_logic ElectroSniperOverchargedUltiProjectile TravelType / SteerStrength = 4; 8] |
+| Grounded (star power) | marked enemy cannot reload 3 s | not on card (card 1000 / 100) | ? | [wiki-only: S1] [v68 table: not in tables; Value2 feeds the seconds text but is not decoded; as ticks it would be 5 s] |
 
 **How it works**
 - One straight, fast, single-target shot to 10.67 tiles; walls block it; low damage [confirmed: S1 + table].

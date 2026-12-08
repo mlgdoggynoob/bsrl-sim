@@ -8,7 +8,7 @@ balance change was found after the build (Aug 2026, Sep 2026 and Nov 2026 notes 
 ## 1. Identity
 - Live name Kaze (row ItemName kaze); codename Geisha; class Assassin; rarity Ultra Legendary [confirmed: sportskeeda + esports.net + official notes].
 - HP: live 4100 lvl 1 (brawlplanet, Dec 2026; history 3300 at launch, "3800 > 4000" in June 2025 notes); sim 4100 both forms. Match [confirmed: brawlplanet + table].
-- Move speed: Geisha "very fast" / brawlplanet 855; sim Geisha 820 u/s, Ninja 720 u/s ("slower movement" in Ninja). [community: brawlplanet, theriagames]
+- Move speed: Geisha "very fast" / brawlplanet 855; sim Geisha 820 u/s, Ninja 720 u/s ("slower movement" in Ninja). [community: brawlplanet, theriagames] [v68 table: different, characters Geisha Speed = 820 (2.73 tiles/s); brawlplanet 855 = 820 x 1.043, the same +4 % scale as seemeta; GeishaTransformed Speed 720 matches]
 - Playstyle: Geisha dashes in and strikes, aiming for a moving Strike Spot for double damage; Fan Storm traps enemies in a blinding ring. Ninja form pokes with knives and dashes to mark enemies for delayed burst.
 
 ## 2. Main attack: Delivery Service (Geisha Aspect)
@@ -17,29 +17,29 @@ balance change was found after the build (Aug 2026, Sep 2026 and Nov 2026 notes 
 | damage | 750 / 1500 | 750 (GeishaWeapon Damage) | yes | [confirmed] brawlplanet + theriagames + table |
 | Strike Spot damage | 200 % | GeishaWeakSpotAttack CustomValue 200 | yes | [confirmed] theriagames + table |
 | range (dash) | 2.7 tiles | CastingRange 8 = 2.67 tiles, ChargeSpeed 2700 u/s | yes | [confirmed] brawlplanet + table |
-| strike area | not given | WeakSpotAttack area Radius 600 (2 tiles), line of sight, destroys decorations; CustomValue 120 / CustomValue2 90 (arc?) | ? | [unconfirmed: tried brawlplanet, sportskeeda, theriagames] |
+| strike area | not given | WeakSpotAttack area Radius 600 (2 tiles), line of sight, destroys decorations; CustomValue 120 / CustomValue2 90 (arc?) | ? | [unconfirmed: tried brawlplanet, sportskeeda, theriagames] [v68 table: table only, area_effects_logic GeishaWeakSpotAttack Radius = 600 (2 tiles)] |
 | reload | 1 s | RechargeTime 1000 | yes | [confirmed] brawlplanet + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried brawlplanet, theriagames] |
-| Ninja form attack | 2 knives, more damage up close; 750 | GeishaTransformedWeapon 750, range 20 = 6.67 tiles, reload 1900, falloff 100 -> 50 % | partly | [wiki-only] theriagames (count, falloff) + table |
+| ammo | not given | 3 | ? | [unconfirmed: tried brawlplanet, theriagames] [v68 table: table only, skills GeishaWeapon MaxCharge = 3] |
+| Ninja form attack | 2 knives, more damage up close; 750 | GeishaTransformedWeapon 750, range 20 = 6.67 tiles, reload 1900, falloff 100 -> 50 % | partly | [wiki-only] theriagames (count, falloff) + table [v68 table: confirmed, skills GeishaTransformedWeapon ActiveTime = 350 / MsBetweenAttacks 150 (2 shots)] |
 
 How it works
 - Geisha: a short dash (aim path hidden) that ends in an arc strike in front of her. [confirmed] sportskeeda + theriagames + table (BehaviorType Charge, ChargeType 4, HideAimPath, end area). Sim: has the dash (env.c native charge) and spawns the end area (AreaEffect2AtEndOfCharge).
 - Hitting the enemy's Strike Spot deals 200 % and moves the spot. [confirmed] theriagames + table. Sim: unknown (WeakSpotAttack area type: no host code found; whether libg's area apply handles it is unmeasured).
 - Sim extra: env.c charge_contact_tick also deals the skill Damage (750) to every enemy within 250 u of the dash path, then the end area hits. Live: one strike. [wiki-only: guides describe one strike]. Sim: possibly has wrong (double hit); needs measurement.
 - The strike breaks decorations and needs line of sight. [unconfirmed: tried guides]. Sim: table flags (DestroysDecorations, RequireLineOfSight).
-- Ninja form: two knives in quick succession, more damage up close. [wiki-only] theriagames + sportskeeda. Sim: libg projectile code (DamagePercent 100 -> 50 %).
+- Ninja form: two knives in quick succession, more damage up close. [wiki-only] theriagames + sportskeeda. Sim: libg projectile code (DamagePercent 100 -> 50 %). [v68 table: confirmed, projectiles_logic GeishaTransformedProjectile DamagePercentEnd = 50]
 
 ## 3. Super: Fan Storm (Geisha Aspect)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | storm damage | 1300 at lvl 11 (card text); guides 1300 / 1500 | GeishaUlti 650, GeishaStormDamage Dot 650 | yes (650 x 2) | [confirmed] card text in c5 notes + table; sim ring hit 1365 hypercharged |
-| cast range | "long" | CastingRange 22 = 7.33 tiles, lobbed (Indirect, ConstantFlyTime) | ? | [unconfirmed: tried brawlplanet, theriagames] |
-| storm radius | not given | outer 1500 = 5 tiles, damage ring from 1200 = 4 tiles | ? | [unconfirmed: tried same] |
-| duration | not given | 5000 ms | ? | [unconfirmed: tried same] |
+| cast range | "long" | CastingRange 22 = 7.33 tiles, lobbed (Indirect, ConstantFlyTime) | ? | [unconfirmed: tried brawlplanet, theriagames] [v68 table: table only, skills GeishaUlti CastingRange = 22 (7.33 tiles)] |
+| storm radius | not given | outer 1500 = 5 tiles, damage ring from 1200 = 4 tiles | ? | [unconfirmed: tried same] [v68 table: table only, area_effects_logic GeishaStormDamage Radius = 1500 (5 tiles)] |
+| duration | not given | 5000 ms | ? | [unconfirmed: tried same] [v68 table: table only, area_effects_logic GeishaStormDamage TimeMs = 5000] |
 | ammo loss (star power) | 34 % | GeishaStormLoseAmmo CustomValue 34, Radius 1200 | yes | [confirmed] theriagames + table |
 | hypercharge rate | 55 -> 45 (Jul 2025) -> 30 (Nov 2025) | Geisha OverchargeChargeMul 30; GeishaTransformed 45 | Geisha yes, Ninja form old | [confirmed] official June 2025 + Oct 2025 notes + table |
 | Ninja super mark damage | 2720 lvl 11 (Nov 2025, from 3000) | GeishaTransformedUltiDamageMark 1360 lvl 1, after 50 ticks = 2.5 s | yes | [confirmed] official Oct 2025 notes + table |
-| Ninja super dash | "long path" | GeishaTransformedUlti range 27 = 9 tiles, always max, ChargeSpeed 4000 | ? | [unconfirmed: tried sportskeeda, theriagames] |
+| Ninja super dash | "long path" | GeishaTransformedUlti range 27 = 9 tiles, always max, ChargeSpeed 4000 | ? | [unconfirmed: tried sportskeeda, theriagames] [v68 table: table only, skills GeishaTransformedUlti CastingRange = 27 (9 tiles)] |
 
 How it works
 - Geisha lobs a fan that opens a 5-tile storm for 5 s; enemies inside cannot see out. [confirmed] sportskeeda + brawlplanet + table (GeishaStormVisibility -> GeishaStormDebuff HasStormVision). Sim: storm and damage have; the vision effect missing (superfix_status.c: HasStormVision not modelled).

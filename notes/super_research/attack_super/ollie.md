@@ -2,9 +2,9 @@
 
 ## 1. Identity
 - Live name Ollie, codename Skater, class tank, rarity Mythic [confirmed: S1 + S2].
-- HP: launch 5600 lvl 1 / 11200 lvl 11 (S1 Feb 2025, S2 Jun 2025); sim Hitpoints 5400 [unconfirmed: the 5600 -> 5400 change
+- HP: launch 5600 lvl 1 / 11200 lvl 11 (S1 Feb 2025, S2 Jun 2025); sim Hitpoints 5400 [unconfirmed: the 5600 -> 5400 change [v68 table: different, characters Skater Hitpoints = 5400 (10800 lvl 11); live 5600 is launch value (Feb/Jun 2025 sources); the 5600 -> 5400 nerf patch not found]
   was not found in S3-S6; the table is the game's own, so likely a nerf before Aug 2026].
-- Move speed: live "fast" [confirmed: S1 + S2 (words only)]; sim Speed 770 = 2.57 tiles/s [unconfirmed: no number found].
+- Move speed: live "fast" [confirmed: S1 + S2 (words only)]; sim Speed 770 = 2.57 tiles/s [unconfirmed: no number found]. [v68 table: table only, characters Skater Speed = 770 (2.57 tiles/s)]
 - Playstyle: mid-range skater tank; piercing twin soundwaves, then a dash that lands and hypnotizes (taunts) everyone near
   him for 2.5 s so they walk into him.
 
@@ -12,13 +12,13 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1000 at launch; 2000 -> 1800 lvl 11 (12 Nov 2025); 900 -> 1000 lvl 1 (16 Sep 2026) | Damage 900 | no (patch after build) | [confirmed: S4 + S5 official + sim] |
-| projectiles | 2 soundwaves, one damage per target | NumBulletsInOneAttack 2, DamageOnlyWithOneProj | ? | [unconfirmed: tried S1, S2 (count not listed)] |
-| spread | not stated | Spread 27 | ? | [unconfirmed: tried S1, S2] |
-| range | "normal" | CastingRange 19 = 6.33 tiles | ? | [unconfirmed: tried S1, S2] |
-| reload | "normal" | RechargeTime 1800 | ? | [unconfirmed: tried S1, S2] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S2] |
-| projectile speed | not stated | Speed 3000 | ? | [unconfirmed: tried S1] |
-| width | not stated | Radius 100 | ? | [unconfirmed: tried S1] |
+| projectiles | 2 soundwaves, one damage per target | NumBulletsInOneAttack 2, DamageOnlyWithOneProj | ? | [unconfirmed: tried S1, S2 (count not listed)] [v68 table: table only, skills SkaterWeapon NumBulletsInOneAttack = 2] |
+| spread | not stated | Spread 27 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills SkaterWeapon Spread = 27] |
+| range | "normal" | CastingRange 19 = 6.33 tiles | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills SkaterWeapon CastingRange = 19 (6.33 tiles)] |
+| reload | "normal" | RechargeTime 1800 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills SkaterWeapon RechargeTime = 1800] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S2] [v68 table: table only, skills SkaterWeapon MaxCharge = 3] |
+| projectile speed | not stated | Speed 3000 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic SkaterProjectile Speed = 3000 (10 tiles/s)] |
+| width | not stated | Radius 100 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic SkaterProjectile Radius = 100] |
 | pierce | yes, through enemies | PiercesCharacters true | yes | [confirmed: S1 + S2 + sim] |
 
 **How it works**
@@ -35,9 +35,9 @@
 ## 3. Super: Hypnotize
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| dash range | not stated | CastingRange 17 = 5.67 tiles, ChargeSpeed 2300 | ? | [unconfirmed: tried S1, S2] |
+| dash range | not stated | CastingRange 17 = 5.67 tiles, ChargeSpeed 2300 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills SkaterUlti CastingRange / ChargeSpeed = 17 (5.67 tiles), 2300] |
 | landing wind-up | "charges a music blast", cannot attack | SkaterUltiLanding 1500 ms + self AmmoReducePercent 50 (30 ticks) | yes in kind | [confirmed: S1 + S2 text + sim table] |
-| taunt radius | "enemies around him" | SkaterUltiTaunt Radius 1000 = 3.33 tiles | ? | [unconfirmed: tried S1, S2] |
+| taunt radius | "enemies around him" | SkaterUltiTaunt Radius 1000 = 3.33 tiles | ? | [unconfirmed: tried S1, S2] [v68 table: table only, area_effects_logic SkaterUltiTaunt Radius = 1000 (3.33 tiles)] |
 | taunt duration | 2.5 s | DurationTicks 50 = 2.5 s | yes | [confirmed: S1 + S2 + sim] |
 | damage | 800 / 1600 | status Damage 800 | yes | [confirmed: S1 + S2 + sim] |
 | hypercharge | dashes like the super (no jump since Nov 2025), charge rate 25 | SkaterOverchargedUlti CastingRange 20 = 6.67 tiles, speed 4000; taunt r1500, 840 | ? | [confirmed: S4 official (dash) + sim; numbers sim only] |

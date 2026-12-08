@@ -7,7 +7,7 @@ Robo Retreat nerf (35 % -> 25 %), so 68.278.1 is about Aug 2026 (see Nita.md).
 ## 1. Identity
 - Live name Rico, codename TrickshotDude, class Damage Dealer, rarity Super Rare [unconfirmed: tried game8, gamewith, theclick (no rarity field)].
 - HP: live 3000 lvl 1 / 6000 lvl 11 [confirmed: seemeta 3000 / 6000, theclick 6000 = sim 3000].
-- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every "normal" brawler at 750].
+- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every "normal" brawler at 750]. [v68 table: different, characters TrickshotDude Speed = 720 (2.4 tiles/s); seemeta lists every normal brawler at 750, likely its own scale, not a patch]
 - Playstyle: long-range sharpshooter whose bullets bounce off walls and gain range, so he hits around corners and in
   narrow lanes; the super is a long piercing, bouncing stream.
 
@@ -18,13 +18,13 @@ Robo Retreat nerf (35 % -> 25 %), so 68.278.1 is about Aug 2026 (see Nita.md).
 | bullets per attack | 5 | 1 per tick, ActiveTime 600 / MsBetweenAttacks 120 = 5 | yes | [confirmed] gamewith + game8 "5 x" = table |
 | range | 9.67 tiles | CastingRange 29 = 9.67 | yes | [confirmed] seemeta + theclick = table |
 | reload | 1.1 s | RechargeTime 1100 | yes | [confirmed] seemeta + theclick = table |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried gamewith, game8, theclick (ammo not listed)] |
-| spread | small | Spread 15 (unit unclear) | n/a | [unconfirmed: tried gamewith, game8] |
-| projectile speed | n/a | Speed 3478 | ? | [unconfirmed: tried game8, gamewith, theclick] |
-| width / radius | n/a | Radius 101 | ? | [unconfirmed: tried game8, theclick] |
-| range added per bounce | "gains range" | DistanceAddFromBounce 500 (1.67 tiles) | ? | [unconfirmed: tried game8, gamewith, theclick (no number)] |
-| max bounces | n/a | MaxDistanceBounces 6 | ? | [unconfirmed: tried game8, gamewith, theclick] |
-| hits to charge super | 16 direct hits (Oct 2026 guide); official Feb 2026: "12 to 15 shots" | UltiChargeMul 85 | ? | [community] theclick; official notes give 15 (conflict) |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried gamewith, game8, theclick (ammo not listed)] [v68 table: table only, skills TrickshotDudeWeapon MaxCharge = 3] |
+| spread | small | Spread 15 (unit unclear) | n/a | [unconfirmed: tried gamewith, game8] [v68 table: table only, skills TrickshotDudeWeapon Spread = 15] |
+| projectile speed | n/a | Speed 3478 | ? | [unconfirmed: tried game8, gamewith, theclick] [v68 table: table only, projectiles_logic TrickshotDudeProjectile Speed = 3478 (11.59 tiles/s)] |
+| width / radius | n/a | Radius 101 | ? | [unconfirmed: tried game8, theclick] [v68 table: table only, projectiles_logic TrickshotDudeProjectile Radius = 101] |
+| range added per bounce | "gains range" | DistanceAddFromBounce 500 (1.67 tiles) | ? | [unconfirmed: tried game8, gamewith, theclick (no number)] [v68 table: table only, projectiles_logic TrickshotDudeProjectile DistanceAddFromBounce = 500 (1.67 tiles)] |
+| max bounces | n/a | MaxDistanceBounces 6 | ? | [unconfirmed: tried game8, gamewith, theclick] [v68 table: table only, projectiles_logic TrickshotDudeProjectile MaxDistanceBounces = 6] |
+| hits to charge super | 16 direct hits (Oct 2026 guide); official Feb 2026: "12 to 15 shots" | UltiChargeMul 85 | ? | [community] theclick; official notes give 15 (conflict) [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 85 and UltiChargeUltiMul 105 match notes] |
 
 **How it works**
 - Five bullets in a quick stream along the aim with a small spread, first one instant [confirmed: gamewith + game8 + table AttackPattern 1, 5 ticks]; sim: same (libg weapon).
@@ -38,8 +38,8 @@ Robo Retreat nerf (35 % -> 25 %), so 68.278.1 is about Aug 2026 (see Nita.md).
 |---|---|---|---|---|
 | damage per bullet | 360 / 720 | Damage 360 | yes | [confirmed] seemeta 720, theclick 720, gamewith 360 = table |
 | bullets | 12 | 1 per tick, ActiveTime 1250 / MsBetweenAttacks 100 (about 12) | yes | [confirmed] gamewith + game8 "12 x" |
-| range | "very long" | CastingRange 40 = 13.33 tiles | ? | [unconfirmed: tried game8, gamewith, theclick (no number)] |
-| projectile speed | n/a | Speed 4891 | ? | [unconfirmed: tried game8, theclick] |
+| range | "very long" | CastingRange 40 = 13.33 tiles | ? | [unconfirmed: tried game8, gamewith, theclick (no number)] [v68 table: table only, skills TrickshotDudeUlti CastingRange = 40 (13.33 tiles)] |
+| projectile speed | n/a | Speed 4891 | ? | [unconfirmed: tried game8, theclick] [v68 table: table only, projectiles_logic TrickshotDudeUltiProjectile Speed = 4891 (16.3 tiles/s)] |
 | pierce | yes | PiercesCharacters true | yes | [confirmed] gamewith + game8 = table |
 | bounce | yes, same rules as attack | IsBouncing, +500 per bounce, 6 bounces | yes (bounce); numbers ? | [confirmed] gamewith "bounce off walls" = table |
 

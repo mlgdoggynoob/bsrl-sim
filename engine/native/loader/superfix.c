@@ -102,22 +102,30 @@ void superfix_summon_area(uint8_t *ch) {
      * from the data, superfix_status.c) and the data's value is put back. A damaging one (Dot / Damage with DamageScaleType 1:
      * Janet's gadget speaker) then gets the damage words libg's create computes for scale type 1 (0xb2b008..0xb2b050), with
      * the summoner (the living brawler of the summon's player) in place of the summon: its weapon's Damage x the area's
-     * Damage / 100 (issue #46 batch 3b) [?] the server's owner for the scale; without it the hit was the raw 10. */
+     * Damage / 100 (issue #46 batch 3b) [?] the server's owner for the scale; without it the hit was the raw 10. The spawn's own
+     * hit uses it too (the row's Damage is swapped for it during the create). Measured on the host (#81): 100 a hit, x2 in
+     * my_root = 200 per enemy per second, the card's 200; the audit's 300-400/s summed two enemies in the 2400 u area. */
     int dst = I32(ad, 0x138); uint8_t *ocd = ((void *(*)(void *))B(0xb34da4))(ch);
     int noskill = (dst == 1 || dst == 3) && (!ocd || !PTR(ocd, dst == 1 ? 0x260 : 0x268));
-    if (noskill) I32(ad, 0x138) = 0;
-    uint8_t *a = my_spawn_area(ch, 0, 0, ad, 2, 0, 0, 1, NULL, NULL, NULL, 1);
-    if (noskill) I32(ad, 0x138) = dst;
-    if (a && noskill && dst == 1 && (I32(ad, 0x118) == 0 || I32(ad, 0x118) == 2) && I32(ad, 0x134) > 0) {   /* Damage 0 / Dot 2 (env.c) */
+    int scaled = noskill && dst == 1 && (I32(ad, 0x118) == 0 || I32(ad, 0x118) == 2) && I32(ad, 0x134) > 0;   /* Damage 0 / Dot 2 (env.c) */
+    uint8_t *boss = NULL; int dmg = 0, raw = I32(ad, 0x134);
+    if (scaled) {
         void *sim = ((void *(*)(void *))B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL; int nn = h ? I32(h, 0xc) : 0;
-        void **vv = h ? PTR(h, 0) : NULL; uint8_t *boss = NULL;
+        void **vv = h ? PTR(h, 0) : NULL;
         for (int k = 0; vv && k < nn && k < 4096 && !boss; k++) {
             uint8_t *c = vv[k];
             if (c && c != ch && (int)((uint8_t *)PTR(c, 0) - g_libg->base) == 0x1209020 && I32(c, 0x80) == I32(ch, 0x80) &&
                 I32(c, 0x3c4) > 0 && (((geti_t)B(0xb34de4))(c) & 1)) boss = c;
         }
         uint8_t *bcd = boss ? ((void *(*)(void *))B(0xb34da4))(boss) : NULL; void *ws = bcd ? PTR(bcd, 0x260) : NULL;
-        int dmg = ws ? (int)((int64_t)((geti_t)B(0xb0dc14))(ws) * I32(ad, 0x134) / 100) : 0;
+        dmg = ws ? (int)((int64_t)((geti_t)B(0xb0dc14))(ws) * raw / 100) : 0;
+    }
+    if (noskill) I32(ad, 0x138) = 0;
+    if (dmg > 0) I32(ad, 0x134) = dmg;   /* issue #81: the hit at the spawn deals the scaled damage too (it was the raw 10 x 2) */
+    uint8_t *a = my_spawn_area(ch, 0, 0, ad, 2, 0, 0, 1, NULL, NULL, NULL, 1);
+    if (noskill) I32(ad, 0x138) = dst;
+    I32(ad, 0x134) = raw;
+    if (a && scaled) {
         if (dmg > 0) { I32(a, 0xe8) = dmg; if (I32(a, 0xec)) I32(a, 0xec) = dmg; }
         static int nlog; if (nlog++ < 12 || g_superfix_dbg)
             LOG("[superfix] summon area %d: damage %d from the summoner's weapon (%s)\n", I32(ad, 0x20), I32(a, 0xe8), boss ? "found" : "no summoner");

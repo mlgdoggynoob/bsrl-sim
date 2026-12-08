@@ -7,8 +7,8 @@ fandom / guide page could be opened; live numbers come from official notes, seem
 
 ## 1. Identity
 - Live name Mandy, codename Beamer, class Marksman [confirmed: texts.csv TID_BEAMER_SHORT_DESC + table ClassArchetype], rarity Epic [unconfirmed: tried official notes, seemeta; table cards.csv Beamer_unlock Rarity=epic].
-- HP: sim 3000 lvl 1 / 6000 lvl 11 [unconfirmed: tried official notes, seemeta (no HP listed)].
-- Move speed: sim 720 [unconfirmed: tried official notes, seemeta].
+- HP: sim 3000 lvl 1 / 6000 lvl 11 [unconfirmed: tried official notes, seemeta (no HP listed)]. [v68 table: table only, characters Beamer Hitpoints = 3000 (6000 lvl 11)]
+- Move speed: sim 720 [unconfirmed: tried official notes, seemeta]. [v68 table: table only, characters Beamer Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range marksman who stands still to gain Focus (longer range), and whose super is a map-crossing
   piercing beam that goes through walls.
 
@@ -16,14 +16,14 @@ fandom / guide page could be opened; live numbers come from official notes, seem
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1400 / 2800 | Damage 1400 | yes | [confirmed] official June 2026 notes (1300 -> 1400) + seemeta = table |
-| range (unfocused) | n/a | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried official notes, seemeta] |
-| range bonus while Focused | "increasing her attack range" | characters UniqueProperty 12, Value1 450, Value2 9 (meaning not decoded) | ? | [unconfirmed: tried official notes, seemeta; game text gives no number] |
-| reload | n/a | RechargeTime 1500 | ? | [unconfirmed: tried official notes, seemeta] |
-| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes, seemeta] |
+| range (unfocused) | n/a | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BeamerWeapon CastingRange = 27 (9 tiles)] |
+| range bonus while Focused | "increasing her attack range" | characters UniqueProperty 12, Value1 450, Value2 9 (meaning not decoded) | ? | [unconfirmed: tried official notes, seemeta; game text gives no number] [v68 table: table only, characters Beamer UniqueProperty / UniquePropertyValue1 / UniquePropertyValue2 = 12; 450; 9] |
+| reload | n/a | RechargeTime 1500 | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BeamerWeapon RechargeTime = 1500] |
+| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BeamerWeapon MaxCharge = 3] |
 | projectiles per shot | 1 candy | NumBulletsInOneAttack 1 | yes | [confirmed] game text "shoots candy" + table |
 | projectile speed | faster while Focused (In My Sights, base kit since 11 Nov 2026) | Speed 3800; In My Sights card charged_bullet_speed 600 (off in sim) | no (post-build) | [confirmed] official Nov 2026 notes + card text |
-| width / radius | n/a | Radius 100 | ? | [unconfirmed: tried official notes] |
-| super charge | rate 75 -> 60 (13 May 2026) | UltiChargeMul 83 (unit differs) | ? | [community] seemeta only |
+| width / radius | n/a | Radius 100 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BeamerProjectile Radius = 100] |
+| super charge | rate 75 -> 60 (13 May 2026) | UltiChargeMul 83 (unit differs) | ? | [community] seemeta only [v68 table: not in tables; seemeta charge 'rate' is a site metric in other units, no such table field; UltiChargeMul 83, UltiChargeUltiMul 80 match notes] |
 
 **How it works**
 - One straight candy shot, stops on the first enemy, blocked by walls [confirmed: game text + table (no pierce / PassesEnvironment flags)]; sim: same (libg weapon).
@@ -36,11 +36,11 @@ fandom / guide page could be opened; live numbers come from official notes, seem
 ## 3. Super: Sugar Ray
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | n/a ("massive damage") | Damage 2500 (5000 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] |
-| range | "a long ray" | CastingRange 120 = 40 tiles, AlwaysCastAtMaxRange, IgnoreLevelBorder | ? | [unconfirmed: tried official notes; game text has no number] |
-| windup | winds up (Gobstopper buffie: 50 % faster while Focused, Nov 2026) | CastingTime 750 ms | ? | [unconfirmed: tried official notes (no base number)] |
-| width / radius | n/a | Radius 250 | ? | [unconfirmed: tried official notes] |
-| projectile speed | n/a | Speed 5000 | ? | [unconfirmed: tried official notes] |
+| damage | n/a ("massive damage") | Damage 2500 (5000 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BeamerUlti Damage = 2500 (5000 lvl 11)] |
+| range | "a long ray" | CastingRange 120 = 40 tiles, AlwaysCastAtMaxRange, IgnoreLevelBorder | ? | [unconfirmed: tried official notes; game text has no number] [v68 table: table only, skills BeamerUlti CastingRange = 120 (40 tiles)] |
+| windup | winds up (Gobstopper buffie: 50 % faster while Focused, Nov 2026) | CastingTime 750 ms | ? | [unconfirmed: tried official notes (no base number)] [v68 table: table only, skills BeamerUlti CastingTime = 750] |
+| width / radius | n/a | Radius 250 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BeamerUltiProjectile Radius = 250] |
+| projectile speed | n/a | Speed 5000 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BeamerUltiProjectile Speed = 5000] |
 | pierce enemies / walls | yes / passes | PiercesCharacters, PassesEnvironment | yes | [confirmed] game text + table |
 | hypercharge | Super fired in 3 directions | BeamerOverchargedUlti: 3 bullets, Spread 170 | yes | [confirmed] official Nov 2026 + texts.csv + table |
 

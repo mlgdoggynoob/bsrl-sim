@@ -6,7 +6,7 @@ and no later Sprout change was found. Web search budget was spent before this ba
 ## 1. Identity
 - Live name Sprout, codename Wally, class Artillery (sim card), rarity Mythic [wiki-only: fandom (stored copy)].
 - HP: live 3200 lvl 1 / 6400 lvl 11 [confirmed: seemeta 6400 = table 3200]; sim 3200.
-- Move speed: sim 720; seemeta 750 [community: seemeta lists every normal brawler at 750].
+- Move speed: sim 720; seemeta 750 [community: seemeta lists every normal brawler at 750]. [v68 table: different, characters Wally Speed = 720; seemeta lists every normal brawler at 750; a site scale, not a balance change.]
 - Playstyle: short-range thrower whose seed bomb bounces off walls; the super grows a temporary hedge to cut lanes
   and trap enemies.
 
@@ -16,13 +16,13 @@ and no later Sprout change was found. Web search budget was spent before this ba
 | damage | 1100 / 2200 (1040 -> 1100, Jun 2026) | Damage 1100 | yes | [confirmed] seemeta balance list + card 2200 = table |
 | range | 5 tiles | CastingRange 15 = 5.0 | yes | [confirmed] seemeta 5 = table |
 | reload | 1.5 s (1700 -> 1500, Jun 2026) | RechargeTime 1500 | yes | [confirmed] seemeta = table |
-| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] |
+| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills WallyWeapon MaxCharge = 3] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1 | yes | [confirmed] fandom = table |
-| spread | n/a | Spread 30 | ? | [unconfirmed: unit unclear, not flagged] |
-| explosion radius | 1 tile (+40 % with Overgrowth) | Radius 50 on the ball; blast area not on card | ? | [wiki-only] fandom |
-| roll after landing | "a few tiles further" | ChainBullet WallySecondaryProjectile, ChainTravelDistance 10 (3.33 tiles) | plausible | [wiki-only] fandom |
-| projectile speed | n/a | Speed 1700, ConstantFlyTime | ? | [unconfirmed: tried fandom] |
-| hits to charge super | 5 (since 2/7/20) | UltiChargeMul 88 | ? | [wiki-only] fandom (stored copy, 2020) |
+| spread | n/a | Spread 30 | ? | [unconfirmed: unit unclear, not flagged] [v68 table: table only, skills WallyWeapon Spread = 30] |
+| explosion radius | 1 tile (+40 % with Overgrowth) | Radius 50 on the ball; blast area not on card | ? | [wiki-only] fandom [v68 table: different, area_effects_logic WallyExplosion Radius = 600 (2 tiles); WallyExplosion is the seed blast (projectiles_skin SpawnAreaEffectObject). Overgrowth WallyExplosionBig 750 = +25 %, live says +40 %.] |
+| roll after landing | "a few tiles further" | ChainBullet WallySecondaryProjectile, ChainTravelDistance 10 (3.33 tiles) | plausible | [wiki-only] fandom [v68 table: table only, projectiles_logic WallyProjectile ChainTravelDistance = 10] |
+| projectile speed | n/a | Speed 1700, ConstantFlyTime | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic WallyProjectile Speed = 1700] |
+| hits to charge super | 5 (since 2/7/20) | UltiChargeMul 88 | ? | [wiki-only] fandom (stored copy, 2020) [v68 table: not in tables; Hits to charge is a formula result, not a table field; UltiChargeMul 88 matches the notes.] |
 
 **How it works**
 - Lobbed over cover; on landing it keeps rolling and bounces off walls, travelling further after each bounce [single-source (wiki-only): fandom]; sim: has it in part (spawnfix.c re-implements the ChainBullet for ExecuteChainSpecialCase 2 rows; wall-bounce path not measured).
@@ -34,7 +34,7 @@ and no later Sprout change was found. Web search budget was spent before this ba
 ## 3. Super: Hedge
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| super range | not given | CastingRange 23 = 7.67 tiles | ? | [unconfirmed: tried fandom, seemeta] |
+| super range | not given | CastingRange 23 = 7.67 tiles | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills WallyUlti CastingRange = 23 (7.67 tiles)] |
 | shape | 5-block cross | spawnfix WallyUltiArea Radius 400 -> plus of 5 tiles | yes | [confirmed] fandom 5-block cross = sim shape |
 | duration | 10 s | tile Lifetime 200 ticks = 10 s (13 of 13 tiles open at +199..220) | yes | [confirmed] fandom = tiles.csv, issue21 |
 | damage | none | no Damage | yes | [confirmed] fandom (no damage) = table |

@@ -2,7 +2,7 @@
 
 ## 1. Identity
 - Live name Colt, codename Gunslinger, class Damage Dealer, rarity Rare (since 12 Dec 2022) [wiki-only: fandom (stored copy)].
-- HP: sim 3100 lvl 1 (6200 lvl 11); game8 shows 2800 lvl 1 (undated copy, likely older) [unconfirmed: tried fandom (no current value), liquipedia (not listed), game8].
+- HP: sim 3100 lvl 1 (6200 lvl 11); game8 shows 2800 lvl 1 (undated copy, likely older) [unconfirmed: tried fandom (no current value), liquipedia (not listed), game8]. [v68 table: different, characters Gunslinger Hitpoints = 3100 (6200 at lvl 11); game8 copy is undated, likely older than v68]
 - Move speed: live 720, sim 720 -> match [confirmed: liquipedia + fandom + table].
 - Playstyle: long-range sharpshooter; six-bullet straight volleys that reward accurate aim, and a long piercing
   bullet storm super that also breaks walls.
@@ -13,12 +13,12 @@
 | damage per bullet | 360 / 720 | 360 | yes | [confirmed: liquipedia 720 + fandom 360 + table] |
 | bullets per shot | 6 | floor(650 / 100) = 6, TwoGuns | yes | [confirmed: liquipedia + fandom + game8 + table] |
 | range | 9 tiles | 27 -> 9 tiles | yes | [confirmed: liquipedia + fandom + table] |
-| reload | 1.4 s in the (2024) wiki copies | 1300 ms | ? | [unconfirmed: tried fandom, liquipedia (both stored, no 2025-26 history); table is newer data] |
-| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, liquipedia; table only] |
+| reload | 1.4 s in the (2024) wiki copies | 1300 ms | ? | [unconfirmed: tried fandom, liquipedia (both stored, no 2025-26 history); table is newer data] [v68 table: different, skills GunslingerWeapon RechargeTime = 1300; live from 2024 wiki copies; table is newer] |
+| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, liquipedia; table only] [v68 table: table only, skills GunslingerWeapon MaxCharge = 3] |
 | projectile speed | 4000 | 4000 | yes | [confirmed: liquipedia + fandom + table] |
-| bullet width | 0.33 tiles each, 2 streams 0.33 apart | Radius 50 | ? | [unconfirmed: unit link not checked] |
-| attack duration | 0.8 s (fandom) | ActiveTime 650 ms | ? | [unconfirmed: fandom only, table differs] |
-| hits to charge super | 15 bullets (6.96 % each) | UltiChargeMul 93 | ? | [wiki-only: liquipedia] |
+| bullet width | 0.33 tiles each, 2 streams 0.33 apart | Radius 50 | ? | [unconfirmed: unit link not checked] [v68 table: confirmed, projectiles_logic GunslingerProjectile Radius = 50 (0.33 tile diameter)] |
+| attack duration | 0.8 s (fandom) | ActiveTime 650 ms | ? | [unconfirmed: fandom only, table differs] [v68 table: different, skills GunslingerWeapon ActiveTime = 650; fandom only] |
+| hits to charge super | 15 bullets (6.96 % each) | UltiChargeMul 93 | ? | [wiki-only: liquipedia] [v68 table: not in tables; 15 bullets / 6.96 % is a formula result; UltiChargeMul 93 checked] |
 
 **How it works**
 - Two streams of straight bullets, 6 per volley, fired over about 0.65-0.8 s, each bullet hits one target
@@ -39,8 +39,8 @@
 | damage per bullet | 320 / 640 | 320 | yes | [confirmed: liquipedia 640 + game8 320 + table] |
 | range | 11 tiles | 33 -> 11 tiles | yes | [confirmed: liquipedia + fandom + table] |
 | projectile speed | 4891 | 4891 | yes | [confirmed: liquipedia + table] |
-| width | 1.01 tiles total (1.41 hypercharged) | Radius 101 | yes (likely) | [wiki-only: liquipedia + table radius 101] |
-| duration | 1.4 s (fandom) | ActiveTime 1250 ms | ? | [unconfirmed: fandom only] |
+| width | 1.01 tiles total (1.41 hypercharged) | Radius 101 | yes (likely) | [wiki-only: liquipedia + table radius 101] [v68 table: not in tables; total width adds the TwoGuns stream gap (code); hyper card Value 120 offset, hyper Radius also 101] |
+| duration | 1.4 s (fandom) | ActiveTime 1250 ms | ? | [unconfirmed: fandom only] [v68 table: different, skills GunslingerUlti ActiveTime = 1250; fandom only] |
 | pierce | enemies yes; walls: breaks them, bullet stops | PiercesCharacters, PiercesEnvironment | partly | [confirmed: fandom + table for enemies; walls wiki-only] |
 
 **How it works**

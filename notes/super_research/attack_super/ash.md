@@ -5,22 +5,22 @@ nerfs came after it [confirmed: official notes [2][3]].
 
 ## 1. Identity
 - Live name Ash; codename Knight; class tank; rarity Epic (Chromatic until 12/12/23) [confirmed: [1] + table ClassArchetype tank].
-- HP: sim 5900 lvl 1 (11800 lvl 11); live current value not found: wiki stored copy 5400 (12/12/23), noff's Chill Pill 1620 = 30 % of 5400 [unconfirmed: tried fandom, noff, gamewith; the table's Knight_Heal 3540 = 30 % of 11800 fits 5900].
-- Move speed: sim 720 base; live base not given, 770 / 820 with 1 / 2 Rage segments [wiki-only: [1]].
+- HP: sim 5900 lvl 1 (11800 lvl 11); live current value not found: wiki stored copy 5400 (12/12/23), noff's Chill Pill 1620 = 30 % of 5400 [unconfirmed: tried fandom, noff, gamewith; the table's Knight_Heal 3540 = 30 % of 11800 fits 5900]. [v68 table: different, characters Knight Hitpoints = 5900 (11800 lvl 11); 5400 is a 12/12/23 stored copy, likely pre-buff; Knight_Heal CustomValue1 30 gives 3540 at 11800, fits table]
+- Move speed: sim 720 base; live base not given, 770 / 820 with 1 / 2 Rage segments [wiki-only: [1]]. [v68 table: not in tables; base 720 matches; no Rage speed column found for Knight (only a nano trait)]
 - Playstyle: short-range tank whose Rage meter (filled by dealing and taking damage) raises his damage and speed; super throws 5 exploding robot rats.
 
 ## 2. Main attack: Clean-Up
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage (no Rage) | 800 / 1600 | Damage 800 | ? | [unconfirmed: wiki/noff give no number; table value] |
+| damage (no Rage) | 800 / 1600 | Damage 800 | ? | [unconfirmed: wiki/noff give no number; table value] [v68 table: table only, skills KnightWeapon Damage = 800 (1600 lvl 11)] |
 | damage with Rage | +50 % / +100 % (1 / 2 segments) | KnightProjectile2 150 %, KnightProjectile3 200 % | yes | [confirmed: [1] "+100 % at full" = table] |
-| range | "short" | CastingRange 14 = 4.67 tiles | yes (class) | [wiki-only: [1] "short"; table value] |
-| reload | "relatively quick" | RechargeTime 1400 | n/a | [wiki-only: [1] no number] |
-| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, noff] |
+| range | "short" | CastingRange 14 = 4.67 tiles | yes (class) | [wiki-only: [1] "short"; table value] [v68 table: table only, skills KnightWeapon CastingRange = 14 (4.67 tiles)] |
+| reload | "relatively quick" | RechargeTime 1400 | n/a | [wiki-only: [1] no number] [v68 table: table only, skills KnightWeapon RechargeTime = 1400 (1.4 s)] |
+| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, skills KnightWeapon MaxCharge = 3] |
 | windup | attack takes 0.7 s | ActiveTime 400 + MsBetweenAttacks 300 = 700 ms | yes | [confirmed: [1] 0.7 s = table sum] |
-| wave width | - | Radius 250 (wave about 1.7 tiles wide) | n/a | [unconfirmed: tried fandom] |
-| projectile speed | - | 5000 u/s | n/a | [unconfirmed: tried fandom] |
-| Rage per attack hit | 14.5 % (16 % faster since 27/02/24) | not in the card | ? | [wiki-only: [1]] |
+| wave width | - | Radius 250 (wave about 1.7 tiles wide) | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic KnightProjectile1 Radius = 250 (wave 500 u = 1.67 tiles wide)] |
+| projectile speed | - | 5000 u/s | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic KnightProjectile1 Speed = 5000 (16.7 tiles/s)] |
+| Rage per attack hit | 14.5 % (16 % faster since 27/02/24) | not in the card | ? | [wiki-only: [1]] [v68 table: not in tables; no Rage-per-hit column in characters, skills, projectiles or components for Knight] |
 
 **How it works**
 - Broom smash after a windup sends a short, wide, piercing shockwave in a straight line [confirmed: [1] + table PiercesCharacters, Radius 250]. sim: has the wave (libg projectile).
@@ -35,10 +35,10 @@ nerfs came after it [confirmed: official notes [2][3]].
 |---|---|---|---|---|
 | rats | 5 | NumSpawns 5 / MaxSpawns 5 | yes | [confirmed: [1] = table] |
 | explosion radius | 2 tiles | KnightPetExplosion Radius 600 = 2 tiles | yes | [confirmed: [1] = table] |
-| rat damage | "low" | AutoAttackDamage 300 / 600 | n/a | [unconfirmed: tried fandom, noff] |
-| rat HP | "low" | Hitpoints 300 / 600 | n/a | [unconfirmed: tried fandom, noff] |
-| rat speed | - | 1200 u/s (4 tiles/s) | n/a | [unconfirmed: tried fandom] |
-| throw range | lobbed | CastingRange 15 = 5 tiles, Indirect, ForceValidTile | n/a | [unconfirmed: tried fandom, noff] |
+| rat damage | "low" | AutoAttackDamage 300 / 600 | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, characters KnightPet AutoAttackDamage = 300 (600 lvl 11)] |
+| rat HP | "low" | Hitpoints 300 / 600 | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, characters KnightPet Hitpoints = 300 (600 lvl 11)] |
+| rat speed | - | 1200 u/s (4 tiles/s) | n/a | [unconfirmed: tried fandom] [v68 table: table only, characters KnightPet Speed = 1200 (4 tiles/s)] |
+| throw range | lobbed | CastingRange 15 = 5 tiles, Indirect, ForceValidTile | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, skills KnightUlti CastingRange = 15 (5 tiles)] |
 | hypercharge | 5 more rats | Knight_overcharge Value2 5 (hyper.c) | yes | [confirmed: hyper.c comment card text + .task-notes host test "Ash x10 works"] |
 
 **How it works**

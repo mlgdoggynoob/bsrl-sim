@@ -17,10 +17,10 @@
 | fuel (ammo) | 40 | MaxCharge 40 | yes | [confirmed: S1 + table] |
 | reload per unit | 0.22 s (8.8 s to full) | RechargeTime 220 | yes | [confirmed: S1 + table] |
 | pierce | yes | PiercesCharacters | yes | [confirmed: S3 + table] |
-| flame size | grows along its path | Radius 200, ScaleStart 10 -> ScaleEnd 100 | likely | [unconfirmed: tried S1, S3, S4] |
-| spread | wavy stream | Spread 30 | unit unclear | [unconfirmed: tried S1, S3] |
-| projectile speed | n/a | Speed 3500 | n/a | [unconfirmed: tried S1, S3] |
-| hits to charge super | n/a | UltiChargeMul 82 | n/a | [unconfirmed: tried S1, S3, S4] |
+| flame size | grows along its path | Radius 200, ScaleStart 10 -> ScaleEnd 100 | likely | [unconfirmed: tried S1, S3, S4] [v68 table: table only, projectiles_logic FireDudeProjectile Radius / ScaleStart / ScaleEnd = 200 (0.67 tiles); 10 -> 100] |
+| spread | wavy stream | Spread 30 | unit unclear | [unconfirmed: tried S1, S3] [v68 table: table only, skills FireDudeWeapon Spread = 30] |
+| projectile speed | n/a | Speed 3500 | n/a | [unconfirmed: tried S1, S3] [v68 table: table only, projectiles_logic FireDudeProjectile Speed = 3500 (11.67 tiles/s)] |
+| hits to charge super | n/a | UltiChargeMul 82 | n/a | [unconfirmed: tried S1, S3, S4] [v68 table: table only, characters FireDude UltiChargeMul = 82] |
 
 **How it works**
 - Hold to fire (HoldToShoot): a continuous stream of flames, one every 100 ms, while she moves; fuel drains one unit a flame
@@ -38,10 +38,10 @@
 |---|---|---|---|---|
 | throw range | 7.33 tiles | CastingRange 22 = 7.33 | yes | [confirmed: S1 + table] |
 | flask | lobbed, speed 1750 | Indirect, Speed 1750, Gravity 240 | yes | [confirmed: S1 card text + table] |
-| oil puddle radius | n/a | PetrolDistributionArea Radius 800 = 2.67 tiles | n/a | [unconfirmed: tried S1, S3, S4] |
+| oil puddle radius | n/a | PetrolDistributionArea Radius 800 = 2.67 tiles | n/a | [unconfirmed: tried S1, S3, S4] [v68 table: table only, area_effects_logic PetrolDistributionArea Radius = 800 (2.67 tiles)] |
 | burn damage | 1920 total at lvl 1 (2021) = 480 a second for 4 s | status PetrolFire 480 every 20 ticks, 80 ticks | yes | [confirmed: S3 + table] |
 | burn after the oil is lit | short; hypercharge "burns for 3 s" | PetrolFire area 500 ms; OC 2000 ms | **no** for OC (2 s vs 3 s) | [confirmed: texts.csv + S1] |
-| oil lifetime | until lit (no timer known) | no column; host keeps it until lit or replaced | unknown | [unconfirmed: tried S1, S3] |
+| oil lifetime | until lit (no timer known) | no column; host keeps it until lit or replaced | unknown | [unconfirmed: tried S1, S3] [v68 table: not in tables; 500 ms is the spreading area, not puddle life; no puddle lifetime column found in Petrol rows] |
 | flasks at once | one at the build; since the Sep 2026 update old oil stays | host: a new flask removes the old puddle | **no** (after build) | [confirmed: S2 + S6 card text] |
 | hypercharged puddle | larger area | OverchargedPetrolDistributionArea Radius 1600 | yes | [confirmed: texts.csv + S1 + table] |
 

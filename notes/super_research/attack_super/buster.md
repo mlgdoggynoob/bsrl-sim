@@ -15,10 +15,10 @@
 | damage far | "significantly less"; launch 660-1320 = 50 % | DamagePercentEnd 50 (from 15 % to 100 % of range) -> 690 | yes | [confirmed: S4 ratio + sim] |
 | range | 5.33 tiles | CastingRange 16 = 5.33 tiles | yes | [confirmed: S4 + sim] |
 | reload | 1.8 s | RechargeTime 1800 ms | yes | [confirmed: S4 + sim] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S3, S4] |
-| projectiles | one cone | NumBulletsInOneAttack 3, Spread 90, Radius 250 | ? (cone built of 3 wide shots) | [unconfirmed: tried S1] |
-| projectile speed | not stated | 4200 u/s = 14 tiles/s | ? | [unconfirmed: tried S1] |
-| hits to charge super | 3 close-range hits (05/09/23) | UltiChargeMul 100 | ? | [wiki-only: S1] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S3, S4] [v68 table: table only, skills ShieldTankWeapon MaxCharge = 3] |
+| projectiles | one cone | NumBulletsInOneAttack 3, Spread 90, Radius 250 | ? (cone built of 3 wide shots) | [unconfirmed: tried S1] [v68 table: table only, skills ShieldTankWeapon NumBulletsInOneAttack = 3] |
+| projectile speed | not stated | 4200 u/s = 14 tiles/s | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic ShieldTankProjectile Speed = 4200 (14 tiles/s)] |
+| hits to charge super | 3 close-range hits (05/09/23) | UltiChargeMul 100 | ? | [wiki-only: S1] [v68 table: not in tables; no hits-to-super field; the hit count is a formula over UltiChargeMul 100 and damage (05/09/23 source)] |
 
 **How it works**
 - A cone of light straight ahead that pierces and hits every enemy in it [confirmed: S1 + S2 + sim PiercesCharacters].
@@ -36,9 +36,9 @@
 | duration | 3 s | ShieldTankUlti ActiveTime 3000 ms | yes | [confirmed: S1 + S4 + sim] |
 | reflected shot damage | 800 / 1200 (S4) | Damage 800, ShieldTankUltiProjectile | yes (lvl 1) | [confirmed: S3 + S4 + sim] |
 | move speed while active | reduced | MovementSpeed 620 (from 770) | yes | [confirmed: S1 + sim] |
-| shield placement | in front, facing direction | AttackFacing 2, CastingRange 9 = 3 tiles, Spread 120 | ? | [wiki-only: S1] |
-| reflect cooldown | small cooldown between reflections | MsBetweenAttacks 100 | ? | [wiki-only: S1] |
-| trait (charge) radius | 3 tiles, 5 %/s per ally | AllyChargeSuper area (radius not on card) | ? | [wiki-only: S1] |
+| shield placement | in front, facing direction | AttackFacing 2, CastingRange 9 = 3 tiles, Spread 120 | ? | [wiki-only: S1] [v68 table: table only, skills ShieldTankUlti CastingRange = 9 (3 tiles)] |
+| reflect cooldown | small cooldown between reflections | MsBetweenAttacks 100 | ? | [wiki-only: S1] [v68 table: table only, skills ShieldTankUlti MsBetweenAttacks = 100] |
+| trait (charge) radius | 3 tiles, 5 %/s per ally | AllyChargeSuper area (radius not on card) | ? | [wiki-only: S1] [v68 table: confirmed, area_effects_logic ShieldTankSuperChargeArea Radius = 850 (2.83 tiles)] |
 | hypercharge | 360-degree shield, reflected shots +damage | OverchargedProjectiles; libg square test | yes | [confirmed: S3 + .task-notes c1 (3528 reflected)] |
 
 **How it works**
