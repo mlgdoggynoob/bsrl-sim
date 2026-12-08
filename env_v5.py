@@ -968,7 +968,7 @@ class Env(MAEnv):
                 if it["fire_t"] is None and not full: it["fire_t"] = t
                 if it["fire_t"] is not None:
                     if hh - it.get("hpl", hh) >= I.HEAL_RISE * max(float(pl[h].max_hp), 1.0): got = True
-                    elif not up[h] or t - it["fire_t"] > I.HIT_S * sps: lost = True
+                    elif not up[h] or t - it["fire_t"] > it.get("heal_s", I.HIT_S) * sps: lost = True   # a turret: HEAL_SLOW_S
                 elif not up[h]: lost = True
                 it["hpl"] = hh; seen = bool(w["screen"][p, q]) if q >= 0 else True
             elif q >= 0:
@@ -1591,6 +1591,13 @@ def _check_intents(players, tiles, NS):
     assert st["act"] is None and st["cnt"]["super"][3] == n_inv + 1
     st["act"] = hl(-1); step(mk(p0_super_charge=1000)); n_ach = st["cnt"]["super"][1]; step(mk(p0_hp=3800))
     assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
+    # a turret heal (candidate heal_s = intent.HEAL_SLOW_S: Pam): no rise 2.5 s after the fire is still pending, a tick
+    # at 3 s is achieved; the intent lasts heal_s + 1 s
+    st["act"] = I.new(dict(kind="super", q=1, pt=None, mode="heal", heal_s=I.HEAL_SLOW_S), 10.0, 10.0, steps_per_s=10, super_t=9.0)
+    assert st["act"]["T"] == 45 and st["act"]["heal_s"] == I.HEAL_SLOW_S
+    step(mk(p0_super_charge=1000, **tm)); n_ach = st["cnt"]["super"][1]
+    for _ in range(25): step(mk(**tm))
+    assert st["act"] is not None; tr = step(mk(p1_hp=3900, **tm)); assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
     # super, mode place (planner cloak_endgame / cloak_engage): achieved once fired
     st["act"] = I.new(dict(kind="super", q=-1, pt=(1650.0 + 1500, 1650.0), mode="place"), 5.0, 10.0, steps_per_s=10, super_t=7.0)
     step(mk(p0_super_charge=1000)); n_ach = st["cnt"]["super"][1]; step(mk()); assert st["act"] is None and st["cnt"]["super"][1] == n_ach + 1
@@ -1680,6 +1687,7 @@ def _check_planner(players, tiles, NS):
     res = lambda rule, dx, dy, **m: R.resolve(env, sb, 0, 0, wb, PL.pick(rule, "super", dx, dy, reason="r", **m))
     c = res("heal_mate", 10, 0, slot=0, mode="heal"); assert c["mode"] == "heal" and c["q"] == 1 and c["kind"] == "super", c
     c = res("heal_panic", 0, 0, mode="heal"); assert c["q"] == -1 and c["pt"] == (1650.0, 1650.0) and c["mode"] == "heal", c
+    assert res("heal_panic", 0, 0, mode="heal", heal_s=I.HEAL_SLOW_S)["heal_s"] == I.HEAL_SLOW_S and "heal_s" not in c   # Pam's turret
     c = res("cloak_engage", 5, 0, mode="place"); assert c["mode"] == "place" and c["pt"] == (1650.0 + 1500, 1650.0), c
     assert res("heal_mate", 0, 5, slot=0, mode="heal")["kind"] == "none"
 
