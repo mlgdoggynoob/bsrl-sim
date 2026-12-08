@@ -395,6 +395,16 @@ result with `engine/`:
   percent, so the tanks with 240 fill their super from 2.4x max HP taken (was 4.8x). `proj_pct` keeps a projectile's damage at
   100 % before DamageChangeStartPromille, so Draco's lance (200 / 200 from 700) doubles only at its tip (was over the whole
   flight). The mount's shield, flames, time and recast were right already. `python -m draco_check`.
+- `gigi_super.patch` (issue #113, a diff on top of `draco_super.patch`): Gigi's Shadow Puppet (`superfix_moves.c`
+  `blink_start`, `blink_tick`). Her blink hit every character (her teammates too) within 700 u of the arrival, the recast
+  was another blink forward and the super was never spent (what swaps in her SecondarySkill, SkillChangeType 7, and spends
+  the charge is compiled out). Now only a Damage area among the blink's two areas deals the scaled damage, through libg's
+  area apply: none on arrival (DaredevilUltiNoDamageEnter), the hypercharged arrival does (DaredevilOverchargedUltiDamage);
+  once the blink is idle the super instance runs DaredevilUltiReturn for 60 ticks (component Brawler_Daredevil Values 60)
+  with the charge kept for the press; the return takes her back and its leave area (DaredevilUltiDamage) hits at the spot
+  she leaves; after the return or the window the blink comes back and the super is spent. `starfx.c`: her star power A
+  Helping Hand (Daredevil_unique_2, heal_on_blink) heals her by Value1 at power 11 (2400) at the blink (`starfx_blink`).
+  `python -m gigi_check`.
 - `glowy_super.patch` (issue #113, a diff on top of `draco_super.patch`): Glowy's glowbeam tethers (`superfix_status.c`
   `mender_tick`, `superfix_mender_hit`; one call in `env.c`'s damage root). His Brawler_Mender component (type 15) keeps the
   client's tether model, but the stubbed status manager drives it and its tick is never called: his beam only did its hit,

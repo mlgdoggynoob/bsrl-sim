@@ -283,8 +283,11 @@ def expected_skill(sk_name, s):
     if items: ex.append("item")
     leap_bombs = charge and bool(items)          # Piper: the damage is the bombs left at the start point, not on the target
     heals_only = any(_num(r, "HealOwnPercent") > 0 for r in pl)   # Poco: the skill Damage is the heal, enemies are not hit
+    # a Blink's Damage is dealt only by a Damage area among its areas (Gigi: her arrival does none, the hypercharged one does;
+    # her return hits where she leaves: gigi_check)
+    blink_quiet = bt == "Blink" and not any(r.get("Type") == "Damage" for r in alog)
     if ((_num(s, "Damage") > 0 or any(_num(r, "Damage") > 0 and r.get("Type") not in NO_DAMAGE_AREAS for r in alog)) and not leap_bombs and not heals_only
-            and bt not in ("ChangeCharacter", "ProjectileShield")): ex.append("damage")
+            and not blink_quiet and bt not in ("ChangeCharacter", "ProjectileShield")): ex.append("damage")
     # an EdgeCrossing ring (Damian's arena) pushes only who crosses its edge: the target here stands still inside it
     # (charge_check checks the edge)
     if _num(s, "ChargePushback") > 0 or any(_num(r, "PushbackStrength") > 0 and r.get("Type") != "EdgeCrossing" for r in pl + alog):

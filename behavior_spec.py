@@ -489,14 +489,14 @@ SPEC = {
     ]),
     "Daredevil": B("Gigi", "melee", [
         T("attack", "damage", "spin hits enemies in a circle around her", "confirmed"),
-        T("super", "damage", "super hits enemies near the spot she leaves when she blinks back", "confirmed", sim="wrong", why="sim hits enemies at the arrival spot at once; the return deals nothing"),
+        T("super", "damage", "super hits enemies near the spot she leaves when she blinks back", "confirmed"),
         T("super", "move", "blinks to the aimed spot after a short charge-up", "confirmed"),
     ], unprobed=[
-        "super recast within a short window returns her to the start and does the hit (second press)",
+        "super recast within a 3 s window returns her to the start and does the hit, after it the super is spent (gigi_check)",
         "blink goes over walls",
-        "each spin gives her a stacking speed boost",
+        "each spin gives her a stacking speed boost (gigi_check: faster walk while spinning)",
         "hit rate of the spin speeds up as ammo drains",
-        "trait: enemy shots passing near her charge her super",
+        "trait: enemy shots passing near her charge her super (gigi_check measures it: none, open; no host code spawns her area)",
     ]),
     "Mender": B("Glowy", "ranged", [
         T("attack", "damage", "beam hit damages the enemy and tethers it", "confirmed"),
