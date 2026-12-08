@@ -21,13 +21,19 @@ then a second battle (storm on) for R-T's legs in the storm:
      then (second battle) he splits on the spot nearest the map edge, his head is put deep inside and a forced storm ring
      covers only the legs: they lose the same 10-25 % of their split HP every storm second, then his head dies with them,
      he is out by the storm (elim_gas) and nobody gets a kill.
+  7. Colette (`--only colette` runs this scene alone, its own battle): her super dashes through a target 3 tiles in front of
+     her to max range (or the first wall) and back to her start: the target is hit twice (once each way), each hit the
+     skill's PercentDamage % of its max HP with the skill's Damage (x2 power level) as the minimum, and she ends within
+     COL_HOME of where she started. Then two of her shots at a healed target: the HP each takes (39 % of its current HP,
+     at least the shot's Damage x2, in the live game) is printed, not judged.
 Not checked live: the blocked rejoin (superfix_moves.c split_land: the legs' spot is not walkable for him), because R-T split
 on water puts his legs on the nearest open spot (libg's summon placement; whole R-T placed on water stays there, his legs
 do not), and the legs cannot walk onto water; a head that survives his legs (a full block) on water is put on land
 (head_land); a teammate respawning on a split head's water spot goes to land (env.c respawn_tick): those need a duo or a
 timed spawn protection.
 Wall lanes come from the map reference (tiles.csv BlocksMovement / IsDestructible; spawn digits count as blocked).
-python -m charge_check            python -m charge_check --check   (no host: the lane finder and the judging rules)"""
+python -m charge_check            python -m charge_check --only colette            python -m charge_check --check   (no host:
+the lane finder and the judging rules)"""
 import argparse, sys, time
 import numpy as np
 import super_audit as SA
@@ -49,6 +55,10 @@ WATER_WHOLE_MAX = 50                       # ... whole R-T at most this (his hal
 STORM_SECS = 15                            # R-T's legs in the storm: seconds watched (7800 HP at ~1100 a second ~ 8 s)
 STORM_PCT = (10, 25)                       # ... a storm second takes this % of the legs' HP at the split (20 % of their max HP)
 SPLIT_AWAY_STEPS = 20                      # R-T: steps (2 ticks) the head walks away before the Shellys break his legs
+COL_HOME = 150                             # Colette: she ends at most this far from her start (her dash comes back)
+COL_OUT = 1500                             # ... after getting at least this far out (11 tiles, or the first wall)
+COL_TOL = 2                                # ... each hit within this many HP of the expected one (integer rounding)
+COL_WATCH = 70                             # ... ticks watched after the fire (3300 u out and back at 4000 u/s ~ 34 ticks)
 NAMES = ["BullDude", "Luchador", "Gladiator", "Painter", "Crow", "MechaDude", "Splitter"]   # shooters 0-6; Crow hurts Berry
 TARGET = SA.FILLER
 
@@ -201,6 +211,29 @@ def judge_storm(storm):
     return bad
 
 
+def colette_hit(max_hp, sk=None):
+    """the HP one pass of Colette's dash takes from a brawler with max_hp: PercentDamage % of it (integer, libg 0xc70898),
+    at least the skill's Damage x2 (power level 11); sk = (Damage, PercentDamage), default PercenterUlti's from skills.csv"""
+    dmg, pct = sk if sk else _skill("PercenterUlti")
+    return max(int(max_hp * pct / 100), 2 * dmg)
+
+
+def _skill(name):
+    r = SA._tables()["skill"][name]
+    return int(float(r.get("Damage") or 0)), int(float(r.get("PercentDamage") or 0))
+
+
+def judge_colette(hits, want, home, out):
+    """hits: the target's HP drops during the super, in order; want: one pass's hit (colette_hit); home: her distance from
+    her start at the end; out: the farthest she got -> [problems]"""
+    bad = []
+    if len(hits) != 2: bad.append("the target was hit %d times (want 2: out and back): %s" % (len(hits), hits))
+    bad += ["a hit of %d (want %d)" % (h, want) for h in hits if abs(h - want) > COL_TOL]
+    if out < COL_OUT: bad.append("she got only %.0f u out (want >= %d)" % (out, COL_OUT))
+    if home > COL_HOME: bad.append("she ended %.0f u from her start (want <= %d)" % (home, COL_HOME))
+    return bad
+
+
 def judge_paint(target_loss, heal, pre_damaged):
     bad = []
     if target_loss <= 0: bad.append("the target lost no HP standing in the paint after the charge")
@@ -254,15 +287,57 @@ def _linked_logs(inst):
     except (OSError, AttributeError, TypeError): return -1
 
 
+def colette(inst, seed, spots, big=None):
+    """scene 7 (its own battle): Colette (player 0) supers through target 1 three tiles in front of her and back; then two
+    shots at target 1. big: a brawler name for target 1 in place of the filler (a high max HP shows the percent part)
+    -> [problems]"""
+    from nbpc import diversity as D
+    names = ["Percenter", big or TARGET] + [TARGET] * 8
+    inst.reset(93700000 + seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=names))
+    R = Run(inst); R.step(ticks=10)
+    sx, sy, dirs = spots[0]; dx, dy = dirs[0]; aim = float(np.degrees(np.arctan2(dy, dx)))
+    pos = {i: spots[i][:2] for i in range(10)}; pos.update({0: (sx, sy), 1: (sx + dx * 3 * TILE, sy + dy * 3 * TILE)})
+    r = R.place(pos); x0, y0 = r.pl[0].x, r.pl[0].y; hp = int(r.pl[1].hp); mx = int(r.pl[1].max_hp)
+    inst.setup(super_fill=[0]); R.step(ticks=1)
+    r = R.step({0: (-1, 2, aim, 1.0)}, 1)
+    hits, out, path = [], 0.0, []
+    for t in range(COL_WATCH):
+        if int(r.pl[1].hp) < hp: hits.append(hp - int(r.pl[1].hp))
+        hp = int(r.pl[1].hp); d = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); out = max(out, d); path.append(int(d))
+        r = R.step(ticks=1)
+    home = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); want = colette_hit(mx)
+    print("charge_check: Colette's super through %s (max HP %d): hits %s (want 2 x %d), out %.0f u, ends %.0f u from her start;"
+          " distance by tick %s" % (names[1], mx, hits, want, out, home, path), flush=True)
+    # her shots (informational): 39 % of the target's current HP, at least Damage x2, in the live game
+    r = R.place({0: (sx, sy), 1: (sx + dx * 3 * TILE, sy + dy * 3 * TILE)}); shots = []
+    for _ in range(2):
+        hp0 = int(r.pl[1].hp); r = R.step({0: (-1, 1, aim, 0.0)}, 1)
+        for _ in range(12): r = R.step()
+        shots.append((hp0, hp0 - int(r.pl[1].hp)))
+    dmg, pct = _skill("PercenterWeapon")
+    print("charge_check: Colette's shots at %s: %s (HP before, HP taken); live rule: max(%d %% of current HP, %d) = %s"
+          % (names[1], shots, pct, 2 * dmg, [max(int(h * pct / 100), 2 * dmg) for h, _ in shots]), flush=True)
+    return judge_colette(hits, want, home, out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="self-check of the lane finder and the judging (no host)")
+    ap.add_argument("--only", choices=["colette"], help="run one scene alone (its own battle)")
+    ap.add_argument("--colette-target", default=None, help="Colette's scene: target 1's brawler (default the filler)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host-args", default="", help="extra game host arguments, e.g. '--native-charge 2'")
     a = ap.parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
     from nbpc.instance import Instance
+    if a.only == "colette":
+        inst = Instance(0, tag="cc", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
+        print("charge_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+        try: bad = colette(inst, a.seed, SA.find_spots(SA.MAP), a.colette_target)
+        finally: inst.close()
+        print("%-22s %s" % ("Colette out and back", "ok" if not bad else "FAIL: " + "; ".join(bad)))
+        sys.exit(1 if bad else 0)
     g = grid(); lane, land = find_lane(g), find_landing(g)
     if not lane or not land: sys.exit(f"{SA.MAP}: no wall lane ({lane}) or landing ({land}) on the map")
     spots = SA.find_spots(SA.MAP)
@@ -453,6 +528,7 @@ def main():
                   % (R.storm, marg(L[0], L[1]), marg(r.pl[rt].x, r.pl[rt].y), hps, storm[2], storm[3], storm[4], kills), flush=True)
             R.storm = None
         fails["R-T legs in the storm"] = judge_storm(storm) if storm else ["no SplitterLegs after the super"]
+        fails["Colette out and back"] = colette(inst, a.seed, spots, a.colette_target)   # 7. (a third battle)
     finally:
         inst.close()
     bad = 0
@@ -502,8 +578,14 @@ def _check():
     assert len(judge_storm((7800, [7800, 7700, 7600, 7500, 0], False, True, True, 0))) == 1   # too little
     assert len(judge_storm(good[:2] + (True, False, False, 0))) == 1 and len(judge_storm(good[:4] + (False, 0))) == 1
     assert len(judge_storm(good[:5] + (1,))) == 1
+    assert colette_hit(7600, (2200, 22)) == 4400 and colette_hit(38000, (2200, 22)) == 8360   # the minimum, then 22 %
+    assert judge_colette([4400, 4400], 4400, 20.0, 3300.0) == []
+    assert len(judge_colette([4400], 4400, 20.0, 3300.0)) == 1                           # one pass only
+    assert len(judge_colette([4400, 4400], 4400, 3300.0, 3300.0)) == 1                   # did not come back
+    assert len(judge_colette([4400, 1584], 4400, 20.0, 3300.0)) == 1                     # a pass below the minimum
+    assert len(judge_colette([], 4400, 0.0, 0.0)) == 2                                   # no dash
     print("charge_check ok: lane finder, landing finder, water finder, judging (walls, edge, paint, eject, split, water,"
-          " linked death, storm)")
+          " linked death, storm, Colette's out and back)")
 
 
 if __name__ == "__main__":
