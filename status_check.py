@@ -84,8 +84,8 @@ An eighth battle (issue #46; NAMES8 with GADGETS8):
 A ninth battle (issue #113; NAMES9: Wendy, teams of two 0+5, 1+6, ...):
  40. Wendy's dome (FutureGirlTurretArea: FutureGirlTurretAreaStatusEffect, DamagePercentRedirectToSource DOME_PCT): with her
      generator thrown 600 u, an enemy's shot at her teammate inside the dome and one at her (a fresh generator each) take
-     DOME_PCT % of the HP the hit removes from her generator instead (within DOME_TOL); her teammate at another spot (> 3900 u
-     from it) takes the full shot and the generator nothing.
+     DOME_PCT % of the HP the hit removes from her generator instead (within DOME_TOL); her teammate at another spot (more
+     than 2 x DOME_R from it, the shot's line clear of PayloadTrack) takes the full shot and the generator nothing.
 python -m status_check            python -m status_check --check   (no host: the judging rules)
 --battles 3,4 runs only those battles (default all nine).
 --host-args '--env-arg ...' passes extra host arguments; NB_SUPERFIX=0 in the environment turns the host parts off
@@ -140,6 +140,7 @@ SURGE_CHARGE = 1.15       # super charge per damage after / before Surge's gadge
 KENJI_PCT = (0.3, 0.7)    # heal / the shot's damage (CustomValue2 50 %)
 NAMES9 = ["FutureGirl"]   # battle 9 (issue #113); the rest TARGET
 DOME_PCT = 75             # status_effects_logic FutureGirlTurretAreaStatusEffect DamagePercentRedirectToSource (checked in _check)
+DOME_R = 2000             # area_effects_logic FutureGirlTurretArea Radius
 DOME_TOL = 0.05           # generator's share of a hit vs DOME_PCT % (per-pellet rounding)
 TARGET = SA.FILLER
 SPEED = {"Speedy": 820, "DragonRider": 720, "ShotgunGirl": 770}   # characters.csv Speed (u/s)
@@ -760,7 +761,8 @@ def battles(inst, a, spots, info, fails, B):
 
 def dome_battle(inst, a, spots, fails, home, at):
     """battle 9 (issue #113): Wendy's dome. Wendy 0 and teammate 5 on spot 0 (5 at 900 u along its corridor), her generator
-    thrown 600 u (300 u from 5); enemies 6 / 7 shoot from 400 u across the corridor (the generator stays off their line)."""
+    thrown 600 u (300 u from 5); enemies 6 / 7 shoot from 400 u across the corridor (the generator stays off their line).
+    The second generator replaces the first, whose dome status Wendy still holds (superfix_status.c hands it to the new one)."""
     from nbpc import diversity as D
     names = NAMES9 + [TARGET] * (10 - len(NAMES9))
     div = D.make_div(location=SA.MAP, chr=names); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -781,19 +783,26 @@ def dome_battle(inst, a, spots, fails, home, at):
         for _ in range(15): R.step()   # the lob lands, the area's first status tick
         return gen_hp()
 
-    def shot(v, s):   # enemy s shoots v once from across the corridor: (v's HP lost, the generator's HP lost)
-        r = R.step(); h0, g0 = int(r.pl[v].hp), gen_hp(); R.step({s: (-1, 1, across, 0.0)}, 1); lo, glo = h0, g0
-        for _ in range(6): r = R.step(); lo = min(lo, int(r.pl[v].hp)); glo = min(glo, gen_hp())
-        if a.verbose: print("  dome shot on %d: hp %d -> %d, generator %d -> %d" % (v, h0, lo, g0, glo), flush=True)
+    def shot(v, s, aim_s=across):   # enemy s shoots v once (from across the corridor): (v's HP lost, the generator's HP lost)
+        r = R.step(); h0, g0, a0 = int(r.pl[v].hp), gen_hp(), int(r.pl[s].ammo); R.step({s: (-1, 1, aim_s, 0.0)}, 1); lo, glo = h0, g0
+        for _ in range(6):
+            r = R.step(); lo = min(lo, int(r.pl[v].hp)); glo = min(glo, gen_hp())
+        if a.verbose: print("  dome shot on %d: hp %d -> %d, generator %d -> %d (%d at %.0f,%.0f; %d at %.0f,%.0f hp %d ammo %d -> %d)" % (
+            v, h0, lo, g0, glo, v, r.pl[v].x, r.pl[v].y, s, r.pl[s].x, r.pl[s].y, r.pl[s].hp, a0, r.pl[s].ammo), flush=True)
         return h0 - lo, g0 - glo
 
     R.place({0: p, 5: t5, 6: (t5[0] + qx * 400, t5[1] + qy * 400)})
     g = throw(); v5, g5 = shot(5, 6)
     R.place({0: p, 5: t5, 7: (p[0] + qx * 400, p[1] + qy * 400)})
     g2 = throw(); v0, g0 = shot(0, 7)
-    o = spots[1][:2]; R.place({0: p, 5: o, 6: (o[0] + qx * 400, o[1] + qy * 400)})
+    # outside: enemy 6 on another spot k far from the dome, teammate 5 400 u along a corridor with no PayloadTrack (it ends
+    # projectiles on this host; spot 1 stands on it); k's own player goes to 6's spot (on k it took the shot)
+    gp = (p[0] + dx * 600, p[1] + dy * 600)
+    k, ov = next((k, v[0]) for k, v in sorted(SA.track_spots(spots, 400).items())
+                 if k and np.hypot(spots[k][0] - gp[0], spots[k][1] - gp[1]) > 2 * DOME_R)
+    o = spots[k][:2]; R.place({0: p, 5: (o[0] + ov[0] * 400, o[1] + ov[1] * 400), 6: o, **({k: spots[6][:2]} if k != 6 else {})})
     for _ in range(6): R.step()   # the teammate's 10-tick dome status runs out
-    vo, go = shot(5, 6)
+    vo, go = shot(5, 6, float(np.degrees(np.arctan2(ov[1], ov[0]))))
     print("status_check: Wendy's dome (generator hp %d / %d): teammate inside took %d, generator %d; Wendy took %d, generator %d; "
           "teammate outside took %d, generator %d" % (g, g2, v5, g5, v0, g0, vo, go), flush=True)
     fails["Wendy dome"] = (["no generator after Wendy's super (hp %d / %d)" % (g, g2)] if not g or not g2 else
@@ -1072,6 +1081,8 @@ def _check():
     assert not judge_outside(600, 0) and judge_outside(150, 450) and judge_outside(0, 0)
     dome = [r for r in D._rows("status_effects_logic.csv") if r[next(iter(r))] == "FutureGirlTurretAreaStatusEffect"]
     assert len(dome) == 1 and int(dome[0]["DamagePercentRedirectToSource"]) == DOME_PCT, dome
+    area = [r for r in D._rows("area_effects_logic.csv") if r[next(iter(r))] == "FutureGirlTurretArea"]
+    assert len(area) == 1 and int(area[0]["Radius"]) == DOME_R, area
     gs = SA.all_gadgets()   # the battles' gadget cards are the brawlers' cards (cards.csv ids)
     assert all(any(c == gads[b] for c, _, _ in gs[b]) for gads in (GADGETS4, GADGETS5, GADGETS6, GADGETS8) for b in gads), "gadget card ids"
     rows8 = {b: {c: n for c, n, _ in gs[b]} for b in GADGETS8}

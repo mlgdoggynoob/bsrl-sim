@@ -1,8 +1,7 @@
 diff --git a/native/loader/env.c b/native/loader/env.c
-index 0e87d01..fa02e0d 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -210,6 +210,7 @@ int superfix_status_speed(uint8_t *ch, int base) __attribute__((weak));
+@@ -210,6 +210,7 @@
  int hyper_shield_absorb(void *victim, int dmg) __attribute__((weak));   /* hyper.c: Poco's overheal shield */
  int superfix_status_mods(uint8_t *ch, StMods *m) __attribute__((weak));
  int superfix_status_hp_boost(uint8_t *ch) __attribute__((weak)); int hyper_stalk(uint8_t *ch, int idx);
@@ -10,7 +9,7 @@ index 0e87d01..fa02e0d 100644
  int superfix_status_blocked(uint8_t *ch) __attribute__((weak));
  int superfix_status_silenced(uint8_t *ch) __attribute__((weak));
  int superfix_status_taunt(uint8_t *ch, int *x, int *y) __attribute__((weak));   /* issue #19: 1 taunted, 2 feared */
-@@ -466,6 +467,7 @@ static void stalk_heal_after(void *att, int pct, int removed) {
+@@ -466,6 +467,7 @@
      static int nlog; if (nlog++ < 20) LOG("[status] hp boost heal: attacker %d +%d (%d %% of %d), hp %d -> %d\n", I32(att, 8), h, pct,
                                            removed, hp, I32(att, 0x3c4));
  }
@@ -18,7 +17,7 @@ index 0e87d01..fa02e0d 100644
  static int mech_pop(void *sim, uint8_t *c, int before);   /* Meg's mech at 0 HP: she ejects (below, after dig_ok) */
  static int just_popped(uint8_t *c);                       /* ... and takes no other hit in that tick */
  static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1, int *lost);   /* R-T's legs at 0 HP: the head goes too (below) */
-@@ -537,6 +539,24 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -537,6 +539,24 @@
      int vchar = victim && VTOF(victim) == VT_CHAR, before = vchar ? I32(victim, 0x3c4) : 0;
      if (vchar && mode3 && just_popped(victim)) { E.charge_level = saved_level; return 0; }
      int ow = vchar && mode3 && resp_on() && E.sim ? brawler_owner(E.sim, victim) : -1;
@@ -44,7 +43,6 @@ index 0e87d01..fa02e0d 100644
       * game drops anyway (Meg just ejected, a respawning brawler) and not for the storm's damage [?] (the cards speak of
       * damage taken from attacks; a gas tick would spend Trunk's inversion) */
 diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 72f0b80..4ff23bd 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
 @@ -32,6 +32,7 @@
@@ -55,7 +53,7 @@ index 72f0b80..4ff23bd 100644
   * DamageBoostTargetCurrentHealthPercent +0x114 (Alli's super): env.c's damage root (superfix_status_hp_boost), CancelOnChargeEnd
   *   +0xa6 at the charge end (my_charge_end; env.c's gadget charge end, superfix_status_charge_end).
   * Not modelled: boolean attributes other than Fear (Kaze's HasStormVision),
-@@ -78,7 +79,8 @@ enum { SE_DUR = 0x98, SE_RATE = 0xa0, SE_SRCDEATH = 0xa8, SE_FIRST = 0xab, SE_ST
+@@ -78,7 +79,8 @@
         /* bytes */
         SE_CCIMM = 0x12a, SE_LOSECTL = 0x131, SE_TAUNT = 0x132, SE_FEAR = 0x133, SE_STASIS = 0x137, SE_SILENCE = 0x138,
         SE_FULLSTUN = 0x139,
@@ -65,7 +63,21 @@ index 72f0b80..4ff23bd 100644
  /* character aggregates (manager +0xc4 / +0xec); issue #19: the bytes libg's own checks read. 0xb38b54 ("cannot act": the
   * mover 0xb4790c and the fire code 0xb48bf4 / 0xb48c9c return early on it) = LosePlayerControl +0x984 || Stasis +0x987 ||
   * stun ticks +0xe1c > 0 (the character update counts +0xe1c down at 0xb39a5c); the silence getter 0xb38dec (+0x988) blocks
-@@ -462,6 +464,25 @@ typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, re
+@@ -178,6 +180,13 @@
+         for (int i = 0; i < g_nst; i++) if (g_st[i].ch == ch && g_st[i].ch_id == I32(ch, 8) && g_st[i].data == data) {
+             if (U8(data, SE_REFRESH) || g_st[i].until < t + dur) g_st[i].until = t + dur;   /* refresh: a new full duration */
+             g_st[i].lev |= lev;
++            /* issue #113: a source that no longer stands hands the status to the new one (Wendy's second generator refreshes
++             * the first one's dome status, and superfix_status_redirect reads the source) */
++            uint8_t *old = g_st[i].src_id >= 0 ? by_id(ch, g_st[i].src_id) : NULL;
++            if (src_ch && src_ch != old && (!old || I32(old, 0x3c4) <= 0)) {
++                g_st[i].src_obj = src_obj; g_st[i].src_ch = src_ch; g_st[i].src_id = I32(src_ch, 8); g_st[i].src_player = src_player;
++                static int nlog; if (nlog++ < 10) LOG("[superfix] st: %d on ch %d: source ch %d gone, now ch %d\n", data_id(data), I32(ch, 8), old ? I32(old, 8) : -1, g_st[i].src_id);
++            }
+             g_nrefresh++; pierce_mark(src_ch, ch, data); return NULL;
+         }
+     if (g_nst >= ST_MAX) { g_nfull++; return NULL; }
+@@ -462,6 +471,25 @@
   * ("the next main attack", her dash). The other 0xba3274 calls (0xb41060, 0xb41148, 0xb4a168) are left alone. */
  static int st_field(uint8_t *ch, int off, uint8_t *src);
  int superfix_status_hp_boost(uint8_t *ch) { return st_field(ch, SE_HPBOOST, NULL); }

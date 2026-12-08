@@ -180,6 +180,13 @@ static void *my_status_add(void *cont, uint8_t *ch, void *data, int src_player, 
         for (int i = 0; i < g_nst; i++) if (g_st[i].ch == ch && g_st[i].ch_id == I32(ch, 8) && g_st[i].data == data) {
             if (U8(data, SE_REFRESH) || g_st[i].until < t + dur) g_st[i].until = t + dur;   /* refresh: a new full duration */
             g_st[i].lev |= lev;
+            /* issue #113: a source that no longer stands hands the status to the new one (Wendy's second generator refreshes
+             * the first one's dome status, and superfix_status_redirect reads the source) */
+            uint8_t *old = g_st[i].src_id >= 0 ? by_id(ch, g_st[i].src_id) : NULL;
+            if (src_ch && src_ch != old && (!old || I32(old, 0x3c4) <= 0)) {
+                g_st[i].src_obj = src_obj; g_st[i].src_ch = src_ch; g_st[i].src_id = I32(src_ch, 8); g_st[i].src_player = src_player;
+                static int nlog; if (nlog++ < 10) LOG("[superfix] st: %d on ch %d: source ch %d gone, now ch %d\n", data_id(data), I32(ch, 8), old ? I32(old, 8) : -1, g_st[i].src_id);
+            }
             g_nrefresh++; pierce_mark(src_ch, ch, data); return NULL;
         }
     if (g_nst >= ST_MAX) { g_nfull++; return NULL; }
