@@ -1,0 +1,58 @@
+# Draco (issue #113), a diff on top of the other patches (after clancy_super.patch). Paths relative to engine/. Two env.c fixes
+# found measuring him (draco_check): (1) my_charge no longer divides the victim's own super charge from damage taken (libg's
+# call at 0xb43494, return 0xb43498: characters.csv ChargeUltiFromDamage 240, a share of the victim's max HP, which is
+# level-scaled as the damage is) by the power level, nor gives it the hitter's charge percent: the 12 tanks with 240 now fill
+# their super from 2.4x max HP taken, not 4.8x (a Shelly shot of 3000 on Draco: +440 of 4000, was +220); (2) proj_pct keeps
+# a projectile's damage at 100 % before DamageChangeStartPromille: Draco's lance (200 / 200 from 700 to 1000) doubles only at
+# its tip, not over the whole flight (500 u: 1400, 1300 u: 2800; before both 2800). The mount's 20 % shield, the flames
+# (4 x 140), the mount time and the recast were right already.
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 608f2f5..a57d7a5 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -412,6 +412,10 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
+ }
+ 
+ /* ------------------------------------------------------------------ damage root: damage model, cubes, events */
++/* projectiles_logic DamagePercentStart / End (+0x1bc / +0x1c0) over DamageChangeStart / EndPromille (+0x1c4 / +0x1c8) of
++ * the flight: before the start promille the damage is unchanged (issue #113: Draco's lance, 200 / 200 from 700 to 1000,
++ * "dealing more damage at max range", doubles only in the last 30 %; the other rows with a start promille > 0 and a start
++ * percent other than 100 are MegaBoss ones), then from Start to End. */
+ static int proj_pct(uint8_t *src) {
+     if (!src || VTOF(src) != VT_PROJ) return -1;
+     uint8_t *d = PTR(src, 0x10); if (!d) return -1;
+@@ -419,6 +423,7 @@ static int proj_pct(uint8_t *src) {
+     if (s0 == 100 && e0 == 100) return 100;
+     int ps = I32(d, 0x1c4), pe = I32(d, 0x1c8), span = pe - ps; if (span < 1) span = 1;
+     int tr = I32(src, 0x144) - I32(src, 0x148); if (tr < 0) tr = 0; if (tr > 1000) tr = 1000;
++    if (ps > 0 && tr < ps) return 100;
+     int t = tr - ps; t = t > 0 ? (int)floor((double)(t < span ? t : span) * 1000 / span) : 0;
+     return LERP(s0, e0, t);
+ }
+@@ -620,20 +625,23 @@ static void *my_mkarea(void *data, void *owner, int x, int y, int z, int kind, i
+ }
+ /* super charge 0xc420d8(player, damage, ...): the root's calls charge for the level-scaled damage; the real game's
+  * charge does not depend on the power level: divide by it (agent: only from the root's call sites). Issue #19 final: the
+- * hitter's EnragerOverchargeSuper percent (Edgar, superfix_status_charge_pct) is added to those calls' damage. */
++ * hitter's EnragerOverchargeSuper percent (Edgar, superfix_status_charge_pct) is added to those calls' damage.
++ * Issue #113 (Draco): the victim's own charge from damage taken (call at 0xb43494, return 0xb43498: characters.csv
++ * ChargeUltiFromDamage, the tanks' 240: 4 x 1000 x damage / (max HP x 240 / 100), a full super from 2.4x max HP) is a share
++ * of the victim's max HP, which is level-scaled as the damage is: neither divided nor given the hitter's percent. */
+ typedef uint64_t (*fn6)(void *, int, int, int, void *, int);
+ static fn6 o_charge;
+ int superfix_status_charge_pct(uint8_t *ch) __attribute__((weak));   /* issue #19 final: Edgar's hypercharged super area */
+ static uint64_t my_charge(void *p, int d, int a2, int a3, void *a4, int a5) {
+     uint64_t ra = (uint64_t)__builtin_return_address(0) - (uint64_t)g_libg->base;
+-    int root = ra == 0xb4328c || ra == 0xb43300 || ra == 0xb43498;
++    int root = ra == 0xb4328c || ra == 0xb43300, taken = ra == 0xb43498;   /* the hitter's charge; the victim's (above) */
+     if (E.charge_level > 0 && root && d > 0) { d = jround((double)d / E.charge_level); E.charge_fixes++; }
+     if (root && d > 0 && p && E.sim && superfix_status_charge_pct) {   /* the hitter's charge percent, + CustomValue2 % */
+         uint8_t *ch = obj_by_id(E.sim, player_char_id(p));
+         int pct = ch && VTOF(ch) == VT_CHAR ? superfix_status_charge_pct(ch) : 0;
+         if (pct > 0) d = jround(d * (100 + pct) / 100.0);
+     }
+-    if (g_bf_on && root && d > 0 && p && E.sim) {   /* botfx: faster super charge of a bot */
++    if (g_bf_on && (root || taken) && d > 0 && p && E.sim) {   /* botfx: faster super charge of a bot */
+         int np; void **ps = players(E.sim, &np);
+         for (int i = 0; i < np && i < NBE_MAXP; i++) if (ps[i] == p) { d = botfx_charge(i, obj_by_id(E.sim, player_char_id(p)), d); break; }
+     }

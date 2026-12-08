@@ -375,11 +375,12 @@ SPEC = {
         T("attack", "damage", "lance thrust hurts the enemy", "confirmed"),
     ], unprobed=[
         "lance pierces every enemy on its line",
-        "lance tip (outer part of range) deals double damage",
-        "mounted: hold-to-fire flame cone, damage per volley",
-        "mounted: faster and takes less damage (sim 20 %, live 25 %)",
+        "lance tip (outer part of range) deals double damage (draco_check)",
+        "mounted: hold-to-fire flame cone, damage per volley (draco_check: 4 x 70 at power 1, the table's; live +45 % since Nov 2026)",
+        "mounted: faster and takes less damage (draco_check: the table's 20 %, live 25 % since Nov 2026)",
+        "mount lasts 10 s, a recast restarts it (draco_check)",
         "mount refunds half the lance ammo (sim: full)",
-        "super charges from damage taken",
+        "super charges from damage taken, full from 2.4x max HP (draco_check)",
         "mounts the dragon (same character; status_check scene 5 checks the mount and weapon swap)",
     ]),
     "TntDude": B("Dynamike", "thrown", [

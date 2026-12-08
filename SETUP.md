@@ -381,6 +381,12 @@ result with `engine/`:
   super slots get their rows' stage 2 / 3 (CrabWeapon2-3, CrabUlti2-3: two then four bullets, a longer then stronger super).
   Tokens are per battle (kept on a respawn). `starfx.c`: Recon (Crab_unique) starts him with its Value1 tokens, Pumping Up
   (Crab_unique_2) refills his ammo on a takedown. `NB_SUPERFIX_CC=0` off (with the stuns). `python -m clancy_check`.
+- `draco_super.patch` (issue #113, a diff on top of `clancy_super.patch`): two `env.c` fixes found measuring Draco. `my_charge`
+  leaves the victim's own super charge from damage taken (libg's call returning at 0xb43498: characters.csv
+  ChargeUltiFromDamage 240, a share of the victim's max HP) undivided by the power level and without the hitter's charge
+  percent, so the tanks with 240 fill their super from 2.4x max HP taken (was 4.8x). `proj_pct` keeps a projectile's damage at
+  100 % before DamageChangeStartPromille, so Draco's lance (200 / 200 from 700) doubles only at its tip (was over the whole
+  flight). The mount's shield, flames, time and recast were right already. `python -m draco_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
