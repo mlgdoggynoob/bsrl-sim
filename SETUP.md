@@ -359,6 +359,11 @@ result with `engine/`:
   areas. `superfix.c`'s area tick hands each HotAndDot area to `env.c` `env_area_tick`, which gives one that no charge zoned a
   zone: 100 % of her attack's Damage a second to enemies (x2 power level), 50 % of that as a heal to teammates, its hits
   charging her super as the attack's hits do. `python -m berry_check`.
+- `chester_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Chester's super is a new random candy each charge
+  (`superfix_cc.c` `jester_*`). libg rolls his first super at spawn with its own picker (0xb5c588) and hands it to the
+  change-skill stub for slot 1, which the host now honours; after each cast the next one (char +0x800, rolled by libg's picker
+  so never the same twice in a row) takes slot 1 and the one after it is rolled. Strong Mint, whose Heal behaviour has no code
+  in this libg, heals its Damage x2 over 3 s [?]. `NB_SUPERFIX_CC=0` off (with the stuns). `python -m chester_check`.
 - `damian_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Damian's Mosh Pit (`env.c`'s EdgeCrossing zone):
   an enemy inside that hits a speaker takes the bounce damage (his Brawler_Gladiator component's Values[2], 800, x2 power
   level and cubes; TID_GLADIATOR_ULTI_DESC), through the damage root with his super charge kept; the ring is CustomValue
