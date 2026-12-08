@@ -109,6 +109,8 @@ static struct {
     struct { int n; int super[2]; double deg[2], dist[2]; } pf[NBE_MAXP];   /* attack commands of the last step (g_fire_delay) */
     long cl_moves, cl_attacks;
     int resp_at[NBE_MAXP], resp_ai[NBE_MAXP], resp_n, resp_done, resp_wipe, resp_gas_noprot, resp_land;   /* rl round: teammate respawn (tick it comes back, 0 = no) */
+    int life_id[NBE_MAXP], life_until[NBE_MAXP], life_pct[NBE_MAXP], life_rv[NBE_MAXP], life_x[NBE_MAXP], life_y[NBE_MAXP];   /* Doug's revive (life_mark) */
+    long life_marks, life_revives, area_heals; int heal_level;   /* heal_level: env_area_tick's heal is at this power scale */
     int seen[NBE_MAXP], elim[NBE_MAXP], erank[NBE_MAXP], etick[NBE_MAXP], egas[NBE_MAXP], eptr_n, total, order_n, end_req, winner, local_rank, alive;
     void *elim_ptr[NBE_MAXP];
     /* cubes: by character id */
@@ -181,6 +183,27 @@ static uint8_t *resp_mate(void *sim, int i) {   /* a living, not waiting teammat
 static int brawler_owner(void *sim, uint8_t *c) {   /* player index whose current brawler c is, else -1 */
     int np, ow = I32(c, 0x80); void **ps = players(sim, &np);
     return ow >= 0 && ow < np && ow < NBE_MAXP && ps[ow] && player_char_id(ps[ow]) == I32(c, 8) ? ow : -1;
+}
+/* Doug's Second Serving (Reviver, bsrl-sim #113; RE-IMPLEMENTED: the client's setter is a bare ret). The hot dog's hit
+ * (ReviverUltiProjectile, UniqueProperty 14) calls 0xb5903c(target, hp %, 100, ticks, owner index, owner) at 0xb7462c:
+ * hp % is 100 plus a stat modifier (0xbb33f8 stat 201), ticks the projectile's CustomUniquePropertyValue (40, ticks like
+ * the other unique properties' values: Willow's 80 = 4 s, Cordelius's 160 = 8 s) plus a stat modifier (0xbb0d40 stat 311;
+ * traits.csv Nano_Doug_Super AddReviveWindowTimePercentage), all from the client code. life_mark keeps it for a teammate
+ * of the thrower (the hot dog is "for a target ally or Doug himself", TID_REVIVER_ULTI_DESC). A marked brawler knocked out
+ * inside the window is taken like a teammate respawn (my_root: kept, parked, dead for every observation) and comes back
+ * REVIVE_TICKS later where it fell with hp % of its max HP (respawn_tick), whether or not a teammate lives; one revive per
+ * hot dog. */
+#define REVIVE_TICKS 20   /* [?] "they will come back ... after a short delay" (TID_REVIVER_ULTI_DESC); no number in the data */
+void life_mark(uint8_t *t, int pct, int base, int ticks, int owner, uint8_t *och) {
+    if (!t || !E.sim || VTOF(t) != VT_CHAR || base <= 0) return;
+    int i = brawler_owner(E.sim, t), now = I32(E.sim, 0x10);
+    if (i < 0 || !och || I32(och, 0x84) != I32(t, 0x84)) return;   /* an enemy: the hot dog is for allies */
+    E.life_id[i] = I32(t, 8); E.life_until[i] = now + ticks; E.life_pct[i] = (int)((long)pct * 100 / base); E.life_marks++;
+    if (E.life_marks <= 20) LOG("[life] hot dog of player %d on player %d (ch %d) tick %d: %d ticks, %d %% HP\n", owner, i, I32(t, 8), now, ticks, E.life_pct[i]);
+}
+static int life_due(int i, uint8_t *c) {   /* 1: player i's brawler c holds a hot dog mark at this tick */
+    int now = I32(E.sim, 0x10);
+    return i >= 0 && i < NBE_MAXP && E.life_id[i] && E.life_id[i] == I32(c, 8) && now <= E.life_until[i] && E.life_until[i] - now <= 1000;
 }
 /* hypercharge round (bsrl-sim issue #4): hyper.c */
 void hyper_clear(void); void hyper_reset_player(int i, void *p); int hyper_active(void *p); int hyper_use(int i, void *p, uint8_t *ch);
@@ -548,7 +571,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     }
     int vchar = victim && VTOF(victim) == VT_CHAR, before = vchar ? I32(victim, 0x3c4) : 0;
     if (vchar && mode3 && just_popped(victim)) { E.charge_level = saved_level; return 0; }
-    int ow = vchar && mode3 && resp_on() && E.sim ? brawler_owner(E.sim, victim) : -1;
+    int ow = vchar && mode3 && E.sim && (resp_on() || E.life_marks) ? brawler_owner(E.sim, victim) : -1;
     /* Wendy's dome (issue #113, superfix_status_redirect): a hit on a character with a DamagePercentRedirectToSource
      * status whose generator stands loses that percent (75), and the generator takes it, through libg's root with the same
      * attacker (no projectile, the env's own-call arguments) and with this hit's charge scale, before the character's own
@@ -587,8 +610,12 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         superfix_rage_hit(attacker, victim, src, pop ? 0 : before - I32(victim, 0x3c4), E.in_own_call == 1);
     if (superfix_hit_event && vchar && mode3 && !E.in_own_call && dmg > 0 && before > 0 && attacker && src)   /* his hit event (char +0x280) */
         superfix_hit_event(victim, attacker, src);
-    if (!pop && ow >= 0 && I32(victim, 0x3c4) <= 0 && resp_mate(E.sim, ow)) {   /* knocked out while a teammate lives */
-        E.resp_at[ow] = I32(E.sim, 0x10) + RESP_TICKS; E.resp_ai[ow] = U8(victim, 0x469); E.resp_n++;
+    int rv = !pop && ow >= 0 && I32(victim, 0x3c4) <= 0 && life_due(ow, victim);   /* Doug's hot dog: a second life */
+    if (rv || (!pop && ow >= 0 && I32(victim, 0x3c4) <= 0 && resp_on() && resp_mate(E.sim, ow))) {   /* knocked out while a teammate lives */
+        E.resp_at[ow] = I32(E.sim, 0x10) + (rv ? REVIVE_TICKS : RESP_TICKS); E.resp_ai[ow] = U8(victim, 0x469); E.resp_n++;
+        if (rv) { E.life_rv[ow] = 1; E.life_id[ow] = 0; E.life_x[ow] = I32(victim, 0x38); E.life_y[ow] = I32(victim, 0x3c); E.life_revives++;
+            LOG("[life] player %d (ch %d) down at %d,%d tick %d: back in %d ticks with %d %% HP\n", ow, I32(victim, 8), E.life_x[ow], E.life_y[ow],
+                I32(E.sim, 0x10), REVIVE_TICKS, E.life_pct[ow]); }
         /* area round: it loses its power cubes (Duo Showdown: a respawned brawler starts at 0 cubes) and their +400 max HP
          * each; cubes0 moves with it so NbePlayer.cubes (picked up this step) stays >= 0. showdown round: the root above
          * already ran libg's death drop (hp reached 0 inside it) with +0x874 = the cubes held: those items lie on the map,
@@ -636,6 +663,7 @@ static uint64_t my_charge(void *p, int d, int a2, int a3, void *a4, int a5) {
     uint64_t ra = (uint64_t)__builtin_return_address(0) - (uint64_t)g_libg->base;
     int root = ra == 0xb4328c || ra == 0xb43300, taken = ra == 0xb43498;   /* the hitter's charge; the victim's (above) */
     if (E.charge_level > 0 && root && d > 0) { d = jround((double)d / E.charge_level); E.charge_fixes++; }
+    if (E.heal_level > 0 && ra == 0xb41b18 && d > 0) d = jround((double)d / E.heal_level);   /* env_area_tick's heal: as the root's */
     if (root && d > 0 && p && E.sim && superfix_status_charge_pct) {   /* the hitter's charge percent, + CustomValue2 % */
         uint8_t *ch = obj_by_id(E.sim, player_char_id(p));
         int pct = ch && VTOF(ch) == VT_CHAR ? superfix_status_charge_pct(ch) : 0;
@@ -888,14 +916,42 @@ void env_repel_zone(void *sim, uint8_t *ch, int x, int y, int r, int ticks, int 
 #define HOT_SEEN 64
 typedef struct { void *a; int id, tick; } HotSeen;
 static HotSeen g_hot[HOT_SEEN]; static int g_nhot, g_hot_i; static long g_hot_zones, g_hot_charge;
+/* HealAndDamage areas (type 21: Doug's Snack Attack ReviverDamageArea, Berry's impact PainterAreaExplosion; RE-IMPLEMENTED,
+ * #113; Byron's SnakeOilUltiExplosion has no CustomValue, so no heal here): the area apply 0xb29494 hurts the enemies inside and heals
+ * nobody (measured: a hurt teammate in Doug's ring gained no HP). area_heal heals, once per area (the first area tick),
+ * every live teammate of the owner inside Radius (data +0x12c) of it, the owner excepted ("heals allies", the cards; Doug's
+ * self heal is his Self Service star power), by CustomValue (data +0x13c) % of the area's damage word (+0xe8, power 1) x
+ * P11_SCALE, through libg's heal 0xb41554, which caps it at max HP and charges the owner's super from the HP healed by
+ * characters.csv ChargeUltiFromHealing % (Doug 120, Berry 100; client code 0xb41a5c..0xb41b14) as the root charges for
+ * damage: at power 1 (heal_level). [?] the kind passed with the heal (1, the main attack's as zone_damage's) and that a
+ * Damage-less area's word (Berry: the weapon's Damage) is the one the heal is taken from. */
+#define AREA_HEAL_DMG 21   /* area type HealAndDamage (the type parse 0xa968b4) */
+static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
+    uint8_t *own = PTR(a, 0x108); int n; void **v = objvec(sim, &n), *pl = NULL;
+    int amt = (int)((long)I32(a, 0xe8) * I32(d, 0x13c) / 100) * P11_SCALE, r = I32(d, 0x12c), ax = I32(a, 0x38), ay = I32(a, 0x3c), team = -1, pid = -1;
+    for (int i = 0; i < n; i++) if (v[i] == own && VTOF(own) == VT_CHAR) { team = I32(own, 0x84); pid = I32(own, 0x80); }
+    if (team < 0 || amt <= 0) return;
+    { int np; void **ps = players(sim, &np); pl = pid >= 0 && pid < np ? ps[pid] : NULL; }
+    for (int i = 0; i < n; i++) {
+        uint8_t *c = v[i]; if (!c || c == own || VTOF(c) != VT_CHAR || I32(c, 0x84) != team || I32(c, 0x3c4) <= 0) continue;
+        long dx = I32(c, 0x38) - ax, dy = I32(c, 0x3c) - ay; if (dx * dx + dy * dy > (long)r * r) continue;
+        int hp0 = I32(c, 0x3c4), ch0 = pl ? I32(pl, 0x54) : 0; E.heal_level = P11_SCALE;
+        ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, pid, amt, 1, NULL, 1, 0, 0, 0, 0);
+        E.heal_level = 0; E.area_heals++;
+        if (E.area_heals <= 20) LOG("[env] HealAndDamage area (data %d) of player %d heals ch %d: %d -> %d (word %d, %d %%), super %d -> %d\n",
+            I32(d, 0x20), pid, I32(c, 8), hp0, I32(c, 0x3c4), I32(a, 0xe8), I32(d, 0x13c), ch0, pl ? I32(pl, 0x54) : 0);
+        v = objvec(sim, &n);
+    }
+}
 void env_area_tick(uint8_t *a) {
-    if (!a || g_native_charge != 1) return;
+    if (!a) return;
     uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
-    if (!d || !sim || I32(d, 0x118) != 35) return;
+    if (!d || !sim || (I32(d, 0x118) != 35 && I32(d, 0x118) != AREA_HEAL_DMG) || (I32(d, 0x118) == 35 && g_native_charge != 1)) return;
     int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
     for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
         if (g_hot[i].a == a && g_hot[i].id == id && now >= g_hot[i].tick && now - g_hot[i].tick < 300) return;
     g_hot[g_hot_i] = (HotSeen){a, id, now}; g_hot_i = (g_hot_i + 1) % HOT_SEEN; if (g_nhot < HOT_SEEN) g_nhot++;
+    if (I32(d, 0x118) == AREA_HEAL_DMG) { area_heal(a, d, sim); return; }
     uint8_t *ch = PTR(a, 0x108), *own = NULL; int n; void **v = objvec(sim, &n);
     for (int i = 0; i < n && !own; i++) if (v[i] == ch && VTOF(ch) == VT_CHAR && I32(ch, 0x3c4) > 0) own = ch;
     if (!own) return;   /* the owner is gone: no attacker for the damage root */
@@ -1849,7 +1905,7 @@ static void respawn_tick(void *sim) {
         if (!waiting(i)) continue;
         uint8_t *c = ps[i] ? obj_by_id(sim, player_char_id(ps[i])) : NULL;
         if (!c || VTOF(c) != VT_CHAR) { E.resp_at[i] = 0; continue; }
-        uint8_t *m = resp_mate(sim, i);
+        uint8_t *m = E.life_rv[i] ? c : resp_mate(sim, i);   /* a revive needs no living teammate */
         sf_stop(c); E.moving[i] = 0; E.sent_valid[i] = 0; E.pf[i].n = 0;
         if (!m) { E.resp_at[i] = 0; I32(c, 0x3c4) = 0; E.resp_wipe++; continue; }   /* team out: eliminated like its mates */
         if (tick >= E.resp_at[i]) {
@@ -1857,10 +1913,13 @@ static void respawn_tick(void *sim) {
                 uint8_t *nc = ((uint8_t *(*)(void *, void *, uint64_t, uint64_t))B(0xb4ffec))(c, g_meg_mech[i], 0, 0);
                 if (nc && nc != c) { c = nc; g_mech_remechs++; }
             }
-            E.resp_at[i] = 0; E.resp_done++; I32(c, 0x38) = I32(m, 0x38); I32(c, 0x3c) = I32(m, 0x3c);
+            int rv = E.life_rv[i]; E.life_rv[i] = 0;
+            E.resp_at[i] = 0; E.resp_done++; I32(c, 0x38) = rv ? E.life_x[i] : I32(m, 0x38); I32(c, 0x3c) = rv ? E.life_y[i] : I32(m, 0x3c);
             { int x = I32(c, 0x38), y = I32(c, 0x3c); if (superfix_land && superfix_land(sim, &x, &y)) { I32(c, 0x38) = x; I32(c, 0x3c) = y; E.resp_land++; } }
             /* R-T's split head walks on water: a mate respawning on his spot goes to the nearest land */
-            I32(c, 0x3c4) = I32(c, 0x3c8); U8(c, 0x469) = E.resp_ai[i]; sf_stop(c);
+            I32(c, 0x3c4) = rv ? (int)((long)I32(c, 0x3c8) * E.life_pct[i] / 100) : I32(c, 0x3c8); U8(c, 0x469) = E.resp_ai[i]; sf_stop(c);
+            if (I32(c, 0x3c4) < 1) I32(c, 0x3c4) = 1;
+            if (rv) { I32(c, 0x4f0) = 0; U8(c, 0x431) = 0; continue; }   /* [?] no spawn protection after a revive (none in the data) */
             /* showdown round: spawn protection (every character tick sets +0x431 = +0x4f0 > tick, 0xb3995c; the root blocks
              * damage while +0x431 is set, the storm's too). Trio: none when the respawn tile is in the gas ("teammates will
              * spawn without an immunity shield when respawning inside the poison", since 04/09/24, #22 wiki findings) */
@@ -3430,6 +3489,8 @@ void env_install(void) {
     if (getenv("NB_HEAL_SCALE")) g_heal_scale = atoi(getenv("NB_HEAL_SCALE"));
     if (getenv("NB_AUTOCHARGE")) g_autocharge = atoi(getenv("NB_AUTOCHARGE"));   /* the super's charge over time (auto_charge) */
     o_charge = hook_replace(g_libg, 0xc420d8, my_charge);
+    if (*(uint32_t *)B(0xb7462c) == 0x97ff9284) hook_bl(g_libg, 0xb7462c, (void *)life_mark);   /* bl 0xb5903c: Doug's hot dog (life_mark) */
+    else LOG("[env] 0xb7462c: not the hot dog's mark call, no revive\n");
     o_b29350 = hook_replace(g_libg, 0xb29350, my_b29350);   /* diversity round: null-owner guard */
     o_alive = hook_replace(g_libg, 0xc42ae8, my_alive);
     o_dispatch = hook_replace(g_libg, 0xb47084, my_dispatch);

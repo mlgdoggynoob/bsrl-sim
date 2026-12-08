@@ -381,6 +381,14 @@ result with `engine/`:
   super slots get their rows' stage 2 / 3 (CrabWeapon2-3, CrabUlti2-3: two then four bullets, a longer then stronger super).
   Tokens are per battle (kept on a respawn). `starfx.c`: Recon (Crab_unique) starts him with its Value1 tokens, Pumping Up
   (Crab_unique_2) refills his ammo on a takedown. `NB_SUPERFIX_CC=0` off (with the stuns). `python -m clancy_check`.
+- `doug_super.patch` (issue #113, a diff on top of `clancy_super.patch`): Doug's Second Serving and the HealAndDamage heal
+  (`env.c` `life_mark`, `area_heal`; `hyper.c` `steer_target`). The client's revive setter (0xb5903c, called by the hot dog's
+  hit, UniqueProperty 14) is a bare ret: `life_mark` keeps the mark (CustomUniquePropertyValue 40 ticks, 100 % HP) for a
+  teammate of the thrower, and a marked brawler knocked out inside it is parked like a teammate respawn and comes back where
+  it fell 20 ticks later [?] (no number for the "short delay"), with or without a living teammate. The homing steer turns a
+  hot dog toward the nearest teammate (it chased enemies). HealAndDamage areas (Doug's ring, Berry's impact) hurt enemies but
+  healed nobody: `area_heal` heals the owner's teammates inside by CustomValue % of the area's damage through libg's heal,
+  which charges the owner's super (ChargeUltiFromHealing) [?] (the kind passed). `python -m doug_check`.
 - `draco_super.patch` (issue #113, a diff on top of `clancy_super.patch`): two `env.c` fixes found measuring Draco. `my_charge`
   leaves the victim's own super charge from damage taken (libg's call returning at 0xb43498: characters.csv
   ChargeUltiFromDamage 240, a share of the victim's max HP) undivided by the power level and without the hitter's charge
