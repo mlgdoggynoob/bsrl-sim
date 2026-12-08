@@ -354,6 +354,11 @@ result with `engine/`:
   starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750
   x2), spends the super and gives him UniquePropertyValue2 (50 %) shield until the charge ends; with none the post is thrown as
   before. `NB_RAIL=0` off. `python -m rail_check`.
+- `chester_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Chester's super is a new random candy each charge
+  (`superfix_cc.c` `jester_*`). libg rolls his first super at spawn with its own picker (0xb5c588) and hands it to the
+  change-skill stub for slot 1, which the host now honours; after each cast the next one (char +0x800, rolled by libg's picker
+  so never the same twice in a row) takes slot 1 and the one after it is rolled. Strong Mint, whose Heal behaviour has no code
+  in this libg, heals its Damage x2 over 3 s [?]. `NB_SUPERFIX_CC=0` off (with the stuns). `python -m chester_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

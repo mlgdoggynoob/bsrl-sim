@@ -29,10 +29,19 @@
  *     kept per character and swapped back at the dismount; a swap waits while the old instance is running (+0x30).
  *   - R-T (Splitter): his component tick 0xb9c42c (call at 0xb9c4bc) swaps slot 0 to his legs' weapon (SplitterLegsWeapon, Eat
  *     Static) while the partner getter 0xb392d4 finds the legs (superfix_moves.c split_partner), and back to CharacterData
- *     +0x260 (SplitterWeapon) once they are gone: the same swap, a mount unless the data is his own weapon. The other 21
- *     callers stay a no-op as before.
+ *     +0x260 (SplitterWeapon) once they are gone: the same swap, a mount unless the data is his own weapon. Of the other
+ *     21 callers only Chester's spawn call (below) is served; the rest stay a no-op as before.
  *   - Angelo (InsectMan, issue #19 final): his SwitchSkill area swaps slot 0 to his weapon's SecondarySkill while he stands
  *     in it (superfix_cc_switch), the same swap.
+ *   - Chester (Jester, bsrl-sim #113): Jack in the Box, a new super each charge (jester_*). libg's spawn code (0xc28b00)
+ *     rolls his first super with libg's own picker 0xb5c588(ch, data, any) (any 1: one of the five, his UltimateSkill or
+ *     its SecondarySkill1-4; any 0: one of the other four, never the same twice in a row; the battle's random), passes it to
+ *     change-skill for slot 1 (call at 0xc28b54) and stores the roll after it at char +0x800 (Sneak Peek's next super). What
+ *     moves him on to that next super after a cast is server code, compiled out. Here the spawn call puts its super in slot
+ *     1 (char +0x458[1]), and once a super of the five was cast (instance +0x8, its ActiveTime left) and is idle again,
+ *     slot 1 becomes char +0x800 and a new next is rolled (any 0). Only characters libg's spawn rolls for (CharacterData
+ *     +0x294 == 11, its gate at 0xc28b0c). A hypercharged super (OverchargedUltimateSkill, hyper.c's swap) does not roll.
+ *     Strong Mint's heal (BehaviorType Heal, no code for it in this libg) is RE-IMPLEMENTED: over MINT_TICKS [?] after it.
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
 #include "nbhost.h"
 #include <stdlib.h>
@@ -276,9 +285,79 @@ static void do_swap(uint8_t *ch, Swap *w) {
                             I32(w->want, 0x20), now_tick(ch));
     w->want = NULL;
 }
+/* Chester's super roll (see the header): slot 1 instances are built once per character and data (libg's constructor, as
+ * do_swap) and kept (a projectile or the hypercharge swap may still point at one: never freed) */
+#define JST_MAX 16
+#define JST_ROLL 5                  /* his UltimateSkill and its SecondarySkill1-4 (SkillData +0x158..+0x170) */
+#define SD_HEAL 15                  /* SkillData +0x1a8 BehaviorType Heal (the table parser 0xb0b7a0), JesterUltiHeal only */
+#define MINT_TICKS 60               /* [?] Strong Mint heals over 3 s (guides: "2400 over ~3 s"; the row's ActiveTime is 150 ms) */
+typedef struct { uint8_t *ch; int id; void *data[JST_ROLL], *inst[JST_ROLL]; uint8_t *ran; int heal_left, heal_ticks; } Jst;
+static Jst g_jst[JST_MAX]; static int g_njst; static long g_njroll, g_nmint;
+int env_char_owner(void *ch) __attribute__((weak));
+static int jester_char(uint8_t *ch) {   /* libg's own gate for the roll at its spawn (0xc28b0c): CharacterData +0x294 == 11 */
+    uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch);
+    return cd && I32(cd, 0x294) == 11;
+}
+static int jester_rolls(void *d) {   /* a super of the roll: all four SecondarySkills set */
+    return d && PTR(d, 0x158) && PTR(d, 0x160) && PTR(d, 0x168) && PTR(d, 0x170);
+}
+void superfix_cc_jester_clear(void) { memset(g_jst, 0, sizeof g_jst); g_njst = 0; }   /* env.c env_on_build: the old battle's
+                                                                                    * characters (and slot 1 instances) are freed */
+static Jst *jester_rec(uint8_t *ch) {
+    for (int i = 0; i < g_njst; i++) if (g_jst[i].ch == ch) { if (g_jst[i].id != I32(ch, 8)) g_jst[i] = (Jst){ch, I32(ch, 8)}; return &g_jst[i]; }
+    static int next; Jst *j = g_njst < JST_MAX ? &g_jst[g_njst++] : &g_jst[next++ % JST_MAX];   /* full: reuse round robin */
+    *j = (Jst){ch, I32(ch, 8)}; return j;
+}
+static void jester_set(uint8_t *ch, void *data, const char *why) {
+    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+    if (!sk || n < 2 || n > 16 || !sk[1] || !jester_rolls(data) || PTR(sk[1], 0) == data) return;
+    Jst *j = jester_rec(ch); void *inst = NULL; int k;
+    for (k = 0; k < JST_ROLL && j->data[k] && j->data[k] != data; k++) {}
+    if (k < JST_ROLL && j->data[k] == data) inst = j->inst[k];
+    else {
+        inst = ((void *(*)(size_t))B(0x11a4d90))(0x58);
+        if (!inst) return;
+        ((void (*)(void *, void *))B(0xb7aa98))(inst, data);
+        if (k < JST_ROLL) { j->data[k] = data; j->inst[k] = inst; }
+    }
+    for (k = 0; k < JST_ROLL && j->data[k] != PTR(sk[1], 0); k++) {}
+    if (k == JST_ROLL) for (k = 0; k < JST_ROLL; k++) if (!j->data[k]) { j->data[k] = PTR(sk[1], 0); j->inst[k] = sk[1]; break; }
+    sk[1] = inst; j->ran = NULL; g_njroll++;
+    if (g_superfix_dbg) LOG("[superfix] cc: jester %s ch %d -> super %d, next %d, tick %d\n", why, I32(ch, 8), I32(data, 0x20),
+                            PTR(ch, 0x800) ? I32(PTR(ch, 0x800), 0x20) : -1, now_tick(ch));
+}
+static void *jester_pick(uint8_t *ch, void *data, int any) { return ((void *(*)(void *, void *, int))B(0xb5c588))(ch, data, any); }
+/* every character update: a super of the roll that was cast and is idle again gives way to the next one (char +0x800, set
+ * by libg's spawn; rolled here when it is not one of the five), and the one after it is rolled (never the same twice).
+ * Strong Mint (BehaviorType Heal, which nothing in this libg runs): its Damage x P11_SCALE (the power-11 scale of heal words,
+ * env.c #22) healed in equal parts over MINT_TICKS from its end, through libg's heal 0xb41554 (capped at max HP) */
+static void jester_tick(uint8_t *ch) {
+    for (int i = 0; i < g_njst; i++) {
+        Jst *h = &g_jst[i];
+        if (h->ch != ch || h->id != I32(ch, 8) || h->heal_ticks <= 0) continue;
+        int amt = h->heal_left / h->heal_ticks, pid = env_char_owner ? env_char_owner(ch) : -1;
+        h->heal_left -= amt; h->heal_ticks--;
+        if (amt > 0 && pid >= 0 && I32(ch, 0x3c4) < I32(ch, 0x3c8))
+            ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(ch, pid, amt, 1, NULL, 0, 0, 0, 0, 0);
+    }
+    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+    if (!sk || n < 2 || n > 16 || !sk[1] || !jester_rolls(PTR(sk[1], 0)) || !jester_char(ch)) return;
+    Jst *j = jester_rec(ch);
+    if (I32(sk[1], 8) > 0 || U8(sk[1], 0x30)) { j->ran = sk[1]; return; }   /* cast (+0x8 its ActiveTime left, ms): roll once idle */
+    if (j->ran != sk[1] || I32(ch, 0x6d8) == 2) return;  /* char +0x6d8 2: a charge of instance 1 in progress (hyper.c) */
+    void *cur = PTR(sk[1], 0), *next = PTR(ch, 0x800);
+    if (I32(cur, 0x1a8) == SD_HEAL) {
+        j->heal_left = ((int (*)(void *))B(0xb0dc14))(cur) * P11_SCALE; j->heal_ticks = MINT_TICKS; g_nmint++;   /* Damage getter */
+    }
+    if (!jester_rolls(next) || next == cur) next = jester_pick(ch, cur, 0);
+    PTR(ch, 0x800) = jester_pick(ch, next, 0);
+    jester_set(ch, next, "roll");
+}
+
 /* 0xb35c3c(ch, slot, SkillData, w3, w4, w5) */
 static void my_change_skill(uint8_t *ch, int slot, void *data) {
     void *ret = __builtin_return_address(0);
+    if (on() && slot == 1 && data && is_char(ch) && ret == (void *)B(0xc28b58)) { jester_set(ch, data, "spawn"); return; }
     if (!on() || slot != 0 || !data || !is_char(ch)) return;
     int rt = ret == (void *)B(0xb9c4c0);                 /* R-T's split (see the header) */
     uint8_t *cd = rt ? ((uint8_t *(*)(void *))B(0xb6a384))(ch) : NULL;
@@ -347,6 +426,7 @@ static void blk_mark(uint8_t *ch) {
 void superfix_cc_tick(uint8_t *ch) {
     if (!on() || !is_char(ch)) return;
     for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
+    if (I32(ch, 0x3c4) > 0) jester_tick(ch);
     int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
     for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
     if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
@@ -369,7 +449,7 @@ void superfix_cc_install(void) {
     hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
     hook_enter(g_libg, 0xb73eb8, on_proj_hit);
     g_cc_on = 1;
-    LOG("[superfix] stuns, silences and the weapon swaps (Draco, R-T) installed\n");
+    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T) and Chester's super roll installed\n");
 }
 void env_status_counts(long o[7]) __attribute__((weak));
 void superfix_cc_status(void) {
@@ -377,6 +457,6 @@ void superfix_cc_status(void) {
         LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
             "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
     LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
-        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld\n", g_nstun_trap, g_nstun_proj, g_nstun_area,
-        g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze);
+        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld\n", g_nstun_trap, g_nstun_proj,
+        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint);
 }

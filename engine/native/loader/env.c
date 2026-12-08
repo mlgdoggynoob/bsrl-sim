@@ -2366,6 +2366,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
     gadget_clear();   /* gadget round: the old battle's accessories are freed; its table must not reach the intro ticks */
     if (superfix_summon_area_clear) superfix_summon_area_clear();   /* issue #64: character ids restart in the new battle */
     g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
+    { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
     int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
     int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
     NbeCmd cur = E.cur;
