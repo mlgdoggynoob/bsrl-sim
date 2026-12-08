@@ -15,14 +15,14 @@
 |---|---|---|---|---|
 | dash damage | 750 / 1500 | 750 (SamuraiWeaponDash) | yes | [confirmed] brawlplanet [3] + table |
 | dash length | 2.7 tiles ("a few tiles") | 2.67 tiles (CastingRange 8, AlwaysCastAtMaxRange) | yes | [confirmed] brawlplanet [3] + table |
-| dash speed | not given | ChargeSpeed 2700 | ? | [unconfirmed: tried fandom, brawlplanet] |
-| slash damage | "moderate" | 1000 (SamuraiWeaponSlash) | ? | [unconfirmed: tried fandom, brawlplanet, noff (failed)] |
-| slash range | "close range" | 3.67 tiles (CastingRange 11) | ? | [unconfirmed: tried fandom, brawlplanet] |
-| slash width | "wide arc" | Spread 300 | ? (unit) | [wiki-only: fandom [2]] |
+| dash speed | not given | ChargeSpeed 2700 | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiWeaponDash ChargeSpeed = 2700 (9 tiles/s)] |
+| slash damage | "moderate" | 1000 (SamuraiWeaponSlash) | ? | [unconfirmed: tried fandom, brawlplanet, noff (failed)] [v68 table: table only, skills SamuraiWeaponSlash Damage = 1000 (2000 lvl 11)] |
+| slash range | "close range" | 3.67 tiles (CastingRange 11) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiWeaponSlash CastingRange = 11 (3.67 tiles)] |
+| slash width | "wide arc" | Spread 300 | ? (unit) | [wiki-only: fandom [2]] [v68 table: table only, skills SamuraiWeaponSlash Spread = 300] |
 | reload | 1 s (0.8 -> 1 s, 10 Dec 2024) | 1000 ms per bar | yes | [confirmed] fandom [2] + brawlplanet [3] + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, brawlplanet] |
-| lifesteal | 35 % of damage to brawlers | trait SamuraiLifeSteal (value not on card) | ? | [wiki-only: fandom [2]] |
-| super charge rate | cut 35 % (14 Nov 2024) | UltiChargeMul 115, UltiChargeUltiMul 65 | ? | [wiki-only: fandom [2]]; 65 = 100 - 35 looks like the cut but is unmeasured |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiWeaponDash MaxCharge = 3] |
+| lifesteal | 35 % of damage to brawlers | trait SamuraiLifeSteal (value not on card) | ? | [wiki-only: fandom [2]] [v68 table: confirmed, traits SamuraiLifeSteal Value = 35] |
+| super charge rate | cut 35 % (14 Nov 2024) | UltiChargeMul 115, UltiChargeUltiMul 65 | ? | [wiki-only: fandom [2]]; 65 = 100 - 35 looks like the cut but is unmeasured [v68 table: table only, characters Samurai UltiChargeUltiMul = 65] |
 
 **How it works**
 - Shots alternate: dash, then slash, then dash (SkillChangeType 4 / 5, SecondarySkill) [confirmed: fandom + table].
@@ -39,12 +39,12 @@
 ## 3. Super: Slashimi
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage per slash | "high" | 1300 (SamuraiUlti) | ? | [unconfirmed: tried fandom, brawlplanet] |
-| throw range | not given | 7.33 tiles (CastingRange 22), lobbed (Indirect) | ? | [unconfirmed: tried fandom, brawlplanet] |
+| damage per slash | "high" | 1300 (SamuraiUlti) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiUlti Damage = 1300 (2600 lvl 11)] |
+| throw range | not given | 7.33 tiles (CastingRange 22), lobbed (Indirect) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiUlti CastingRange = 22 (7.33 tiles)] |
 | slashes | 2, a cross | X of 2 lines at +-45 deg to the throw (superfix) | yes (count) | [confirmed] fandom [2] + notes/broken_supers.md |
-| slash length | not given (+30 % with Studied the Blade) | 600 u each way = 4 tiles a line (host guess) | ? | [unconfirmed: tried fandom, brawlplanet] |
-| slash width | not given | 250 u half-width incl. victim radius (host guess) | ? | [unconfirmed: tried fandom] |
-| hits at the centre | both slashes (implied) | once per area | no | [wiki-only: fandom [2] "targets in the center for maximum damage"] |
+| slash length | not given (+30 % with Studied the Blade) | 600 u each way = 4 tiles a line (host guess) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: not in tables; 600 u is a host guess; no length field. Star power +30 % = cards Samurai_unique Value 30] |
+| slash width | not given | 250 u half-width incl. victim radius (host guess) | ? | [unconfirmed: tried fandom] [v68 table: not in tables; 250 u half-width is a host guess; area row has only TimeMs and Type] |
+| hits at the centre | both slashes (implied) | once per area | no | [wiki-only: fandom [2] "targets in the center for maximum damage"] [v68 table: not in tables; hits per target at the centre is server logic; no count field on the area] |
 | hypercharge pull | 5 tiles, 1 s, pulls inward | SamuraiOverchargedPullInArea r1500, Pushback -50 | yes | [confirmed] fandom [2] + table (host measured 800 -> 500 u) |
 
 **How it works**

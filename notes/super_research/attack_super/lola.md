@@ -13,13 +13,13 @@
 |---|---|---|---|---|
 | damage per jewel | 280 / 560 (260 -> 280, Aug 2024) | 280 | yes | [confirmed] noff.gg + fandom + table [1][2] |
 | jewels per attack | 6 | 1 per tick, MsBetweenAttacks 100 over ActiveTime 650 (6-7) | likely | [confirmed] fandom + noff.gg (live 6); sim count unmeasured |
-| range | "long" | 9.0 tiles (CastingRange 27) | ? | [unconfirmed: tried fandom, noff.gg] |
-| reload | "Normal" | 1700 ms per bar | ? | [unconfirmed: tried noff.gg, fandom] |
-| ammo | not given | 3 | ? | [unconfirmed: tried noff.gg, fandom] |
-| spread | "slight spread" | Spread 30, AttackPattern 3 | ? (unit) | [wiki-only: fandom] |
-| projectile speed | not given | 4500 | ? | [unconfirmed: tried fandom, noff.gg] |
-| projectile radius | not given | 100 | ? | [unconfirmed: tried fandom] |
-| unload time | "noticeably long" | ActiveTime 650 ms | yes (shape) | [wiki-only: fandom] |
+| range | "long" | 9.0 tiles (CastingRange 27) | ? | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, skills DuplicatorWeapon CastingRange = 27 (9 tiles)] |
+| reload | "Normal" | 1700 ms per bar | ? | [unconfirmed: tried noff.gg, fandom] [v68 table: table only, skills DuplicatorWeapon RechargeTime = 1700] |
+| ammo | not given | 3 | ? | [unconfirmed: tried noff.gg, fandom] [v68 table: table only, skills DuplicatorWeapon MaxCharge = 3] |
+| spread | "slight spread" | Spread 30, AttackPattern 3 | ? (unit) | [wiki-only: fandom] [v68 table: table only, skills DuplicatorWeapon Spread = 30] |
+| projectile speed | not given | 4500 | ? | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, projectiles_logic DuplicatorProjectile Speed = 4500 (15 tiles/s)] |
+| projectile radius | not given | 100 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic DuplicatorProjectile Radius = 100] |
+| unload time | "noticeably long" | ActiveTime 650 ms | yes (shape) | [wiki-only: fandom] [v68 table: table only, skills DuplicatorWeapon ActiveTime = 650] |
 
 **How it works**
 - A straight burst of 6 jewels with slight spread, fired over ~0.65 s; full damage only if the target stays in the line
@@ -32,15 +32,15 @@
 ## 3. Super: Megalomaniac (Ego)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| super range | "Normal" | 5.0 tiles (CastingRange 15), lobbed | ? | [unconfirmed: tried noff.gg, fandom] |
+| super range | "Normal" | 5.0 tiles (CastingRange 15), lobbed | ? | [unconfirmed: tried noff.gg, fandom] [v68 table: table only, skills DuplicatorUlti CastingRange = 15 (5 tiles)] |
 | Ego HP | 2200 / 4400 (4000 -> 4400 lvl 11, Mar 2026) | 2200 (DuplicatorPet) | yes | [confirmed] official Mar 2026 notes + table [3] |
 | Ego damage | same as Lola's jewels | WeaponSkill DuplicatorWeapon (280) | yes | [confirmed] fandom + table (same weapon row) |
-| Ego damage near Lola | -35 % within 3.33 tiles (50 % -> 35 %, 12 May 2026) | UniqueProperty 85 on DuplicatorPet (meaning unknown) | ? | [confirmed: official May 2026 notes for 35 %]; 3.33 tiles [wiki-only: fandom] |
+| Ego damage near Lola | -35 % within 3.33 tiles (50 % -> 35 %, 12 May 2026) | UniqueProperty 85 on DuplicatorPet (meaning unknown) | ? | [confirmed: official May 2026 notes for 35 %]; 3.33 tiles [wiki-only: fandom] [v68 table: confirmed, status_effects_logic DuplicatorPetTooCloseCripple DamageReducePercent = 35] |
 | Ego move speed | slower than Lola until build; same as Lola since 1 Sep 2026 | 720 (= Lola's 720) | ? | [confirmed] official notes Sep 2026 [4]; sim slow factor unknown |
 | Ego lifetime | until destroyed (no timer given) | no LifeTime on card | ? | [unconfirmed: tried fandom, noff.gg] |
 | Ego count | 1 | MaxSpawns 1 | yes | [confirmed] fandom + table |
-| Ego super charge | charges her super half as fast | UltiChargeUltiMul 50 (meaning unclear) | ? | [wiki-only: fandom] |
-| Ego collision radius | not given | 145 | ? | [unconfirmed: tried official notes (only the hypercharged Ego's was cut)] |
+| Ego super charge | charges her super half as fast | UltiChargeUltiMul 50 (meaning unclear) | ? | [wiki-only: fandom] [v68 table: confirmed, characters Duplicator UltiChargeUltiMul = 50] |
+| Ego collision radius | not given | 145 | ? | [unconfirmed: tried official notes (only the hypercharged Ego's was cut)] [v68 table: table only, characters DuplicatorPet CollisionRadius = 145] |
 
 **How it works**
 - The Ego is thrown over walls to the target tile [single-source (wiki-only): fandom; table Indirect projectile]. Sim: has the lob.

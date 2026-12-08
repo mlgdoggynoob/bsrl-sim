@@ -14,12 +14,12 @@
 |---|---|---|---|---|
 | damage per coin | 280 / 560 | 280 | yes | [confirmed] clutchpoints [3] + gamewith [2] + table |
 | salvos | 3 | ActiveTime 600, MsBetweenAttacks 200 | yes | [confirmed] clutchpoints [3] + noff [4] + gamewith [2] + table timing |
-| coins per attack | 9 ("9 x 280") | NumBulletsInOneAttack 3, AttackPattern 10 | ? | [wiki-only: gamewith [2]] (which table field is per salvo is unclear) |
-| range | "long" | 8.33 tiles (CastingRange 25) | ? | [unconfirmed: tried gamewith, clutchpoints, noff] |
-| reload | "normal" | 1600 ms | ? | [unconfirmed: tried gamewith, clutchpoints, noff] |
-| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, clutchpoints] |
-| spread | cone | Spread 30 | ? | [unconfirmed: table only] |
-| projectile speed | not given | 3100 (Radius 50); obs_v5 says 0 | no (obs) | [unconfirmed: table only] |
+| coins per attack | 9 ("9 x 280") | NumBulletsInOneAttack 3, AttackPattern 10 | ? | [wiki-only: gamewith [2]] (which table field is per salvo is unclear) [v68 table: confirmed, skills AssaultShotgunWeapon NumBulletsInOneAttack = 3 per salvo (x3 salvos = 9)] |
+| range | "long" | 8.33 tiles (CastingRange 25) | ? | [unconfirmed: tried gamewith, clutchpoints, noff] [v68 table: table only, skills AssaultShotgunWeapon CastingRange = 25 (8.33 tiles)] |
+| reload | "normal" | 1600 ms | ? | [unconfirmed: tried gamewith, clutchpoints, noff] [v68 table: table only, skills AssaultShotgunWeapon RechargeTime = 1600] |
+| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, clutchpoints] [v68 table: table only, skills AssaultShotgunWeapon MaxCharge = 3] |
+| spread | cone | Spread 30 | ? | [unconfirmed: table only] [v68 table: table only, skills AssaultShotgunWeapon Spread = 30] |
+| projectile speed | not given | 3100 (Radius 50); obs_v5 says 0 | no (obs) | [unconfirmed: table only] [v68 table: table only, projectiles_logic AssaultShotgunProjectile Speed = 3100] |
 
 **How it works**
 - Ranged, not melee: Griff fires three waves of coins in a cone, straight bullets out to 8.33 tiles [confirmed:
@@ -37,9 +37,9 @@
 |---|---|---|---|---|
 | damage per note | 360 -> 720 (lvl 11: 720 -> 1440) from close to max range | 720, DamagePercentStart 50 -> End 100 | yes | [confirmed] clutchpoints [3] + gamewith "5 x 720" [2] + table |
 | notes | 5 | NumBulletsInOneAttack 5 | yes | [confirmed] gamewith [2] + table (clutchpoints says three) |
-| full damage reached at | max range | at 90 % of the range (DamageChangeEndPromille 900) | ? | [unconfirmed: table only] |
-| range | "long" | 9 tiles (CastingRange 27) | ? | [unconfirmed: tried gamewith, clutchpoints, noff] |
-| spread / speed | not given | Spread 150, Speed 3200, Radius 150 | ? | [unconfirmed: table only] |
+| full damage reached at | max range | at 90 % of the range (DamageChangeEndPromille 900) | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic AssaultShotgunUltiProjectile DamageChangeEndPromille = 900] |
+| range | "long" | 9 tiles (CastingRange 27) | ? | [unconfirmed: tried gamewith, clutchpoints, noff] [v68 table: table only, skills AssaultShotgunUlti CastingRange = 27 (9 tiles)] |
+| spread / speed | not given | Spread 150, Speed 3200, Radius 150 | ? | [unconfirmed: table only] [v68 table: table only, skills AssaultShotgunUlti Spread = 150] |
 | super charge from super | 88 at the build; 70 since 1 Sep 2026 | UltiChargeUltiMul 88 | yes (build) | [confirmed] official Aug 2026 notes [6] + seemeta [7] + table |
 
 **How it works**

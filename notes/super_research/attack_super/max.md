@@ -4,7 +4,7 @@
 - Live name Max, codename Speedy, class support (Mythic in older guide copies; not re-checked) [wiki-only: S3].
 - HP: live 3300 lvl 1 (S4 lists 3300; S2 lists 6600 at lvl 11 = 3300 lvl 1) vs sim Hitpoints 3500 [confirmed live 3300:
   S2 + S4, both 2025 copies]. Mismatch, see section 5.
-- Move speed: live "very fast" [confirmed: S1 + S4]; sim Speed 820 = 2.73 tiles/s [unconfirmed number: tried S1, S2, S4].
+- Move speed: live "very fast" [confirmed: S1 + S4]; sim Speed 820 = 2.73 tiles/s [unconfirmed number: tried S1, S2, S4]. [v68 table: table only, characters Speedy Speed = 820 (2.73 tiles/s)]
 - Playstyle: fastest brawler; pokes with a long stream of small bullets, runs to charge her super and hands the team a
   speed boost to engage, rotate or escape.
 
@@ -14,13 +14,13 @@
 | damage per bullet | 320 / 640 | Damage 320 | yes | [confirmed: S2 + S4 + sim] |
 | bullets per attack | 4, staggered | NumBulletsInOneAttack 1, MsBetweenAttacks 100, ActiveTime 450, AttackPattern 6 | probably (4 or 5 waves) | [confirmed live 4: S1 + S4; sim count unconfirmed] |
 | ammo | 4 | MaxCharge 4 | yes | [confirmed: S1 + S2 + sim] |
-| range | "long", like Tara | CastingRange 25 = 8.33 tiles | ? | [unconfirmed: tried S1, S3, S4] |
-| reload | "very fast" | RechargeTime 1300 ms | ? | [unconfirmed: tried S1, S4] |
-| attack duration | 0.55 s | ActiveTime 450 ms | close | [wiki-only: S1 (2021 copy)] |
-| spread | "slight" | Spread 30 | ? | [unconfirmed: tried S1] |
-| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S1] |
-| width | not stated | Radius 50 | ? | [unconfirmed: tried S1] |
-| hits to charge super | 12 (2020) | UltiChargeMul 92 | ? | [wiki-only: S1, stale] |
+| range | "long", like Tara | CastingRange 25 = 8.33 tiles | ? | [unconfirmed: tried S1, S3, S4] [v68 table: table only, skills SpeedyWeapon CastingRange = 25 (8.33 tiles)] |
+| reload | "very fast" | RechargeTime 1300 ms | ? | [unconfirmed: tried S1, S4] [v68 table: table only, skills SpeedyWeapon RechargeTime = 1300] |
+| attack duration | 0.55 s | ActiveTime 450 ms | close | [wiki-only: S1 (2021 copy)] [v68 table: different, skills SpeedyWeapon ActiveTime = 450; 2021 wiki copy; table 450 ms, not 550] |
+| spread | "slight" | Spread 30 | ? | [unconfirmed: tried S1] [v68 table: table only, skills SpeedyWeapon Spread = 30] |
+| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic SpeedyProjectile Speed = 4000 (13.3 tiles/s)] |
+| width | not stated | Radius 50 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic SpeedyProjectile Radius = 50] |
+| hits to charge super | 12 (2020) | UltiChargeMul 92 | ? | [wiki-only: S1, stale] [v68 table: not in tables; hits-to-super is a formula result (2020 value); UltiChargeMul 92 matches notes] |
 
 **How it works**
 - Rapid stream of small bullets in a straight line with slight spread, one bullet every ~100 ms [confirmed: S1 + sim card].
@@ -38,9 +38,9 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | boost duration | 4 s | SpeedyUlti ActiveTime 4000 ms | yes | [confirmed: S1 + S2 + S4 + sim] |
-| speed boost | +300 speed points (2021 copy) | status amount not on card (area CustomValue 80) | ? | [wiki-only: S1] |
-| radius | not stated | SpeedyUltiArea Radius 1200 = 4 tiles | ? | [unconfirmed: tried S1, S2, S4] |
-| area lifetime | 1 s | TimeMs 850 ms | close | [wiki-only: S1] |
+| speed boost | +300 speed points (2021 copy) | status amount not on card (area CustomValue 80) | ? | [wiki-only: S1] [v68 table: confirmed, status_effects_logic SpeedyUltiAreaSpeedBoost SpeedBoostAbsolute = 300] |
+| radius | not stated | SpeedyUltiArea Radius 1200 = 4 tiles | ? | [unconfirmed: tried S1, S2, S4] [v68 table: table only, area_effects_logic SpeedyUltiArea Radius = 1200 (4 tiles)] |
+| area lifetime | 1 s | TimeMs 850 ms | close | [wiki-only: S1] [v68 table: confirmed, area_effects_logic SpeedyUltiArea TimeMs = 850] |
 | damage / heal | none | none | yes | [confirmed: S1 + sim] |
 | charge rate | Aug 4 2026: 92 -> 80; Sep 2026: -8 % | UltiChargeMul 92 | no (post-build) | [confirmed: S5 + S6 + sim 92] |
 | hypercharge | energy drink to each teammate: speed + 25 % super charge | ChargeSuper +1000 of 4000 | yes | [confirmed: S2 + notes/issue19-final.md] |

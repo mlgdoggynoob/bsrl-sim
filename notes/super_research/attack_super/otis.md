@@ -13,11 +13,11 @@
 | range | 9 tiles | CastingRange 27 = 9 | yes | [confirmed: S1 + S2 + table] |
 | reload per ammo | 1.5 s | RechargeTime 1500 | yes | [confirmed: S1 + S2 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S2 + table] |
-| drops per attack | 3 (4 with Ink Refills) | ActiveTime 400, MsBetweenAttacks 120, first at once | likely (floor 400/120 = 3, as Pam's 950/100 = 9) | [wiki-only: S1] |
-| spread | n/a | Spread 22, AttackPattern 1 | unit unclear | [unconfirmed: tried S1, S2] |
+| drops per attack | 3 (4 with Ink Refills) | ActiveTime 400, MsBetweenAttacks 120, first at once | likely (floor 400/120 = 3, as Pam's 950/100 = 9) | [wiki-only: S1] [v68 table: not in tables; drop count is engine logic; fields match notes; shots at 0/120/240/360 ms would give 4, floor 400/120 gives 3] |
+| spread | n/a | Spread 22, AttackPattern 1 | unit unclear | [unconfirmed: tried S1, S2] [v68 table: table only, skills SilencerWeapon Spread / AttackPattern = 22, 1] |
 | projectile speed | 3600 | Speed 3600 | yes | [confirmed: S1 + table] |
 | drop width | 0.67 tiles | Radius 100 (diameter 0.67 tiles) | yes | [confirmed: S1 + table] |
-| hits to charge super | 13 drop hits (8.25 % a hit) | UltiChargeMul 62 | unknown | [wiki-only: S1] |
+| hits to charge super | 13 drop hits (8.25 % a hit) | UltiChargeMul 62 | unknown | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 62 matches notes] |
 
 **How it works**
 - A short burst of 3 ink drops fired one after another (about 120 ms apart) in a narrow fan along the aim line; he can walk
@@ -39,8 +39,8 @@
 | projectile speed | 3200 | Speed 3200 | yes | [confirmed: S1 + table] |
 | width | 1.33 tiles | Radius 200 (diameter 1.33) | yes | [confirmed: S1 + table] |
 | silence duration | 3 s (4 s with Stencil Glue) | SilencerHugger Lifetime 60 ticks = 3 s | yes | [confirmed: S1 + table] |
-| hypercharge stun | 1 s (S2 text) | SilencerUltiOvercharged FullStun 30 ticks = 1.5 s; card Value 1 | text vs status differ | [unconfirmed: tried S1, S2, S6] |
-| hits to charge super (super hits) | 12 | UltiChargeUltiMul 90 | unknown | [wiki-only: S1] |
+| hypercharge stun | 1 s (S2 text) | SilencerUltiOvercharged FullStun 30 ticks = 1.5 s; card Value 1 | text vs status differ | [unconfirmed: tried S1, S2, S6] [v68 table: confirmed, cards Silencer_overcharge Value = 1 (1 s, desc VALUE1)] |
+| hits to charge super (super hits) | 12 | UltiChargeUltiMul 90 | unknown | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeUltiMul 90 matches notes] |
 
 **How it works**
 - A straight, wide starfish (Cil) thrown at the aim point; it grabs the first enemy hit and sits on them for 3 s; while it

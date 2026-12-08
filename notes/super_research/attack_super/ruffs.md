@@ -15,10 +15,10 @@
 | range | 9 tiles | CastingRange 27 = 9 | yes | [confirmed: S1 + table] |
 | reload per ammo | 1.4 s | RechargeTime 1400 | yes | [confirmed: S1 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + table] |
-| projectile speed | n/a | Speed 3800 | n/a | [unconfirmed: tried S1, S3, S5] |
-| laser width | n/a | Radius 70 (0.23 tiles) | n/a | [unconfirmed: tried S1, S3, S5] |
-| bounces | "multiple" (S1 card text), up to 3 (S5) | IsBouncing, MaxDistanceBounces 1 | unknown | [community: S5] |
-| range added per bounce | 1 tile (S5) | DistanceAddFromBounce 500 = 1.67 tiles | **unclear** | [community: S5] |
+| projectile speed | n/a | Speed 3800 | n/a | [unconfirmed: tried S1, S3, S5] [v68 table: table only, projectiles_logic RuffsProjectile Speed = 3800 (12.67 tiles/s)] |
+| laser width | n/a | Radius 70 (0.23 tiles) | n/a | [unconfirmed: tried S1, S3, S5] [v68 table: table only, projectiles_logic RuffsProjectile Radius = 70 (0.23 tiles)] |
+| bounces | "multiple" (S1 card text), up to 3 (S5) | IsBouncing, MaxDistanceBounces 1 | unknown | [community: S5] [v68 table: different, projectiles_logic RuffsProjectile MaxDistanceBounces = 1; IsBouncing true; S5 is a community source, no patch named] |
+| range added per bounce | 1 tile (S5) | DistanceAddFromBounce 500 = 1.67 tiles | **unclear** | [community: S5] [v68 table: different, projectiles_logic RuffsProjectile DistanceAddFromBounce = 500 (1.67 tiles); S5 community estimate; no patch named] |
 | hits to charge super | n/a | UltiChargeMul 100 (live -20 % since 1 Sep 2026) | no (after build) | [confirmed: S4 + S2] |
 
 **How it works**
@@ -35,13 +35,13 @@
 |---|---|---|---|---|
 | range | 7.67 tiles | CastingRange 23 = 7.67 | yes | [confirmed: S1 + table] |
 | damage | 1000 / 2000 | Damage 1000 (host probe 2000 at P11) | yes | [confirmed: S1 + table + hyper-notes] |
-| delay before the drop lands | "short delay" | RuffsSupplySpawn TimeMs 800 | likely | [community: S5] |
-| damage radius | n/a | RuffsSupplyExplosion Radius 700 = 2.33 tiles | n/a | [unconfirmed: tried S1, S3, S5] |
+| delay before the drop lands | "short delay" | RuffsSupplySpawn TimeMs 800 | likely | [community: S5] [v68 table: table only, area_effects_logic RuffsSupplySpawn TimeMs = 800 (0.8 s)] |
+| damage radius | n/a | RuffsSupplyExplosion Radius 700 = 2.33 tiles | n/a | [unconfirmed: tried S1, S3, S5] [v68 table: table only, area_effects_logic RuffsSupplyExplosion Radius = 700 (2.33 tiles)] |
 | knockback | yes | PushbackStrength 150 | yes | [confirmed: S5 + table] |
 | power-up damage | +20 % | RuffsBuff Value 20 | yes | [confirmed: S5 + table] |
 | power-up max HP | +700 | RuffsBuff Value2 700 | yes | [confirmed: S5 + table] |
 | power-up duration | until death, no stacking | item, no Lifetime column | yes | [confirmed: S1 card text + S5] |
-| pick-up range | n/a | TriggerRangeSubTiles 4 | n/a | [unconfirmed: tried S1, S5] |
+| pick-up range | n/a | TriggerRangeSubTiles 4 | n/a | [unconfirmed: tried S1, S5] [v68 table: table only, items RuffsBuff TriggerRangeSubTiles = 4] |
 | hypercharge | +25 % super damage, power-up fills Hypercharge | Ruffs_overcharge 25 | yes | [confirmed: texts.csv + S1] |
 
 **How it works**

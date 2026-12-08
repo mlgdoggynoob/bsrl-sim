@@ -7,45 +7,45 @@ how the host runs his super.
 ## 1. Identity
 - Live name Fang; codename KickerDude; class Assassin (since 28/02/23); rarity Mythic (since 12/12/23) [wiki-only: fandom stored copy].
 - HP: live 4800 lvl 1 / 9600 lvl 11 ("Base Health increased from 4500 to 4800", release notes April 2026); sim 4800. Match [confirmed: official + table].
-- Move speed: live "fast" (fandom, no number); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [wiki-only: fandom qualitative]
+- Move speed: live "fast" (fandom, no number); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [wiki-only: fandom qualitative] [v68 table: table only, characters KickerDude Speed = 770 (2.57 tiles/s)]
 - Playstyle: close-range bruiser-assassin; a kick that becomes a long shoe throw on a miss; a long dash super that chains between enemies.
 
 ## 2. Main attack: Wu-Shoe
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | kick damage | 1360 / 2720 | 1360 (KickerDudeWeapon Damage) | yes | [confirmed] fandom (24/10/23 1400 -> 1360) + table |
-| kick range | "short" | 8 / 3 = 2.67 tiles | ? | [unconfirmed: tried fandom, gamewith (no number)] |
+| kick range | "short" | 8 / 3 = 2.67 tiles | ? | [unconfirmed: tried fandom, gamewith (no number)] [v68 table: table only, skills KickerDudeWeapon CastingRange = 8 (2.67 tiles)] |
 | shoe (on a miss) extra range | +6.67 tiles | ChainTravelDistance 20 = 2000 u = 6.67 tiles | yes | [confirmed] fandom + table |
 | shoe damage | 25 % of the kick (340 / 680) | KickerDudeProjectile2 DamagePercent 25 | yes | [confirmed] fandom + table |
-| reload | "very fast" | 1000 ms | ? | [unconfirmed: tried fandom, gamewith] |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom] |
+| reload | "very fast" | 1000 ms | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills KickerDudeWeapon RechargeTime = 1000] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom] [v68 table: table only, skills KickerDudeWeapon MaxCharge = 3] |
 | projectiles per attack | 1 (kick, then the shoe only on a miss) | 1, ChainBullets 1, ExecuteChainSpecialCase 1 | yes | [confirmed] fandom + table |
-| projectile speed | not given | kick 3200 u/s, shoe 4500 u/s | ? | [unconfirmed: tried fandom] |
-| width | not given | kick Radius 300 (2-tile wide), shoe 100 | ? | [unconfirmed: tried fandom] |
-| hits to charge super | 4 (since 05/09/23); kick and shoe charge equally | UltiChargeMul 75; shoe UltiChargeChangePercent 300 (25 % x 3 = 75 %) | close, not equal | [wiki-only] fandom; sim needs measurement |
+| projectile speed | not given | kick 3200 u/s, shoe 4500 u/s | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic KickerDudeProjectile Speed = 3200; KickerDudeProjectile2 4500] |
+| width | not given | kick Radius 300 (2-tile wide), shoe 100 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic KickerDudeProjectile Radius = 300 (ScaleStart 50 -> 100); shoe 100] |
+| hits to charge super | 4 (since 05/09/23); kick and shoe charge equally | UltiChargeMul 75; shoe UltiChargeChangePercent 300 (25 % x 3 = 75 %) | close, not equal | [wiki-only] fandom; sim needs measurement [v68 table: not in tables; Hits-to-charge is a formula result; both fields match notes.] |
 
 How it works
 - A short melee-range kick (a wide, short projectile); no pierce, stops on the first enemy. [confirmed] fandom + table (DamageOnlyWithOneProj, no PiercesCharacters). Sim: libg projectile code with the table rows.
 - If the kick hits nothing, the shoe flies on 6.67 tiles more for 25 % damage. [confirmed] fandom + table. Sim: has (spawnfix.c chain on a non-hit end, dist = ChainTravelDistance x 100).
 - Can move while attacking (CanMoveAtSameTime). [unconfirmed: tried fandom]. Sim: table flag.
 - Blocked by walls, breaks nothing. [unconfirmed: tried fandom (not stated)]. Sim: libg default.
-- The shoe charges the super as much as a kick despite 25 % damage. [wiki-only] fandom. Sim: has the 300 % charge column; equal charge unmeasured.
+- The shoe charges the super as much as a kick despite 25 % damage. [wiki-only] fandom. Sim: has the 300 % charge column; equal charge unmeasured. [v68 table: different, projectiles_logic KickerDudeProjectile2 UltiChargeChangePercent = 300 (25 % dmg x 3 = 75 % of a kick); Only if charge scales with damage dealt; unmeasured.]
 
 ## 3. Super: Sneak Ahead
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per kick | 1500 / 3000 | 1500 (KickerDudeUlti Damage) | yes | [confirmed] official June 2025 notes ("1200 > 1500") + fandom + table |
 | dash length | up to 10 tiles | CastingRange 30 = 10 tiles, AlwaysCastAtMaxRange | yes | [confirmed] fandom + table |
-| dash speed | "fast" | ChargeSpeed 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried fandom] |
-| chain radius | 7 tiles, not behind walls | none in the row (ChargeType 8; server code) | not in data | [wiki-only] fandom |
-| enemies per super | up to 4 | none in the row | not in data | [wiki-only] fandom |
+| dash speed | "fast" | ChargeSpeed 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried fandom] [v68 table: table only, skills KickerDudeUlti ChargeSpeed = 4000 (13.3 tiles/s)] |
+| chain radius | 7 tiles, not behind walls | none in the row (ChargeType 8; server code) | not in data | [wiki-only] fandom [v68 table: not in tables; No chain-radius field in KickerDudeUlti or related rows; server code.] |
+| enemies per super | up to 4 | none in the row | not in data | [wiki-only] fandom [v68 table: not in tables; No target-count field found.] |
 | knockback | none | ChargePushback 0 | yes | [confirmed] fandom + table |
-| hypercharge popcorn damage | 1500 / piece (24/06/25) | KickerDudeMineTrail Damage -50, DamageScaleType 3 -> KickerDudeMineOC items | unknown | [wiki-only] fandom; sim unmeasured |
+| hypercharge popcorn damage | 1500 / piece (24/06/25) | KickerDudeMineTrail Damage -50, DamageScaleType 3 -> KickerDudeMineOC items | unknown | [wiki-only] fandom; sim unmeasured [v68 table: not in tables; No 1500 field; -50 may mean 50 % of super 1500 = 750 lvl 1 (1500 lvl 11), unverified.] |
 | hypercharge stats | +20 % speed, +5 % dmg, +5 % shield | OverchargeSpeed 20, Damage 5, Shield 5 | yes | [confirmed] official Oct 2025 notes + table |
 
 How it works
 - Dashes forward toward the aim, always the full range; stops at walls (does not break them). [confirmed] fandom + c3 notes (.task-notes/hyper-wave4/c3.md: normal super stops at the wall, 898 u). Sim: has (env.c native charge, pathfinder lane).
-- The dash kicks the first enemy and then bounces to another enemy within 7 tiles not behind a wall, up to 4 enemies. [wiki-only] fandom. Sim: missing as far as the code shows (env.c native_charge_start / charge_contact_tick: one straight lane, Damage once to every enemy within 250 u of the path, no stop on a hit, no re-target).
+- The dash kicks the first enemy and then bounces to another enemy within 7 tiles not behind a wall, up to 4 enemies. [wiki-only] fandom. Sim: missing as far as the code shows (env.c native_charge_start / charge_contact_tick: one straight lane, Damage once to every enemy within 250 u of the path, no stop on a hit, no re-target). [v68 table: not in tables; Chain numbers not in KickerDudeUlti; 250 u is the sim constant CHARGE_HIT_R.]
 - Fang can be damaged, stunned or slowed during the dash. [wiki-only] fandom. Sim: unknown.
 - Landing in a lake pushes him to the nearest ground. [wiki-only] fandom. Sim: charge_walkable pulls the end back only for the hypercharged lane.
 - Hypercharged (Dragon Kick): goes through walls and drops popcorn along the path. [confirmed] fandom + card text TID_KICKER_DUDE_OVERCHARGE_DESC. Sim: has, RE-IMPLEMENTED (env.c fang_oc_super: straight lane through walls, KickerDudeMineTrail laid every 800 u: spacing is a guess).

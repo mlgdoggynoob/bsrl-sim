@@ -3,9 +3,9 @@
 ## 1. Identity
 - Live name Glowy (official patch notes and the in-game card texts; guides use the announced name "Glowbert"),
   codename Mender (the table's display name is the placeholder), class support, rarity Mythic [confirmed: S1 + S2 + S5].
-- Released about 23 Jan 2026 (early access) [community: S2, S3].
+- Released about 23 Jan 2026 (early access) [community: S2, S3]. [v68 table: not in tables; Release date; no release-date field in the game tables.]
 - HP: live 3900 lvl 1 / 7800 lvl 11 vs sim Hitpoints 3900 [confirmed: S1 + sim]. Release-era copies say 3400 / 6800 (S2, S3).
-- Move speed: live "Fast" [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed number: tried S1, S2, S3].
+- Move speed: live "Fast" [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed number: tried S1, S2, S3]. [v68 table: table only, characters Mender Speed = 770 (2.57 tiles/s)]
 - Playstyle: beam tethers one enemy (damage over time) and one teammate (heal over time) at once; close-range super
   scares enemies that face him (fear) and slows the rest.
 
@@ -16,12 +16,12 @@
 | range | 7.33 tiles (Apr 2026: 20 -> 22) | CastingRange 22 = 7.33 | yes | [confirmed: S4 official + S1 + sim] |
 | reload | 1.7 s | RechargeTime 1700 | yes | [confirmed: S1 + sim] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + sim] |
-| projectile speed | not stated | 5000 u/s = 16.7 tiles/s | ? | [unconfirmed: tried S1, S2, S3] |
-| width | not stated | Radius 150 | ? | [unconfirmed: tried S1, S3] |
-| tether damage | 500 / 1000 per s (release copy) | tether statuses carry no damage; component Brawler_Mender Values 90 / 110 / 4 | ? | [community: S2 + S3] |
+| projectile speed | not stated | 5000 u/s = 16.7 tiles/s | ? | [unconfirmed: tried S1, S2, S3] [v68 table: table only, projectiles_logic MenderProjectile Speed = 5000 (16.7 tiles/s)] |
+| width | not stated | Radius 150 | ? | [unconfirmed: tried S1, S3] [v68 table: table only, projectiles_logic MenderProjectile Radius = 150] |
+| tether damage | 500 / 1000 per s (release copy) | tether statuses carry no damage; component Brawler_Mender Values 90 / 110 / 4 | ? | [community: S2 + S3] [v68 table: not in tables; Tether statuses (DurationTicks 30) hold no damage; per-second rate is game code. Component values match quote.] |
 | tether heal | ~90 % of the damage rate (450 / 900 per s) | component Value 90 | probably (90 = 90 %) | [confirmed ratio: S3 + table Value 90] |
 | tether count | 1 enemy + 1 teammate | MenderWeaponEnemyTether / AllyTether, DurationTicks 30 | yes | [confirmed: S1 + S2 + S3] |
-| hits to charge super | healing charges 1.2x faster than equal damage | UltiChargeMul 50 | ? | [community: S3] |
+| hits to charge super | healing charges 1.2x faster than equal damage | UltiChargeMul 50 | ? | [community: S3] [v68 table: not in tables; 1.2x is a formula ratio; UltiChargeMul 50 matches; notes miss ChargeUltiFromHealing 100 (heal-charge field).] |
 
 **How it works**
 - Fires a fast straight beam; on a hit it does the hit damage and leaves a tether on that brawler [confirmed: S1 + S2].
@@ -42,11 +42,11 @@
 | damage | 4 x 750 / 4 x 1500 (one hit per target) | Damage 750, 4 projectiles, DamageOnlyWithOneProj | yes | [confirmed: S1 + S3 + sim] |
 | range | 5.67 tiles | CastingRange 17 = 5.67 | yes | [confirmed: S1 + sim] |
 | spread | "wide cone" | Spread 220 | ? (unit unclear) | [confirmed shape: S2 + S3] |
-| projectile speed / width | not stated | 5000 u/s, Radius 300, pierces characters | ? | [unconfirmed: tried S1, S2, S3] |
-| windup | not stated | CastingTime 175 ms | ? | [unconfirmed: tried S1, S3] |
+| projectile speed / width | not stated | 5000 u/s, Radius 300, pierces characters | ? | [unconfirmed: tried S1, S2, S3] [v68 table: table only, projectiles_logic MenderUltiProjectile Speed = 5000] |
+| windup | not stated | CastingTime 175 ms | ? | [unconfirmed: tried S1, S3] [v68 table: table only, skills MenderUlti CastingTime = 175] |
 | fear | 2 s, only on enemies facing him | MenderUltiFear 40 ticks | yes | [confirmed: S3 + S2 + sim] |
-| slow | slowed (amount not stated) | MenderUltiSlow 40 % for 40 ticks | ? | [wiki-only: S1] |
-| hyper extra damage taken | 19 % (card text) | DamageReceivedBoostPercent 25 | no | [wiki-only: S1; sim follows data] |
+| slow | slowed (amount not stated) | MenderUltiSlow 40 % for 40 ticks | ? | [wiki-only: S1] [v68 table: table only, status_effects_logic MenderUltiSlow SpeedReducePercent = 40] |
+| hyper extra damage taken | 19 % (card text) | DamageReceivedBoostPercent 25 | no | [wiki-only: S1; sim follows data] [v68 table: different, status_effects_logic MenderUltiOverchargedDamageReceiveBoost DamageReceivedBoostPercent = 25; Card text shows <VALUE1> = Mender_overcharge Value 19 (the attack-pattern id); applied status is 25 %.] |
 
 **How it works**
 - A short-range wide cone of 4 piercing shots; each enemy is damaged once [confirmed: S1 + S2 + sim card].

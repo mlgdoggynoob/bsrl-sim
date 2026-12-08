@@ -7,21 +7,21 @@ super charge and her gadgets.
 
 ## 1. Identity
 - Live name Lily; codename Ambusher; class Assassin; rarity Mythic [confirmed: sportskeeda + gamewith].
-- HP: live 4100 (gamewith, June 2025) or 4200 (8400 lvl 11 at launch, sportskeeda 2024); sim 4200. Unclear [unconfirmed: tried gamewith, sportskeeda, seemeta (card cut off), noff (failed)].
-- Move speed: live "very fast" (gamewith); sim 820 u/s = 2.73 tiles/s ("very fast" tier). Match [wiki-only: gamewith qualitative].
+- HP: live 4100 (gamewith, June 2025) or 4200 (8400 lvl 11 at launch, sportskeeda 2024); sim 4200. Unclear [unconfirmed: tried gamewith, sportskeeda, seemeta (card cut off), noff (failed)]. [v68 table: confirmed, characters Ambusher Hitpoints = 4200 (8400 lvl 11)]
+- Move speed: live "very fast" (gamewith); sim 820 u/s = 2.73 tiles/s ("very fast" tier). Match [wiki-only: gamewith qualitative]. [v68 table: table only, characters Ambusher Speed = 820 (2.73 tiles/s)]
 - Playstyle: short-range piercing stabs; a seed super that teleports her behind the enemy it hits; super charges by itself while enemies are near.
 
 ## 2. Main attack: Thorn in the Side
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1060 / 2120 (launch 1200 / 2400) | 1060 (AmbusherWeapon) | yes | [confirmed] gamewith + table |
-| range | "short" / "close" | 6 / 3 = 2 tiles | ? | [unconfirmed: tried gamewith, clutchpoints] |
+| range | "short" / "close" | 6 / 3 = 2 tiles | ? | [unconfirmed: tried gamewith, clutchpoints] [v68 table: table only, skills AmbusherWeapon CastingRange = 6 (2 tiles)] |
 | reload | "very fast"; 0.8 s | RechargeTime 800 | yes | [confirmed] clutchpoints (0.8) + table |
-| ammo | "one ammo" (clutchpoints, launch) | MaxCharge 2 | unclear | [community] clutchpoints only |
-| attack delay | 0.4 s (launch) | ActiveTime 150 ms, first shot immediate | no? | [community] clutchpoints only |
-| projectiles | 1 | NumBulletsInOneAttack 1, Spread 0 | yes | [wiki-only] guides |
+| ammo | "one ammo" (clutchpoints, launch) | MaxCharge 2 | unclear | [community] clutchpoints only [v68 table: different, skills AmbusherWeapon MaxCharge = 2; clutchpoints launch-time figure (Apr 2024); table holds 2] |
+| attack delay | 0.4 s (launch) | ActiveTime 150 ms, first shot immediate | no? | [community] clutchpoints only [v68 table: different, skills AmbusherWeapon ActiveTime = 150; no 400 ms field; Cooldown 50, MsBetweenAttacks 150; live figure is from launch] |
+| projectiles | 1 | NumBulletsInOneAttack 1, Spread 0 | yes | [wiki-only] guides [v68 table: confirmed, skills AmbusherWeapon NumBulletsInOneAttack = 1] |
 | pierce | yes, hits several targets | PiercesCharacters | yes | [confirmed] clutchpoints + table |
-| projectile speed / width | not given | 3500 u/s, Radius 300 (2-tile wide) | ? | [unconfirmed: tried gamewith, clutchpoints] |
+| projectile speed / width | not given | 3500 u/s, Radius 300 (2-tile wide) | ? | [unconfirmed: tried gamewith, clutchpoints] [v68 table: table only, projectiles_logic AmbusherProjectile Speed = 3500 (11.67 tiles/s); Radius 300 (1 tile)] |
 
 How it works
 - A short, wide stab projectile straight ahead that pierces enemies. [confirmed] clutchpoints + table. Sim: libg projectile code.
@@ -35,12 +35,12 @@ How it works
 |---|---|---|---|---|
 | damage | 500 / 1000 (launch 1000) | 500 (AmbusherUlti) | yes | [confirmed] gamewith + table |
 | range | 9 tiles | CastingRange 27 = 9 tiles | yes | [confirmed] clutchpoints + table |
-| seed speed / width | not given | 3800 u/s, Radius 200 | ? | [unconfirmed: tried gamewith, clutchpoints] |
-| passive charge radius | "near" (Buzz-like) | AmbusherSuperChargeArea Radius 1800 = 6 tiles, personal, hidden from enemies | ? | [unconfirmed: tried clutchpoints, gamewith] |
-| passive charge rate | not given | CustomValue 270 per SC_TICKS 20 ticks (host guess) | ? | [unconfirmed: tried same]; notes/issue19-leftovers.md: rate is a guess |
+| seed speed / width | not given | 3800 u/s, Radius 200 | ? | [unconfirmed: tried gamewith, clutchpoints] [v68 table: table only, projectiles_logic AmbusherUltiProjectile Speed = 3800 (12.67 tiles/s); Radius 200] |
+| passive charge radius | "near" (Buzz-like) | AmbusherSuperChargeArea Radius 1800 = 6 tiles, personal, hidden from enemies | ? | [unconfirmed: tried clutchpoints, gamewith] [v68 table: table only, area_effects_logic AmbusherSuperChargeArea Radius = 1800 (6 tiles)] |
+| passive charge rate | not given | CustomValue 270 per SC_TICKS 20 ticks (host guess) | ? | [unconfirmed: tried same]; notes/issue19-leftovers.md: rate is a guess [v68 table: table only, area_effects_logic AmbusherSuperChargeArea CustomValue = 270] |
 | Repot super (gadget) | thrown, teleports to landing, double damage and charge | AmbusherUlti2 1000, lobbed (Indirect) projectile | yes (2 x 500) | [confirmed] official Nov 2026 notes + table |
 | Vanish (gadget) | Shadow Realm 3 s | Ambusher_ShadowRealm CustomValue1 60 ticks = 3 s | yes | [confirmed] clutchpoints + table |
-| hypercharge | super hit takes the enemy and Lily to the Shadow Realm; seed bounces | card Value 100; AmbusherOverchargedUltiProjectile 5000 u/s, bounces 5 x +1000 u | ? | [wiki-only] card text (hyper.c) |
+| hypercharge | super hit takes the enemy and Lily to the Shadow Realm; seed bounces | card Value 100; AmbusherOverchargedUltiProjectile 5000 u/s, bounces 5 x +1000 u | ? | [wiki-only] card text (hyper.c) [v68 table: table only, cards Ambusher_overcharge Value = 100] |
 | Vigilance (star power) | +15 % speed while an enemy is in the charge radius | AmbusherStarPowerSpeedBoost 15 % | yes | [confirmed] gamewith + table |
 
 How it works
