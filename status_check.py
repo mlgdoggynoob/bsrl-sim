@@ -81,13 +81,21 @@ An eighth battle (issue #46; NAMES8 with GADGETS8):
  38. Willow's Dive (ShieldPercent 100 and LosePlayerControl for 40 ticks): a target's shot takes HP before it and
      nothing while it runs;
  39. Kit's Cardboard Box (Invisibility 1 for 60 ticks): an enemy 2000 u away sees him before it and not while it runs.
-A ninth battle (issue #113; NAMES9: Wendy, teams of two 0+5, 1+6, ...):
- 40. Wendy's dome (FutureGirlTurretArea: FutureGirlTurretAreaStatusEffect, DamagePercentRedirectToSource DOME_PCT): with her
+A ninth battle (issue #113, Kit's super; teams of two: 0+5, 1+6, ...; every player has its hypercharge card; Kit is player 0):
+ 40. Kit's super on an enemy 600 u away: it loses >= the super's table Damage (the landing) and then more (AttacherUltiDot),
+     it is stunned KIT_STUN_T ticks (it tries to walk away, and to shoot away from Kit once it stands: no move > KIT_STEP,
+     nothing fired), and Kit rides it (stays within KIT_NEAR of it while he tries to walk away) during the stun;
+ 41. the same hypercharged: the same stun, and Kit is free (he walks > 300 u from it while it is stunned);
+ 42. Kit's super on his hurt teammate 500 u away (two enemy shots first): Kit rides it for KIT_RIDE_T ticks while it walks
+     back and forth (from 10 ticks after the super), and each heal in the first 45 ticks is KIT_HEAL_PCT of its max HP;
+ 43. the same hypercharged: each heal is KIT_OC_HEAL_PCT of its max HP.
+A tenth battle (issue #113; NAMES9: Wendy, teams of two 0+5, 1+6, ...):
+ 44. Wendy's dome (FutureGirlTurretArea: FutureGirlTurretAreaStatusEffect, DamagePercentRedirectToSource DOME_PCT): with her
      generator thrown 600 u, an enemy's shot at her teammate inside the dome and one at her (a fresh generator each) take
      DOME_PCT % of the HP the hit removes from her generator instead (within DOME_TOL); her teammate at another spot (more
      than 2 x DOME_R from it, the shot's line clear of PayloadTrack) takes the full shot and the generator nothing.
 python -m status_check            python -m status_check --check   (no host: the judging rules)
---battles 3,4 runs only those battles (default all nine).
+--battles 3,4 runs only those battles (default all ten).
 --host-args '--env-arg ...' passes extra host arguments; NB_SUPERFIX=0 in the environment turns the host parts off
 (scenes 2-5 then fail, and the scenes of gadget_self.c's status kinds, which need superfix's status store: 21-25, 27-29,
 33, 34, 36, 38, 39), NB_SUPERFIX_CC=0 the stuns and Draco's swap (scenes 4, 5), NB_GAD_SELF=0 every gadget_self.c kind
@@ -138,7 +146,12 @@ BONNIE_MIN = 0.15         # her walk after / before - 1 (SpeedBoostPercent 30, w
 MEG_MIN = 0.04            # HP gained in 20 ticks / max HP (7 % a second: 0.07, with room for the tick rounding)
 SURGE_CHARGE = 1.15       # super charge per damage after / before Surge's gadget (+30 %: 1.3x)
 KENJI_PCT = (0.3, 0.7)    # heal / the shot's damage (CustomValue2 50 %)
-NAMES9 = ["FutureGirl"]   # battle 9 (issue #113); the rest TARGET
+KIT_STUN_T = (24, 38)     # ticks Kit's super stuns an enemy (1.5 s = 30; landing and moves are seen in 2-tick steps)
+KIT_RIDE_T = (150, 172)   # ticks Kit rides a teammate (8 s = 160, with the same step slack)
+KIT_HEAL_PCT, KIT_OC_HEAL_PCT, KIT_TOL = 0.15, 0.25, 0.03   # his heal per second / the carrier's max HP, normal and hypercharged
+KIT_STEP, KIT_NEAR = 30, 150   # u a stunned target may move in one step; u from his carrier that counts as riding
+KIT_WATCH = 240           # ticks a ride is watched (a ride longer than this is reported as >= it)
+NAMES9 = ["FutureGirl"]   # battle 10 (issue #113); the rest TARGET
 DOME_PCT = 75             # status_effects_logic FutureGirlTurretAreaStatusEffect DamagePercentRedirectToSource (checked in _check)
 DOME_R = 2000             # area_effects_logic FutureGirlTurretArea Radius
 DOME_TOL = 0.05           # generator's share of a hit vs DOME_PCT % (per-pellet rounding)
@@ -330,6 +343,32 @@ def judge_kenji(loss, heal):
     return [] if lo * loss <= heal <= hi * loss else ["Kenji's gadget healed %d of a %d shot, want %.0f-%.0f %%" % (heal, loss, 100 * lo, 100 * hi)]
 
 
+def judge_kit_enemy(loss, dot, dmg, stun, fired, rode, free=None):
+    """loss: target HP lost in 50 ticks after the landing; dot: HP lost after the landing step; dmg: the super's table Damage;
+    stun: ticks it could not move; fired: projectiles it fired while stunned; rode: Kit stayed on it during the stun (None:
+    not judged); free: Kit walked away from it (hypercharged; None: not judged)"""
+    if loss <= 0: return ["Kit's super did not hit the enemy (no HP lost)"]
+    bad = []
+    if loss < dmg: bad.append("the enemy lost %d, less than the super's Damage %d" % (loss, dmg))
+    if dot <= 0: bad.append("no damage over time after the landing")
+    if not KIT_STUN_T[0] <= stun <= KIT_STUN_T[1]: bad.append("the enemy was stunned %d ticks, not %d-%d" % ((stun,) + KIT_STUN_T))
+    if fired: bad.append("the stunned enemy fired %d projectiles" % fired)
+    if rode is not None and not rode: bad.append("Kit did not ride the stunned enemy")
+    if free is not None and not free: bad.append("hypercharged, Kit was not free to walk away")
+    return bad
+
+
+def judge_kit_ally(ride, heals, mx, pct):
+    """ride: ticks Kit stayed on his teammate (None: not judged; 0: never got on it); heals: its HP gains; mx: its max HP"""
+    bad = []
+    if ride is not None and not KIT_RIDE_T[0] <= ride <= KIT_RIDE_T[1]:
+        bad.append("Kit rode his teammate %s ticks, not %d-%d" % ((">= %d" % ride if ride >= KIT_WATCH else ride,) + KIT_RIDE_T))
+    if not heals: bad.append("the teammate was not healed")
+    for h in heals:
+        if abs(h / mx - pct) > KIT_TOL: bad.append("a heal of %d = %.1f %% of max HP %d, not %.0f %%" % (h, 100.0 * h / mx, mx, 100 * pct))
+    return bad
+
+
 def judge_dome(v, g, what):
     """v, g: HP an enemy shot removed from a brawler inside Wendy's dome and from her generator"""
     if v <= 0: return ["%s: the shot took no HP (%d, generator %d)" % (what, v, g)]
@@ -436,9 +475,9 @@ def main():
     ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host-args", default="", help="extra game host arguments")
-    ap.add_argument("--verbose", action="store_true", help="print raw values of the leftover scenes")
+    ap.add_argument("--verbose", action="count", default=0, help="print raw values of the leftover scenes (twice: per step)")
     ap.add_argument("--tag", default="sc", help="instance tag (two checks at once need two tags)")
-    ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9", help="which battles to run (1-9)")
+    ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9,10", help="which battles to run (1-10)")
     a = ap.parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
@@ -756,17 +795,97 @@ def battles(inst, a, spots, info, fails, B):
         print("status_check: Damian's wall gadget: %d GladiatorWallDefault tiles" % n, flush=True)
         fails["Damian wall gadget"] = [] if n > 0 else ["no GladiatorWallDefault tile after Damian's wall gadget"]
     if B & {5, 6, 7, 8}: self_battles(inst, a, spots, fails, B, home, at)
-    if 9 in B: dome_battle(inst, a, spots, fails, home, at)
+    if 9 in B: kit_battle(inst, a, fails, home, at)
+    if 10 in B: dome_battle(inst, a, spots, fails, home, at)
+
+
+def kit_battle(inst, a, fails, home, at):
+    """battle 9 (issue #113): Kit's super on an enemy and on a teammate, normal and hypercharged (superfix_moves.c kit_land)"""
+    from nbpc import diversity as D
+    names = ["Attacher"] + [TARGET] * 9
+    div = D.make_div(location=SA.MAP, chr=names); div["hyper"] = list(range(10)); div["team_groups"] = [1, 2, 3, 4, 5] * 2
+    inst.reset(93600008 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+    R = Run(inst); R.step(ticks=10); R.place(home)
+    inf = SA.expected("Attacher"); rng, dmg = inf["range"], int(SA._num(SA._tables()["skill"]["AttacherUlti"], "Damage"))
+
+    def dist(r, i, j): return float(np.hypot(r.pl[i].x - r.pl[j].x, r.pl[i].y - r.pl[j].y))
+
+    def kit_super(aim, sd, hyper):
+        inst.setup(super_fill=[0], hyper_fill=[0] if hyper else []); R.step(ticks=1)
+        if hyper: R.step({0: (-1, 4, aim, 0.0)}, 1)
+        return R.step({0: (-1, 2, aim, sd)}, 1)
+
+    def on_enemy(hyper, t):   # Kit on spot 0, enemy t 600 u along the corridor (the rest home); it walks away and shoots
+        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx))); back = (d + 8) % 16   # (away from Kit, so he
+        r = R.place({**home, 0: p, t: (p[0] + dx * 600, p[1] + dy * 600)}); hp0 = r.pl[t].hp  # lives), Kit walks back
+        kit_super(aim, min(1.0, 600 / rng), hyper)
+        tl = None
+        for _ in range(10):
+            r = R.step()
+            if r.pl[t].hp < hp0: tl, hp1 = r.tick, r.pl[t].hp; break
+        if tl is None: return 0, 0, 0, 0, None, None
+        # the stun: the ticks of the steps it stays put, from the first such step after the hit to the first move after it
+        seen = set(R.projs(t)); stun, end, fired, rode, far = 0, False, 0, True, 0.0; x, y, k = r.pl[t].x, r.pl[t].y, r.tick; lo = hp1
+        while r.tick < tl + 50:
+            r = R.step({t: (d, 1 if stun else 0, aim, 0.0), 0: (back, 0, aim, 0.0)})   # shoots once the stun has begun
+            lo = min(lo, r.pl[t].hp); new = set(R.projs(t)) - seen; seen |= new
+            moved = float(np.hypot(r.pl[t].x - x, r.pl[t].y - y)); x, y = r.pl[t].x, r.pl[t].y
+            if a.verbose > 1: print("   t", r.tick, "moved %.0f" % moved, "new", len(new), "kit-dist %.0f" % dist(r, 0, t), flush=True)
+            if not end:
+                if moved <= KIT_STEP:
+                    stun += r.tick - k; fired += len(new); rode &= dist(r, 0, t) < KIT_NEAR
+                    far = max(far, dist(r, 0, t))
+                elif stun: end = True
+            k = r.tick
+        if a.verbose: print("  kit enemy hp", hp0, hp1, lo, "stun", stun, "Kit's farthest while it was stunned", far, flush=True)
+        return hp0 - lo, hp1 - lo, stun, fired, rode if stun else False, far > 300
+
+    def on_ally(hyper, watch):   # Kit on spot 0, teammate 5 at 500 u (hurt by enemy 6 at 1100 u), which walks back and forth
+        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
+        R.place({**home, 0: p, 5: (p[0] + dx * 500, p[1] + dy * 500), 6: (p[0] + dx * 1100, p[1] + dy * 1100)})
+        for _ in range(2):
+            R.step({6: (-1, 1, aim + 180, 0.0)}, 1)
+            for _ in range(3): r = R.step()
+        kit_super(aim, min(1.0, 500 / rng), hyper)
+        tl = off = None; heals = []; h = r.pl[5].hp; mx = r.pl[5].max_hp; k = 0
+        for _ in range(watch // 2):   # the ride: from the first step Kit is on it to the first he is not
+            k += 1; r = R.step({5: (d if (k // 5) % 2 == 0 else (d + 8) % 16, 0, 0.0, 0.0)} if k > 5 else {})   # still until Kit is on
+            near = dist(r, 0, 5) < KIT_NEAR
+            if a.verbose > 1 and k < 30: print("   t", r.tick, "kit", r.pl[0].x, r.pl[0].y, "mate", r.pl[5].x, r.pl[5].y, flush=True)
+            if tl is None and near: tl = r.tick
+            if tl is not None and off is None and not near: off = r.tick
+            if tl is not None and r.tick <= tl + 45 and r.pl[5].hp > h: heals.append(int(r.pl[5].hp - h))
+            h = r.pl[5].hp
+        ride = 0 if tl is None else (off if off is not None else r.tick) - tl
+        if a.verbose: print("  kit ally on", tl, "off", off, "heals", heals, "max", mx, flush=True)
+        return ride, heals, mx
+
+    loss, dot, stun, fired, rode, _ = on_enemy(False, 1)
+    print("status_check: Kit's super on an enemy: it lost %d (%d after the landing), stunned %d ticks, fired %d, Kit rode it %s" %
+          (loss, dot, stun, fired, rode), flush=True)
+    fails["Kit super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, rode)
+    for _ in range(20): R.step()   # the ride and the Dot over
+    loss, dot, stun, fired, _, free = on_enemy(True, 2)
+    print("status_check: Kit's hypercharged super on an enemy: it lost %d, stunned %d ticks, fired %d, Kit free %s" %
+          (loss, stun, fired, free), flush=True)
+    fails["Kit hyper super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, None, free)
+    for _ in range(60): R.step()   # the hypercharge over (4000 charge at 40 a tick)
+    ride, heals, mx = on_ally(False, KIT_WATCH)
+    print("status_check: Kit's super on his teammate: rode %d ticks, heals %s of max HP %d" % (ride, heals, mx), flush=True)
+    fails["Kit super on teammate"] = judge_kit_ally(ride, heals, mx, KIT_HEAL_PCT)
+    ride, heals, mx = on_ally(True, 60)
+    print("status_check: Kit's hypercharged super on his teammate: heals %s of max HP %d" % (heals, mx), flush=True)
+    fails["Kit hyper super on teammate"] = judge_kit_ally(None, heals, mx, KIT_OC_HEAL_PCT)
 
 
 def dome_battle(inst, a, spots, fails, home, at):
-    """battle 9 (issue #113): Wendy's dome. Wendy 0 and teammate 5 on spot 0 (5 at 900 u along its corridor), her generator
+    """battle 10 (issue #113): Wendy's dome. Wendy 0 and teammate 5 on spot 0 (5 at 900 u along its corridor), her generator
     thrown 600 u (300 u from 5); enemies 6 / 7 shoot from 400 u across the corridor (the generator stays off their line).
     The second generator replaces the first, whose dome status Wendy still holds (superfix_status.c hands it to the new one)."""
     from nbpc import diversity as D
     names = NAMES9 + [TARGET] * (10 - len(NAMES9))
     div = D.make_div(location=SA.MAP, chr=names); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-    inst.reset(93600008 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+    inst.reset(93600009 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
     R = Run(inst); R.step(ticks=10); R.place(home)
     p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
     qx, qy = next(((u, v) for u, v in spots[0][2] if u * dx + v * dy == 0), (-dy, dx))
@@ -1092,6 +1211,15 @@ def _check():
     T = D.table("tiles.csv"); assert {T[n][0] for n in ("Forest", "RespawningForest", "ExtraBush", "ExtraBushTemp")} == BUSH_TILES
     bs = bush_spot(); assert bs is not None and bs[0][1] == bs[1][1] and (bs[1][0] - bs[0][0]) / TILE in VISION_D, bs
     bs = bush_spot(vd=BUZZ_VISION_D); assert bs is not None and (bs[1][0] - bs[0][0]) / TILE in BUZZ_VISION_D, bs
+    assert not judge_kit_enemy(2300, 250, 1000, 30, 0, True) and judge_kit_enemy(0, 0, 1000, 30, 0, True)
+    assert judge_kit_enemy(2300, 250, 1000, 2, 0, True) and judge_kit_enemy(2300, 0, 1000, 30, 0, True)
+    assert judge_kit_enemy(800, 250, 1000, 30, 0, True) and judge_kit_enemy(2300, 250, 1000, 30, 1, True)
+    assert judge_kit_enemy(2300, 250, 1000, 30, 0, False) and judge_kit_enemy(2300, 250, 1000, 40, 0, None, True)
+    assert not judge_kit_enemy(2300, 250, 1000, 32, 0, None, True) and judge_kit_enemy(2300, 250, 1000, 32, 0, None, False)
+    assert not judge_kit_ally(160, [555, 555], 3700, KIT_HEAL_PCT) and judge_kit_ally(240, [555], 3700, KIT_HEAL_PCT)
+    assert judge_kit_ally(160, [125, 125], 3700, KIT_HEAL_PCT) and judge_kit_ally(160, [], 3700, KIT_HEAL_PCT)
+    assert not judge_kit_ally(None, [925], 3700, KIT_OC_HEAL_PCT) and judge_kit_ally(None, [555], 3700, KIT_OC_HEAL_PCT)
+    sk = SA._tables()["skill"]["AttacherUlti"]; assert int(SA._num(sk, "Damage")) == 1000 and SA.expected("Attacher")["range"] > 1500
     print("status_check judging ok")
 
 
