@@ -3,11 +3,9 @@
 # for slot 1 (call at 0xc28b54), now honoured; after each cast slot 1 takes the next super libg stored at char +0x800 and the
 # one after it is rolled (never the same twice), what the compiled-out server code did. Strong Mint (BehaviorType Heal, no
 # code in this libg) heals its Damage x2 over MINT_TICKS (3 s, [?] from guides). env.c env_on_build clears the roll records.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 795a338..5bb3e72 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -2366,6 +2366,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
+@@ -2407,6 +2407,7 @@
      gadget_clear();   /* gadget round: the old battle's accessories are freed; its table must not reach the intro ticks */
      if (superfix_summon_area_clear) superfix_summon_area_clear();   /* issue #64: character ids restart in the new battle */
      g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
@@ -15,8 +13,6 @@ index 795a338..5bb3e72 100644
      int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
      int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
      NbeCmd cur = E.cur;
-diff --git a/native/loader/superfix_cc.c b/native/loader/superfix_cc.c
-index b2d4931..fc6d8a1 100644
 --- a/native/loader/superfix_cc.c
 +++ b/native/loader/superfix_cc.c
 @@ -29,10 +29,19 @@
@@ -41,7 +37,7 @@ index b2d4931..fc6d8a1 100644
   * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
  #include "nbhost.h"
  #include <stdlib.h>
-@@ -276,9 +285,79 @@ static void do_swap(uint8_t *ch, Swap *w) {
+@@ -276,9 +285,79 @@
                              I32(w->want, 0x20), now_tick(ch));
      w->want = NULL;
  }
@@ -121,7 +117,7 @@ index b2d4931..fc6d8a1 100644
      if (!on() || slot != 0 || !data || !is_char(ch)) return;
      int rt = ret == (void *)B(0xb9c4c0);                 /* R-T's split (see the header) */
      uint8_t *cd = rt ? ((uint8_t *(*)(void *))B(0xb6a384))(ch) : NULL;
-@@ -347,6 +426,7 @@ static void blk_mark(uint8_t *ch) {
+@@ -347,6 +426,7 @@
  void superfix_cc_tick(uint8_t *ch) {
      if (!on() || !is_char(ch)) return;
      for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
@@ -129,7 +125,7 @@ index b2d4931..fc6d8a1 100644
      int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
      for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
      if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
-@@ -369,7 +449,7 @@ void superfix_cc_install(void) {
+@@ -369,7 +449,7 @@
      hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
      hook_enter(g_libg, 0xb73eb8, on_proj_hit);
      g_cc_on = 1;
@@ -138,7 +134,7 @@ index b2d4931..fc6d8a1 100644
  }
  void env_status_counts(long o[7]) __attribute__((weak));
  void superfix_cc_status(void) {
-@@ -377,6 +457,6 @@ void superfix_cc_status(void) {
+@@ -377,6 +457,6 @@
          LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
              "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
      LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
