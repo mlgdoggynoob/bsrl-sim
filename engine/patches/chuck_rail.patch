@@ -1,4 +1,4 @@
-# Chuck's dash to a post (bsrl-sim issue #113), a diff on top of the other patches (after summon_spawn_hit.patch). Paths relative
+# Chuck's dash to a post (bsrl-sim issue #113), a diff on top of the other patches (after wendy_dome.patch). Paths relative
 # to engine/. env.c: rail_dash (at the super input: a landed post of his in line of sight within the dash's CastingRange,
 # any range while hypercharged, starts the native charge to it with env's charge contact, spends the super, shields him by
 # UniquePropertyValue2 % until the charge ends; NB_RAIL=0 off). gadget.c: the Ghost Train note.

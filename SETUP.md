@@ -330,7 +330,25 @@ result with `engine/`:
   `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
 - `summon_spawn_hit.patch` (issue #81, a diff on top of `star_snappy.patch`): a summon's scaled Dot / Damage area (Janet's
   speaker) deals the summoner-scaled damage on its spawn hit too, not the row's raw value (`superfix.c` `superfix_summon_area`).
-- `chuck_rail.patch` (issue #113, a diff on top of `summon_spawn_hit.patch`): Chuck's super dashes him to his nearest post in line of
+- `bolt_ramp_ram.patch` (a diff on top of `summon_spawn_hit.patch`): the rest of Bolt's Brawler_Rock component (`superfix_status.c`
+  `rock_tick`). His speed grows with the distance he drives, from 540 to the component's Values[0] 900 over 8 tiles [?], and
+  is lost when he stands still for 2 ticks or jumps (`superfix_status_speed` scales the mover; the super holds it full).
+  Moving into an enemy rams it once per contact for 540 [?] .. 760 by speed (power 1, x2 at power 11; no super charge), and
+  his main attack (RockWeaponDamageBoost, +100 % damage) vents: a ram on every enemy in contact and more speed [?].
+  `python -m bolt_check`.
+- `kit_super.patch` (issue #113, a diff on top of `bolt_ramp_ram.patch`): Kit's super (`superfix_moves.c`): on an enemy a 1.5 s
+  stun while he rides it (hypercharged: the stun with Kit free); on a teammate an 8 s ride healing 15 % of its max HP a second
+  (25 % hypercharged); `env.c`'s charge contact hit skips teammates. `python -m status_check --battles 9`.
+- `bonnie_launch.patch` (issue #113, a diff on top of `kit_super.patch`): Clyde's Star Launcher (charge type 16) flies a straight
+  line over walls to the aim (`env.c` `native_charge_start`); Bonnie's Crash Test hits each enemy she passes once and knocks it
+  back (`gadget.c`, `env.c` `env_dash_hits`). `python -m charge_check`.
+- `colette_dash.patch` (issue #113, a diff on top of `bonnie_launch.patch`): Colette's super comes back to her start (`env.c`
+  `charge_back`, ChargeType 10) and each pass takes max(PercentDamage % of max HP, Damage) through libg's percent function, so
+  an enemy is hit out and back. `python -m charge_check --only colette`.
+- `wendy_dome.patch` (issue #113, a diff on top of `colette_dash.patch`): Wendy's dome: DamagePercentRedirectToSource moves that
+  part of a hit on her team inside it onto her generator (`superfix_status.c` `superfix_status_redirect`, `env.c` damage root);
+  a refreshed status whose source is gone passes to the new source. `python -m status_check --battles 10`.
+- `chuck_rail.patch` (issue #113, a diff on top of `wendy_dome.patch`): Chuck's super dashes him to his nearest post in line of
   sight. libg's route (the super's SecondarySkill ConductorUltiCharge) has no skill slot, so `env.c` `rail_dash` does it at the
   super input: a landed post of his within the dash's CastingRange (2000 u; any range while hypercharged) and not behind a wall
   starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750

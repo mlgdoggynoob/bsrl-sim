@@ -71,11 +71,11 @@ AA_STILL = 50.0        # the unhit control's largest move: setup rounding only (
 REWIND_CARD = 23000311   # cards.csv Speedy_Rewind (gadget.c CARD_REWIND)
 REWIND_TICKS = 60        # the rewind's own end (SpeedyRewindArea TimeMs 3000): a pending rewind is older than this never
 REWIND_P = 0.3           # chance per step that random play reactivates a pending rewind
-DESC_OPEN = {"JetpackGirl_JumpAttack": 46, "CannonGirl_Dash": 46, "Twins_Dash": 46, "Digger_Dash": 46, "Rock_Jump": 46,
+DESC_OPEN = {"JetpackGirl_JumpAttack": 46, "Twins_Dash": 46, "Digger_Dash": 46, "Rock_Jump": 46,
              "Skater_Jump": 46, "InsectMan_Fly": 46}   # desc_audit
 # mismatches with an open fix (card -> issue); #54 closed Piper's and Leaper's. Janet's recoil (NEXT SubType 15) is libg's own
-# knockback branch; "even over walls" is not checked yet. The dashes move only (gadget.c DASH): Bonnie's and Moe's knockback /
-# damage, Moe's wall breaking, the Twins' heal and Ollie's landing taunt (SkaterGadgetTaunt) are not done; Bolt's jump does
+# knockback branch; "even over walls" is not checked yet. The dashes move only (gadget.c DASH; Bonnie's hits and knockback are done): Moe's knockback,
+# Moe's wall breaking, the Twins' heal and Ollie's landing taunt (SkaterGadgetTaunt) are not done; Bolt's jump does
 # not lose its speed on landing, Angelo's drain does not heal him back (gadget.c CHARGE). Skater_Jump and InsectMan_Fly are
 # not flagged by desc_audit (their move and damage match its keywords): listed so the gap is on record
 
