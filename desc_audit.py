@@ -60,7 +60,8 @@ CustomObject projectile / area / item rows it uses.
     number  a number the text shows (desc_values, resolved) is not one the host uses (seconds against seconds, else by value)
   star_check (--check too) fails on a flagged one.
   numbers every placeholder of the text with the number the game shows at power 11 (desc_values: <!path> from the data, a
-          gadget's <VALUEn> code from libg's description builder; None = not decoded). The table's text has them filled in.
+          gadget's <VALUEn> code from libg's description builder, a star power's <VALUEn> by its Type's case there; None = not
+          decoded). The table's text has them filled in.
 
 Live numbers (--live DIR: super_audit_gadget.json / super_audit_gadget_2.json from `python -m super_audit --gadget
 [--gadget-slot 1]`): each resolved number the text ties to something the audit measures (`claims`) against that row's best
