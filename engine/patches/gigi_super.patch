@@ -10,8 +10,6 @@
 # starfx.c: her star power A Helping Hand (Daredevil_unique_2, heal_on_blink, compiled out) heals her by its Value1 at power
 # 11 (1200 -> 2400, libg 0x90eb00) at the blink, not the return (starfx_blink, called from blink_start).
 # No guessed numbers.
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index b67bff7..0a53587 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
 @@ -22,6 +22,9 @@
@@ -33,7 +31,7 @@ index b67bff7..0a53587 100644
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -51,6 +54,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+@@ -51,6 +54,9 @@
  /* Clancy's Recon (Crab_unique, row 23000772, Type start_power_tokens) and Pumping Up (Crab_unique_2, 23000773, takedown_reload) */
  #define CARD_START_TOKENS 23000772
  #define CARD_RELOAD_KILL 23000773
@@ -43,7 +41,7 @@ index b67bff7..0a53587 100644
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
  #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
-@@ -70,6 +76,7 @@ static int kind_of(int etype, int card) {
+@@ -70,6 +76,7 @@
      if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
      if (card == CARD_START_TOKENS) return K_START_TOKENS;
      if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
@@ -51,7 +49,7 @@ index b67bff7..0a53587 100644
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -135,6 +142,15 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+@@ -135,6 +142,15 @@
          if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
      }
  }
@@ -67,8 +65,6 @@ index b67bff7..0a53587 100644
  /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
  int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
  
-diff --git a/native/loader/superfix_moves.c b/native/loader/superfix_moves.c
-index 7bd2055..6336e6c 100644
 --- a/native/loader/superfix_moves.c
 +++ b/native/loader/superfix_moves.c
 @@ -28,11 +28,16 @@
@@ -93,7 +89,7 @@ index 7bd2055..6336e6c 100644
   *
   * ChangeCharacter (Bonnie's CannonGirlSmall, Moe's DiggerDrill, Meg's MechaDude ulti, type 11 via 0xb7d010; also the
   * launch of the CannonGirl charge at 0xb7bb58 and the end of the Digger charge, env.c dig_change): the shipped 0xb4ffec(char, new data) is a stub that kills the old character
-@@ -249,9 +254,12 @@ static int walkable(void *sim, int x, int y) {   /* env.c walkable(): 300-unit t
+@@ -249,9 +254,12 @@
  static void stop_mover(void *ch) {   /* env.c sf_stop: not charging, can stop, moving -> stop 0xb4103c */
      if (!U8(ch, 0x490) && (((geti_t)B(0xb50ac8))(ch) & 1) && (((geti_t)B(0xb393f0))(ch) & 1)) ((void (*)(void *))B(0xb4103c))(ch);
  }
@@ -108,7 +104,7 @@ index 7bd2055..6336e6c 100644
  /* ForceValidTile: (tx, ty) pulled back along the line towards (x0, y0), 50 u at a time, to the first walkable tile (at worst
   * (x0, y0) itself). Also gadget.c's (issue #64: Max's bolt lands on a walkable tile) */
  void superfix_valid_spot(void *sim, int x0, int y0, int *tx, int *ty) {
-@@ -272,38 +280,58 @@ int superfix_teleport(uint8_t *ch, int tx, int ty) {
+@@ -272,38 +280,58 @@
      g_rewind_tp++;
      return 1;
  }
@@ -186,7 +182,7 @@ index 7bd2055..6336e6c 100644
  }
  
  /* ======================= Grapple (Buzz, RopeDudeUlti: a projectile of UniqueProperty 5) */
-@@ -897,6 +925,7 @@ static void on_char_tick(uint64_t *ctx) {
+@@ -897,6 +925,7 @@
      if (VTOF(ch) == VT_CHAR) portal_tick(ch);
      for (int i = 0; i < g_ngr; i++) if (g_gr[i].ch == ch && !grapple_tick(&g_gr[i])) g_gr[i--] = g_gr[--g_ngr];
      if (VTOF(ch) == VT_CHAR) kit_watch(ch);
@@ -194,7 +190,7 @@ index 7bd2055..6336e6c 100644
      for (int i = 0; i < g_nkit; i++) if (g_kit[i].ch == ch && !kit_tick(&g_kit[i])) g_kit[i--] = g_kit[--g_nkit];
      if (!g_nfj && !g_nww) return;
      for (int i = 0; i < g_nfj; i++) if (g_fj[i].ch == ch) {
-@@ -936,12 +965,12 @@ void superfix_moves_install(void) {
+@@ -936,12 +965,12 @@
          n & 8 ? " change-area" : "", n & 16 ? " split" : "", n & 32 ? " split-water" : "", n & 64 ? " (character hits)" : "");
  }
  void superfix_moves_status(void) {
