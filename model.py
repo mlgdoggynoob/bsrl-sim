@@ -41,6 +41,8 @@ stay on their inputs. Same outputs for the 7 old kinds; a new kind reaches it on
 Obs v5.11: + 7 class columns at the end of the entity row (obs_v5.CLS; zero input columns before the lead columns, as
 v5.6's) and at the end of cond (obs_v5.COND_CLS, before the intent block): pad_param inserts their zero columns into a
 v5.5-v5.10 checkpoint's vec.0 at the old S_INT (38). Same outputs.
+Obs v5.13: 7 brawlers' stats rows changed (obs_v5.stats_v512); load_state_dict moves an older checkpoint's hero_stats
+rows that hold their old stats to the new ones (same row = same hemb), so their per-brawler embedding is kept.
 Aim lead (trainer --aim-lead, buffer `aim_lead`, default 0; no obs change): 1 centres each target's aim bump on the
 lead() intercept (lead_deg: asin of the lead column) instead of on its bearing; the learned +-25 deg offset stays on
 top. 0 (older checkpoints load it as 0) = the bearing + offset only, as before. Saved in the checkpoint and exported in
@@ -173,6 +175,20 @@ def hero_index(s, table):
     return torch.where(m < 1e-6, i, torch.full_like(i, HMAX))
 
 
+def move_heroes(t):
+    """hero_stats t with each row that holds a brawler's v5.12 stats (obs_v5.stats_v512) set to its current stats, unless
+    a row already holds those; row order (= hemb rows) unchanged. No game tables (a fresh container): t unchanged."""
+    if not (t[:, 0] < 1e3).any(): return t
+    try: mv = O.stats_v512()
+    except OSError: return t
+    t = t.clone()
+    for old, new in mv.values():
+        old, new = t.new_tensor(old), t.new_tensor(new)
+        hit = ((t - old) ** 2).sum(-1) < 1e-6
+        if hit.any() and not (((t - new) ** 2).sum(-1) < 1e-6).any(): t[hit] = new
+    return t
+
+
 class Policy(nn.Module):
     def __init__(self, d=512):
         super().__init__()
@@ -243,6 +259,7 @@ class Policy(nn.Module):
             sd["vec.0.weight"] = sd["vec.0.weight"].clone(); sd["vec.0.weight"][:, _GADGET] = 0
         for k in ("hemb.weight", "fire_x.weight", "fire_x.bias", "aim_lead"):
             if k not in sd: sd[k] = torch.zeros_like(own[k])
+        if "hero_stats" in sd: sd["hero_stats"] = move_heroes(sd["hero_stats"])
         for k, v in sd.items():
             if k in own: sd[k] = pad_param(k, v, own[k])
         return super().load_state_dict(sd, strict=strict, **kw)
@@ -435,7 +452,22 @@ def _check():
     _check_stage2()
     _check_aim_lead()
     _check_aim_on_enemy()
+    _check_v513()
     print("model ok: %d parameters" % sum(x.numel() for x in net.parameters()))
+
+
+def _check_v513():
+    """obs v5.13: a checkpoint whose hero table holds a brawler's v5.12 stats loads with that row (= its hemb row) moved to
+    the current stats; other rows, and a table without such a row, unchanged. Skipped without the game tables."""
+    try: mv = O.stats_v512()
+    except OSError: print("model: v5.13 hero move skipped (no game tables)"); return
+    a = Policy(); (old, new), = [mv["BeeSniper"]]; sn = O.brawler_stats("Sniper")
+    a.add_heroes([sn, old]); nn.init.normal_(a.hemb.weight, std=0.5); sd = a.state_dict()
+    b = Policy(); b.load_state_dict(sd)
+    assert torch.allclose(b.hero_stats[1], torch.as_tensor(new)) and torch.equal(b.hero_stats[0], a.hero_stats[0])
+    assert torch.equal(b.hemb.weight, a.hemb.weight) and b.add_heroes([new, sn]) == 2
+    c = Policy(); c.add_heroes([sn, new]); sd2 = c.state_dict(); d = Policy(); d.load_state_dict(sd2)
+    assert torch.equal(d.hero_stats, c.hero_stats) and torch.equal(move_heroes(Policy().hero_stats), Policy().hero_stats)
 
 
 def _check_live(net, s, ent, grid, pv):

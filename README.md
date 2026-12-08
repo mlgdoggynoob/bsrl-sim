@@ -10,7 +10,7 @@
 <p align="center">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white">
-  <img alt="Observation v5.11" src="https://img.shields.io/badge/observation-v5.12-blue">
+  <img alt="Observation v5.13" src="https://img.shields.io/badge/observation-v5.13-blue">
   <a href="LICENSE"><img alt="Licence: AGPL v3" src="https://img.shields.io/badge/licence-AGPL--3.0-green"></a>
 </p>
 
@@ -58,7 +58,7 @@ intent (or none = free play), with a readable reason. The intent goes into the o
 
 ```mermaid
 flowchart LR
-    H["Game host"] -->|"obs + state"| O["Observation v5.12<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
+    H["Game host"] -->|"obs + state"| O["Observation v5.13<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
     O -->|"1 / s"| PL["Rule planner"] -->|"intent"| O
     O -->|"10 / s"| P["Policy (GRU)"] -->|"actions"| H
 ```
@@ -149,6 +149,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | v5.10 | power cubes held per enemy / teammate player row + known flag (entity rows 36 → 38); intent kinds super and check_bush (block 11 → 13) | zero-padded (the new one-hot columns inserted before dx, dy), act the same |
 | v5.11 | brawler class one-hot (ClassArchetype, 7) per identified entity row (rows 38 → 45) and own class at the end of cond (30 → 37) | zero-padded (the cond class columns inserted before the intent block), act the same |
 | v5.12 | no input change: vision noise mode `NOISE_2M` (`train_fast --noise 2`) for BSRL's two-model vision. Projectiles are seen only inside the crop set (`crop_seen`: me, 3 enemies ranked threats first, lanes to threats), velocity = learned per-box motion (given on first sight, noise `vel`), matching back-shifts rows by it and is one-to-one (`one_to_one`). Default `--noise 1` unchanged | loads as is; a policy trained with `--noise 2` expects BSRL `brain_two_model` on |
+| v5.13 | no shape change: brawler stats read a weapon's `;` Projectiles list by its first row (`obs_v5.skill_projectile`), so Chester, Bea, Griff, Eve, Finx, Sirius and Starr Nova are no longer melee with projectile speed 0 (cond stats and identity columns; Sirius now thrown) | loads; their `hero_stats` rows move to the new stats (`obs_v5.stats_v512`), so their per-brawler embedding stays; inputs for those 7 change |
 
 ## What is here
 
@@ -301,7 +302,7 @@ cd $SIM_WORK/runs && python -m http.server 8766      # dashboard: http://localho
   effect that needs a number or state the host does not have (`notes/issue47.md`). Not in the observation.
   `python -m star_check` asserts each effect in one boot, `--check` without the host.
 - Observation layout changes must be mirrored by anything that consumes exported policies. `obs_v5` carries the
-  version (`obs_v5.OBS_VERSION`, now `v5.12`; saved in every checkpoint) that exported policies are checked against.
+  version (`obs_v5.OBS_VERSION`, now `v5.13`; saved in every checkpoint) that exported policies are checked against.
 
 ## Licence
 
