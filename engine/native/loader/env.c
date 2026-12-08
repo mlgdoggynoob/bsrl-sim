@@ -778,13 +778,21 @@ static int charge_ground_ok(void *sim, int x, int y) {   /* Bull's lane: open, o
  *     charge contact; DamageScaleType 4, Berry's paint: Damage % of the owner's main attack Damage first, see zone_add) to
  *     every enemy inside, and CustomValue % of that as a heal to every ally inside (the charger too), at most once a second
  *     per character over all of one owner's zones. [?] the server's heal formula is not in the client.
- *   EdgeCrossing: an enemy inside at spawn that reaches the edge is knocked back toward the centre, one outside is knocked
- *     away from it (PushbackStrength 70 -> 420 u), at most every 10 ticks (the knockback's length); nobody crosses.
+ *   EdgeCrossing (Damian's Mosh Pit): its ring is CustomValue (10) speakers, speaker k centred at k x 360 / CustomValue
+ *     degrees from +x [?] (the speakers' placement is client draw code), each covering its share of the ring. An enemy
+ *     inside at spawn that reaches the edge is knocked back toward the centre and takes the bounce damage (the owner's
+ *     Brawler_Gladiator component, type 20, Values[2] = 800, x2 power level and his cubes: TID_GLADIATOR_ULTI_DESC "Inside
+ *     the pit, enemies are knocked back when hitting speakers, dealing <component[0].value[2]> Damage"), one outside is
+ *     knocked away from it without damage (PushbackStrength 70 -> 420 u), at most every 10 ticks (the knockback's length).
+ *     A speaker that bounced an enemy brawler breaks (release notes, Aug 2026: "speakers break after bouncing an enemy
+ *     Brawler") and lets everyone cross there; a character found on the other side of the ring than it was is counted on
+ *     that side from then on. The speakers' own HP (CustomValue2, they can be shot) is not modelled.
  * --native-charge 2 = no zones. */
 #define ZONE_MAX 64
 #define ZONE_EDGE 150   /* EdgeCrossing: the knockback starts this far inside the ring (one knockback tick is ~42 u) */
-typedef struct { int kind, owner, team, x, y, r, start, until, dmg, heal, push, nside, side_id[16], side[16], next[16]; } Zone;
-static Zone g_zone[ZONE_MAX]; static int g_nzone; static long g_zone_hits, g_zone_heals, g_zone_pushes;
+#define GLADIATOR_COMP 20   /* Brawler_Gladiator's component type (char +0xa60 list; live dump: data Values 8 100 800 1000 50) */
+typedef struct { int kind, owner, team, x, y, r, start, until, dmg, heal, push, nside, side_id[16], side[16], next[16], nspk, broken; } Zone;
+static Zone g_zone[ZONE_MAX]; static int g_nzone; static long g_zone_hits, g_zone_heals, g_zone_pushes, g_zone_breaks;
 typedef struct { int owner, cid, tick; } ZoneHit;   /* HotAndDot: last tick a character was hit / healed by an owner's zones */
 static ZoneHit g_zh[64]; static int g_nzh;
 static void zone_add(void *sim, uint8_t *ch, void *data, int x, int y) {
@@ -802,8 +810,32 @@ static void zone_add(void *sim, uint8_t *ch, void *data, int x, int y) {
         if (wdmg > 0) base = jround(base * wdmg / 100.0);
     }
     int d = jround(base * 2.0 * (1 + 0.10 * cubes_of(I32(ch, 8))));
+    if (t == 56) {   /* EdgeCrossing: the area has no Damage; the bounce damage is his component's Values[2] */
+        int nc = I32(ch, 0xa6c), b = 0; void **cc = PTR(ch, 0xa60);
+        for (int i = 0; cc && i < nc && i < 64 && !b; i++) {
+            uint8_t *cd = cc[i] && I32(cc[i], 0x10) == GLADIATOR_COMP && PTR(cc[i], 8) == ch ? PTR(cc[i], 0x30) : NULL;
+            if (cd && I32(cd, 0x64) > 2) b = ((int *)PTR(cd, 0x58))[2];
+        }
+        d = b > 0 ? jround(b * 2.0 * (1 + 0.10 * cubes_of(I32(ch, 8)))) : 0;
+    }
+    int nspk = t == 56 ? I32(data, 0x13c) : 0;
     g_zone[g_nzone++] = (Zone){t, I32(ch, 0x80), I32(ch, 0x84), x, y, I32(data, 0x12c), now, now + I32(data, 0x124) / 50,
-                               d, jround(d * I32(data, 0x13c) / 100.0), I32(data, 0x154), 0, {0}, {0}, {0}};
+                               d, t == 56 ? 0 : jround(d * I32(data, 0x13c) / 100.0), I32(data, 0x154), 0, {0}, {0}, {0},
+                               nspk > 0 && nspk <= 30 ? nspk : 0, 0};
+}
+/* a zone's damage to enemy c through the damage root, its owner's character the attacker (none alive: no damage); a super's
+ * hits do not recharge that super. -> the object list may have changed: the caller re-reads it */
+static void zone_damage(void *sim, Zone *z, uint8_t *c, void **v, int n) {
+    uint8_t *atk = NULL; for (int q = 0; q < n && !atk; q++) { uint8_t *o = v[q];
+        if (o && VTOF(o) == VT_CHAR && I32(o, 0x80) == z->owner && I32(o, 0x3c4) > 0) atk = o; }
+    if (!atk || just_popped(c)) return;   /* the owner is gone: no attacker for the damage root */
+    int np_; void **ps_ = players(sim, &np_); uint8_t *pl_ = z->owner >= 0 && z->owner < np_ ? ps_[z->owner] : NULL;
+    int hp0 = I32(c, 0x3c4), charge0 = pl_ ? I32(pl_, 0x54) : 0; E.in_own_call = 3;
+    o_root(c, z->owner, z->dmg, z->dmg, 0, atk, NULL, 1, z->x, z->y, NULL, 0, 0, 0, 1, 0, 0, 0);
+    if (pl_) I32(pl_, 0x54) = charge0;
+    int pz = mech_pop(sim, c, hp0);
+    E.in_own_call = 0; record_event(c, atk, pz ? hp0 + 1 : hp0, pz ? 1 : I32(c, 0x3c4)); g_zone_hits++;
+    if (!pz) split_link(sim, c, hp0, atk, z->owner, NULL);
 }
 static int zone_seen(int owner, int cid, int now) {   /* HotAndDot: 1 = this owner's zones already acted on cid this second */
     for (int i = 0; i < g_nzh; i++) if (g_zh[i].owner == owner && g_zh[i].cid == cid) {
@@ -826,7 +858,6 @@ static void zone_tick(void *sim) {   /* pre-snapshot, once per tick */
         Zone *z = &g_zone[k];
         if (now < z->start || now > z->until) { g_zone[k--] = g_zone[--g_nzone]; continue; }   /* over, or a new episode */
         if (z->kind == 35 && ((now - z->start) % 20 || now == z->start)) continue;
-        int np_; void **ps_ = players(sim, &np_); uint8_t *pl_ = z->owner >= 0 && z->owner < np_ ? ps_[z->owner] : NULL;
         for (int i = 0; i < n; i++) {
             uint8_t *c = v[i]; if (!c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
             int ally = I32(c, 0x84) == z->team, cid = I32(c, 8);
@@ -835,18 +866,7 @@ static void zone_tick(void *sim) {   /* pre-snapshot, once per tick */
                 if (dist > z->r || zone_seen(z->owner, cid, now)) continue;
                 int hp0 = I32(c, 0x3c4);
                 if (ally) { int mx = I32(c, 0x3c8); if (z->heal > 0 && hp0 < mx) { I32(c, 0x3c4) = hp0 + z->heal < mx ? hp0 + z->heal : mx; g_zone_heals++; } }
-                else if (z->dmg > 0) {
-                    uint8_t *atk = NULL; for (int q = 0; q < n && !atk; q++) { uint8_t *o = v[q];
-                        if (o && VTOF(o) == VT_CHAR && I32(o, 0x80) == z->owner && I32(o, 0x3c4) > 0) atk = o; }
-                    if (!atk || just_popped(c)) continue;   /* the painter is gone: no attacker for the damage root */
-                    int charge0 = pl_ ? I32(pl_, 0x54) : 0; E.in_own_call = 3;
-                    o_root(c, z->owner, z->dmg, z->dmg, 0, atk, NULL, 1, z->x, z->y, NULL, 0, 0, 0, 1, 0, 0, 0);
-                    if (pl_) I32(pl_, 0x54) = charge0;   /* a super's hits do not recharge that super */
-                    int pz = mech_pop(sim, c, hp0);
-                    E.in_own_call = 0; record_event(c, atk, pz ? hp0 + 1 : hp0, pz ? 1 : I32(c, 0x3c4)); g_zone_hits++;
-                    if (!pz) split_link(sim, c, hp0, atk, z->owner, NULL);
-                    v = objvec(sim, &n);
-                }
+                else if (z->dmg > 0) { zone_damage(sim, z, c, v, n); v = objvec(sim, &n); }
             } else if (z->kind == ZONE_REPEL) {
                 if (ally || dist > z->r) continue;
                 int s; for (s = 0; s < z->nside && z->side_id[s] != cid; s++) {}
@@ -857,12 +877,19 @@ static void zone_tick(void *sim) {   /* pre-snapshot, once per tick */
             } else if (!ally) {   /* EdgeCrossing */
                 int s; for (s = 0; s < z->nside && z->side_id[s] != cid; s++) {}
                 if (s == z->nside) { if (s >= 16) continue; z->nside++; z->side_id[s] = cid; z->side[s] = dist < z->r; z->next[s] = now; continue; }
+                if (z->side[s] ? dist > z->r + ZONE_EDGE : dist < z->r - ZONE_EDGE) z->side[s] = !z->side[s];   /* crossed */
                 if (now < z->next[s]) continue;
                 int in = z->side[s], hit = in ? dist >= z->r - ZONE_EDGE : dist <= z->r + ZONE_EDGE;
                 if (!hit || dist < 1) continue;
+                int spk = -1;   /* the speaker at that point of the ring; a broken one lets it cross */
+                if (z->nspk) { double a = atan2((double)dy, (double)dx); if (a < 0) a += 2 * M_PI;
+                    spk = (int)floor(a * z->nspk / (2 * M_PI) + 0.5) % z->nspk;
+                    if (z->broken >> spk & 1) continue; }
                 /* knockback pushes away from its source: a point beyond the victim on the ray from the centre pushes it in */
                 int sx = in ? jround(z->x + dx * 2.0) : z->x, sy = in ? jround(z->y + dy * 2.0) : z->y;
                 KNOCKBACK(c, sx, sy, z->push, z->owner); z->next[s] = now + 10; g_zone_pushes++;
+                if (spk >= 0 && ((int (*)(void *))B(0xb34de4))(c) & 1) { z->broken |= 1 << spk; g_zone_breaks++; }   /* a brawler */
+                if (in && z->dmg > 0) { zone_damage(sim, z, c, v, n); v = objvec(sim, &n); }
             }
         }
     }
@@ -1083,8 +1110,8 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
             static int npl; if (npl++ < 10) LOG("[env] charge pull: %d at %d,%d, %d u from the landing point %d,%d\n", I32(c, 8),
                 I32(c, 0x38), I32(c, 0x3c), (int)hypot(I32(c, 0x38) - x, I32(c, 0x3c) - y), x, y);
             KNOCKBACK(c, x, y, j->push, j->owner); g_charge_pushes++; }
-    static int nlog; if (nlog++ < 20) LOG("[env] charge end type %d at %d,%d: hits %ld, ally heals %ld, pushes %ld, areas %ld, wall calls %ld, zones %d (zone hits %ld, heals %ld, pushes %ld) (totals)\n",
-        j->type, x, y, g_charge_hits, g_charge_heals, g_charge_pushes, g_charge_areas, g_charge_walls, g_nzone, g_zone_hits, g_zone_heals, g_zone_pushes);
+    static int nlog; if (nlog++ < 20) LOG("[env] charge end type %d at %d,%d: hits %ld, ally heals %ld, pushes %ld, areas %ld, wall calls %ld, zones %d (zone hits %ld, heals %ld, pushes %ld, speakers broken %ld) (totals)\n",
+        j->type, x, y, g_charge_hits, g_charge_heals, g_charge_pushes, g_charge_areas, g_charge_walls, g_nzone, g_zone_hits, g_zone_heals, g_zone_pushes, g_zone_breaks);
 }
 /* Berry's hypercharge (overcharge_painter, Painter_overcharge 1 / 90 / 400: "Sweet Swirl drops double the scoops of ice
  * cream"; RE-IMPLEMENTED: no libg call site reads this card type): with each trail scoop the game drops, Value more of the

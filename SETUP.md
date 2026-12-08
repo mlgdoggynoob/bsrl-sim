@@ -354,6 +354,11 @@ result with `engine/`:
   starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750
   x2), spends the super and gives him UniquePropertyValue2 (50 %) shield until the charge ends; with none the post is thrown as
   before. `NB_RAIL=0` off. `python -m rail_check`.
+- `damian_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Damian's Mosh Pit (`env.c`'s EdgeCrossing zone):
+  an enemy inside that hits a speaker takes the bounce damage (his Brawler_Gladiator component's Values[2], 800, x2 power
+  level and cubes; TID_GLADIATOR_ULTI_DESC), through the damage root with his super charge kept; the ring is CustomValue
+  (10) speakers, and a speaker that bounced an enemy brawler breaks and lets everyone cross there. Speaker HP (shooting
+  them) is not modelled. `python -m damian_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
