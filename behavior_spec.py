@@ -150,7 +150,7 @@ SPEC = {
         T("super", "area", "dash leaves a trail of ice cream puddles", "confirmed"),
         T("super", "move", "super dashes her to full length in a line", "confirmed"),
     ], unprobed=[
-        "attack puddles heal teammates (berry_check); the splash's own heal on impact (sim missing)",
+        "attack puddles heal teammates (berry_check); the splash's own heal on impact (doug_check)",
         "super dash heals teammates it passes",
         "attack lobbed over walls",
     ]),
@@ -364,10 +364,9 @@ SPEC = {
     "Reviver": B("Doug", "melee", [
         T("attack", "damage", "ring around Doug hurts enemies inside", "confirmed"),
     ], unprobed=[
-        "attack ring heals teammates inside for half its damage",
-        "super: homing hot dog to a teammate, revives them at full HP if killed",
-        "super on himself buffs Doug with the revive (sim: no revive code found)",
-        "super homes toward teammates; sim steers it toward the nearest enemy",
+        "attack ring heals teammates inside for half its damage, the heal charges his super (doug_check)",
+        "super: hot dog homes to a teammate, who comes back at full HP if killed within 2 s (doug_check)",
+        "super on himself buffs Doug with the revive (sim: the hot dog cannot target Doug)",
         "super flies over walls",
         "attack is not aimed and can be used while moving",
     ]),
