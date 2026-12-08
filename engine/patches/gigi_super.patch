@@ -1,0 +1,211 @@
+# Gigi's Shadow Puppet (issue #113), a diff on top of the other patches (after draco_super.patch). Paths relative to engine/.
+# superfix_moves.c blink_start hit every character within 700 u of her arrival (teammates too) and nothing on the return;
+# her recast was another blink forward and the super was never spent: what swaps in the Blink's SecondarySkill
+# (DaredevilUltiReturn, SkillChangeType 7) and spends the charge is compiled out. Now only a Damage area among the blink's
+# leave / enter areas gets the scaled damage (libg's area apply: its teams): none on arrival (DaredevilUltiNoDamageEnter, an
+# Effect area), the hypercharged arrival hits (DaredevilOverchargedUltiDamage). blink_tick swaps the super instance's skill
+# to the return once the blink is idle, for BLINK_WINDOW ticks (component Brawler_Daredevil Values 60) with the charge kept
+# for the press; the return takes her back and its leave area (DaredevilUltiDamage) hits at the spot she leaves
+# (TID_DAREDEVIL_ULTI_DESC); after the return, or the window without one, the blink is back and the super is spent.
+# starfx.c: her star power A Helping Hand (Daredevil_unique_2, heal_on_blink, compiled out) heals her by its Value1 at power
+# 11 (1200 -> 2400, libg 0x90eb00) at the blink, not the return (starfx_blink, called from blink_start).
+# No guessed numbers.
+diff --git a/native/loader/starfx.c b/native/loader/starfx.c
+index b67bff7..0a53587 100644
+--- a/native/loader/starfx.c
++++ b/native/loader/starfx.c
+@@ -22,6 +22,9 @@
+  *                                                   hit count of superfix_cc.c's token stages (picked by its data id)
+  *   takedown_reload 300 (Crab_unique_2, Pumping Up) a brawler this one defeats: all of its ammo back (weapon skill +0x18 to
+  *                                                   full; the text says "all of his ammo", V1 300 = his 3 bars; by data id)
++ *   heal_on_blink 1200 (Daredevil_unique_2, A Helping Hand) Gigi's Shadow Puppet heals her for V1 at the power level after
++ *                                                   its charge-up: starfx_blink, at the blink (superfix_moves.c blink_start;
++ *                                                   not the return), capped at her max hp; by data id
+  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
+  * these off. State per player: NbeResp star_*. */
+ #include "nbhost.h"
+@@ -33,7 +36,7 @@
+ #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+ 
+ /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
+-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL };
++enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK };
+ #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
+ #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
+ #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
+@@ -51,6 +54,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+ /* Clancy's Recon (Crab_unique, row 23000772, Type start_power_tokens) and Pumping Up (Crab_unique_2, 23000773, takedown_reload) */
+ #define CARD_START_TOKENS 23000772
+ #define CARD_RELOAD_KILL 23000773
++/* Gigi's A Helping Hand (Daredevil_unique_2, row 23001069, Type heal_on_blink) */
++#define CARD_HEAL_BLINK 23001069
++#define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
+ #define SPEED_LOWHP_BELOW_PCT 40
+ #define SPEED_LOWHP_PCT 35
+ #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
+@@ -70,6 +76,7 @@ static int kind_of(int etype, int card) {
+     if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
+     if (card == CARD_START_TOKENS) return K_START_TOKENS;
+     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
++    if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
+     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
+         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
+         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
+@@ -135,6 +142,15 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+         if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
+     }
+ }
++/* superfix_moves.c blink_start: player i's brawler ch blinked (her super, after its charge-up) -> the hp healed */
++int starfx_blink(int i, uint8_t *ch) {
++    if (!g_on || i < 0 || i >= NBE_MAXP || !ch || g_s[i].kind != K_HEAL_BLINK) return 0;
++    SFx *S = &g_s[i]; int hp = I32(ch, 0x3c4), mx = I32(ch, 0x3c8), v = S->v[0] + (LEVEL - 1) * (S->v[0] / 10);
++    if (hp <= 0 || mx <= 0) return 0;
++    int nh = hp + v < mx ? hp + v : mx; I32(ch, 0x3c4) = nh; S->st[2]++;
++    static int nlog; if (nlog++ < 12) LOG("[starfx] blink heal: player %d hp %d -> %d of %d\n", i, hp, nh, mx);
++    return nh - hp;
++}
+ /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
+ int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
+ 
+diff --git a/native/loader/superfix_moves.c b/native/loader/superfix_moves.c
+index 7bd2055..6336e6c 100644
+--- a/native/loader/superfix_moves.c
++++ b/native/loader/superfix_moves.c
+@@ -28,11 +28,16 @@
+  * ty, areaLeave, areaEnter, scaled damage, Damage, ...) (`ret`; 5 callers). Only its two Blink call sites are taken here
+  * (return address 0xb804a8 / 0xb80334; the projectile / component callers 0xb7495c, 0xb75dc0, 0xb9beb0 keep the stub):
+  * the leave area is spawned at the start, the brawler is moved to the target (pulled back along the line to a walkable
+- * tile: ForceValidTile), the enter area is spawned there, a Damage area (the overcharged DaredevilOverchargedUltiDamage,
+- * no Damage of its own) with the scaled damage as its extra damage, so libg's area apply deals it; for an Effect area
+- * (DaredevilUltiNoDamageEnter) every living enemy character within its radius is hit once for the scaled damage
+- * through the damage root. A
+- * BlinkReturn skill (type 23, the swapped-in DaredevilUltiReturn) teleports back to where the last Blink started.
++ * tile: ForceValidTile), the enter area is spawned there. A Damage area among the two (no Damage of its own) gets the
++ * scaled damage as its extra damage, so libg's area apply deals it (its teams, its pushback); an Effect area deals
++ * nothing. So Gigi's arrival does no damage (DaredevilUltiNoDamageEnter), her hypercharged arrival does
++ * (DaredevilOverchargedUltiDamage). Her Blink's SecondarySkill is a BlinkReturn (SkillChangeType 7; what swaps it in and
++ * spends the super is compiled out, so the Blink never spent the charge): blink_tick swaps the super instance's skill to
++ * it once the Blink is idle, for BLINK_WINDOW ticks with the charge kept full (the press needs it). Its cast (type 23,
++ * DaredevilUltiReturn) teleports back to where the Blink started and its leave area (DaredevilUltiDamage, or the
++ * overcharged one: a Damage area) hits at the spot she leaves (TID_DAREDEVIL_ULTI_DESC). After the return, or after the
++ * window without one, the super goes back to the Blink and its charge is spent. With A Helping Hand the Blink (not the
++ * return) heals her (starfx.c starfx_blink).
+  *
+  * ChangeCharacter (Bonnie's CannonGirlSmall, Moe's DiggerDrill, Meg's MechaDude ulti, type 11 via 0xb7d010; also the
+  * launch of the CannonGirl charge at 0xb7bb58 and the end of the Digger charge, env.c dig_change): the shipped 0xb4ffec(char, new data) is a stub that kills the old character
+@@ -249,9 +254,12 @@ static int walkable(void *sim, int x, int y) {   /* env.c walkable(): 300-unit t
+ static void stop_mover(void *ch) {   /* env.c sf_stop: not charging, can stop, moving -> stop 0xb4103c */
+     if (!U8(ch, 0x490) && (((geti_t)B(0xb50ac8))(ch) & 1) && (((geti_t)B(0xb393f0))(ch) & 1)) ((void (*)(void *))B(0xb4103c))(ch);
+ }
+-typedef struct { uint8_t *ch; int x, y; } BlinkHome;
++/* a Blink whose SecondarySkill is a BlinkReturn (Gigi): the return's start, its window, the swap state */
++#define BLINK_WINDOW 60   /* ticks: component Brawler_Daredevil Values 60 (3 s, the fandom page's return window) */
++enum { BH_PENDING, BH_OPEN, BH_DONE };   /* waits to swap in the return / the return is the super / back to the Blink */
++typedef struct { uint8_t *ch; void *sim; int id, x, y, t0, st; void *blink, *ret; } BlinkHome;
+ static BlinkHome g_home[16]; static int g_nhome;
+-static long g_blink, g_blink_back, g_blink_hits, g_rewind_tp;
++static long g_blink, g_blink_back, g_blink_hits, g_rewind_tp, g_blink_swap, g_blink_expire;
+ /* ForceValidTile: (tx, ty) pulled back along the line towards (x0, y0), 50 u at a time, to the first walkable tile (at worst
+  * (x0, y0) itself). Also gadget.c's (issue #64: Max's bolt lands on a walkable tile) */
+ void superfix_valid_spot(void *sim, int x0, int y0, int *tx, int *ty) {
+@@ -272,38 +280,58 @@ int superfix_teleport(uint8_t *ch, int tx, int ty) {
+     g_rewind_tp++;
+     return 1;
+ }
++int starfx_blink(int i, uint8_t *ch) __attribute__((weak)); int env_char_owner(void *ch) __attribute__((weak));
++static int area_damage(uint8_t *a) { return a && I32(a, 0x118) == 0; }   /* AreaEffectData Type 0 = Damage (6 = Effect) */
+ static void blink_start(uint64_t *ctx) {   /* enter 0xb4ffe0(char, tx, ty, areaLeave, areaEnter, scaled damage, Damage, ...) */
+     uint64_t lr = ctx[9] - (uint64_t)g_libg->base;
+     if (!mode() || (lr != 0xb804a8 && lr != 0xb80334)) return;   /* the two calls in the Blink handler 0xb80110 */
+     uint8_t *ch = (uint8_t *)ctx[0]; void *sim = ch ? sim_of(ch) : NULL; if (!sim || I32(ch, 0x3c4) <= 0) return;
+-    uint8_t *sd = skill_data(ulti_skill(ch)); int type = sd ? I32(sd, 0x1a8) : -1;
+-    int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[5], x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), k;
++    void *in = ulti_skill(ch); uint8_t *base = in ? PTR(in, 0) : NULL, *sd = skill_data(in); int type = sd ? I32(sd, 0x1a8) : -1;
++    int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[5], x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), now = now_of(ch), k;
+     uint8_t *aLeave = (uint8_t *)ctx[3], *aEnter = (uint8_t *)ctx[4];
+-    for (k = 0; k < g_nhome && g_home[k].ch != ch; k++) {}
++    for (k = 0; k < g_nhome && !(g_home[k].ch == ch && g_home[k].id == I32(ch, 8) && g_home[k].sim == sim); k++) {}
+     if (type == 23) {                                        /* BlinkReturn: back to the remembered start */
+-        if (k == g_nhome) return;
+-        tx = g_home[k].x; ty = g_home[k].y; g_blink_back++;
++        if (k == g_nhome || g_home[k].st == BH_DONE) return;
++        tx = g_home[k].x; ty = g_home[k].y; g_home[k].st = BH_DONE; g_blink_back++;
+     } else {
++        uint8_t *sec = base ? PTR(base, 0x158) : NULL;       /* SkillData SecondarySkill */
+         if (k == g_nhome) { if (g_nhome >= 16) return; g_nhome++; }
+-        g_home[k] = (BlinkHome){ch, x0, y0};
++        g_home[k] = (BlinkHome){ch, sim, I32(ch, 8), x0, y0, now, BH_PENDING, base, sec && I32(sec, 0x1a8) == 23 ? sec : NULL};
++        if (!g_home[k].ret) g_home[k].st = BH_DONE;           /* no return to swap in: only the start is kept */
+     }
+     int lx = tx, ly = ty; superfix_valid_spot(sim, x0, y0, &lx, &ly);   /* ForceValidTile: back along the line */
+-    if (aLeave) spawn_area(ch, aLeave, x0, y0, 0, 2);
++    if (aLeave) spawn_area(ch, aLeave, x0, y0, area_damage(aLeave) ? dmg : 0, 2);   /* a Damage area: the scaled damage */
+     stop_mover(ch);
+     ((void (*)(void *, int, int, int))B(0xb6a61c))(ch, lx, ly, 0);
+-    if (aEnter) spawn_area(ch, aEnter, lx, ly, type != 23 && I32(aEnter, 0x118) == 0 ? dmg : 0, 2);   /* a Damage area: the scaled damage */
+-    int r = area_radius(aEnter), hits = 0;
+-    if (type != 23 && dmg > 0 && r > 0 && (!aEnter || I32(aEnter, 0x118) != 0)) {   /* the enter area does not hit (not Damage) */
+-        int n; void **v = objs(sim, &n);
+-        for (int i = 0; i < n; i++) {
+-            uint8_t *c = v[i]; if (!enemy(ch, c)) continue;
+-            long dx = I32(c, 0x38) - lx, dy = I32(c, 0x3c) - ly; if (dx * dx + dy * dy > (long)r * r) continue;
+-            hit(ch, c, dmg); hits++; v = objs(sim, &n);
+-        }
++    if (aEnter) spawn_area(ch, aEnter, lx, ly, area_damage(aEnter) ? dmg : 0, 2);
++    if (type != 23 && starfx_blink && env_char_owner) starfx_blink(env_char_owner(ch), ch);   /* A Helping Hand (starfx.c) */
++    g_blink++; g_blink_hits += area_damage(aLeave) + area_damage(aEnter);
++    if (g_superfix_dbg) LOG("[superfix] blink type %d char %d %d,%d -> %d,%d (asked %d,%d) leave %p (type %d) enter %p (type %d) dmg %d tick %d\n",
++                            type, I32(ch, 8), x0, y0, lx, ly, tx, ty, aLeave, aLeave ? I32(aLeave, 0x118) : -1, aEnter,
++                            aEnter ? I32(aEnter, 0x118) : -1, dmg, now);
++}
++/* per character tick: the return swapped in once the Blink's instance is idle (+0x8 ActiveTime left, +0x30 running); the
++ * Blink back, and the charge spent, once the return was cast or the window is over */
++static void blink_tick(uint8_t *ch) {
++    void *sim = sim_of(ch); int now = now_of(ch);
++    for (int i = 0; i < g_nhome; i++) {
++        BlinkHome *h = &g_home[i];
++        if (h->ch != ch) continue;
++        void *in = ulti_skill(ch);
++        if (h->id != I32(ch, 8) || h->sim != sim || now < h->t0 || I32(ch, 0x3c4) <= 0 || !in) { g_home[i--] = g_home[--g_nhome]; continue; }
++        if (!h->ret) continue;
++        if (I32(in, 8) > 0 || U8(in, 0x30)) continue;         /* the skill is running: wait */
++        if (h->st == BH_PENDING) { PTR(in, 0) = h->ret; h->st = BH_OPEN; g_blink_swap++; }
++        int over = h->st == BH_OPEN && now - h->t0 > BLINK_WINDOW;
++        if (h->st != BH_DONE && !over) continue;
++        if (PTR(in, 0) == h->ret) PTR(in, 0) = h->blink;
++        int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
++        uint8_t *pl = sim && owner >= 0 && owner < np && np <= 64 ? ((uint8_t **)PTR(sim, 0x70))[owner] : NULL;
++        if (pl) I32(pl, 0x54) = 0;                           /* the super is spent (returned or not) */
++        g_blink_expire += over;
++        if (g_superfix_dbg) LOG("[superfix] blink char %d: %s, the Blink back, super spent, tick %d\n", I32(ch, 8), over ? "window over" : "returned", now);
++        h->ret = NULL;   /* the record stays (the start) until the next Blink or the character goes */
+     }
+-    g_blink++; g_blink_hits += hits;
+-    if (g_superfix_dbg) LOG("[superfix] blink type %d char %d %d,%d -> %d,%d (asked %d,%d) leave %p enter %p r %d type %d dmg %d hits %d\n",
+-                            type, I32(ch, 8), x0, y0, lx, ly, tx, ty, aLeave, aEnter, r, aEnter ? I32(aEnter, 0x118) : -1, dmg, hits);
+ }
+ 
+ /* ======================= Grapple (Buzz, RopeDudeUlti: a projectile of UniqueProperty 5) */
+@@ -897,6 +925,7 @@ static void on_char_tick(uint64_t *ctx) {
+     if (VTOF(ch) == VT_CHAR) portal_tick(ch);
+     for (int i = 0; i < g_ngr; i++) if (g_gr[i].ch == ch && !grapple_tick(&g_gr[i])) g_gr[i--] = g_gr[--g_ngr];
+     if (VTOF(ch) == VT_CHAR) kit_watch(ch);
++    if (g_nhome && VTOF(ch) == VT_CHAR) blink_tick(ch);
+     for (int i = 0; i < g_nkit; i++) if (g_kit[i].ch == ch && !kit_tick(&g_kit[i])) g_kit[i--] = g_kit[--g_nkit];
+     if (!g_nfj && !g_nww) return;
+     for (int i = 0; i < g_nfj; i++) if (g_fj[i].ch == ch) {
+@@ -936,12 +965,12 @@ void superfix_moves_install(void) {
+         n & 8 ? " change-area" : "", n & 16 ? " split" : "", n & 32 ? " split-water" : "", n & 64 ? " (character hits)" : "");
+ }
+ void superfix_moves_status(void) {
+-    LOG("[superfix] moves: flyjump %ld starts, %ld landings (%ld fallback); ww %ld starts, %ld hits; blink %ld (%ld back), %ld hits, rewind teleports %ld; "
++    LOG("[superfix] moves: flyjump %ld starts, %ld landings (%ld fallback); ww %ld starts, %ld hits; blink %ld (%ld back, %ld returns swapped in, %ld windows over), %ld damage areas, rewind teleports %ld; "
+         "change character %ld (%ld left to battle_fix), with area %ld (%ld hits); cross slash %ld (%ld hits); split: rejoins %ld, "
+         "component ticks %ld, speed ticks %ld, legs retired without a head %ld, water walks %ld, put on land %ld; portals: %ld links, "
+         "%ld teleports (%ld shields); grapple: %ld character / %ld wall pulls, %ld landings (%ld stuns), %ld supers given back; "
+         "kit: %ld jumps, %ld on teammates (%ld heals), %ld on enemies (%ld stuns)\n", g_fj_start, g_fj_land,
+-        g_fj_fallback, g_ww_start, g_ww_hits, g_blink, g_blink_back, g_blink_hits, g_rewind_tp, g_change, g_change_skip, g_change_area, g_change_hits,
++        g_fj_fallback, g_ww_start, g_ww_hits, g_blink, g_blink_back, g_blink_swap, g_blink_expire, g_blink_hits, g_rewind_tp, g_change, g_change_skip, g_change_area, g_change_hits,
+         g_slash_n, g_slash_hits, g_split_rejoin, g_split_comp, g_split_spd, g_split_orphan, g_split_wow, g_split_land, g_portal_links, g_portal_tp,
+         g_portal_shields, g_gr_char, g_gr_wall, g_gr_land, g_gr_stun, g_gr_reload, g_kit_jumps,
+         g_kit_ally, g_kit_heal, g_kit_enemy, g_kit_stun);
