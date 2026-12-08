@@ -295,10 +295,10 @@ SPEC = {
         T("attack", "damage", "bullets hurt the target", "confirmed"),
         T("super", "damage", "bullet torrent hurts the target", "confirmed"),
     ], unprobed=[
-        "three stages powered by tokens from hits (sim likely stuck at 1)",
-        "stage 2 super reaches further, stage 3 hits harder",
-        "stage 3 attack adds two diagonal bullets",
-        "super damage is higher at far range than up close",
+        "three stages powered by tokens from hits of the attack and the super (clancy_check)",
+        "stage 2 super reaches further, stage 3 hits harder (clancy_check)",
+        "stage 3 attack adds two diagonal bullets (clancy_check)",
+        "super damage is higher at far range than up close (clancy_check)",
     ]),
     "Percenter": B("Colette", "ranged", [
         T("attack", "damage", "shot hurts the target", "confirmed"),

@@ -332,9 +332,11 @@ STAR_FX = {
     "steal_souls": ({"heal"}, ((1, "%", "hp"),)),
     "steal_souls2": ({"damage_dealt"}, ((1, "%", "damage"), (2, "s", "time"))),
     "reload_on_hit": ({"reload"}, ((1, "ammo/100", "ammo"),)),
+    "start_power_tokens": (set(), ((1, "", "tokens"),)),   # Clancy's Recon: V1 tokens at the start (superfix_cc.c crab_tok)
+    "takedown_reload": ({"reload"}, ()),                   # Clancy's Pumping Up: all of his ammo on a takedown (the text has no number)
 }
 ROLE = {"damage": r"damage", "hp": r"health", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super"}
+        "super": r"super", "tokens": r"tokens?"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -366,7 +368,7 @@ def star_host(name, ctype, values):
         return STAR_TRAIT[name], [(SC.GENERIC[name][1], "%", "super" if "super" in STAR_TRAIT[name] else "speed")]
     fx = STAR_FX.get(ctype)
     if not fx: return set(), []
-    conv = {"%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
+    conv = {"": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
     return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
 
 

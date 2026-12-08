@@ -381,8 +381,8 @@ Text: the EN description with the numbers the game shows at power 11 filled in (
 | Ambusher | Ambusher_unique_2 (23000753) | off |  | TID_AMBUSHER_SP_2_DESC: Gain 15% movement speed while an enemy is in her Super charge radius. | 15 (card.statuseffect.speedboostpercent) | -/-/- |  |  |  | type: enemy_area_increase_speed |
 | Painter | Painter_unique (23000764) | off |  | TID_PAINTER_SP_1_DESC: Berry gains 50% increased reload speed when standing on his own melted ice cream. | 50 (0x90c6a0: <VALUE1> = Value1) | 50/21/- |  |  |  | type: reload_speed_from_own_area |
 | Painter | Painter_unique_2 (23000765) | off |  | TID_PAINTER_SP_2_DESC: Berry's basic attack gains 20% extra damage on impact in areas with no ice cream. | 20 (0x90c6a0: <VALUE1> = Value1) | 20/-/- |  |  |  | type: area_effect_no_overlap_bonus |
-| Crab | Crab_unique (23000772) | off |  | TID_CRAB_SP_1_DESC: Clancy starts the match with 2 tokens. | 2 (0x90c6a0: <VALUE1> = Value1) | 2/-/- |  |  |  | type: start_power_tokens |
-| Crab | Crab_unique_2 (23000773) | off |  | TID_CRAB_SP_2_DESC: Clancy reloads all of his ammo on every enemy takedown. |  | 300/-/- |  |  |  | type: takedown_reload |
+| Crab | Crab_unique (23000772) | host |  | TID_CRAB_SP_1_DESC: Clancy starts the match with 2 tokens. | 2 (0x90c6a0: <VALUE1> = Value1) | 2/-/- |  (2) |  |  | type: start_power_tokens |
+| Crab | Crab_unique_2 (23000773) | host |  | TID_CRAB_SP_2_DESC: Clancy reloads all of his ammo on every enemy takedown. |  | 300/-/- | reload |  |  | type: takedown_reload |
 | Digger | Digger_unique (23000804) | off |  | TID_DIGGER_SP_1_DESC: Moe's basic attacks bounce one more time. The range of the attack remains the same. |  | 50/-/- |  |  |  | type: extra_bounce |
 | Digger | Digger_unique_2 (23000805) | off |  | TID_DIGGER_SP_2_DESC: Moe's Driller has 25% increased travel speed. | 25 (card.statuseffect.speedboostpercent) | -/-/- |  |  |  | type: transformed_movement_speed |
 | Samurai | Samurai_unique (23000815) | live |  | TID_SAMURAI_SP_1_DESC: Slashimi's slices have 30% longer range | 30 (0x90c6a0: <VALUE1> = Value1) | 30/-/- |  |  |  | type: ulti_longer_charge |

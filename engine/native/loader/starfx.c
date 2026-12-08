@@ -18,6 +18,10 @@
  *   reload_on_hit 40 (Sniper_unique_2)              a main attack projectile (kind word +0x418 = 1) of the carrier that hits an
  *                                                   enemy brawler gives V1 % of one ammo bar back at once (40 = 0.4 bar; weapon
  *                                                   skill +0x18, 1000 a bar, capped at full; boxes do not count)
+ *   start_power_tokens 2 (Crab_unique, Recon)       Clancy starts the match with V1 tokens: starfx_start_tokens, added to the
+ *                                                   hit count of superfix_cc.c's token stages (picked by its data id)
+ *   takedown_reload 300 (Crab_unique_2, Pumping Up) a brawler this one defeats: all of its ammo back (weapon skill +0x18 to
+ *                                                   full; the text says "all of his ammo", V1 300 = his 3 bars; by data id)
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -29,7 +33,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -44,6 +48,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_SPEED_LOWHP 23000156
 /* Sniper_unique_2 (Snappy Sniping, row 23000152, Type reload_on_hit): picked by its data id like the trait card above */
 #define CARD_RELOAD_HIT 23000152
+/* Clancy's Recon (Crab_unique, row 23000772, Type start_power_tokens) and Pumping Up (Crab_unique_2, 23000773, takedown_reload) */
+#define CARD_START_TOKENS 23000772
+#define CARD_RELOAD_KILL 23000773
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
 #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
@@ -61,6 +68,8 @@ static int g_on = 1;
 static int kind_of(int etype, int card) {
     if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
     if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
+    if (card == CARD_START_TOKENS) return K_START_TOKENS;
+    if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -109,6 +118,9 @@ int starfx_reload_pct(int i, uint8_t *ch) {
     return 0;
 }
 
+#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+#define B(off) ((uint8_t *)g_libg->base + (off))
+extern Module *g_libg;
 /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
 void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
@@ -118,12 +130,15 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
         int mx = I32(ach, 0x3c8), hp = I32(ach, 0x3c4);
         if (hp > 0 && mx > 0) { hp += mx * A->v[0] / 100; I32(ach, 0x3c4) = hp < mx ? hp : mx; A->st[3]++; }
     } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
+    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (gadget.c max_ammo) */
+        uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464); uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL;
+        if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
+    }
 }
+/* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
+int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
 
 /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-extern Module *g_libg;
 enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
