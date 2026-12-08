@@ -328,6 +328,12 @@ result with `engine/`:
   `TrioShowdown` location) instead of a fixed 10: `maenv.py` `s.nplayers` (the present players of the reset response) gives the
   default rank n and the place (n - rank) / (n - 1); `diversity.py` `players_of(location)`, `expected` / `check_battle` /
   `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
+- `chuck_rail.patch` (issue #113, a diff on top of `star_snappy.patch`): Chuck's super dashes him to his nearest post in line of
+  sight. libg's route (the super's SecondarySkill ConductorUltiCharge) has no skill slot, so `env.c` `rail_dash` does it at the
+  super input: a landed post of his within the dash's CastingRange (2000 u; any range while hypercharged) and not behind a wall
+  starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750
+  x2), spends the super and gives him UniquePropertyValue2 (50 %) shield until the charge ends; with none the post is thrown as
+  before. `NB_RAIL=0` off. `python -m rail_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
