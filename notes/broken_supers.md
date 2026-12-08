@@ -45,7 +45,8 @@ Branch broken-supers, base main 7c84d84. Host change: `engine/patches/broken_sup
 ## Guesses ([?] in the code)
 - Kenji's slash: X shape, 600 u each way, 250 u wide. The server's geometry is compiled out.
 - Lou: one hit per second; the slide (CustomValue 90) and freeze build-up (CustomValue2) are not done.
-- Bonnie: landing radius = CannonGirlExplosion's 200 (else 200); straight flight over walls is not done (pathfinder).
+- Bonnie: landing radius = CannonGirlExplosion's Radius 200 (the wiki's 2.33 tiles = 700 u is that row's TimeMs). The flight
+  is a straight line over walls to the aim, pulled back along the line onto walkable ground (#113; was the pathfinder).
 - Meg: her super charge resets at the eject; the ejected Meg takes no other hit in that tick; the mech's destroyer gets
   no kill credit. The server's rules for these are unknown.
 - Moe: the surfacing damage is the skill's 600 (the area's own 100 is inside it); the dive follows the pathfinder.
