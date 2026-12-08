@@ -91,7 +91,10 @@ SLIDERS = ("bush_camp", "collect", "protect", "retreat", "kite", "peek", "focus"
 # v5.12: no input change. Vision noise mode NOISE_2M (train_fast --noise 2) for BSRL's two-model vision (brain/vision2.py):
 # projectiles are only seen inside the crop set (crop_seen), velocity = learned per-box motion (on first sight, noise "vel"),
 # matching back-shifts each row by that velocity and is one-to-one. NOISE (--noise 1, default) is unchanged.
-OBS_VERSION = "v5.12"
+# v5.13: no shape change. brawler_stats reads a weapon's `;` Projectiles list by its first row (skill_projectile): Chester,
+# Bea, Griff, Eve, Finx, Sirius, Starr Nova read as melee with projectile speed 0 before (cond stats, identity columns =
+# id_lut); now projectile speed > 0, not melee, Sirius thrown. model.load_state_dict moves their hero_stats rows (stats_v512).
+OBS_VERSION = "v5.13"
 FIRE = ("none", "attack", "super", "gadget", "hypercharge")   # fire head classes = NbeAction.fire codes 0-4 (host env.c apply_actions)
 FIRE_READY = (None, None, 2, 3, 4)               # self column that must be >= 0.5 for the class to be allowed (model.mask_fire)
 FIRE_AIM = (False, True, True, True, False)      # the aim head counts for the class (the host takes the gadget's aim as its
@@ -558,14 +561,24 @@ def _tables():
     return ({r["Name"]: r for r in D._rows("skills.csv")}, {r["Name"]: r for r in D._rows("projectiles_logic.csv")})
 
 
+def skill_projectile(s):
+    """the projectiles_logic.csv row of a skills.csv row s ({} = none): the first entry of its `;` Projectiles list that
+    is a row. Every list of a playable brawler shares one Speed; the first entry is the base attack's (the others: star
+    power / charged / alternate shots); Sirius (Shadowdemon) alternates a lobbed and a straight shot (AlternateProjectiles),
+    so he reads as thrown: half his shots go over walls."""
+    pj = _tables()[1]
+    return next((pj[n] for n in (s.get("Projectiles") or "").split(";") if n in pj), {})
+
+
 @functools.lru_cache(None)
 def brawler_stats(name):
     """(13,) range, speed, reload, projectile speed, spread, bullets, thrown, melee, hp, super attack / charge / other,
-    super range; from characters.csv / skills.csv / projectiles_logic.csv, scaled to about 0-1"""
-    sk, pj = _tables()
+    super range; from characters.csv / skills.csv / projectiles_logic.csv (the weapon's projectile: skill_projectile),
+    scaled to about 0-1. Melee = the weapon has no projectile."""
+    sk = _tables()[0]
     c = D.table("characters.csv")[name][1]
     w, u = sk.get(c.get("WeaponSkill"), {}), sk.get(c.get("UltimateSkill"), {})
-    p = pj.get(w.get("Projectiles"), {})
+    p = skill_projectile(w)
     num = lambda r, k: float(r.get(k) or 0)
     ub = u.get("BehaviorType")
     v = np.array([num(w, "CastingRange") / 30, num(c, "Speed") / 1000, num(w, "RechargeTime") / 3000, num(p, "Speed") / 4000,
@@ -573,6 +586,19 @@ def brawler_stats(name):
                   num(c, "Hitpoints") / 10000, ub == "Attack", ub == "Charge", ub not in ("Attack", "Charge"),
                   num(u, "CastingRange") / 30], np.float32)
     return np.minimum(v, 2.0)    # a few rows are far out (a 29000-speed projectile, 120-tile supers)
+
+
+@functools.lru_cache(None)
+def stats_v512():
+    """{name: (v5.12 brawler_stats, current)} of the identity brawlers (hero_names) whose row v5.13 changed: a weapon
+    whose `;` Projectiles list v5.12 looked up whole read projectile speed 0, not thrown, melee. model.Policy.load_state_dict
+    moves an older checkpoint's hero_stats rows (its per-brawler embedding) to the current rows."""
+    sk, pj = _tables(); t = D.table("characters.csv"); out = {}
+    for n in hero_names():
+        pr = sk.get(t[n][1].get("WeaponSkill"), {}).get("Projectiles") or ""
+        if pr and pr not in pj and skill_projectile({"Projectiles": pr}):
+            old = brawler_stats(n).copy(); old[[3, 6, 7]] = (0, 0, 1); out[n] = (old, brawler_stats(n))
+    return out
 
 
 @functools.lru_cache(None)
@@ -677,7 +703,7 @@ def _check():
     assert len(FIRE) == len(FIRE_READY) == len(FIRE_AIM) and FIRE[:3] == ("none", "attack", "super") and FIRE_READY[3] == 3
     oh = from_state2(vec, grid, meta, hyper=np.array([0, 1]))    # self 4 from the host's state, not the fraction
     assert oh["self"][0, 4] == 0 and oh["self"][1, 4] == 1 and np.array_equal(np.delete(oh["self"], 4, 1), np.delete(o["self"], 4, 1))
-    assert FIRE[4] == "hypercharge" and FIRE_READY[4] == 4 and not FIRE_AIM[4] and OBS_VERSION == "v5.12"
+    assert FIRE[4] == "hypercharge" and FIRE_READY[4] == 4 and not FIRE_AIM[4] and OBS_VERSION == "v5.13"
     e = o["ent"][0]; cls = lambda k: ENT[int(e[k, 1:1 + len(ENT)].argmax())]
     got = [(k, cls(k)) for k in np.nonzero(e[:, 0])[0]]
     assert got == [(0, "enemy"), (1, "teammate"), (2, "enemy_summon"), (3, "teammate_summon"), (9, "teammate_projectile"),
@@ -749,6 +775,7 @@ def _check():
     assert st.shape == (len(hs), 13) and np.isfinite(st).all() and st.min() >= 0 and st.max() <= 2, (st.min(), st.max())
     assert np.allclose(brawler_stats("ShotgunGirl")[[0, 1, 3, 6, 7, 8]], [23 / 30, 0.77, 3100 / 4000, 0, 0, 0.39])
     assert brawler_stats("Barkeep")[6] == 1 and brawler_stats("Undertaker")[7] == 1
+    _check_projectiles(hs, st)
     c = cond("Sniper", np.ones(len(SLIDERS)), 3)
     assert c.shape == (N_COND,) and c[25] == 1 and c[23] == 0 and c[26] == 0 and abs(c[27] - 0.4) < 1e-6
     assert np.allclose(cond("Sniper", np.ones(len(SLIDERS)), 1, cubes=3, left=7)[26:28], [0.3, 0.7])
@@ -761,13 +788,36 @@ def _check():
     assert pv.shape == (len(PRESETS), len(SLIDERS)) and pv.min() >= 0 and pv.max() <= 2 and (preset_vec("balanced") == 1).all()
     assert preset_vec("bush_camper")[SLIDERS.index("bush_camp")] == 2 and len({tuple(r) for r in pv}) == len(PRESETS)
     assert N_INT == 13 and len(INTENTS) == 10 and INTENTS[0] == "none" and N_S == N_SELF + N_COND + N_INT == 58 and S_INT == 45
-    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.12" and N_INT_V59 == 11 and INTENTS[8:] == ("super", "check_bush")
+    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.13" and N_INT_V59 == 11 and INTENTS[8:] == ("super", "check_bush")
     assert (F_ENT_V55, ID0, ID_KNOWN, LOS, F_ENT_V59, CUB, F_ENT_V510, CLS, F_ENT) == (20, 20, 33, 34, 36, 36, 38, 38, 45)
     _check_id(vec, grid, meta)
     _check_cubes(vec, grid, meta)
     _check_2m(vec, grid, meta, ids)
     print("obs_v5 ok (%s): %d brawlers, %d thrown, %d melee, cond %d, intent %d, s %d, ent %dx%d" % (
         OBS_VERSION, len(hs), st[:, 6].sum(), st[:, 7].sum(), N_COND, N_INT, N_S, N_ENT, F_ENT))
+
+
+def _check_projectiles(hs, st):
+    """v5.13: a weapon's `;` Projectiles list resolves (first row); the 7 brawlers it hit are ranged; melee ones stay melee"""
+    sk, pj = _tables(); t = D.table("characters.csv")
+    for h in hs:                                  # every playable weapon / super: Projectiles empty, or it resolves
+        for col in ("WeaponSkill", "UltimateSkill"):
+            s = sk.get(t[h][1].get(col), {}); pr = [n for n in (s.get("Projectiles") or "").split(";") if n]
+            assert not pr or skill_projectile(s) is pj[pr[0]], (h, col, pr)
+            assert len({pj[n].get("Speed") for n in pr if n in pj}) <= 1, (h, col, pr)   # a list shares one speed
+    seven = ("Jester", "BeeSniper", "AssaultShotgun", "Flea", "Chronomancer", "Shadowdemon", "MagicalGirl")
+    for h in seven:   # Chester, Bea, Griff, Eve, Finx, Sirius, Starr Nova
+        v = brawler_stats(h); assert v[7] == 0 and v[3] > 0 and v[6] == (h == "Shadowdemon"), (h, v)
+    assert np.isclose(brawler_stats("BeeSniper")[3], 3255 / 4000) and brawler_stats("MagicalGirl")[3] == 2.0   # 15000: clipped
+    mv = stats_v512(); assert set(mv) == set(seven), sorted(mv)   # Morningstar's list is its super's: no stats column reads it
+    for h, (old, new) in mv.items():
+        assert np.array_equal(new, brawler_stats(h)) and old[7] == 1 and old[3] == 0 and np.array_equal(np.delete(old, [3, 6, 7]), np.delete(new, [3, 6, 7]))
+    for h in ("Undertaker", "Leaper", "Baseball", "Samurai"):   # Mortis, Mico, Bibi, Kenji: melee, no projectile
+        v = brawler_stats(h); assert v[7] == 1 and v[3] == 0 and v[6] == 0, (h, v)
+    assert brawler_stats("Enrager")[7] == 0 and "Enrager" not in mv   # Edgar's punch is a 2-tile projectile (EnragerProjectile)
+    for h in ("BullDude", "ShotgunGirl", "Sniper", "Barkeep"):  # Bull's shotgun is ranged; Barley lobs
+        assert brawler_stats(h)[7] == 0 and brawler_stats(h)[3] > 0, h
+    assert st[:, 7].sum() == 15 and st[:, 6].sum() == 11, (st[:, 7].sum(), st[:, 6].sum())   # 22 melee / 10 thrown before v5.13
 
 
 def _check_id(vec, grid, meta):
