@@ -1,0 +1,242 @@
+# Bolt's speed ramp, ram and vent: the rest of his Brawler_Rock component (type 25, tick 0xb99070 is a bare ret), a diff on
+# top of the other patches (after summon_spawn_hit.patch). Paths relative to engine/. superfix_status.c rock_tick: his speed
+# grows with the distance he moves to the component's Values[0] (900) and is lost when he stops (superfix_status_speed scales
+# env.c's mover); moving into an enemy rams it once per contact for 540..760 by speed (power 1); his main attack's
+# RockWeaponDamageBoost (re)add vents: a ram on every enemy in contact (doubled by its DamageBoostPercent) and more speed;
+# the super holds the ramp full. Guessed numbers are marked [?] in rock_tick's defines.
+diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
+index 72f0b80..c453eb0 100644
+--- a/native/loader/superfix_status.c
++++ b/native/loader/superfix_status.c
+@@ -47,12 +47,13 @@
+  * area enemy call 0xb2a71c (source player 0xb6a754(area), team 0xb6a820(area), area, owner, kind +0xf8, 0, -1, -1, 0).
+  * AffectOnlyHeroes +0x1b4 keeps brawlers only (0xb34de4); IgnoreCharacters +0x1b6 areas (projectile slows) are skipped.
+  * MountUp (Draco): the component's tick 0xba0048 is never called in this libg; it is run from the character tick (below).
+- * Brawler_Rock (Bolt's super: the speed boost and the trail; its component tick 0xb99070 is a bare `ret`): re-implemented
+- *   from the character tick (rock_tick, below).
++ * Brawler_Rock (Bolt: his speed ramp, ram, vent and the super's speed boost and trail; its component tick 0xb99070 is a bare
++ *   `ret`): re-implemented from the character tick (rock_tick, below).
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
+ #include "nbhost.h"
+ #include <stdlib.h>
+ #include <string.h>
++#include <math.h>
+ extern Module *g_libg;
+ extern int g_superfix, g_superfix_dbg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+@@ -273,37 +274,138 @@ static void trigger(St *s, int t) {
+             dmg, heal, hp0, I32(ch, 0x3c4));
+ }
+ 
+-/* Bolt (Rock), his super (TID_ROCK_ULTI_DESC "Bolt goes into overdrive, gaining speed and damage reduction, leaving a
+- * damaging trail behind him"). RockUlti (a StatusEffect skill) adds its ActivationSelfStatusEffects (skill data +0x1d0,
+- * read by 0xb8061c) RockUltiDamageReduction (80 ticks, ShieldPercent 40) through the add above: the damage reduction. The
+- * speed and the trail are his Brawler_Rock component's (character_components_logic: StatusEffects RockSpeedUpMovement,
+- * DurationTicks 2, Refreshable, SpeedBoostPercent 20; AreaEffects RockUltiTrail, a StatusEffect area, Radius 300,
+- * TimeMs 3900, RockUltiTrailStatus on enemies): type 25 (the type-name table 0xaaddd8), built by the factory 0xb9e688 with
+- * the ctor 0xb98fe8 (vtable 0x120a538), whose tick (vtable +0x40 = 0xb99070) is a bare `ret` in this build: the server code
+- * is compiled out (the client keeps only the encode 0xb99074). RE-IMPLEMENTED from the data: while the super's self status
+- * is on him (its 80 ticks: the super's window), each tick re-adds StatusEffects[0] (component data +0xb8, a 2-tick
+- * refreshable status: re-added every tick it never lapses; superfix_status_speed gives the +20 % to env.c's mover) through
+- * 0xb35dd0 with the arguments of libg's own component status add 0xb99530, and lays AreaEffects[0] (component data +0x88)
+- * at his feet through the shipped helper 0xb35c40 (kind 2, a super's area as 0xb2aefc names it) by the rule of libg's one
+- * trail component tick (Carl's 0xba1028, hyper.c): when he has laid none in this super yet, when the last one's TimeMs has
+- * passed, or when he is more than Radius x 150 % from the last one. [guess] that spacing: the server's own rule is gone;
+- * the component's Values[0] (900) has no client reader and is not used. */
++/* Bolt (Rock). His Brawler_Rock component (character_components_logic: Values 900 / 13 / 500 / 740 / 4 / 21 / 75 / 490,
++ * AreaEffects RockUltiTrail, StatusEffects RockSpeedUpMovement / RockUltiOverchargedWallPass) is type 25 (the type-name
++ * table 0xaaddd8), built by the factory 0xb9e688 with the ctor 0xb98fe8 (vtable 0x120a538), whose tick (vtable +0x40 =
++ * 0xb99070) is a bare `ret` in this build: the server code is compiled out (the client keeps only the encode 0xb99074, a
++ * speed-like word +0xac sent / 5 and a few flags, no reader of Values). RE-IMPLEMENTED from the texts and the data, once per
++ * character update (rock_tick):
++ * - speed ramp (TID_ROCK_DESC "reaches dangerous speeds"; live: speed builds while he keeps moving and is lost when he
++ *   stops): his ramp distance grows with the distance he moves each tick and drops to 0 when he has not moved for
++ *   ROCK_STOP_TICKS ticks, or while he is in a charge (Bouncy Ball's jump: TID_ROCK_GADGET_2_DESC "loses all speed when
++ *   landing"); his move speed is base + (top - base) x min(1, ramp / ROCK_RAMP_DIST), base the CharacterData Speed (540),
++ *   top the component's Values[0] (900). superfix_status_speed scales the mover's speed by it (in ROCK_Q steps: a step
++ *   re-sends env.c's move), under his statuses. During the super (RockUltiDamageReduction on him) the ramp is full ("speed
++ *   jumps to top", official notes) and RockSpeedUpMovement's +20 % comes on top.
++ * - ram (TID_ROCK_WEAPON_DESC "Bolt can deal damage by rolling into other Brawlers! The faster his speed, the higher his
++ *   damage"): while he moves, each living enemy character that comes within ROCK_HIT_R of him takes ROCK_RAM_MIN ..
++ *   ROCK_RAM_MAX by his ramp speed through the (env-hooked) damage root, once per contact (again only after it left
++ *   ROCK_HIT_R x 3 / 2). RockWeapon's DamageForUlti -1: a ram gives no super charge (the trait charges it by moving).
++ * - vent (the weapon text's "With his main attack Bolt vents excess heat, dealing double damage and gaining speed!"):
++ *   RockWeapon (a StatusEffect skill) adds RockWeaponDamageBoost (16 ticks, DamageBoostPercent 100) through libg's own
++ *   ActivationSelfStatusEffects add (stored above), which doubles his hits at env.c's damage root (superfix_status_mods).
++ *   When that status is (re)added: every enemy within ROCK_HIT_R takes a ram at his current speed (doubled by it) and his
++ *   ramp grows by ROCK_VENT_GAIN.
++ * - super (TID_ROCK_ULTI_DESC "Bolt goes into overdrive, gaining speed and damage reduction, leaving a damaging trail behind
++ *   him"). RockUlti (a StatusEffect skill) adds its ActivationSelfStatusEffects (skill data +0x1d0, read by 0xb8061c)
++ *   RockUltiDamageReduction (80 ticks, ShieldPercent 40) through the add above: the damage reduction. While it is on him
++ *   (its 80 ticks: the super's window), each tick re-adds the component's StatusEffects[0] (component data +0xb8,
++ *   RockSpeedUpMovement: DurationTicks 2, Refreshable, SpeedBoostPercent 20: re-added every tick it never lapses) through
++ *   0xb35dd0 with the arguments of libg's own component status add 0xb99530, and lays AreaEffects[0] (component data +0x88,
++ *   RockUltiTrail: a StatusEffect area, Radius 300, TimeMs 3900, RockUltiTrailStatus on enemies) at his feet through the
++ *   shipped helper 0xb35c40 (kind 2, a super's area as 0xb2aefc names it) by the rule of libg's one trail component tick
++ *   (Carl's 0xba1028, hyper.c): when he has laid none in this super yet, when the last one's TimeMs has passed, or when he
++ *   is more than Radius x 150 % from the last one. [guess] that spacing: the server's own rule is gone.
++ * Not modelled: Toss Up's knock-up at full speed (rock_knock_up_max_speed), Oil Change's speed-based shield. */
+ #define CT_ROCK 25
+ #define ROCK_TICK 0xb99070    /* the component's tick (vtable 0x120a538 +0x40): `ret` */
+-static struct { uint8_t *ch; int id, x, y, tick, on; } g_rock[16];   /* one per Bolt; 16 > the 10 brawlers of a battle */
+-static long g_nrock_spd, g_nrock_trail;
++#define ROCK_TOP_DEF 900      /* top speed when the component data has no Values[0] (its value in this build) */
++#define ROCK_RAMP_DIST 2400   /* [?] ramp distance to top speed: 8 tiles (one guide, lootbar; no table column) */
++#define ROCK_STOP_U 4         /* moved less than this in a tick = not moving (a walk moves 27 u a tick at 540 u/s) */
++#define ROCK_STOP_TICKS 2     /* [?] ticks without moving that lose the ramp (2: a move re-send can idle one tick) */
++#define ROCK_JUMP_U 400       /* moved more than this in a tick = placed / respawned, not driven: the ramp restarts */
++#define ROCK_RAM_MIN 540      /* [?] ram damage at base speed (power 1; one guide, clutchpoints: "540"; no table column) */
++#define ROCK_RAM_MAX 760      /* ram damage at top speed (power 1): official notes (Ramen Rebellion, in this build) "Max damage
++                               * reduced from 900 -> 760"; no table column */
++#define ROCK_HIT_R 250        /* [?] contact radius: env.c's charge contact radius CHARGE_HIT_R (both CollisionRadius 120) */
++#define ROCK_VENT_GAIN 600    /* [?] the vent's speed gain as ramp distance (a quarter of the ramp; not in the data) */
++#define ROCK_Q 25             /* speed steps in permille of the base (each step re-sends an env-controlled move) */
++#define ROCK_NHIT 12
++typedef struct { uint8_t *ch; int id, x, y, tick, on;                    /* the super's trail (last area) */
++                 int px, py, pt, still, ramp, top, base, q, vent_t, nhit, hit[ROCK_NHIT]; } Rock;
++static Rock g_rock[16];   /* one per Bolt; 16 > the 10 brawlers of a battle */
++static long g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop;
++typedef uint64_t (*rock_root_t)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int);
++static int rock_speed_q(uint8_t *ch) {   /* his ramp speed in permille of his base speed, 0 = not a Bolt we track */
++    for (int k = 0; k < 16; k++) if (g_rock[k].ch == ch && g_rock[k].id == I32(ch, 8)) return g_rock[k].q;
++    return 0;
++}
++static int rock_ram_dmg(const Rock *r) {   /* power-1 ram damage at his current ramp speed */
++    long sp = r->base + (long)(r->top - r->base) * (r->ramp < ROCK_RAMP_DIST ? r->ramp : ROCK_RAMP_DIST) / ROCK_RAMP_DIST;
++    if (r->top <= r->base) return ROCK_RAM_MIN;
++    return ROCK_RAM_MIN + (int)((ROCK_RAM_MAX - ROCK_RAM_MIN) * (sp - r->base) / (r->top - r->base));
++}
++/* ram / vent: every living enemy character within ROCK_HIT_R not already in contact takes a ram (once per contact) */
++static void rock_contact(uint8_t *ch, Rock *r, int t, int moving, int vent) {
++    int n; void **v = objects(ch, &n); if (!v) return;
++    int x = I32(ch, 0x38), y = I32(ch, 0x3c), team = I32(ch, 0x84);
++    for (int h = 0; h < r->nhit; h++) {   /* contacts that ended (gone, dead or out of ROCK_HIT_R x 3 / 2) re-arm */
++        uint8_t *c = by_id(ch, r->hit[h]); long dx = c ? I32(c, 0x38) - x : 0, dy = c ? I32(c, 0x3c) - y : 0;
++        if (!c || I32(c, 0x3c4) <= 0 || dx * dx + dy * dy > (long)ROCK_HIT_R * ROCK_HIT_R * 9 / 4) r->hit[h--] = r->hit[--r->nhit];
++    }
++    if (!moving && !vent) return;
++    int dmg = rock_ram_dmg(r);
++    for (int i = 0; i < n; i++) {
++        uint8_t *c = v[i];
++        if (!is_char(c) || c == ch || I32(c, 0x3c4) <= 0 || I32(c, 0x84) == team) continue;
++        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)ROCK_HIT_R * ROCK_HIT_R) continue;
++        int cid = I32(c, 8), seen = 0; for (int h = 0; h < r->nhit; h++) seen |= r->hit[h] == cid;
++        if (seen && !vent) continue;
++        if (!seen && r->nhit < ROCK_NHIT) r->hit[r->nhit++] = cid;
++        void *sim = ((getp_t)B(0xb6a378))(ch); int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
++        uint8_t *pl = sim && owner >= 0 && owner < np && np <= 64 ? ((uint8_t **)PTR(sim, 0x70))[owner] : NULL;
++        int c0 = pl ? I32(pl, 0x54) : 0, hp0 = I32(c, 0x3c4);
++        ((rock_root_t)B(0xb422d0))(c, owner, dmg, dmg, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);   /* superfix_moves.c hit() */
++        if (pl) I32(pl, 0x54) = c0;   /* DamageForUlti -1 */
++        g_nrock_ram++;
++        if (g_superfix_dbg) LOG("[superfix] Bolt's %s: ch %d -> ch %d, %d (power 1, ramp %d) hp %d -> %d, tick %d\n", vent ? "vent" : "ram",
++                                I32(ch, 8), cid, dmg, r->ramp, hp0, I32(c, 0x3c4), t);
++        v = objects(ch, &n); if (!v) return;
++    }
++}
++static int rock_on(uint8_t *ch, void *data, int t, int *start) {   /* data's status is on ch now; *start = its last (re)add tick */
++    for (int i = 0; data && i < g_nst; i++)
++        if (g_st[i].ch == ch && g_st[i].ch_id == I32(ch, 8) && g_st[i].data == data && g_st[i].start <= t && t < g_st[i].until) {
++            if (start) *start = g_st[i].until - I32(data, SE_DUR);
++            return 1; }
++    return 0;
++}
++static void *rock_self_status(uint8_t *ch, int slot) {   /* skill slot's ActivationSelfStatusEffects[0] (data +0x1d0, count +0x1dc) */
++    void **sk = PTR(ch, 0x458); if (!sk || I32(ch, 0x464) <= slot || !sk[slot]) return NULL;
++    uint8_t *sd = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[slot], 0);
++    void **self = sd && I32(sd, 0x1d0 + 12) > 0 ? PTR(sd, 0x1d0) : NULL;
++    return self ? self[0] : NULL;
++}
+ static void rock_tick(uint8_t *ch, uint8_t *comp, int t) {
+-    uint8_t *cd = PTR(comp, 0x30), **sk = PTR(ch, 0x458);
+-    if (!cd || !sk || I32(ch, 0x464) < 2 || !sk[1]) return;
+-    uint8_t *sd = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[1], 0);   /* the super's skill data */
+-    void **self = sd && I32(sd, 0x1d0 + 12) > 0 ? PTR(sd, 0x1d0) : NULL;   /* ActivationSelfStatusEffects (count +0x1dc) */
+-    int on = 0;
+-    for (int i = 0; self && self[0] && i < g_nst && !on; i++)
+-        on = g_st[i].ch == ch && g_st[i].ch_id == I32(ch, 8) && g_st[i].data == self[0] && g_st[i].start <= t && t < g_st[i].until;
++    uint8_t *cd = PTR(comp, 0x30); if (!cd) return;
+     int k; for (k = 0; k < 16 && g_rock[k].ch && !(g_rock[k].ch == ch && g_rock[k].id == I32(ch, 8)); k++) {}
+     if (k == 16) k = (int)(g_nrock_trail % 16);   /* full: reuse a slot (never with 10 brawlers) */
+-    if (g_rock[k].ch != ch || g_rock[k].id != I32(ch, 8)) g_rock[k] = (typeof(g_rock[0])){ch, I32(ch, 8), 0, 0, 0, 0};
+-    if (!on) { g_rock[k].on = 0; return; }
++    Rock *r = &g_rock[k];
++    int x = I32(ch, 0x38), y = I32(ch, 0x3c);
++    if (r->ch != ch || r->id != I32(ch, 8)) {
++        void *dat = ((getp_t)B(0xb6a384))(ch); int *vals = I32(cd, 0x58 + 12) > 0 ? PTR(cd, 0x58) : NULL;   /* Values (count +0x64) */
++        *r = (Rock){.ch = ch, .id = I32(ch, 8), .px = x, .py = y, .pt = t, .q = 1000, .vent_t = -1,
++                    .base = dat ? ((geti_t)B(0xab31e0))(dat) : 540, .top = vals && vals[0] > 0 ? vals[0] : ROCK_TOP_DEF};
++        if (g_superfix_dbg) LOG("[superfix] Bolt: ch %d base speed %d, top %d (Values[0] %d)\n", r->id, r->base, r->top, vals ? vals[0] : -1);
++    }
++    /* the super's window: RockUlti's self status RockUltiDamageReduction is on him */
++    int on = rock_on(ch, rock_self_status(ch, 1), t, NULL);
++    /* the ramp */
++    long dx = x - r->px, dy = y - r->py, d2 = dx * dx + dy * dy; int moving = 0;
++    if (r->pt != t - 1 || d2 > (long)ROCK_JUMP_U * ROCK_JUMP_U || I32(ch, 0x3c4) <= 0 || U8(ch, 0x490)) { r->ramp = 0; r->still = 0; }
++    else if (d2 < (long)ROCK_STOP_U * ROCK_STOP_U) { if (++r->still >= ROCK_STOP_TICKS && r->ramp) { r->ramp = 0; g_nrock_stop++; } }
++    else { r->still = 0; moving = 1; r->ramp += (int)sqrt((double)d2); }
++    int vs = -1, vent = 0;
++    if (rock_on(ch, rock_self_status(ch, 0), t, &vs) && vs > r->vent_t) { r->vent_t = vs; vent = 1; r->ramp += ROCK_VENT_GAIN; g_nrock_vent++; }
++    if (on) r->ramp = ROCK_RAMP_DIST;
++    if (r->ramp > ROCK_RAMP_DIST) r->ramp = ROCK_RAMP_DIST;
++    r->px = x; r->py = y; r->pt = t;
++    {   int top = r->base > 0 ? (int)(1000L * r->top / r->base) : 1000, q = 1000 + (int)((long)(top - 1000) * r->ramp / ROCK_RAMP_DIST);
++        if (r->ramp < ROCK_RAMP_DIST) q = 1000 + (q - 1000) / ROCK_Q * ROCK_Q;
++        if (q != r->q && g_superfix_dbg) LOG("[superfix] Bolt's speed: ch %d %d permille (ramp %d) tick %d\n", r->id, q, r->ramp, t);
++        r->q = q; }
++    if (I32(ch, 0x3c4) > 0) rock_contact(ch, r, t, moving, vent);
++    if (!on) { r->on = 0; return; }
+     void **sl = I32(cd, 0xb8 + 12) > 0 ? PTR(cd, 0xb8) : NULL;   /* StatusEffects (count +0xc4) */
+     if (sl && sl[0]) {
+         ((void (*)(void *, void *, int, int, void *, void *, int, int, int, int, int))B(0xb35dd0))(ch, sl[0], I32(ch, 0x80), I32(ch, 0x84), ch, ch, 0, 0, -1, -1, 0);   /* 0xb99530's pattern */
+@@ -311,11 +413,10 @@ static void rock_tick(uint8_t *ch, uint8_t *comp, int t) {
+     }
+     void **al = I32(cd, 0x88 + 12) > 0 ? PTR(cd, 0x88) : NULL; uint8_t *ad = al ? al[0] : NULL;   /* AreaEffects (count +0x94) */
+     if (!ad) return;
+-    int x = I32(ch, 0x38), y = I32(ch, 0x3c);
+-    long r = (long)I32(ad, 0x12c) * 150 / 100, dx = x - g_rock[k].x, dy = y - g_rock[k].y;   /* Radius x 150 % (0xba10e4) */
+-    if (g_rock[k].on && (long)(t - g_rock[k].tick) * 50 < I32(ad, 0x124) && dx * dx + dy * dy <= r * r) return;   /* +0x124 TimeMs */
++    long rr = (long)I32(ad, 0x12c) * 150 / 100; dx = x - r->x; dy = y - r->y;   /* Radius x 150 % (0xba10e4) */
++    if (r->on && (long)(t - r->tick) * 50 < I32(ad, 0x124) && dx * dx + dy * dy <= rr * rr) return;   /* +0x124 TimeMs */
+     void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(ch, ad, x, y, 0, 2, NULL);
+-    g_rock[k].x = x; g_rock[k].y = y; g_rock[k].tick = t; g_rock[k].on = 1;
++    r->x = x; r->y = y; r->tick = t; r->on = 1;
+     if (a) g_nrock_trail++;
+     if (g_superfix_dbg) LOG("[superfix] Bolt's trail: ch %d area %d at %d,%d tick %d (%p)\n", I32(ch, 8), data_id(ad), x, y, t, a);
+ }
+@@ -505,7 +606,7 @@ int superfix_status_mods(uint8_t *ch, StMods *m) {
+     return 1;
+ }
+ /* the move speed (units/s) a character with base speed `base` moves at under its statuses (and R-T's split speed,
+- * superfix_split_speed), -1 = no speed modifier.
++ * superfix_split_speed; Bolt's speed ramp, rock_tick, scales the base first), -1 = no speed modifier.
+  * Boosts first (base * (100 + percent) / 100 + absolute), then slows ((...) * (100 - percent) / 100 - absolute), floored at
+  * 0 (SpeedReducePercent 100 = a root: Kenji's hide, Morningstar's root). The order and the floor are this host's choice:
+  * the server code that does it is not in the client build. */
+@@ -513,11 +614,13 @@ int superfix_split_speed(uint8_t *ch) __attribute__((weak));   /* superfix_moves
+ int hyper_slow_pct(uint8_t *ch) __attribute__((weak));         /* hyper.c: Cordelius's hypercharged realm slow (percent) */
+ int superfix_status_speed(uint8_t *ch, int base) {
+     StMods m; if (base <= 0) return -1;
++    int rq = g_superfix && mode() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
++    if (rq > 1000) base = (int)((long)base * rq / 1000);
+     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
+-    if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return -1; memset(&m, 0, sizeof m); }
++    if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return rq > 1000 ? base : -1; memset(&m, 0, sizeof m); }
+     m.spd_ba += extra > 0 ? extra : 0;   /* added like a status's SpeedBoostAbsolute */
+     if (slow > m.spd_rp) m.spd_rp = slow;   /* like a non-Stacking status's SpeedReducePercent */
+-    if (!m.spd_bp && !m.spd_ba && !m.spd_rp && !m.spd_ra) return -1;
++    if (!m.spd_bp && !m.spd_ba && !m.spd_rp && !m.spd_ra) return rq > 1000 ? base : -1;
+     long v = (long)base * (100 + m.spd_bp) / 100 + m.spd_ba;
+     int rp = m.spd_rp > 100 ? 100 : m.spd_rp;
+     v = v * (100 - rp) / 100 - m.spd_ra;
+@@ -961,8 +1064,8 @@ void superfix_status_status(void) {
+         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
+         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
+         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
+-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld; levitation starts %ld\n",
++        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld\n",
+         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
+         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
+-        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nlev);
++        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev);
+ }

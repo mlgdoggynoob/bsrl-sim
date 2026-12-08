@@ -16,8 +16,9 @@
  *   DASH  type 2 (the 7 dash rows: Cannon Girl, Maisie, Twins, Crab, Digger, Lightyear, Skater): the brawler moves
  *         CustomValue1 units (600..1300) along the aim at CustomValue2 u/s (2000..3500) with the native charge mover
  *         (env.c env_dash_start). Extras (issue #46 batch 4): a row's AreaEffect at the start point (Maisie's MaisieDashArea,
- *         a Stun area: superfix_cc stuns the enemies in it for its CustomValue, 10 ticks), and SubType 3's CustomValue3 / 100
- *         ammo bars back (Clancy). Not applied: Bonnie's and Moe's knockback and damage (CustomValue3 / 4), Moe's wall
+ *         a Stun area: superfix_cc stuns the enemies in it for its CustomValue, 10 ticks), SubType 3's CustomValue3 / 100
+ *         ammo bars back (Clancy), and SubType 1's hits (Bonnie's Crash Test: every enemy she passes takes CustomValue4 % of
+ *         the Pet's weapon Damage once and a CustomValue3 knockback, env.c env_dash_hits). Not applied: Moe's knockback and wall
  *         breaking, Ollie's taunt (CustomObject), the Twins' dash to each other and heal, and the "requires ..." conditions
  *         (MissingTargetText).
  *   CHARGE  an empty Type with a Skill whose BehaviorType is Charge (Brock, Max, Shelly, Glowy, Bolt, Wendy), and
@@ -158,6 +159,7 @@ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
 extern int32_t g_div_gadget[NBE_MAXP];   /* env.c: the RESET's requested gadget cards (offline.c puts them in the configs) */
 void *env_obj_by_id(void *sim, int id);  /* env.c */
 int env_dash_start(uint8_t *ch, int tx, int ty, int speed);   /* env.c: -> path length, 0 = no dash */
+void env_dash_hits(uint8_t *ch, int dmg, int push);           /* env.c: contact damage and knockback for that dash */
 int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight);
 /* gadget_self.c: the SELF kinds (statuses, shields, sleep, last stand, vision) */
 int gself_kind(void *ad, int type); int gself_published(int sk); int gself_ready(void *sim, int pid, uint8_t *ch, void *ad, int sk);
@@ -181,6 +183,7 @@ static int ad_get(void *ad, uint64_t getter) { return ((AdGet)B(getter))(ad); }
 #define AD_CV1 0xa933d0
 #define AD_CV2 0xa933e0
 #define AD_CV3 0xa933f0
+#define AD_CV4 0xa93400
 #define AD_ACT_DELAY 0xa932b8   /* ActivationDelay (column index at 0x123f000+1952, the getters' pattern) */
 #define AD_AREA 0x70            /* AccessoryData +0x70: AreaEffect -> AreaEffectData (0xa92568 stores it) */
 #define AD_SHIELD_PCT 0xa93368  /* ShieldPercent (column index at 0x123f000+0x7fc, the getters' pattern; issue #55) */
@@ -234,9 +237,12 @@ static long g_fired[8], g_areas, g_areas_lost;
 
 /* ---- DASH (and CHARGE's ready) */
 static int max_ammo(uint8_t *ch, uint8_t **sk0);
+#define DASH_HIT 1      /* dash SubType 1 (Bonnie's CannonGirl_Dash): contact damage (CustomValue4 % of the Pet's weapon Damage,
+                         * value code 65) and knockback CustomValue3 (130 -> 780 u, the strength of Bull's ChargePushback 130;
+                         * [?] CustomValue3 read as the knockback strength, as Digger_Dash's) */
 #define DASH_RELOAD 3   /* dash SubType 3 (Clancy's Crab_Dash): CustomValue3 / 100 ammo bars refilled (card value code 72); Digger_Dash's
                          * CustomValue3 (SubType 4) is its knockback, not ammo */
-static long g_dash_areas, g_dash_reloads;
+static long g_dash_areas, g_dash_reloads, g_dash_hits;
 static int dash_classify(void *ad, int type) { return type == ACC_DASH && ad_get(ad, AD_CV1) > 0 && ad_get(ad, AD_CV2) > 0; }
 static int dash_ready(void *sim, Gad *g, uint8_t *ch) { (void)sim; (void)g; return ch && I32(ch, 0x3c4) > 0 && !U8(ch, 0x490); }   /* not mid-charge */
 static int dash_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
@@ -247,6 +253,14 @@ static int dash_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
     void *ar = PTR(g->ad, AD_AREA);   /* Maisie's MaisieDashArea (a Stun area: superfix_cc stuns for its CustomValue ticks) where she starts */
     if (ar && PTR(ch, 0x20)) { ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(ch, ar, X, Y, 0, 2, NULL); g_dash_areas++; }
     int cv3 = ad_get(g->ad, AD_CV3);
+    if (ad_get(g->ad, AD_SUBTYPE) == DASH_HIT && (cv3 > 0 || ad_get(g->ad, AD_CV4) > 0)) {
+        /* Bonnie's Crash Test: the card's <VALUE1> is value code 65 (0x90e00c): the brawler's Pet's (CannonGirlSmall) WeaponSkill
+         * Damage x CustomValue4 % (580 x 200 % = 1160 at power 1); in Bonnie form the brawler has no Pet: her own weapon */
+        void *cd = ((void *(*)(void *))B(0xb6a384))(ch), *pet = cd ? PTR(cd, 0x250) : NULL, *src = pet ? pet : cd;
+        void *wd = src ? PTR(src, 0x260) : NULL;
+        int dmg = wd ? (int)((int64_t)((int (*)(void *))B(0xb0dc14))(wd) * ad_get(g->ad, AD_CV4) / 100) : 0;
+        env_dash_hits(ch, dmg, cv3); g_dash_hits++;
+    }
     if (ad_get(g->ad, AD_SUBTYPE) == DASH_RELOAD && cv3 > 0) {   /* Clancy: CustomValue3 x 10 ammo (1000 = one bar), capped at full */
         uint8_t *sk0; int mx = max_ammo(ch, &sk0);
         if (sk0) { int a = I32(sk0, 0x18) + cv3 * 10; I32(sk0, 0x18) = a < mx ? a : mx; g_dash_reloads++; }
@@ -354,7 +368,6 @@ static int sd_max_charge(void *sd) { return ((int (*)(void *, int))B(0xcf6a18))(
 #define BT_AIM_AREA 28
 #define AD_SKILL 0x80          /* AccessoryData +0x80: Skill -> SkillData* (createReferences 0xa92474, lookup 0xad2b7c) */
 #define AD_CUSTOM_OBJ 0xa933a8 /* -> String* of CustomObject's first ';' token (not resolved by createReferences) */
-#define AD_CV4 0xa93400
 #define AD_CV6 0xa93420    /* CustomValue6 (the getter after CustomValue5's 0xa93410; value code 10 reads it / 40 as a percent) */
 #define SKILL_ATTACK_SD(ch) ((void *(*)(void *))B(0xb35c00))(ch)   /* env.c SKILL_ATTACK */
 #define GAD_PROJ_KIND 4        /* projectile kind word (+0x418): 1 = main attack, 2 = super; 4 = the skill path that spawns
@@ -1283,9 +1296,9 @@ void gadget_clear(void) {
     if (g_summons + g_summons_lost) LOG("[gadget] summons: %ld spawned, %ld refused by the factory, %ld retired at their lifetime; vision answers %ld\n",
                                         g_summons, g_summons_lost, g_sum_retired, g_vis_hits);
     g_summons = g_summons_lost = g_sum_retired = g_vis_hits = 0;
-    if (g_charges + g_dash_areas + g_dash_reloads) LOG("[gadget] charges %ld (self statuses %ld, reloads %ld); dash areas %ld, dash reloads %ld\n",
-                                                       g_charges, g_charge_sts, g_charge_reloads, g_dash_areas, g_dash_reloads);
-    g_charges = g_charge_sts = g_charge_reloads = g_dash_areas = g_dash_reloads = 0;
+    if (g_charges + g_dash_areas + g_dash_reloads + g_dash_hits) LOG("[gadget] charges %ld (self statuses %ld, reloads %ld); dash areas %ld, dash reloads %ld, dash hit jobs %ld\n",
+                                                       g_charges, g_charge_sts, g_charge_reloads, g_dash_areas, g_dash_reloads, g_dash_hits);
+    g_charges = g_charge_sts = g_charge_reloads = g_dash_areas = g_dash_reloads = g_dash_hits = 0;
     g_rep_charged = 0; memset(g_rshot, 0, sizeof g_rshot); memset(g_rshot_k, 0, sizeof g_rshot_k);
     memset(g_gad, 0, sizeof g_gad); g_nsleep = 0; gself_clear();
 }

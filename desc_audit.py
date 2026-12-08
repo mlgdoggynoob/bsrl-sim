@@ -26,7 +26,7 @@ CustomObject projectile / area / item rows it uses.
             and a FindEnemies pet carries "homing"; dash / charge (gadget.c DASH and CHARGE, issue #46 batch 4) -> move, plus
             the effects of the areas they spawn (a dash row's AreaEffect, the charge skill's AreaEffectObject / AreaEffectObject2;
             a DamageDrain area with Damage is damage), shield (an ActivationSelfStatusEffects status with ShieldPercent: Max),
-            reload (the skill's Reload flag, Shelly; dash SubType 3, Clancy).
+            reload (the skill's Reload flag, Shelly; dash SubType 3, Clancy); dash SubType 1 (Bonnie) -> damage and push.
             Status effects and items run the game's own data ("status" / "item" cover any text effect: not compared).
             "heal" does not match "health" ("slowly loses its health" is no heal).
     aim     the text says closest / nearest / automatic target (AIM_WORDS) and the kind fires along the policy's aim
@@ -141,6 +141,9 @@ def host_effects(kind, area=None, projs=(), skill=None, acc=None, summon=None, s
         if any(_num(st.get("ShieldPercent")) > 0 for st in self_st): ex.add("shield")
         if "reload" in ((skill or {}).get("BooleanAttributes") or "").lower().split(";"): ex.add("reload")
         if kind == "dash" and (acc or {}).get("SubType") == "3" and _num((acc or {}).get("CustomValue3")) > 0: ex.add("reload")
+        if kind == "dash" and (acc or {}).get("SubType") == "1":   # Bonnie's Crash Test: CustomValue4 % damage, CustomValue3 knockback
+            if _num((acc or {}).get("CustomValue4")) > 0: ex.add("damage")
+            if _num((acc or {}).get("CustomValue3")) > 0: ex.add("push")
     if kind in ("skill_area", "area", "dash", "charge") and area:
         al = area or {}; ty = al.get("Type") or ""
         if _num(al.get("Damage")) > 0 and (ty == "Damage" or ty == "DamageDrain" and kind == "charge"): ex.add("damage")

@@ -1,6 +1,6 @@
 """Live check of the supers' extras (issues #5 / #6) that super_audit cannot see: wall breaking, Damian's arena edge,
-Berry's paint, Meg's eject and R-T's split. One boot, one battle on super_audit.MAP (storm off, every native AI off), six scenes in a row,
-then a second battle (storm on) for R-T's legs in the storm:
+Berry's paint, Meg's eject, R-T's split and Bonnie's launch over a wall. One boot, one battle on super_audit.MAP (storm off, every
+native AI off), six scenes in a row, then a second battle (storm on) for R-T's legs in the storm and a third for Bonnie:
   1. Bull charges along a lane whose fourth tile is a destructible wall: the wall tile opens (live map, F_MAP) and Bull
      ends past it;
   2. El Primo lands on an open tile next to a destructible wall: that wall tile opens;
@@ -20,8 +20,12 @@ then a second battle (storm on) for R-T's legs in the storm:
      weak: with env.c's charge restore taken out the rise is 0 too, the root charges nothing for a hit without a projectile);
      then (second battle) he splits on the spot nearest the map edge, his head is put deep inside and a forced storm ring
      covers only the legs: they lose the same 10-25 % of their split HP every storm second, then his head dies with them,
-     he is out by the storm (elim_gas) and nobody gets a kill.
-  7. Colette (`--only colette` runs this scene alone, its own battle): her super dashes through a target 3 tiles in front of
+     he is out by the storm (elim_gas) and nobody gets a kill;
+  7. (third battle) Bonnie (Clyde) launches across a wall line (find_hop: two wall tiles between her and an open landing
+     HOP_LAND tiles away): she flies a straight line over the wall (no position during the flight farther than HOP_DEV
+     from the line to the aim; the pathfinder's way around a wall tile is ~300 u off it), lands within HOP_LAND_TOL of the
+     aim, and the enemy standing there loses HP (the landing hit).
+  8. Colette (`--only colette` runs this scene alone, its own battle): her super dashes through a target 3 tiles in front of
      her to max range (CastingRange 33 = 3300 u) and back to her start: the target is hit twice (once each way), each hit
      the skill's PercentDamage % of its max HP with the skill's Damage (x2 power level) as the minimum (no more than the HP
      it has left: the filler dies on the way back), and she ends within COL_HOME of where she started. Then the same super
@@ -57,6 +61,11 @@ WATER_WHOLE_MAX = 50                       # ... whole R-T at most this (his hal
 STORM_SECS = 15                            # R-T's legs in the storm: seconds watched (7800 HP at ~1100 a second ~ 8 s)
 STORM_PCT = (10, 25)                       # ... a storm second takes this % of the legs' HP at the split (20 % of their max HP)
 SPLIT_AWAY_STEPS = 20                      # R-T: steps (2 ticks) the head walks away before the Shellys break his legs
+HOP_LAND = 6                               # Bonnie: landing tiles from her start (1800 u of her 2200 u launch range)
+HOP_DEV = 150                              # ... largest distance from the straight line during the flight
+HOP_LAND_TOL = 150                         # ... landing distance from the aim at most
+HOP_ENEMY = 120                            # ... the enemy stands this far past the aim, inside CannonGirlExplosion's 200 u
+HOP_WATCH = 30                             # ... ticks watched (1800 u at ChargeSpeed 2500 u/s is ~15 ticks)
 COL_HOME = 150                             # Colette: she ends at most this far from her start (her dash comes back)
 COL_OUT = 1500                             # ... after getting at least this far out (11 tiles, or the first wall)
 COL_TOL = 2                                # ... each hit within this many HP of the expected one (integer rounding)
@@ -68,16 +77,17 @@ TARGET = SA.FILLER
 
 
 # ------------------------------------------------------------------ map
-def grid(location=SA.MAP, spawns=True, water=False):
-    """(H, W) array of 'o' open, 'd' destructible blocking, 'x' other blocking (spawn digits too; spawns=False: as open;
-    water=True: water tiles as 'w')"""
+def grid(location=SA.MAP, spawns=True, water=False, digits_open=False):
+    """(H, W) array of 'o' open, 'd' destructible blocking, 'x' other blocking (spawn digits too, unless digits_open or
+    spawns=False: as open; water=True: water tiles as 'w')"""
     from nbpc import diversity as D
     ids, rows = D.map_reference(location); H, W = len(rows), len(rows[0])
     t = D.table("tiles.csv").items()
     blk = {i for _, (i, r) in t if r.get("BlocksMovement") == "true"}
     des = {i for _, (i, r) in t if r.get("BlocksMovement") == "true" and r.get("IsDestructible") == "true"}
     g = np.full((H, W), "o"); ids = np.asarray(ids).reshape(H, W); raw = np.array([list(r) for r in rows])
-    g[np.isin(ids, list(blk))] = "x"; g[np.isin(ids, list(des))] = "d"; g[np.char.isdigit(raw) & spawns] = "x"
+    g[np.isin(ids, list(blk))] = "x"; g[np.isin(ids, list(des))] = "d"
+    g[np.char.isdigit(raw)] = "o" if (digits_open or not spawns) else "x"
     if water: g[np.isin(ids, [i for _, (i, r) in t if r.get("Name") in ("Water", "InvisibleWater")])] = "w"
     return g
 
@@ -134,6 +144,27 @@ def find_landing(g):
                 if mid[-1] == "d" and mid[:-1] == ["o"] * (PRIMO_RUN + 1) and all(k[1] == "o" and k[2] == "o" for k in c[:-1]):
                     return x, y, dx, dy
     return None
+
+
+def find_hop(g, margin=3):
+    """Bonnie: (x, y, dx, dy) open start tile with one open tile ahead, wall tiles ('x' or 'd') at +2 and +3 and open tiles
+    from +4 to HOP_LAND, the start and the landing with open tiles beside them, every tile `margin` tiles inside the map;
+    a wall that also blocks beside both of its tiles (a wider wall: a longer way around) first"""
+    H, W = g.shape; found = []
+    for y in range(margin, H - margin):
+        for x in range(margin, W - margin):
+            for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                ex, ey = x + (HOP_LAND + 1) * dx, y + (HOP_LAND + 1) * dy
+                if not (margin <= ex < W - margin and margin <= ey < H - margin): continue
+                c = _cells(g, x, y, dx, dy, 0, HOP_LAND + 1)
+                if not c: continue
+                mid = [k[0] for k in c]
+                if mid[:2] != ["o"] * 2 or any(m == "o" for m in mid[2:4]) or mid[4:] != ["o"] * (HOP_LAND - 2): continue
+                if not all(k[1] == "o" and k[2] == "o" for k in (c[0], c[HOP_LAND], c[HOP_LAND + 1])): continue
+                wide = all(k[1] != "o" and k[2] != "o" for k in c[2:4])
+                if wide: return x, y, dx, dy
+                found.append((x, y, dx, dy))
+    return found[0] if found else None
 
 
 def centre(tx, ty): return (tx + 0.5) * TILE, (ty + 0.5) * TILE
@@ -228,6 +259,19 @@ def judge_storm(storm):
     if alive or not out: bad.append("R-T is not out after his legs died in the storm")
     elif not egas: bad.append("R-T's elimination is not the storm's")
     if kills: bad.append(f"{kills} kills credited for R-T's storm death")
+    return bad
+
+
+def judge_hop(path, start, aim, hp_loss):
+    """Bonnie: path = her positions during the flight (the last one where she landed), start / aim (x, y), hp_loss = the HP
+    the enemy at the aim lost -> [problems]"""
+    if not path: return ["no position after the launch"]
+    (sx, sy), (ax, ay) = start, aim; L = max(float(np.hypot(ax - sx, ay - sy)), 1.0)
+    dev = max(abs((x - sx) * (ay - sy) - (y - sy) * (ax - sx)) / L for x, y in path)
+    land = float(np.hypot(path[-1][0] - ax, path[-1][1] - ay)); bad = []
+    if dev > HOP_DEV: bad.append("she flew %.0f u off the straight line (around the wall, not over it)" % dev)
+    if land > HOP_LAND_TOL: bad.append("she landed %.0f u from the aim" % land)
+    if hp_loss <= 0: bad.append("the enemy at the aim lost no HP")
     return bad
 
 
@@ -574,7 +618,24 @@ def main():
                   % (R.storm, marg(L[0], L[1]), marg(r.pl[rt].x, r.pl[rt].y), hps, storm[2], storm[3], storm[4], kills), flush=True)
             R.storm = None
         fails["R-T legs in the storm"] = judge_storm(storm) if storm else ["no SplitterLegs after the super"]
-        fails["Colette out and back"] = colette(inst, a.seed, spots, a.colette_target)   # 7. (a third battle)
+
+        # 7. Bonnie's launch over a wall (third battle: Bonnie and fillers)
+        hop = find_hop(grid(digits_open=True))
+        if hop:
+            inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=["CannonGirl"] + [TARGET] * 9))
+            R.step(ticks=10); R.place({i: spots[i][:2] for i in range(10)})
+            x, y, dx, dy = hop; sx, sy = centre(x, y); ax, ay = centre(x + HOP_LAND * dx, y + HOP_LAND * dy)
+            r = R.place({0: (sx, sy), 1: (ax + HOP_ENEMY * dx, ay + HOP_ENEMY * dy)}); hp1 = r.pl[1].hp
+            inst.setup(super_fill=[0]); R.step(ticks=1)
+            rng = SA.expected("CannonGirl")["range"]; aim = float(np.degrees(np.arctan2(dy, dx)))
+            r = R.step({0: (-1, 2, aim, min(1.0, HOP_LAND * TILE / rng))}, 1); path = [(r.pl[0].x, r.pl[0].y)]; n = 1
+            while n < HOP_WATCH: r = R.step(); path.append((r.pl[0].x, r.pl[0].y)); n += 2
+            loss = hp1 - r.pl[1].hp if r.pl[1].alive else hp1
+            print("charge_check: Bonnie hop from tile (%d,%d) dir (%d,%d): landed at %.0f,%.0f (aim %.0f,%.0f), enemy lost %d, path %s"
+                  % (x, y, dx, dy, path[-1][0], path[-1][1], ax, ay, loss, [(int(px), int(py)) for px, py in path]), flush=True)
+            fails["Bonnie hop over a wall"] = judge_hop(path, (sx, sy), (ax, ay), loss)
+        else: fails["Bonnie hop over a wall"] = [f"{SA.MAP}: no wall to launch over"]
+        fails["Colette out and back"] = colette(inst, a.seed, spots, a.colette_target)   # 8. (a fourth battle)
     finally:
         inst.close()
     bad = 0
@@ -624,6 +685,14 @@ def _check():
     assert len(judge_storm((7800, [7800, 7700, 7600, 7500, 0], False, True, True, 0))) == 1   # too little
     assert len(judge_storm(good[:2] + (True, False, False, 0))) == 1 and len(judge_storm(good[:4] + (False, 0))) == 1
     assert len(judge_storm(good[:5] + (1,))) == 1
+    gh = np.full((10, 14), "o"); gh[0, :] = gh[-1, :] = "x"; gh[:, 0] = gh[:, -1] = "x"; gh[3:7, 5:7] = "x"   # a 2-tile-thick wall
+    x, y, dx, dy = find_hop(gh, margin=1)
+    assert (dx, dy) == (1, 0) and gh[y, x + 2] == "x" and gh[y, x + 3] == "x" and gh[y, x + HOP_LAND] == "o", (x, y, dx, dy)
+    assert 4 <= y <= 5 and find_hop(np.full((10, 14), "o"), margin=1) is None   # a wide part of the wall first; no wall: no hop
+    S, A = (450.0, 450.0), (2250.0, 450.0)
+    assert judge_hop([(900, 450), (1500, 460), (2240, 450)], S, A, 2000) == []
+    assert len(judge_hop([(900, 750), (1500, 900), (2250, 450)], S, A, 2000)) == 1   # around the wall
+    assert len(judge_hop([(900, 450), (1300, 450)], S, A, 0)) == 2 and len(judge_hop([], S, A, 0)) == 1
     assert colette_hit(7600, (2200, 22)) == 4400 and colette_hit(38000, (2200, 22)) == 8360   # the minimum, then 22 %
     assert judge_colette([4400, 4400], 4400, 20.0, 3300.0) == []
     assert len(judge_colette([4400], 4400, 20.0, 3300.0)) == 1                           # one pass only
@@ -636,8 +705,8 @@ def _check():
     assert len(judge_colette_wall(1600.0, 1600.0, 1650.0)) == 1                          # stayed at the wall
     assert find_wall_lane(np.array([list("xxxxxxxxxx"), list("oooooooooo"), list("ooooooxooo"), list("oooooooooo"),
                                     list("xxxxxxxxxx")]), 5) == (1, 2, 1, 0)
-    print("charge_check ok: lane finder, landing finder, water finder, judging (walls, edge, paint, eject, split, water,"
-          " linked death, storm, Colette's out and back)")
+    print("charge_check ok: lane finder, landing finder, water finder, hop finder, judging (walls, edge, paint, eject, split,"
+          " water, linked death, storm, hop, Colette's out and back)")
 
 
 if __name__ == "__main__":

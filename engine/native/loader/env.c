@@ -712,7 +712,8 @@ int g_native_charge = 1; static long g_native_charges;
  * flat on a special target such as a box, by libg's own percent rule 0xc70898, as her shot's projectile hit 0xb75744 uses
  * it on current HP), then the skill's
  * ChargePushback with the game's knockback (a negative one pulls the hit enemies to the landing point, charge_end) and its
- * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead. The
+ * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead; other
+ * chargers pass teammates untouched. The
  * charge's areas and Bull's wall breaking are env's too (charge_end, below).
  * Colette's dash (ChargeType 10, a super): the native mover only takes her out (to max range or the first wall); the way back
  * to her start point is server code, so env lays it (charge_back: the same mover and speed, back to where she started) and
@@ -723,7 +724,8 @@ int g_native_charge = 1; static long g_native_charges;
                               * no data column, the wiki only says he breaks what he touches; his CollisionRadius is 145) */
 #define CHARGE_LAND_WALL_R 300   /* El Primo: tiles around the landing point ([?] radius unknown: LuchadorUlti has no area, the
                                   * wiki only says "in a radius around him"; one tile ring) */
-#define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out) */
+#define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out;
+                                  * the wiki's 2.33 tiles = 700 u is that row's TimeMs, not a radius in the tables) */
 typedef struct { int id, owner, dmg, start_tick, nhit, ulti, type, push, tx, ty; void *area1, *area_end, *old550, *area2; int hit[32]; void *hit_st; int dx, dy;
                  int gad, pct, x0, y0, speed, back; } ChargeJob;   /* gad: a gadget's charge (env_charge_start); pct: the skill's
                                                                    * PercentDamage (0: flat Damage); x0, y0, speed: the start
@@ -943,11 +945,20 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
             if (charge_walkable(sim, px, py)) { tx = px; ty = py; break; } }
         if (!area1) area1 = fang_trail_area();   /* the popcorn trail (+0x550, below) */
     }
+    /* Bonnie's Star Launcher (type 16): Clyde fires her in a straight arc over walls to the aimed point (fandom; live play),
+     * so the lane is straight like Fang's hypercharged one and its end is pulled back along the line onto walkable ground
+     * (not a wall, water or the border ring). A line with no walkable point keeps the pathfinder. */
+    int hop = 0;
+    if (full && type == 16) {
+        double L = hypot(tx - x0, ty - y0);
+        for (double t = L; t > 0; t -= 50) { int px = jround(x0 + (tx - x0) * t / L), py = jround(y0 + (ty - y0) * t / L);
+            if (charge_walkable(sim, px, py)) { tx = px; ty = py; hop = 1; break; } }
+    }
     /* the mover lays a straight two-point path (0xb512e0, no wall test) when 0xb5110c and 0xb51200 hold (char+0x98d, +0x98e),
-     * else it pathfinds around walls (0xb51550): Bull and Fang's hypercharged super set both for the call, everyone else keeps
-     * the pathfinder */
+     * else it pathfinds around walls (0xb51550): Bull, Fang's hypercharged super and Bonnie's launch set both for the call,
+     * everyone else keeps the pathfinder */
     uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e);
-    if (full && (type == 1 || oc_fang)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
+    if (full && (type == 1 || oc_fang || hop)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
     U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
     if (I32(ch, 0x41c) <= 0) return;
@@ -1114,6 +1125,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
                 if (hv > 0 && hp < mx) { I32(c, 0x3c4) = hp + hv < mx ? hp + hv : mx; g_charge_heals++; }
                 continue;
             }
+            if (I32(c, 0x84) == I32(ch, 0x84)) continue;   /* no damage to teammates (Kit's jump onto one, a team mode) */
             int d = jround(j->dmg * 2.0 * (1 + 0.10 * cubes_of(j->id)));
             /* a PercentDamage skill (Colette): libg's percent rule 0xc70898(pct, special-target damage, 1 = of max HP, boost 0,
              * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
@@ -1911,6 +1923,19 @@ int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
     if (I32(ch, 0x41c) <= 0) return 0;
     U8(ch, 0x490) = 1; I32(ch, 0x508) = 1; I32(ch, 0x6d8) = 0;
     return I32(ch, 0x41c);
+}
+/* gadget.c: contact hits for the dash env_dash_start has just started (Bonnie's Crash Test, "knocking back enemies and
+ * dealing <VALUE1> damage on hit"): a gadget charge job (job type 0: no wall breaking, no areas, no super charge-end
+ * listeners) whose charge contact (charge_contact_tick) hits every enemy the brawler passes within CHARGE_HIT_R once for `dmg`
+ * (raw, scaled there as every charge contact: x2 power level, +10 % per cube) and knocks it back with strength `push`
+ * (6 x push u away from the brawler). Without --native-charge 1 the dash moves only. */
+void env_dash_hits(uint8_t *ch, int dmg, int push) {
+    if (!ch || !E.sim || g_native_charge != 1 || !U8(ch, 0x490) || (dmg <= 0 && push <= 0) || g_ncj >= NBE_MAXP) return;
+    int id = I32(ch, 8), k; for (k = 0; k < g_ncj && g_cj[k].id != id; k++) {}
+    if (k == g_ncj) g_ncj++;
+    g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(E.sim, 0x10), 0, 0, 0, push, -1000000, -1000000, NULL, NULL, PTR(ch, 0x550),
+                          NULL, {0}, NULL, 0, 0, 1};
+    static int nlog; if (nlog++ < 10) LOG("[env] dash hits: character %d, damage %d, push %d\n", id, dmg, push);
 }
 /* gadget.c's CHARGE kind (issue #46 batch 4: the gadgets whose Skill is a Charge skill, Brock's and Bolt's jumps, Max's and
  * Shelly's dashes, ...): the native charge as native_charge_start runs it, with the skill's real ChargeType (+0x508: libg's

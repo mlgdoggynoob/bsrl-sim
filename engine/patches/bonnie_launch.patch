@@ -1,0 +1,140 @@
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 0e87d01..065be93 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -717,7 +717,8 @@ int g_native_charge = 1; static long g_native_charges;
+                               * no data column, the wiki only says he breaks what he touches; his CollisionRadius is 145) */
+ #define CHARGE_LAND_WALL_R 300   /* El Primo: tiles around the landing point ([?] radius unknown: LuchadorUlti has no area, the
+                                   * wiki only says "in a radius around him"; one tile ring) */
+-#define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out) */
++#define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out;
++                                  * the wiki's 2.33 tiles = 700 u is that row's TimeMs, not a radius in the tables) */
+ typedef struct { int id, owner, dmg, start_tick, nhit, ulti, type, push, tx, ty; void *area1, *area_end, *old550, *area2; int hit[32]; void *hit_st; int dx, dy;
+                  int gad; } ChargeJob;   /* gad: a gadget's charge (env_charge_start) */
+ static ChargeJob g_cj[NBE_MAXP]; static int g_ncj; static long g_charge_hits, g_charge_pushes, g_charge_areas, g_charge_walls, g_charge_heals;
+@@ -934,11 +935,20 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
+             if (charge_walkable(sim, px, py)) { tx = px; ty = py; break; } }
+         if (!area1) area1 = fang_trail_area();   /* the popcorn trail (+0x550, below) */
+     }
++    /* Bonnie's Star Launcher (type 16): Clyde fires her in a straight arc over walls to the aimed point (fandom; live play),
++     * so the lane is straight like Fang's hypercharged one and its end is pulled back along the line onto walkable ground
++     * (not a wall, water or the border ring). A line with no walkable point keeps the pathfinder. */
++    int hop = 0;
++    if (full && type == 16) {
++        double L = hypot(tx - x0, ty - y0);
++        for (double t = L; t > 0; t -= 50) { int px = jround(x0 + (tx - x0) * t / L), py = jround(y0 + (ty - y0) * t / L);
++            if (charge_walkable(sim, px, py)) { tx = px; ty = py; hop = 1; break; } }
++    }
+     /* the mover lays a straight two-point path (0xb512e0, no wall test) when 0xb5110c and 0xb51200 hold (char+0x98d, +0x98e),
+-     * else it pathfinds around walls (0xb51550): Bull and Fang's hypercharged super set both for the call, everyone else keeps
+-     * the pathfinder */
++     * else it pathfinds around walls (0xb51550): Bull, Fang's hypercharged super and Bonnie's launch set both for the call,
++     * everyone else keeps the pathfinder */
+     uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e);
+-    if (full && (type == 1 || oc_fang)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
++    if (full && (type == 1 || oc_fang || hop)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
+     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
+     U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
+     if (I32(ch, 0x41c) <= 0) return;
+@@ -1881,6 +1891,19 @@ int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
+     U8(ch, 0x490) = 1; I32(ch, 0x508) = 1; I32(ch, 0x6d8) = 0;
+     return I32(ch, 0x41c);
+ }
++/* gadget.c: contact hits for the dash env_dash_start has just started (Bonnie's Crash Test, "knocking back enemies and
++ * dealing <VALUE1> damage on hit"): a gadget charge job (job type 0: no wall breaking, no areas, no super charge-end
++ * listeners) whose charge contact (charge_contact_tick) hits every enemy the brawler passes within CHARGE_HIT_R once for `dmg`
++ * (raw, scaled there as every charge contact: x2 power level, +10 % per cube) and knocks it back with strength `push`
++ * (6 x push u away from the brawler). Without --native-charge 1 the dash moves only. */
++void env_dash_hits(uint8_t *ch, int dmg, int push) {
++    if (!ch || !E.sim || g_native_charge != 1 || !U8(ch, 0x490) || (dmg <= 0 && push <= 0) || g_ncj >= NBE_MAXP) return;
++    int id = I32(ch, 8), k; for (k = 0; k < g_ncj && g_cj[k].id != id; k++) {}
++    if (k == g_ncj) g_ncj++;
++    g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(E.sim, 0x10), 0, 0, 0, push, -1000000, -1000000, NULL, NULL, PTR(ch, 0x550),
++                          NULL, {0}, NULL, 0, 0, 1};
++    static int nlog; if (nlog++ < 10) LOG("[env] dash hits: character %d, damage %d, push %d\n", id, dmg, push);
++}
+ /* gadget.c's CHARGE kind (issue #46 batch 4: the gadgets whose Skill is a Charge skill, Brock's and Bolt's jumps, Max's and
+  * Shelly's dashes, ...): the native charge as native_charge_start runs it, with the skill's real ChargeType (+0x508: libg's
+  * per-type height curve, and 0xb5033c's "not hittable in the air" for the airborne types 11 / 20), but no active-skill slot
+diff --git a/native/loader/gadget.c b/native/loader/gadget.c
+index 7897059..0d565e7 100644
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -16,8 +16,9 @@
+  *   DASH  type 2 (the 7 dash rows: Cannon Girl, Maisie, Twins, Crab, Digger, Lightyear, Skater): the brawler moves
+  *         CustomValue1 units (600..1300) along the aim at CustomValue2 u/s (2000..3500) with the native charge mover
+  *         (env.c env_dash_start). Extras (issue #46 batch 4): a row's AreaEffect at the start point (Maisie's MaisieDashArea,
+- *         a Stun area: superfix_cc stuns the enemies in it for its CustomValue, 10 ticks), and SubType 3's CustomValue3 / 100
+- *         ammo bars back (Clancy). Not applied: Bonnie's and Moe's knockback and damage (CustomValue3 / 4), Moe's wall
++ *         a Stun area: superfix_cc stuns the enemies in it for its CustomValue, 10 ticks), SubType 3's CustomValue3 / 100
++ *         ammo bars back (Clancy), and SubType 1's hits (Bonnie's Crash Test: every enemy she passes takes CustomValue4 % of
++ *         the Pet's weapon Damage once and a CustomValue3 knockback, env.c env_dash_hits). Not applied: Moe's knockback and wall
+  *         breaking, Ollie's taunt (CustomObject), the Twins' dash to each other and heal, and the "requires ..." conditions
+  *         (MissingTargetText).
+  *   CHARGE  an empty Type with a Skill whose BehaviorType is Charge (Brock, Max, Shelly, Glowy, Bolt, Wendy), and
+@@ -158,6 +159,7 @@ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+ extern int32_t g_div_gadget[NBE_MAXP];   /* env.c: the RESET's requested gadget cards (offline.c puts them in the configs) */
+ void *env_obj_by_id(void *sim, int id);  /* env.c */
+ int env_dash_start(uint8_t *ch, int tx, int ty, int speed);   /* env.c: -> path length, 0 = no dash */
++void env_dash_hits(uint8_t *ch, int dmg, int push);           /* env.c: contact damage and knockback for that dash */
+ int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight);
+ /* gadget_self.c: the SELF kinds (statuses, shields, sleep, last stand, vision) */
+ int gself_kind(void *ad, int type); int gself_published(int sk); int gself_ready(void *sim, int pid, uint8_t *ch, void *ad, int sk);
+@@ -181,6 +183,7 @@ static int ad_get(void *ad, uint64_t getter) { return ((AdGet)B(getter))(ad); }
+ #define AD_CV1 0xa933d0
+ #define AD_CV2 0xa933e0
+ #define AD_CV3 0xa933f0
++#define AD_CV4 0xa93400
+ #define AD_ACT_DELAY 0xa932b8   /* ActivationDelay (column index at 0x123f000+1952, the getters' pattern) */
+ #define AD_AREA 0x70            /* AccessoryData +0x70: AreaEffect -> AreaEffectData (0xa92568 stores it) */
+ #define AD_SHIELD_PCT 0xa93368  /* ShieldPercent (column index at 0x123f000+0x7fc, the getters' pattern; issue #55) */
+@@ -234,9 +237,12 @@ static long g_fired[8], g_areas, g_areas_lost;
+ 
+ /* ---- DASH (and CHARGE's ready) */
+ static int max_ammo(uint8_t *ch, uint8_t **sk0);
++#define DASH_HIT 1      /* dash SubType 1 (Bonnie's CannonGirl_Dash): contact damage (CustomValue4 % of the Pet's weapon Damage,
++                         * value code 65) and knockback CustomValue3 (130 -> 780 u, the strength of Bull's ChargePushback 130;
++                         * [?] CustomValue3 read as the knockback strength, as Digger_Dash's) */
+ #define DASH_RELOAD 3   /* dash SubType 3 (Clancy's Crab_Dash): CustomValue3 / 100 ammo bars refilled (card value code 72); Digger_Dash's
+                          * CustomValue3 (SubType 4) is its knockback, not ammo */
+-static long g_dash_areas, g_dash_reloads;
++static long g_dash_areas, g_dash_reloads, g_dash_hits;
+ static int dash_classify(void *ad, int type) { return type == ACC_DASH && ad_get(ad, AD_CV1) > 0 && ad_get(ad, AD_CV2) > 0; }
+ static int dash_ready(void *sim, Gad *g, uint8_t *ch) { (void)sim; (void)g; return ch && I32(ch, 0x3c4) > 0 && !U8(ch, 0x490); }   /* not mid-charge */
+ static int dash_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
+@@ -247,6 +253,14 @@ static int dash_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
+     void *ar = PTR(g->ad, AD_AREA);   /* Maisie's MaisieDashArea (a Stun area: superfix_cc stuns for its CustomValue ticks) where she starts */
+     if (ar && PTR(ch, 0x20)) { ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(ch, ar, X, Y, 0, 2, NULL); g_dash_areas++; }
+     int cv3 = ad_get(g->ad, AD_CV3);
++    if (ad_get(g->ad, AD_SUBTYPE) == DASH_HIT && (cv3 > 0 || ad_get(g->ad, AD_CV4) > 0)) {
++        /* Bonnie's Crash Test: the card's <VALUE1> is value code 65 (0x90e00c): the brawler's Pet's (CannonGirlSmall) WeaponSkill
++         * Damage x CustomValue4 % (580 x 200 % = 1160 at power 1); in Bonnie form the brawler has no Pet: her own weapon */
++        void *cd = ((void *(*)(void *))B(0xb6a384))(ch), *pet = cd ? PTR(cd, 0x250) : NULL, *src = pet ? pet : cd;
++        void *wd = src ? PTR(src, 0x260) : NULL;
++        int dmg = wd ? (int)((int64_t)((int (*)(void *))B(0xb0dc14))(wd) * ad_get(g->ad, AD_CV4) / 100) : 0;
++        env_dash_hits(ch, dmg, cv3); g_dash_hits++;
++    }
+     if (ad_get(g->ad, AD_SUBTYPE) == DASH_RELOAD && cv3 > 0) {   /* Clancy: CustomValue3 x 10 ammo (1000 = one bar), capped at full */
+         uint8_t *sk0; int mx = max_ammo(ch, &sk0);
+         if (sk0) { int a = I32(sk0, 0x18) + cv3 * 10; I32(sk0, 0x18) = a < mx ? a : mx; g_dash_reloads++; }
+@@ -354,7 +368,6 @@ static int sd_max_charge(void *sd) { return ((int (*)(void *, int))B(0xcf6a18))(
+ #define BT_AIM_AREA 28
+ #define AD_SKILL 0x80          /* AccessoryData +0x80: Skill -> SkillData* (createReferences 0xa92474, lookup 0xad2b7c) */
+ #define AD_CUSTOM_OBJ 0xa933a8 /* -> String* of CustomObject's first ';' token (not resolved by createReferences) */
+-#define AD_CV4 0xa93400
+ #define AD_CV6 0xa93420    /* CustomValue6 (the getter after CustomValue5's 0xa93410; value code 10 reads it / 40 as a percent) */
+ #define SKILL_ATTACK_SD(ch) ((void *(*)(void *))B(0xb35c00))(ch)   /* env.c SKILL_ATTACK */
+ #define GAD_PROJ_KIND 4        /* projectile kind word (+0x418): 1 = main attack, 2 = super; 4 = the skill path that spawns
+@@ -1283,9 +1296,9 @@ void gadget_clear(void) {
+     if (g_summons + g_summons_lost) LOG("[gadget] summons: %ld spawned, %ld refused by the factory, %ld retired at their lifetime; vision answers %ld\n",
+                                         g_summons, g_summons_lost, g_sum_retired, g_vis_hits);
+     g_summons = g_summons_lost = g_sum_retired = g_vis_hits = 0;
+-    if (g_charges + g_dash_areas + g_dash_reloads) LOG("[gadget] charges %ld (self statuses %ld, reloads %ld); dash areas %ld, dash reloads %ld\n",
+-                                                       g_charges, g_charge_sts, g_charge_reloads, g_dash_areas, g_dash_reloads);
+-    g_charges = g_charge_sts = g_charge_reloads = g_dash_areas = g_dash_reloads = 0;
++    if (g_charges + g_dash_areas + g_dash_reloads + g_dash_hits) LOG("[gadget] charges %ld (self statuses %ld, reloads %ld); dash areas %ld, dash reloads %ld, dash hit jobs %ld\n",
++                                                       g_charges, g_charge_sts, g_charge_reloads, g_dash_areas, g_dash_reloads, g_dash_hits);
++    g_charges = g_charge_sts = g_charge_reloads = g_dash_areas = g_dash_reloads = g_dash_hits = 0;
+     g_rep_charged = 0; memset(g_rshot, 0, sizeof g_rshot); memset(g_rshot_k, 0, sizeof g_rshot_k);
+     memset(g_gad, 0, sizeof g_gad); g_nsleep = 0; gself_clear();
+ }
