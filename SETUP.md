@@ -369,6 +369,12 @@ result with `engine/`:
   level and cubes; TID_GLADIATOR_ULTI_DESC), through the damage root with his super charge kept; the ring is CustomValue
   (10) speakers, and a speaker that bounced an enemy brawler breaks and lets everyone cross there. Speaker HP (shooting
   them) is not modelled. `python -m damian_check`.
+- `ash_super.patch` (issue #113, a diff on top of `damian_super.patch`): Ash's Rage meter (`superfix_status.c`
+  `superfix_rage_*`, called from `env.c`'s damage root). libg keeps only the bar's decay and the client's level (min(2,
+  3 x value / max)); the host fills it from his wave's hits on enemies, his rats' blasts and damage enemies deal him, empties
+  it at his knock-out, scales his wave by the level as his KnightProjectile2 / 3 rows (150 / 200 %) and adds speed per level.
+  Guessed from one source [?]: 145 a hit, 150 a rat hit, 125 % of max HP taken for a full bar, +50 u/s a level.
+  `NB_SUPERFIX_STATUS=0` off (with the statuses). `python -m ash_check`.
 - `clancy_super.patch` (issue #113, a diff on top of `damian_super.patch`): Clancy's token stages (`superfix_cc.c` `crab_*`).
   libg's token counter is server code, compiled out: every projectile of his (attack or super) that takes HP off an enemy
   brawler is a token (`env.c`'s damage root), and at characters.csv UniquePropertyValue1 / 2 (6 / 21) tokens his weapon and

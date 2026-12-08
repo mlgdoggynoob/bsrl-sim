@@ -113,7 +113,7 @@ SPEC = {
         T("super", "damage", "rats explode on contact and hurt the enemy", "confirmed"),
         T("super", "summon", "throws robot rats that run at the nearest enemy", "confirmed"),
     ], unprobed=[
-        "Rage meter raises attack damage and speed (sim likely missing)",
+        "Rage meter (from hits, rats, damage taken) raises attack damage and speed, empties out of combat (ash_check)",
         "shockwave pierces enemies",
         "rats are lobbed over walls",
         "super charges from damage taken (tank trait)",
