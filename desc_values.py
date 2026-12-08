@@ -272,6 +272,8 @@ CODES = {   # code -> (formula(ctx) -> number, unit, what libg reads); the case 
     82: (_secs(lambda c: _n(_st(c, "StatusEffectAlly"), "DurationTicks")), "s", "StatusEffectAlly DurationTicks"),
     83: (lambda c: _n(_st(c, "StatusEffectAlly"), "SpeedBoostPercent"), "", "StatusEffectAlly SpeedBoostPercent"),
     85: (lambda c: lvl(_n(skill(_get(c["acc"], "Skill")) or {}, "Damage")), "", "Skill Damage"),
+    65: (lambda c: _tdiv(lvl(_n(skill(_get(char(_get(c["char"], "Pet")) or {}, "WeaponSkill")) or {}, "Damage")) * _acc(c, "CustomValue4"), 100),
+         "", f"Pet's weapon Damage at power {LEVEL} x CustomValue4 %"),   # 0x90e00c: CharacterData +0x250 (Pet), its +0x260 WeaponSkill
 }
 for _a, _b in ((19, 18), (46, 11), (84, 82), (86, 23), (64, 59)): CODES[_a] = CODES[_b]
 NO_VALUE = (33, 69)   # the case shows nothing (0x90d5a4)
@@ -356,6 +358,7 @@ def _check():
         print(f"desc_values: formulas ok; game data not available ({type(e).__name__}), card checks skipped"); return
     v = lambda card, i=0: values(card)[i]["value"]
     # paths
+    assert v("CannonGirl_Dash") == 2320                               # code 65: CannonGirlSmall's 580 at power 11 x 200 %
     assert v("BowDude_Totem") == 50                                   # summonedCharacter.areaEffect.customValue1
     assert v("Speedy_Rewind") == 3                                    # spawnAreaEffectObject.timems.msasseconds: 3000 ms
     assert v("HammerDude_Pull") == 2480 and v("AssaultShotgun_Bomb") == 1600   # skill.damage.scaleToLevel

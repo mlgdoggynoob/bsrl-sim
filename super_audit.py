@@ -587,6 +587,7 @@ IMMUNE_T = 2         # Max: the target shoots her this many ticks after the fire
 HEAL_BY = 30         # Glowy: his heal counted up to this tick (the pre-damage hit lands ~26 ticks before the fire; regen
                      # starts 60 ticks after a hit)
 DRAIN_D = 450.0      # Angelo: the target this far away, inside his take-off area (Radius 700)
+DASH_HIT_D = 300.0   # Bonnie's Crash Test: the target this far along her 600 u dash
 
 
 def move_expect(T, base, a, kind):
@@ -600,7 +601,8 @@ def move_expect(T, base, a, kind):
     under STUN_V u/s). Plus: reload (the skill's Reload flag, Shelly; dash SubType 3, Clancy: after one main attack, the ammo
     rises by RELOAD_MIN within RELOAD_T ticks), immune (an ActivationSelfStatusEffects status with ShieldPercent 100, Max: the
     target's shot IMMUNE_T ticks after the fire takes no HP, against the pre-damage shot as a baseline, as "float"; that
-    baseline only shows the aim works on a standing shooter: a shot that misses her during the dash would also read 0)."""
+    baseline only shows the aim works on a standing shooter: a shot that misses her during the dash would also read 0); damage
+    and push for dash SubType 1 (Bonnie's Crash Test: CustomValue4 / CustomValue3), the target DASH_HIT_D along her lane."""
     sk = charge_skill(a) if kind == "charge" else {}
     srow = lambda nm: {r[next(iter(r))]: r for r in _status_rows()}.get(nm or "", {})
     alog = lambda nm: T["alog"].get(T["askin"].get(nm, {}).get("Logic") or nm, {})
@@ -627,6 +629,10 @@ def move_expect(T, base, a, kind):
         if ty == "Stun": ex.append("stun"); out.update(aim_off=90.0, d_fix=DRAIN_D, walk="t", walk_win=STUN_WALK, stun=True)
         if where == "start" and ty != "Stun" and ("damage" in ex or "push" in ex): out["d_fix"] = DRAIN_D   # in the take-off area
         if ty == "DamageDrain": notes.append("not modelled: the drain's heal-back to the shooter (server code)")
+    if kind == "dash" and int(_num(a, "SubType")) == 1:   # Bonnie's Crash Test (gadget.c DASH_HIT): the target stands in her lane
+        if _num(a, "CustomValue4") > 0: ex.append("damage")
+        if _num(a, "CustomValue3") > 0: ex.append("push")
+        if "damage" in ex or "push" in ex: out["d_fix"] = DASH_HIT_D
     if "reload" in (sk.get("BooleanAttributes") or "").lower().split(";") or kind == "dash" and int(_num(a, "SubType")) == 3 and _num(a, "CustomValue3") > 0:
         ex.append("reload"); out.update(prep={"fire": 1, "wait": RELOAD_PREP})
     if any(_num(srow(x), "ShieldPercent") >= 100 for x in (sk.get("ActivationSelfStatusEffects") or "").split(";") if x):
@@ -2119,6 +2125,8 @@ def _check():
         assert cx["FutureGirl"]["expect"] == ["move", "reach"] and cx["FutureGirl"]["reach"] == 1500, cx["FutureGirl"]
         assert cx["InsectMan"]["expect"] == ["move", "reach", "area", "damage"] and cx["InsectMan"]["reach"] == 1800 and cx["InsectMan"]["d_fix"] == DRAIN_D
         assert cx["Maisie"]["expect"] == ["move", "reach", "area", "stun"] and cx["Maisie"]["walk_win"] == STUN_WALK and cx["Maisie"]["aim_off"] == 90
+        cg = _expected_gadget("CannonGirl")   # Crash Test: hits and knocks back the enemy in her lane
+        assert cg["expect"] == ["move", "reach", "damage", "push"] and cg["d_fix"] == DASH_HIT_D and cg["reach"] == 600, cg
         assert cx["Crab"]["expect"] == ["move", "reach", "reload"] and cx["Crab"]["reach"] == 1000 and "reload" not in _expected_gadget("Digger")["expect"]
         mr = dict(move=700, super_dist=0.6, ammo0=1500, ammo_early=3000, pre_hit=900, post_hit=0, hp0=3000, hp_max_by=3900)
         move_measures(mr, {**cx["Rock"], "expect": ["move", "reload", "immune"]}, None, 5)

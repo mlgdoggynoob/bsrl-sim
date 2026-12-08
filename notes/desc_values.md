@@ -68,6 +68,7 @@ branch `claude/bsrl-sim-pr-csv-check-7l9ubh` (main 4656c06). Not run in the host
 | 55, 62, 63 | \|AreaEffect / CustomObject area / CustomObject character's AreaEffect Damage\| % of weapon Damage at level | |
 | 56, 57, 59 / 64 | Hitpoints at level x CustomValue1, 4, \|2\| % | |
 | 61, 73 | \|AreaEffect Damage\| % of Hitpoints at level | |
+| 65 | the Pet's (CharacterData +0x250) WeaponSkill Damage at level x CustomValue4 % (Bonnie's Crash Test: 580 x 200 %) | |
 | 70 | CustomValue1 (with a %) | |
 | 71 | CustomObject skill Damage, or its AreaEffectObject's Damage x CustomValue % when that is set, at level | |
 | 74 | the weapon projectile's area status total damage at level x CustomValue1 % | |
@@ -77,8 +78,8 @@ branch `claude/bsrl-sim-pr-csv-check-7l9ubh` (main 4656c06). Not run in the host
 | 33, 69 | no number | |
 
 Not decoded (desc_values gives None): 21 (SpeedBoost x 100 / a CharacterData field), 34, 35, 43, 47, 49 (CustomValue1 /
-a weapon helper 0xb0e1f0: Charlie's spider count), 60 and 65 (the pet character at CharacterData +0x250), 67, 75, 76,
-87-90. In use by gadget texts: 47, 49, 60, 65, 67, 75, 76 (7 placeholders).
+a weapon helper 0xb0e1f0: Charlie's spider count), 60 (the pet character at CharacterData +0x250), 67, 75, 76,
+87-90. In use by gadget texts: 47, 49, 60, 67, 75, 76 (6 placeholders).
 
 Checks against numbers settled elsewhere: Piper's Auto Aimer 180 (50: 1800 x 5 % at power 11, gadget.c), Bea 4 bees (19:
 16 / 4), Darryl 25 % (10: 1000 / 40, #63), Amber 3 flames / 5 s / 1890 (3, 41, 51; #63), Barley's potion 810/s (59),
