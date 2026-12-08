@@ -330,7 +330,7 @@ result with `engine/`:
   `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
 - `summon_spawn_hit.patch` (issue #81, a diff on top of `star_snappy.patch`): a summon's scaled Dot / Damage area (Janet's
   speaker) deals the summoner-scaled damage on its spawn hit too, not the row's raw value (`superfix.c` `superfix_summon_area`).
-- `chuck_rail.patch` (issue #113, a diff on top of `star_snappy.patch`): Chuck's super dashes him to his nearest post in line of
+- `chuck_rail.patch` (issue #113, a diff on top of `summon_spawn_hit.patch`): Chuck's super dashes him to his nearest post in line of
   sight. libg's route (the super's SecondarySkill ConductorUltiCharge) has no skill slot, so `env.c` `rail_dash` does it at the
   super input: a landed post of his within the dash's CastingRange (2000 u; any range while hypercharged) and not behind a wall
   starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750
