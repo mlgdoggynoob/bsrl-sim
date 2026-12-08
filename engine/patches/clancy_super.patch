@@ -5,11 +5,9 @@
 # stage 2 / 3 (SkillData SecondarySkill2 / 3) into slot 0 / 1 once each is idle; tokens are per player and battle (cleared in
 # env.c env_on_build). starfx.c: Recon (Crab_unique) starts him with its Value1 tokens, Pumping Up (Crab_unique_2) fills
 # his ammo on every takedown. gadget.c: a comment (Snappy Shooting still not done). No guessed numbers.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 99970dd..bd0a122 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -225,6 +225,7 @@ static int taunt_target(uint8_t *ch, int *tx, int *ty) {
+@@ -225,6 +225,7 @@
      return 2;
  }
  void superfix_cc_hit(uint8_t *victim, void *attacker, void *src, uint64_t lr) __attribute__((weak));   /* superfix_cc.c: projectile stuns */
@@ -17,7 +15,7 @@ index 99970dd..bd0a122 100644
  void spawnfix_proj_hit(void *src, void *victim) __attribute__((weak));   /* spawnfix.c: chain of a reason-3 hit */
  void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int removed) __attribute__((weak));   /* gadget.c: next-attack hit fields */
  int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) __attribute__((weak));   /* gadget_self.c: last stand, inversion */
-@@ -568,6 +569,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -572,6 +573,8 @@
      if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
      if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
          starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
@@ -26,7 +24,7 @@ index 99970dd..bd0a122 100644
      int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
      if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
      if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
-@@ -2435,6 +2438,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
+@@ -2441,6 +2444,7 @@
      if (superfix_summon_area_clear) superfix_summon_area_clear();   /* issue #64: character ids restart in the new battle */
      g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
      { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
@@ -34,21 +32,17 @@ index 99970dd..bd0a122 100644
      int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
      int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
      NbeCmd cur = E.cur;
-diff --git a/native/loader/gadget.c b/native/loader/gadget.c
-index 24d15c3..2d40fce 100644
 --- a/native/loader/gadget.c
 +++ b/native/loader/gadget.c
 @@ -127,7 +127,7 @@
   * freed with the old battle) and set up again at the RESET response (gadget_reset_player).
-  * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (rage meter not
-  * modelled), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
+  * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (not wired to
+  * superfix_status.c's Rage meter), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
 - * Shooting (token counter), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
 + * Shooting (double tokens: superfix_cc.c counts them, nothing doubles them yet), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
   * More Lumens (tether model), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
   * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
   * (no freeze meter when batch 2 was done; superfix_cc.c has one now: for a later batch), Sirius Master of Shadows (shadows
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 189f690..b67bff7 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
 @@ -18,6 +18,10 @@
@@ -71,7 +65,7 @@ index 189f690..b67bff7 100644
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -44,6 +48,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+@@ -44,6 +48,9 @@
  #define CARD_SPEED_LOWHP 23000156
  /* Sniper_unique_2 (Snappy Sniping, row 23000152, Type reload_on_hit): picked by its data id like the trait card above */
  #define CARD_RELOAD_HIT 23000152
@@ -81,7 +75,7 @@ index 189f690..b67bff7 100644
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
  #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
-@@ -61,6 +68,8 @@ static int g_on = 1;
+@@ -61,6 +68,8 @@
  static int kind_of(int etype, int card) {
      if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
      if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
@@ -90,7 +84,7 @@ index 189f690..b67bff7 100644
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -109,6 +118,9 @@ int starfx_reload_pct(int i, uint8_t *ch) {
+@@ -109,6 +118,9 @@
      return 0;
  }
  
@@ -100,7 +94,7 @@ index 189f690..b67bff7 100644
  /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
  void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
      if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
-@@ -118,12 +130,15 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+@@ -118,12 +130,15 @@
          int mx = I32(ach, 0x3c8), hp = I32(ach, 0x3c4);
          if (hp > 0 && mx > 0) { hp += mx * A->v[0] / 100; I32(ach, 0x3c4) = hp < mx ? hp : mx; A->st[3]++; }
      } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
@@ -119,8 +113,6 @@ index 189f690..b67bff7 100644
  enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
  void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
      if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
-diff --git a/native/loader/superfix_cc.c b/native/loader/superfix_cc.c
-index fc6d8a1..62b3652 100644
 --- a/native/loader/superfix_cc.c
 +++ b/native/loader/superfix_cc.c
 @@ -42,8 +42,18 @@
@@ -142,7 +134,7 @@ index fc6d8a1..62b3652 100644
  #include <stdlib.h>
  #include <string.h>
  extern Module *g_libg;
-@@ -354,6 +364,52 @@ static void jester_tick(uint8_t *ch) {
+@@ -354,6 +364,52 @@
      jester_set(ch, next, "roll");
  }
  
@@ -195,7 +187,7 @@ index fc6d8a1..62b3652 100644
  /* 0xb35c3c(ch, slot, SkillData, w3, w4, w5) */
  static void my_change_skill(uint8_t *ch, int slot, void *data) {
      void *ret = __builtin_return_address(0);
-@@ -426,7 +482,7 @@ static void blk_mark(uint8_t *ch) {
+@@ -426,7 +482,7 @@
  void superfix_cc_tick(uint8_t *ch) {
      if (!on() || !is_char(ch)) return;
      for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
@@ -204,7 +196,7 @@ index fc6d8a1..62b3652 100644
      int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
      for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
      if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
-@@ -449,7 +505,7 @@ void superfix_cc_install(void) {
+@@ -449,7 +505,7 @@
      hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
      hook_enter(g_libg, 0xb73eb8, on_proj_hit);
      g_cc_on = 1;
@@ -213,7 +205,7 @@ index fc6d8a1..62b3652 100644
  }
  void env_status_counts(long o[7]) __attribute__((weak));
  void superfix_cc_status(void) {
-@@ -457,6 +513,6 @@ void superfix_cc_status(void) {
+@@ -457,6 +513,6 @@
          LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
              "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
      LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
