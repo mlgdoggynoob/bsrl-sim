@@ -145,12 +145,12 @@ SPEC = {
     ]),
     "Painter": B("Berry", "thrown", [
         T("attack", "damage", "lobbed scoop splash hurts the enemy", "confirmed"),
-        T("attack", "area", "scoop leaves an ice cream puddle that hurts enemies", "confirmed", sim="missing", why="HotAndDot puddle likely inert: env zones only run for a charge's own areas"),
+        T("attack", "area", "scoop leaves an ice cream puddle that hurts enemies", "confirmed"),
         T("super", "damage", "spinning dash hurts enemies on the path", "confirmed"),
         T("super", "area", "dash leaves a trail of ice cream puddles", "confirmed"),
         T("super", "move", "super dashes her to full length in a line", "confirmed"),
     ], unprobed=[
-        "attack splash and puddles heal teammates",
+        "attack puddles heal teammates (berry_check); the splash's own heal on impact (sim missing)",
         "super dash heals teammates it passes",
         "attack lobbed over walls",
     ]),
