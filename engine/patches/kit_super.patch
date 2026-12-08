@@ -1,6 +1,26 @@
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -709,7 +709,8 @@ int g_native_charge = 1; static long g_native_charges;
+  * known, so env applies the charge skill's Damage once to every living enemy character (brawlers, summons, boxes) the charger
+  * passes within CHARGE_HIT_R, through the damage root like the leap bombs (x2 power level, +10 % per cube), then the skill's
+  * ChargePushback with the game's knockback (a negative one pulls the hit enemies to the landing point, charge_end) and its
+- * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead. The
++ * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead; other
++ * chargers pass teammates untouched. The
+  * charge's areas and Bull's wall breaking are env's too (charge_end, below).
+  * --native-charge 2 = movement only (no env contact damage, pushback, areas or wall breaking). */
+ #define CHARGE_HIT_R 250
+@@ -1086,6 +1087,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
+                 if (hv > 0 && hp < mx) { I32(c, 0x3c4) = hp + hv < mx ? hp + hv : mx; g_charge_heals++; }
+                 continue;
+             }
++            if (I32(c, 0x84) == I32(ch, 0x84)) continue;   /* no damage to teammates (Kit's jump onto one, a team mode) */
+             int d = jround(j->dmg * 2.0 * (1 + 0.10 * cubes_of(j->id)));
+             if (just_popped(c)) continue;
+             int hp0 = I32(c, 0x3c4); E.in_own_call = 3;
 --- a/native/loader/superfix_moves.c
 +++ b/native/loader/superfix_moves.c
-@@ -482,20 +482,23 @@
+@@ -482,20 +482,23 @@ static void portal_tick(uint8_t *ch) {
  /* The jump is env.c's native charge (type 19, its contact hit); what happens where Kit lands is server code. Here, when a type-19
   * charge ends, the nearest other living character within KIT_GRAB_R of Kit is grabbed:
   *   - an enemy gets his CharacterData StatusEffect AttacherUltiDot (Damage 125 every TriggerRate 20 ticks, DurationTicks 40)
@@ -32,7 +52,7 @@
  static void *status_named(const char *name) {   /* status_effects row by name (table 117, as hyper.c data_named) */
      extern void *div_data(int id);
      static void *cache; static int done; if (done) return cache;
-@@ -520,8 +523,7 @@
+@@ -520,8 +523,7 @@ static void kit_land(KitJob *j, void *sim, int now) {
      uint8_t *cd = ((getp_t)B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL;
      j->ally = I32(best, 0x84) == I32(ch, 0x84);
      if (j->ally) {
@@ -42,7 +62,7 @@
          void *w = own ? PTR(own, j->oc ? 0x160 : 0x158) : NULL;   /* SkillData SecondarySkill / SecondarySkill2 */
          extern void superfix_cc_weapon(uint8_t *, void *) __attribute__((weak));
          if (w && superfix_cc_weapon) superfix_cc_weapon(ch, w);
-@@ -533,9 +535,10 @@
+@@ -533,9 +535,10 @@ static void kit_land(KitJob *j, void *sim, int now) {
      if (st) ((void (*)(void *, void *, int, int, void *, void *, int, int, int, int, int))B(0xb35dd0))(best, st, I32(ch, 0x80),
          I32(ch, 0x84), ch, ch, 2, 0, -1, -1, 0);
      g_kit_enemy++;
@@ -56,7 +76,15 @@
  }
  static int kit_tick(KitJob *j) {   /* 0 = job over */
      uint8_t *ch = j->ch; void *sim = sim_of(ch); int now = sim ? I32(sim, 0x10) : 0;
-@@ -556,7 +559,7 @@
+@@ -550,13 +553,14 @@ static int kit_tick(KitJob *j) {   /* 0 = job over */
+     if (!alive || now >= j->until || (U8(ch, 0x490) && I32(ch, 0x508) == 19)) {   /* let go (a new jump starts its own job) */
+         extern void superfix_cc_weapon(uint8_t *, void *) __attribute__((weak));
+         if (j->ally && superfix_cc_weapon) superfix_cc_weapon(ch, NULL);
+-        if (g_superfix_dbg) LOG("[superfix] kit %d lets go of %d\n", j->id, j->on_id);
++        if (g_superfix_dbg) LOG("[superfix] kit %d lets go of %d at tick %d (%s)\n", j->id, j->on_id, now,
++                                !alive ? "it is gone" : now >= j->until ? "time" : "a new jump");
+         return 0;
+     }
      stop_mover(ch);
      ((void (*)(void *, int, int, int))B(0xb6a61c))(ch, I32(on, 0x38), I32(on, 0x3c), 0);
      if (j->ally && now >= j->next) {

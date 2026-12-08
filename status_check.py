@@ -83,11 +83,11 @@ An eighth battle (issue #46; NAMES8 with GADGETS8):
  39. Kit's Cardboard Box (Invisibility 1 for 60 ticks): an enemy 2000 u away sees him before it and not while it runs.
 A ninth battle (issue #113, Kit's super; teams of two: 0+5, 1+6, ...; every player has its hypercharge card; Kit is player 0):
  40. Kit's super on an enemy 600 u away: it loses >= the super's table Damage (the landing) and then more (AttacherUltiDot),
-     it is stunned KIT_STUN_T ticks (it tries to walk away and shoot: no move > KIT_STEP, nothing fired), and Kit rides it
-     (stays within KIT_NEAR of it while he tries to walk away) during the stun;
- 41. the same hypercharged: the same stun, and Kit is free (he walks > 300 u from it);
+     it is stunned KIT_STUN_T ticks (it tries to walk away, and to shoot away from Kit once it stands: no move > KIT_STEP,
+     nothing fired), and Kit rides it (stays within KIT_NEAR of it while he tries to walk away) during the stun;
+ 41. the same hypercharged: the same stun, and Kit is free (he walks > 300 u from it while it is stunned);
  42. Kit's super on his hurt teammate 500 u away (two enemy shots first): Kit rides it for KIT_RIDE_T ticks while it walks
-     back and forth, and each heal in the first 45 ticks is KIT_HEAL_PCT of its max HP;
+     back and forth (from 10 ticks after the super), and each heal in the first 45 ticks is KIT_HEAL_PCT of its max HP;
  43. the same hypercharged: each heal is KIT_OC_HEAL_PCT of its max HP.
 python -m status_check            python -m status_check --check   (no host: the judging rules)
 --battles 3,4 runs only those battles (default all nine).
@@ -454,7 +454,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--host-args", default="", help="extra game host arguments")
-    ap.add_argument("--verbose", action="store_true", help="print raw values of the leftover scenes")
+    ap.add_argument("--verbose", action="count", default=0, help="print raw values of the leftover scenes (twice: per step)")
     ap.add_argument("--tag", default="sc", help="instance tag (two checks at once need two tags)")
     ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9", help="which battles to run (1-9)")
     a = ap.parse_args()
@@ -793,45 +793,49 @@ def kit_battle(inst, a, fails, home, at):
         if hyper: R.step({0: (-1, 4, aim, 0.0)}, 1)
         return R.step({0: (-1, 2, aim, sd)}, 1)
 
-    def on_enemy(hyper, t):   # Kit on spot 0, enemy t 600 u along the corridor; it walks away shooting at him, he walks back
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx))); back = (d + 8) % 16
-        r = R.place({0: p, t: (p[0] + dx * 600, p[1] + dy * 600)}); hp0 = r.pl[t].hp
+    def on_enemy(hyper, t):   # Kit on spot 0, enemy t 600 u along the corridor (the rest home); it walks away and shoots
+        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx))); back = (d + 8) % 16   # (away from Kit, so he
+        r = R.place({**home, 0: p, t: (p[0] + dx * 600, p[1] + dy * 600)}); hp0 = r.pl[t].hp  # lives), Kit walks back
         kit_super(aim, min(1.0, 600 / rng), hyper)
         tl = None
         for _ in range(10):
             r = R.step()
             if r.pl[t].hp < hp0: tl, hp1 = r.tick, r.pl[t].hp; break
         if tl is None: return 0, 0, 0, 0, None, None
-        seen = set(R.projs(t)); stun, fired, rode, far = None, 0, True, 0.0; x, y = r.pl[t].x, r.pl[t].y; lo = hp1
+        # the stun: the ticks of the steps it stays put, from the first such step after the hit to the first move after it
+        seen = set(R.projs(t)); stun, end, fired, rode, far = 0, False, 0, True, 0.0; x, y, k = r.pl[t].x, r.pl[t].y, r.tick; lo = hp1
         while r.tick < tl + 50:
-            r = R.step({t: (d, 1, aim + 180, 0.0), 0: (back, 0, aim, 0.0)})
+            r = R.step({t: (d, 1 if stun else 0, aim, 0.0), 0: (back, 0, aim, 0.0)})   # shoots once the stun has begun
             lo = min(lo, r.pl[t].hp); new = set(R.projs(t)) - seen; seen |= new
             moved = float(np.hypot(r.pl[t].x - x, r.pl[t].y - y)); x, y = r.pl[t].x, r.pl[t].y
-            if stun is None:
-                if moved > KIT_STEP: stun = r.tick - tl
-                else:
-                    fired += len(new); rode &= dist(r, 0, t) < KIT_NEAR
-            far = max(far, dist(r, 0, t))
-        if a.verbose: print("  kit enemy hp", hp0, hp1, lo, "stun", stun, "far", far, flush=True)
-        return hp0 - lo, hp1 - lo, stun if stun is not None else 50, fired, rode, far > 300
+            if a.verbose > 1: print("   t", r.tick, "moved %.0f" % moved, "new", len(new), "kit-dist %.0f" % dist(r, 0, t), flush=True)
+            if not end:
+                if moved <= KIT_STEP:
+                    stun += r.tick - k; fired += len(new); rode &= dist(r, 0, t) < KIT_NEAR
+                    far = max(far, dist(r, 0, t))
+                elif stun: end = True
+            k = r.tick
+        if a.verbose: print("  kit enemy hp", hp0, hp1, lo, "stun", stun, "Kit's farthest while it was stunned", far, flush=True)
+        return hp0 - lo, hp1 - lo, stun, fired, rode if stun else False, far > 300
 
     def on_ally(hyper, watch):   # Kit on spot 0, teammate 5 at 500 u (hurt by enemy 6 at 1100 u), which walks back and forth
         p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({0: p, 5: (p[0] + dx * 500, p[1] + dy * 500), 6: (p[0] + dx * 1100, p[1] + dy * 1100)})
+        R.place({**home, 0: p, 5: (p[0] + dx * 500, p[1] + dy * 500), 6: (p[0] + dx * 1100, p[1] + dy * 1100)})
         for _ in range(2):
             R.step({6: (-1, 1, aim + 180, 0.0)}, 1)
             for _ in range(3): r = R.step()
         kit_super(aim, min(1.0, 500 / rng), hyper)
-        tl = last = None; heals = []; h = r.pl[5].hp; mx = r.pl[5].max_hp; k = 0
-        for _ in range(watch // 2):
-            k += 1; r = R.step({5: (d if (k // 5) % 2 == 0 else (d + 8) % 16, 0, 0.0, 0.0)})
-            if dist(r, 0, 5) < KIT_NEAR:
-                if tl is None: tl = r.tick
-                last = r.tick
+        tl = off = None; heals = []; h = r.pl[5].hp; mx = r.pl[5].max_hp; k = 0
+        for _ in range(watch // 2):   # the ride: from the first step Kit is on it to the first he is not
+            k += 1; r = R.step({5: (d if (k // 5) % 2 == 0 else (d + 8) % 16, 0, 0.0, 0.0)} if k > 5 else {})   # still until Kit is on
+            near = dist(r, 0, 5) < KIT_NEAR
+            if a.verbose > 1 and k < 30: print("   t", r.tick, "kit", r.pl[0].x, r.pl[0].y, "mate", r.pl[5].x, r.pl[5].y, flush=True)
+            if tl is None and near: tl = r.tick
+            if tl is not None and off is None and not near: off = r.tick
             if tl is not None and r.tick <= tl + 45 and r.pl[5].hp > h: heals.append(int(r.pl[5].hp - h))
             h = r.pl[5].hp
-        ride = 0 if tl is None else last - tl
-        if a.verbose: print("  kit ally landing", tl, "last", last, "heals", heals, "max", mx, flush=True)
+        ride = 0 if tl is None else (off if off is not None else r.tick) - tl
+        if a.verbose: print("  kit ally on", tl, "off", off, "heals", heals, "max", mx, flush=True)
         return ride, heals, mx
 
     loss, dot, stun, fired, rode, _ = on_enemy(False, 1)
@@ -843,7 +847,7 @@ def kit_battle(inst, a, fails, home, at):
     print("status_check: Kit's hypercharged super on an enemy: it lost %d, stunned %d ticks, fired %d, Kit free %s" %
           (loss, stun, fired, free), flush=True)
     fails["Kit hyper super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, None, free)
-    for _ in range(40): R.step()   # the hypercharge over
+    for _ in range(60): R.step()   # the hypercharge over (4000 charge at 40 a tick)
     ride, heals, mx = on_ally(False, KIT_WATCH)
     print("status_check: Kit's super on his teammate: rode %d ticks, heals %s of max HP %d" % (ride, heals, mx), flush=True)
     fails["Kit super on teammate"] = judge_kit_ally(ride, heals, mx, KIT_HEAL_PCT)

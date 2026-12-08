@@ -553,7 +553,8 @@ static int kit_tick(KitJob *j) {   /* 0 = job over */
     if (!alive || now >= j->until || (U8(ch, 0x490) && I32(ch, 0x508) == 19)) {   /* let go (a new jump starts its own job) */
         extern void superfix_cc_weapon(uint8_t *, void *) __attribute__((weak));
         if (j->ally && superfix_cc_weapon) superfix_cc_weapon(ch, NULL);
-        if (g_superfix_dbg) LOG("[superfix] kit %d lets go of %d\n", j->id, j->on_id);
+        if (g_superfix_dbg) LOG("[superfix] kit %d lets go of %d at tick %d (%s)\n", j->id, j->on_id, now,
+                                !alive ? "it is gone" : now >= j->until ? "time" : "a new jump");
         return 0;
     }
     stop_mover(ch);
