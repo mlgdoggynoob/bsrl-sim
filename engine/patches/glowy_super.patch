@@ -6,11 +6,9 @@
 # tether; mender_tick deals the component's Values[1] (enemy) or heals Values[0] x P11_SCALE (teammate) every Values[2]
 # ticks while the target is in range (CastingRange x 100 + 2 x Radius) and in sight (0xa56398 / 0xb937ec), and breaks a
 # tether out of range or sight for the tether status's DurationTicks, or when he loses control or is knocked out.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index cc45b44..4b54266 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -503,12 +503,14 @@ static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1,
+@@ -503,12 +503,14 @@
  void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
  void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
  int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
@@ -25,8 +23,6 @@ index cc45b44..4b54266 100644
      if (spawnfix_proj_hit && dmg > 0) spawnfix_proj_hit(src, victim);
      int saved_level = E.charge_level; E.charge_level = 0;
      if (mode3 && !E.in_own_call && attacker) {   /* agent: entryScale (attackerArg 5) + dmgModelApply */
-diff --git a/native/loader/gadget.c b/native/loader/gadget.c
-index 2017786..519c267 100644
 --- a/native/loader/gadget.c
 +++ b/native/loader/gadget.c
 @@ -128,7 +128,7 @@
@@ -38,11 +34,9 @@ index 2017786..519c267 100644
   * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
   * (no freeze meter when batch 2 was done; superfix_cc.c has one now: for a later batch), Sirius Master of Shadows (shadows
   * not spawned then; superfix_moves.c spawns them now: for a later batch), Eve Motherly Love (no egg-hatch hook), Jessie Recoil
-diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 3882986..685cd90 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
-@@ -432,6 +432,121 @@ static void rock_tick(uint8_t *ch, uint8_t *comp, int t) {
+@@ -432,6 +432,121 @@
      if (g_superfix_dbg) LOG("[superfix] Bolt's trail: ch %d area %d at %d,%d tick %d (%p)\n", I32(ch, 8), data_id(ad), x, y, t, a);
  }
  
@@ -164,7 +158,7 @@ index 3882986..685cd90 100644
  /* Ash (Knight): his Rage meter (bsrl-sim #113). His CharacterData UniqueProperty 1 gives him the special bar of type 8,
   * max 1000 (bar_fix.c: value +0xbf8, max +0xc0c, type +0xc08). What libg still has of it: the character update's decay
   * (0xb39984..0xb39a48: for UniqueProperty 1, once 21 ticks have passed since the tick in +0xbfc, the bar loses 3 a tick,
-@@ -545,6 +660,7 @@ static void on_char_update(uint64_t *ctx) {
+@@ -545,6 +660,7 @@
              void *tk = (*(void ***)c[i])[0x40 / 8];
              if (I32(c[i], 0x10) == 19 && tk == (void *)B(0xb855ac)) { ((void (*)(void *))B(0xb855ac))(c[i]); g_ntrail++; }
              else if (I32(c[i], 0x10) == CT_ROCK && tk == (void *)B(ROCK_TICK)) rock_tick(ch, c[i], t);   /* Bolt's super (above) */
@@ -172,7 +166,7 @@ index 3882986..685cd90 100644
              else if (I32(c[i], 0x10) == 28 && tk == (void *)B(0xb95154) && U8(c[i], 76)) {
                  ((void (*)(void *))B(0xb95214))(c[i]); g_nmech++;
                  if (g_superfix_dbg) LOG("[superfix] mech deploy areas: ch %d tick %d\n", I32(ch, 8), t);
-@@ -1167,9 +1283,9 @@ void superfix_status_status(void) {
+@@ -1167,9 +1283,9 @@
          "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
          "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
          "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
