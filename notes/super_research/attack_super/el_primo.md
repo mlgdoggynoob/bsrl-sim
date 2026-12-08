@@ -12,13 +12,13 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per punch | 380 / 760 (360 -> 380 on 27/02/24) | Damage 380 | yes | [confirmed: S1 + S3 + sim] |
-| punches per attack | 4 | 1 bullet every 150 ms over ActiveTime 650, first at once, TwoGuns | ? (4 or 5) | [wiki-only: S1] |
+| punches per attack | 4 | 1 bullet every 150 ms over ActiveTime 650, first at once, TwoGuns | ? (4 or 5) | [wiki-only: S1] [v68 table: not in tables; Punch count is derived: shots at 0,150,...,600 ms within 650 gives 5, not 4.] |
 | range | 3 tiles | CastingRange 9 = 3 tiles | yes | [confirmed: S3 + sim] |
 | reload | 0.8 s | RechargeTime 800 | yes | [confirmed: S3 + sim] |
-| ammo | not stated (a tip hints 2) | MaxCharge 3 | ? | [unconfirmed: tried S1, S3] |
-| attack time | 0.85 s | ActiveTime 650 | close | [wiki-only: S1] |
-| punch width | grows as it travels | Radius 150 (0.5 tile), no growth column on the card | ? | [wiki-only: S1] |
-| projectile speed | not stated | 3261 u/s = 10.9 tiles/s | ? | [unconfirmed: tried S1, S3] |
+| ammo | not stated (a tip hints 2) | MaxCharge 3 | ? | [unconfirmed: tried S1, S3] [v68 table: table only, skills LuchadorWeapon MaxCharge = 3] |
+| attack time | 0.85 s | ActiveTime 650 | close | [wiki-only: S1] [v68 table: different, skills LuchadorWeapon ActiveTime = 650 (0.65 s); Plus Cooldown 50 still 0.7 s.] |
+| punch width | grows as it travels | Radius 150 (0.5 tile), no growth column on the card | ? | [wiki-only: S1] [v68 table: table only, projectiles_logic PrimoDefProjectile Radius = 150; ScaleStart 20 -> ScaleEnd 100; notes' sim value was wrong; Notes say no growth column, but table has ScaleStart 20 -> ScaleEnd 100 (grows), as live says.] |
+| projectile speed | not stated | 3261 u/s = 10.9 tiles/s | ? | [unconfirmed: tried S1, S3] [v68 table: table only, projectiles_logic PrimoDefProjectile Speed = 3261 (10.9 tiles/s)] |
 | pierce | yes | PiercesCharacters true | yes | [confirmed: S1 + sim] |
 | hits to charge super | 11 (12 -> 11 on 25 Nov 2025) | UltiChargeMul 100 | ? | [confirmed: S1 + S5 official] |
 
@@ -36,12 +36,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 960 / 1920 | Damage 960 | yes | [confirmed: S1 + S3 + sim] |
-| leap range | "variable" | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried S1, S3] |
-| leap speed | not stated | ChargeSpeed 1600 (5.3 tiles/s) | ? | [unconfirmed: tried S1] |
+| leap range | "variable" | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried S1, S3] [v68 table: table only, skills LuchadorUlti CastingRange = 27 (9 tiles)] |
+| leap speed | not stated | ChargeSpeed 1600 (5.3 tiles/s) | ? | [unconfirmed: tried S1] [v68 table: table only, skills LuchadorUlti ChargeSpeed = 1600 (5.33 tiles/s)] |
 | knockback | 2.6 tiles | ChargePushback 130 (host: 6 x 130 = 780 u = 2.6 tiles) | yes | [confirmed: S1 + sim] |
-| wall break on landing | yes, "in a radius around him" | CHARGE_LAND_WALL_R 300 u (guess, one tile ring) | ? | [wiki-only: S1] |
+| wall break on landing | yes, "in a radius around him" | CHARGE_LAND_WALL_R 300 u (guess, one tile ring) | ? | [wiki-only: S1] [v68 table: not in tables; CHARGE_LAND_WALL_R 300 is a sim guess; no landing wall-break radius in LuchadorUlti.] |
 | hypercharge pull | 2 tiles to the landing point | OverchargedChargePushback -100 (600 u = 2 tiles) | yes | [confirmed: S1 + sim] |
-| hypercharge buffs | +20 % speed, +5 % damage, +5 % shield | not on card | ? | [wiki-only: S1] |
+| hypercharge buffs | +20 % speed, +5 % damage, +5 % shield | not on card | ? | [wiki-only: S1] [v68 table: confirmed, characters Luchador OverchargeSpeedPercent = 20; OverchargeDamagePercent 5; OverchargeShieldPercent 5] |
 
 **How it works**
 - A leap to the aimed point (shorter throws land sooner), over walls and water; on landing it damages and knocks back

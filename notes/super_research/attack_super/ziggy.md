@@ -4,7 +4,7 @@
 - Live name **Ziggy** (the table's display name "Fury" is a placeholder; the card texts in desc_audit.md say "Ziggy"),
   codename `Fury`, class controller, rarity Mythic [confirmed: metaforge [4] + yardbarker [5]; class also = table].
 - HP: sim 3200 (lvl 11: 6400); live 3200 / 6400 since the Feb 2026 buff (6000 -> 6400 at lvl 11) [confirmed: official
-  Feb 2026 [8] + metaforge [4] + brawlplanet [3] + table]. Launch value was 2800 [wiki-only: yardbarker [5]].
+  Feb 2026 [8] + metaforge [4] + brawlplanet [3] + table]. Launch value was 2800 [wiki-only: yardbarker [5]]. [v68 table: different, characters Fury Hitpoints = 3200; 2800 is the launch value, before the Feb 2026 buff and the v68 build]
 - Move speed: sim 770 u/s (2.57 tiles/s, "fast"); live 770 [confirmed: liquipedia [2] + table].
 - Playstyle: long-range controller that calls delayed lightning strikes on a spot (over walls) and sends a big slow-moving
   storm down a lane to zone and chip.
@@ -19,8 +19,8 @@
 | strikes per shot | 1 | 1 | yes | [confirmed] liquipedia [2] + yardbarker [5] + table |
 | projectile speed | 29000 | 29000 (Indirect, Gravity 250) | yes | [confirmed] liquipedia [2] + table |
 | strike delay | 750 ms (700 -> 750, Apr 2026) | not on the card | ? | [confirmed] official Apr 2026 [7] (sim field unknown) |
-| strike area radius | not given | projectile Radius 0; the area row is not on the card | ? | [unconfirmed: tried liquipedia, brawlplanet, metaforge, yardbarker] |
-| super charge per hit | 20.4 % (about 5 hits) | UltiChargeMul 80 | ? | [wiki-only: liquipedia [2]] |
+| strike area radius | not given | projectile Radius 0; the area row is not on the card | ? | [unconfirmed: tried liquipedia, brawlplanet, metaforge, yardbarker] [v68 table: table only, area_effects_logic FuryExplosion Radius = 450 (1.5 tiles)] |
+| super charge per hit | 20.4 % (about 5 hits) | UltiChargeMul 80 | ? | [wiki-only: liquipedia [2]] [v68 table: not in tables; per-hit charge is a formula result; UltiChargeMul 80 matches notes] |
 | super charge rate | 85 -> 80 (Apr 2026) | UltiChargeMul 80 | yes | [confirmed] official Apr 2026 [7] + table |
 | Great Ziggini bonus | 18 % at the build; 7 % since 11 Nov 2026 | FuryWeaponSp 1130 = 950 x 1.19 | yes (build) | [confirmed] official Nov 2026 [6] + liquipedia [2] + table |
 
@@ -44,7 +44,7 @@
 | range | 13.33 tiles (always max range) | 13.33 (CastingRange 40, AlwaysCastAtMaxRange) | yes | [confirmed] liquipedia [2] + metaforge [4] + table |
 | width | 10 tiles | Radius 1500 u = 5-tile radius | yes | [confirmed] liquipedia [2] + table |
 | travel speed | 1000, 500 while an enemy is inside | Speed 1000, TravelType 14 var 50 | yes | [confirmed] liquipedia [2] + table |
-| duration | 3-8 s | from speed and range (about 4 s at full speed) | ? | [wiki-only: liquipedia [2]] |
+| duration | 3-8 s | from speed and range (about 4 s at full speed) | ? | [wiki-only: liquipedia [2]] [v68 table: confirmed, area_effects_logic FuryUltiArea MinTimeMs = 3000 (3 s); TimeMs 10000] |
 | super charge rate | +6 % (1 Sep 2026) | build rate | no | [confirmed] official Aug 2026 notes [9] |
 | Thunderstruck slow | 20 % for 1 s | Fury_unique_1 off | no | [confirmed] liquipedia [2] + metaforge [4] + desc_audit card |
 | hypercharge | storm returns at max range / lifetime | FuryOverchargedUltiProjectile -> Return | yes | [confirmed] liquipedia [2] + brawlplanet [3] + ret_codes.h |

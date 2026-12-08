@@ -2,9 +2,9 @@
 
 ## 1. Identity
 - Live name Bonnie (cannon form "Clyde"), codename CannonGirl, small form CannonGirlSmall; class Marksman (since 28 Feb 2023) [confirmed: fandom (stored copy) + table cls marksman]; rarity Epic [unconfirmed: tried fandom, gamewith (neither states it)].
-- HP Clyde form: sim 5000 lvl 1 (10000 lvl 11); live 4800 in fandom (to Jun 2024) and gamewith (8 Jun 2025) [unconfirmed: no 2025-26 source for 5000 found; a later buff is possible].
-- HP Bonnie form: sim 3100; gamewith 3000 (8 Jun 2025) [unconfirmed: same as above].
-- Move speed: Clyde 620 ("slow"), Bonnie form 820 ("very fast") [unconfirmed: fandom and gamewith give words only; table numbers].
+- HP Clyde form: sim 5000 lvl 1 (10000 lvl 11); live 4800 in fandom (to Jun 2024) and gamewith (8 Jun 2025) [unconfirmed: no 2025-26 source for 5000 found; a later buff is possible]. [v68 table: different, characters CannonGirl Hitpoints = 5000; live sources dated Jun 2024 / Jun 2025; a later buff to 5000 before v68 is likely]
+- HP Bonnie form: sim 3100; gamewith 3000 (8 Jun 2025) [unconfirmed: same as above]. [v68 table: different, characters CannonGirlSmall Hitpoints = 3100; live source gamewith 8 Jun 2025, likely older than v68]
+- Move speed: Clyde 620 ("slow"), Bonnie form 820 ("very fast") [unconfirmed: fandom and gamewith give words only; table numbers]. [v68 table: table only, characters CannonGirl Speed = 620 (2.07 tiles/s)]
 - Playstyle: two forms. Clyde pokes with a fast one-ammo long shot, then launches Bonnie over walls onto a target;
   Bonnie bursts at short range and her super (auto-charging) hops back into Clyde.
 
@@ -12,12 +12,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1220 / 2440 (1120 -> 1220 on 8 Jul 2026) | 1220 | yes | [confirmed: official June 2026 notes (Jul 8 maintenance) + seemeta + table] |
-| range | long (no tile count found) | 27 -> 9 tiles | ? | [unconfirmed: tried fandom, gamewith] |
-| reload | "very fast" | 1000 ms | ? | [unconfirmed: gamewith words only] |
+| range | long (no tile count found) | 27 -> 9 tiles | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills CannonGirlWeapon CastingRange = 27 (9 tiles)] |
+| reload | "very fast" | 1000 ms | ? | [unconfirmed: gamewith words only] [v68 table: table only, skills CannonGirlWeapon RechargeTime = 1000] |
 | ammo | 1 | MaxCharge 1 | yes | [confirmed: fandom + table] |
 | projectiles per shot | 1 | 1 | yes | [confirmed: fandom + table] |
-| projectile speed | fast (-5 % on 5 Sep 2023) | 3800 | ? | [unconfirmed: fandom gives no number] |
-| width | n/a | Radius 150 | ? | [unconfirmed: table only] |
+| projectile speed | fast (-5 % on 5 Sep 2023) | 3800 | ? | [unconfirmed: fandom gives no number] [v68 table: table only, projectiles_logic CannonGirlProjectile Speed = 3800] |
+| width | n/a | Radius 150 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic CannonGirlProjectile Radius = 150] |
 | hits to charge super | 5 shots (6 -> 5 on 31 Mar 2026; 4 with Epic gear) | UltiChargeMul 75 | ? (mapping unknown) | [confirmed for live: official Feb 2026 notes + seemeta; table link unchecked] |
 | hypercharge charge | 11 shots (12 -> 11 on 31 Mar 2026) | n/a | ? | [confirmed: official Feb 2026 notes + seemeta] |
 
@@ -34,12 +34,12 @@
 |---|---|---|---|---|
 | launch range | 7.33 tiles (10 with Black Powder, +36 %) | 22 -> 7.33 tiles | yes | [confirmed: fandom + table] |
 | landing damage | 1000 / 2000 | Damage 1000 | yes | [confirmed: gamewith + table] |
-| landing radius | 2.33 tiles (700 u) | 200 u (0.67 tiles), CannonGirlExplosion | NO | [wiki-only: fandom; sim value from broken_supers.md] |
-| flight speed | n/a | ChargeSpeed 2500 u/s | ? | [unconfirmed: table only] |
-| Bonnie-form HP | 3000 (gamewith Jun 2025) | 3100 | ? | [unconfirmed: one dated source] |
-| Bonnie-form super charge | auto-charges in 16 s | ChargeUltiAutomatically 3500 | ? (unit unknown) | [wiki-only: fandom] |
-| return-to-Clyde hit | no damage (fandom 2024 copy) | CannonGirlSmallUlti Damage 620 area | ? | [unconfirmed: fandom only, table has a damage area] |
-| hypercharged landing | bigger blast + stun + teeth | r800 + stun ~20 ticks + 6 teeth, 2100 dmg (measured) | ? | [unconfirmed: sim measured (issue6-leftovers), no live numbers] |
+| landing radius | 2.33 tiles (700 u) | 200 u (0.67 tiles), CannonGirlExplosion | NO | [wiki-only: fandom; sim value from broken_supers.md] [v68 table: different, area_effects_logic CannonGirlExplosion Radius = 200 (0.67 tile); CannonGirlExplosion is Type=Effect (visual, no damage); landing damage 1000 sits on CannonGirlUlti with no radius field] |
+| flight speed | n/a | ChargeSpeed 2500 u/s | ? | [unconfirmed: table only] [v68 table: table only, skills CannonGirlUlti ChargeSpeed = 2500] |
+| Bonnie-form HP | 3000 (gamewith Jun 2025) | 3100 | ? | [unconfirmed: one dated source] [v68 table: different, characters CannonGirlSmall Hitpoints = 3100; live source gamewith Jun 2025, likely older than v68] |
+| Bonnie-form super charge | auto-charges in 16 s | ChargeUltiAutomatically 3500 | ? (unit unknown) | [wiki-only: fandom] [v68 table: different, characters CannonGirlSmall ChargeUltiAutomatically = 3500; unit unknown; the host's per-4000/s reading (Darryl 132 = 30 s) gives 1.1 s, not 16 s] |
+| return-to-Clyde hit | no damage (fandom 2024 copy) | CannonGirlSmallUlti Damage 620 area | ? | [unconfirmed: fandom only, table has a damage area] [v68 table: different, skills CannonGirlSmallUlti Damage = 620; its AreaEffectObject CannonGirlExplosion is Type=Effect, so the 620 may never be applied] |
+| hypercharged landing | bigger blast + stun + teeth | r800 + stun ~20 ticks + 6 teeth, 2100 dmg (measured) | ? | [unconfirmed: sim measured (issue6-leftovers), no live numbers] [v68 table: table only, area_effects_logic CannonGirlExplosionOvercharged Radius = 800] |
 
 **How it works**
 - Clyde launches Bonnie in an arc to a target point, over obstacles; on landing she becomes Bonnie and hits enemies around her [single-source (wiki-only): fandom; table sjump + Charge type 16]. Sim: the launch, the change into CannonGirlSmall and a landing hit work (broken_supers.md, superfix re-implementation), but the flight follows the pathfinder, not a straight line over walls -> has it wrong.

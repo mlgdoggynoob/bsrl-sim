@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Clancy, codename Crab, class Damage Dealer, rarity Mythic [wiki-only: fandom (stored copy, pre-release text)].
 - HP: live 3800 lvl 1 / 7600 lvl 11 (raised 3500 -> 3800 on 30 Mar 2026); sim 3800 -> match [confirmed: official Feb 2026 notes (March 30 maintenance) + table].
-- Move speed: sim 720 (normal); live "normal" [wiki-only: gamewith; no number found].
+- Move speed: sim 720 (normal); live "normal" [wiki-only: gamewith; no number found]. [v68 table: table only, characters Crab Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range shooter that powers up in 3 stages as his bullets hit enemy brawlers (tokens), then a
   close-to-mid range bullet-cone super that hits hardest at the far end of its range.
 
@@ -12,17 +12,17 @@
 |---|---|---|---|---|
 | damage per bullet, stage 1 | 700 / 1400 | 700 (CrabWeapon1) | yes | [confirmed: official Feb 2026 "1,200 -> 1,400" + table] |
 | damage per bullet, stage 2 | 750 / 1500 | 750 (CrabWeapon2) | yes | [confirmed: official Feb 2026 "1,400 -> 1,500" + table] |
-| damage per bullet, stage 3 | 800 / 1600 | not on card (CrabWeapon3) | ? | [unconfirmed: tried official Feb 2026 notes (lvl 11 1600 only), CrabWeapon3 not on sim card] |
+| damage per bullet, stage 3 | 800 / 1600 | not on card (CrabWeapon3) | ? | [unconfirmed: tried official Feb 2026 notes (lvl 11 1600 only), CrabWeapon3 not on sim card] [v68 table: confirmed, skills CrabWeapon3 Damage = 800 (1600 at lvl 11)] |
 | range | 23 -> 7.67 tiles | 23 (7.67 tiles) | yes | [confirmed: official Apr 2026 notes "25 -> 23" + table] |
 | reload per ammo | 1800 ms (since Sep 2026) | 2000 ms | NO | [confirmed: official Aug 2026 notes "2,000 -> 1,800"; seemeta] |
-| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, gamewith, noff; table only] |
+| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, gamewith, noff; table only] [v68 table: table only, skills CrabWeapon1 MaxCharge = 3] |
 | bullets per shot (stage 1 / 2 / 3) | 1 / 2 / 4 (2 forward + 2 diagonal) | 1 (ActiveTime 200/200) / 2 (400/200) / ? | 1-2 yes | [confirmed: fandom + noff agree; stage 3 count not on card] |
-| stage 3 spread | 100 (was 250) | not on card | ? | [wiki-only: official Mar 30 2026 maintenance; CrabWeapon3 not on card] |
-| projectile speed | ? | 3500 | ? | [unconfirmed: tried fandom, noff, gamewith, seemeta] |
-| projectile radius | ? | 150 | ? | [unconfirmed: same] |
+| stage 3 spread | 100 (was 250) | not on card | ? | [wiki-only: official Mar 30 2026 maintenance; CrabWeapon3 not on card] [v68 table: confirmed, skills CrabWeapon3 Spread = 100] |
+| projectile speed | ? | 3500 | ? | [unconfirmed: tried fandom, noff, gamewith, seemeta] [v68 table: table only, projectiles_logic CrabProjectile Speed = 3500 (11.67 tiles/s)] |
+| projectile radius | ? | 150 | ? | [unconfirmed: same] [v68 table: table only, projectiles_logic CrabProjectile Radius = 150 (0.5 tile)] |
 | tokens to stage 2 | 5 (since Sep 2026; 6 before) | 6 in build era | NO (patch) | [confirmed: official Aug 2026 notes + seemeta] |
 | tokens to stage 3 | 24 (since Sep 2026; 21 before) | 21 in build era | NO (patch) | [confirmed: official Aug 2026 notes + seemeta] |
-| super charge | ? | UltiChargeMul 64 | ? | [unconfirmed: tried fandom, gamewith] |
+| super charge | ? | UltiChargeMul 64 | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, characters Crab UltiChargeMul = 64] |
 
 **How it works**
 - Straight fast bullets; stage 1 one bullet, stage 2 two bullets in a row, stage 3 adds two diagonal bullets
@@ -39,13 +39,13 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | bullets | 12 (was 16) | 2 per volley x floor(1000/150) = 12 | yes | [confirmed: official Feb 2026 notes + table] |
-| damage per bullet | 600 / 1200 at far range | 600 | yes | [wiki-only: gamewith (old copy, 600) + table] |
+| damage per bullet | 600 / 1200 at far range | 600 | yes | [wiki-only: gamewith (old copy, 600) + table] [v68 table: confirmed, skills CrabUlti1 Damage = 600 (1200 at lvl 11)] |
 | close-range falloff | 50 % close, 100 % at max range | DamagePercentStart 50 -> End 100 over 0-75 % of travel | yes | [confirmed: official Feb 2026 notes + table] |
-| range stage 1 | ? | 17 (5.67 tiles) | ? | [unconfirmed: tried fandom, noff, gamewith] |
+| range stage 1 | ? | 17 (5.67 tiles) | ? | [unconfirmed: tried fandom, noff, gamewith] [v68 table: table only, skills CrabUlti1 CastingRange = 17 (5.67 tiles)] |
 | range stage 2+ | "travels further" | 25 (8.33 tiles, CrabUlti2) | yes (shape) | [confirmed: fandom + noff say longer; table gives the number] |
-| stage 3 damage bonus | +26 % (noff) or +50 % (fandom pre-release) | CustomValue 50 | ? | [unconfirmed: sources disagree; table 50 may be the bonus] |
-| spread | ? | 220 | ? | [unconfirmed: unit unclear] |
-| projectile speed / radius | ? | 3000 / 150 | ? | [unconfirmed: tried fandom, noff] |
+| stage 3 damage bonus | +26 % (noff) or +50 % (fandom pre-release) | CustomValue 50 | ? | [unconfirmed: sources disagree; table 50 may be the bonus] [v68 table: different, skills CrabUlti3 Damage = 700 (+16.7 % over CrabUlti1 600); CustomValue 50 sits on all three ulti stages, so likely not a stage 3 bonus] |
+| spread | ? | 220 | ? | [unconfirmed: unit unclear] [v68 table: table only, skills CrabUlti1 Spread = 220] |
+| projectile speed / radius | ? | 3000 / 150 | ? | [unconfirmed: tried fandom, noff] [v68 table: table only, projectiles_logic CrabUltiProjectile Speed = 3000 (10 tiles/s)] |
 | hypercharged | pierces and returns | CrabOverchargedUltiProjectile: pierces, boomerang | yes | [wiki-only: table + sim audit (hyper-wave4 c2: return projectile works)] |
 
 **How it works**

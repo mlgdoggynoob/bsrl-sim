@@ -13,14 +13,14 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per tick | 600 / 1200 | Damage 600 (DaredevilDamageArea 600) | yes | [confirmed: S3 + table] |
-| hit radius | 2.33 tiles (S1 gives 2.33 for the super; attack area same row size) | area Radius 700 = 2.33 tiles | yes | [wiki-only: S1] |
+| hit radius | 2.33 tiles (S1 gives 2.33 for the super; attack area same row size) | area Radius 700 = 2.33 tiles | yes | [wiki-only: S1] [v68 table: table only, area_effects_logic DaredevilDamageArea Radius = 700 (2.33 tiles)] |
 | range (planner) | "short" / 3.33 tiles | CastingRange 10 = 3.33 tiles (facts.range) | yes vs S3 | [confirmed: S3 + table] |
 | reload per ammo | 0.22 s | RechargeTime 220 | yes | [confirmed: S3 + table] |
 | ammo | 10 (was 8 before Apr 2026) | MaxCharge 10 | yes | [confirmed: S4 + S3 + table] |
-| hold duration | 2.2 s held | 10 ammo x 220 ms | yes | [wiki-only: S1] |
-| time between hits | starts slow, speeds up as ammo drops | MsBetweenAttacks 660, CustomValue 15 | unknown | [unconfirmed: tried S1, S3 for the ramp numbers] |
+| hold duration | 2.2 s held | 10 ammo x 220 ms | yes | [wiki-only: S1] [v68 table: not in tables; 2.2 s is a formula (10 x 220 ms), no hold-duration field; inputs match the table.] |
+| time between hits | starts slow, speeds up as ammo drops | MsBetweenAttacks 660, CustomValue 15 | unknown | [unconfirmed: tried S1, S3 for the ramp numbers] [v68 table: table only, skills DaredevilWeapon MsBetweenAttacks = 660] |
 | speed while spinning | +35 % (30 -> 35 % Apr 2026) | status DaredevilWeaponSpeedup SpeedBoostPercent 35, Stacking | yes | [confirmed: S4 + table] |
-| windup | 30 % (Feb 2026: 20 -> 30 %) | not a column | unknown | [wiki-only: S4] |
+| windup | 30 % (Feb 2026: 20 -> 30 %) | not a column | unknown | [wiki-only: S4] [v68 table: not in tables; No windup-percent field in Daredevil rows; ActiveTime 190 / MsBetweenAttacks 660 = 29 % may be related (unverified).] |
 | projectiles / spread / proj. speed | none (area around her) | RapidFireArea, no projectile | yes | [confirmed: S1 + table] |
 
 **How it works**
@@ -40,9 +40,9 @@
 | charge-up before blink | 0.8 s | CastingTime 800 | yes | [confirmed: S1 + S3 + texts.csv] |
 | damage | 1300 / 2600 (3000 -> 2600 Feb 2026) | Damage 1300 (both Ulti and UltiReturn) | yes | [confirmed: S3 + S4 + table] |
 | damage radius | 2.33 tiles | areas Radius 700 | yes | [confirmed: S1 + table] |
-| return window | 3 s, else puppet and charge lost | component Brawler_Daredevil Values=60 (3 s if ticks) | likely | [wiki-only: S1] |
+| return window | 3 s, else puppet and charge lost | component Brawler_Daredevil Values=60 (3 s if ticks) | likely | [wiki-only: S1] [v68 table: confirmed, character_components_logic Brawler_Daredevil Values = 60 (3 s if ticks)] |
 | where it hits | on return, at the spot she leaves | sim: on arrival (enter area), none on return | **no** | [confirmed: texts.csv card + S1 + S2] |
-| self pushback | n/a | DaredevilUltiDamage PushbackStrengthSelf 150 (HC area) | n/a | [wiki-only: table] |
+| self pushback | n/a | DaredevilUltiDamage PushbackStrengthSelf 150 (HC area) | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic DaredevilUltiDamage PushbackStrengthSelf = 150] |
 | heal (Star Power A Helping Hand) | 1200 / 2400 after the first blink | card 1200 | yes | [confirmed: S1 + S3 + desc_audit] |
 
 **How it works**

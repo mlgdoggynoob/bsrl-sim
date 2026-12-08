@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Rosa, codename Rosa, class tank (Rare in older wiki copies; rarity not re-checked) [wiki-only: S1].
 - HP: live 5400 lvl 1 (16/12/25 buff from 5000) = sim Hitpoints 5400 [confirmed: S1 + sim table]. Lvl 11 = 10800 by the brief's rule.
-- Move speed: live "fast", same as El Primo [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, no number].
+- Move speed: live "fast", same as El Primo [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, no number]. [v68 table: table only, characters Rosa Speed = 770 (2.57 tiles/s)]
 - Playstyle: bush-hugging brawler that closes in behind cover, turns on Strong Stuff (70 % less damage) and out-trades
   at 3-4 tiles with fast piercing punch volleys.
 
@@ -12,14 +12,14 @@
 |---|---|---|---|---|
 | damage per punch | 500 / 1000 (24/06/25 buff from 460) | Damage 500 | yes | [confirmed: S1 + sim] |
 | punches per attack | 3 | NumBulletsInOneAttack 3, TwoGuns | yes | [confirmed: S1 + sim] |
-| range | "short" | CastingRange 11 = 3.67 tiles | ? | [unconfirmed: tried S1, S6 (no tile value)] |
-| reload | "very fast" | RechargeTime 1000 ms | ? | [unconfirmed: tried S1] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] |
-| attack duration | 1.1 s for the full attack | ActiveTime 800 ms, MsBetweenAttacks 250 | differs | [wiki-only: S1] |
-| spread | not stated | Spread 130 | ? | [unconfirmed: tried S1] |
-| projectile speed | not stated | 5000 u/s = 16.7 tiles/s | ? | [unconfirmed: tried S1] |
-| width | not stated | Radius 150 (half a tile) | ? | [unconfirmed: tried S1] |
-| hits to charge super | 12 (11/01/24 nerf from 9) | UltiChargeMul 68 | ? | [wiki-only: S1] |
+| range | "short" | CastingRange 11 = 3.67 tiles | ? | [unconfirmed: tried S1, S6 (no tile value)] [v68 table: table only, skills RosaWeapon CastingRange = 11 (3.67 tiles)] |
+| reload | "very fast" | RechargeTime 1000 ms | ? | [unconfirmed: tried S1] [v68 table: table only, skills RosaWeapon RechargeTime = 1000 (1 s)] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] [v68 table: table only, skills RosaWeapon MaxCharge = 3] |
+| attack duration | 1.1 s for the full attack | ActiveTime 800 ms, MsBetweenAttacks 250 | differs | [wiki-only: S1] [v68 table: different, skills RosaWeapon ActiveTime = 800 (0.8 s); MsBetweenAttacks 250; no patch named; live may count windup or recovery beyond ActiveTime] |
+| spread | not stated | Spread 130 | ? | [unconfirmed: tried S1] [v68 table: table only, skills RosaWeapon Spread = 130] |
+| projectile speed | not stated | 5000 u/s = 16.7 tiles/s | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic RosaProjectile Speed = 5000 (16.67 tiles/s)] |
+| width | not stated | Radius 150 (half a tile) | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic RosaProjectile Radius = 150 (0.5 tile)] |
+| hits to charge super | 12 (11/01/24 nerf from 9) | UltiChargeMul 68 | ? | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 68 matches notes] |
 
 **How it works**
 - Three quick punches straight ahead in a short wide cone; each punch is a short-range projectile [confirmed: S1 + sim
@@ -41,8 +41,8 @@
 | duration | 4 s (31/03/26 notes: 3 s -> 4 s) | RosaUlti ActiveTime 4000 ms | yes | [confirmed: S3 + sim] |
 | range / radius | self only | CastingRange none | yes | [confirmed: S1 + sim] |
 | move while active | yes | CanMoveAtSameTime true | yes | [confirmed: S1 + sim] |
-| hyper slow radius | 4.33 tiles, slow while super lasts | RosaOverchargedUltiArea ended with the super (hyper.c 178) | partial | [wiki-only: S1] |
-| hyper stat buffs | +20 % speed, +5 % shield (28/10/25) | not on card | ? | [wiki-only: S1] |
+| hyper slow radius | 4.33 tiles, slow while super lasts | RosaOverchargedUltiArea ended with the super (hyper.c 178) | partial | [wiki-only: S1] [v68 table: confirmed, area_effects_logic RosaOverchargedUltiArea Radius = 1300 (4.33 tiles)] |
+| hyper stat buffs | +20 % speed, +5 % shield (28/10/25) | not on card | ? | [wiki-only: S1] [v68 table: confirmed, characters Rosa OverchargeSpeedPercent = 20; OverchargeShieldPercent 5] |
 
 **How it works**
 - Instant self buff: a vine skin that cuts all incoming damage by 70 % for 4 s; she keeps moving and attacking

@@ -12,11 +12,11 @@ Build is about Aug 2026: the table has the 8 Jul 2026 pickaxe buff (740 -> 820).
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage each way | 820 / 1640 (740 -> 820 on 8 Jul 2026) | 820 | yes | [confirmed] official Jun 2026 notes + table |
-| range | "long" | CastingRange 25 = 8.33 tiles | n/a | [wiki-only] table |
+| range | "long" | CastingRange 25 = 8.33 tiles | n/a | [wiki-only] table [v68 table: table only, skills WhirlwindWeapon CastingRange = 25 (8.33 tiles)] |
 | ammo | one pickaxe; back when it returns | MaxCharge 1, NoExternalAmmoReload | yes | [confirmed] fandom + table |
 | reload | "slow"; 0.5 s cooldown between throws | RechargeTime 2000, Cooldown 500 | yes (cooldown) | [confirmed] fandom + table |
-| projectile speed | n/a (+25 %, +8 % in 2019) | 3000 u/s out and back | n/a | [wiki-only] table |
-| width | n/a | Radius 250 | n/a | [wiki-only] table |
+| projectile speed | n/a (+25 %, +8 % in 2019) | 3000 u/s out and back | n/a | [wiki-only] table [v68 table: table only, projectiles_logic WhirlwindProjectile Speed = 3000 (10 tiles/s)] |
+| width | n/a | Radius 250 | n/a | [wiki-only] table [v68 table: table only, projectiles_logic WhirlwindProjectile Radius = 250 (0.83 tile)] |
 | pierce | yes, both ways | PiercesCharacters, return PassesEnvironment | yes | [confirmed] fandom + table |
 | Power Throw (SP) | +10 % speed | Whirlwind_unique Value 312 | yes (~10.4 %) | [confirmed] noff + gamewith + table |
 
@@ -32,12 +32,12 @@ Build is about Aug 2026: the table has the 8 Jul 2026 pickaxe buff (740 -> 820).
 |---|---|---|---|---|
 | damage per swing | 500 / 1000 | 500 | yes | [confirmed] noff + gamewith + table |
 | duration | 3 s | ActiveTime 3000 | yes | [confirmed] fandom + noff + table |
-| hit interval | every 0.25 s (fandom 2020 copy) | MsBetweenAttacks 600 per target (WW_R loop) | no? | [unconfirmed: fandom copy is from 2020] |
-| hit radius | "short radius" | none in data; sim guess WW_R 300 (1 tile) | unknown | [unconfirmed: tried fandom, noff, gamewith] |
-| speed boost | +100 % | client changes speed while active | unknown | [wiki-only] fandom (2020) |
-| cast ring | n/a | CastingRange 7 (cast indicator), AlwaysCastAtMaxRange | n/a | [wiki-only] table |
+| hit interval | every 0.25 s (fandom 2020 copy) | MsBetweenAttacks 600 per target (WW_R loop) | no? | [unconfirmed: fandom copy is from 2020] [v68 table: different, skills WhirlwindUlti MsBetweenAttacks = 600 (0.6 s); live from a 2020 fandom copy; table 600 ms] |
+| hit radius | "short radius" | none in data; sim guess WW_R 300 (1 tile) | unknown | [unconfirmed: tried fandom, noff, gamewith] [v68 table: not in tables; no hit radius column on WhirlwindUlti; WW_R 300 is a sim guess] |
+| speed boost | +100 % | client changes speed while active | unknown | [wiki-only] fandom (2020) [v68 table: not in tables; no MovementSpeed or speed field on WhirlwindUlti; behaviour Ww (client/host logic)] |
+| cast ring | n/a | CastingRange 7 (cast indicator), AlwaysCastAtMaxRange | n/a | [wiki-only] table [v68 table: table only, skills WhirlwindUlti CastingRange = 7 (2.33 tiles)] |
 | Protective Pirouette (SP) | -35 % damage in super | Whirlwind_unique_2 Value2 35 | yes | [confirmed] noff + gamewith + table |
-| hypercharge trail | flame trail, burns | WhirlwindUltiTrailFire 370 / 1 s, 4 s, Radius 270 | n/a | [wiki-only] table + official text |
+| hypercharge trail | flame trail, burns | WhirlwindUltiTrailFire 370 / 1 s, 4 s, Radius 270 | n/a | [wiki-only] table + official text [v68 table: table only, status_effects_logic WhirlwindUltiTrailFire Damage = 370] |
 
 **How it works**
 - He spins while moving at double speed for 3 s, hitting every enemy he touches; no main attack meanwhile [single-source (wiki-only): fandom 2020 copy]. Sim: has it (superfix_moves.c ww_tick: enemies within 300 u, once per 600 ms per target).

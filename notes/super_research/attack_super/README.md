@@ -5,7 +5,7 @@ Made 2026-12-07/08 by research helpers following [BRIEF.md](BRIEF.md). One file 
 ## Where things stand
 
 - Covered: 97 of 97 brawlers (106 playable, 9 were done before).
-- Numbers: 973 confirmed, 906 unconfirmed.
+- Numbers: 973 confirmed, 906 unconfirmed. Checked against the full v68 game tables on 2026-12-08 ([TABLE_CHECK.md](TABLE_CHECK.md)): of 908 tagged number lines, 82 now confirmed, 620 table only (the quoted value is the table's, no live number), 98 different, 108 not in the tables. Each line carries a `[v68 table: ...]` tag.
 - Behaviours (850 bullets under "How it works"): 510 confirmed, 305 single-source (included with their source), 35 with no live source (from the sim's code or data only, or a gap).
 - Custom rules (unique mechanics): 451 found. Sim has 224, has wrong 35, missing 90, unknown 102.
 - Sim mismatches: 33 high, 125 medium, 249 low.

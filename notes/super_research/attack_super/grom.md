@@ -6,8 +6,8 @@ Web search budget ran out at the start of this batch: only direct fetches of fan
 
 ## 1. Identity
 - Live name Grom, codename CrossBomber, class Artillery (sim card), rarity Epic [wiki-only: fandom (stored copy)].
-- HP: sim 3000 lvl 1; live "moderately low", no number [unconfirmed: tried fandom (no number), brawlify (client_error), seemeta (no Grom card)].
-- Move speed: sim 720 [unconfirmed: tried fandom, seemeta]; +15 % with Foot Patrol while super is charged [confirmed: fandom 15 % = card value 15].
+- HP: sim 3000 lvl 1; live "moderately low", no number [unconfirmed: tried fandom (no number), brawlify (client_error), seemeta (no Grom card)]. [v68 table: table only, characters CrossBomber Hitpoints = 3000 (6000 lvl 11)]
+- Move speed: sim 720 [unconfirmed: tried fandom, seemeta]; +15 % with Foot Patrol while super is charged [confirmed: fandom 15 % = card value 15]. [v68 table: table only, characters CrossBomber Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range thrower; the lobbed walkie-talkie bursts into a fixed "+" of piercing shrapnel, the super into a
   bigger + that knocks back and breaks walls.
 
@@ -15,14 +15,14 @@ Web search budget ran out at the start of this batch: only direct fetches of fan
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1040 / 2080 (1140 -> 1040, Apr 2026) | Damage 1040 | yes | [confirmed] seemeta balance list = table |
-| range | not given | CastingRange 23 = 7.67 tiles | ? | [unconfirmed: tried fandom, seemeta, brawlify] |
-| reload | not given | RechargeTime 2000 | ? | [unconfirmed: tried fandom, seemeta, brawlify] |
-| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] |
-| projectiles per shot | 1 bomb -> 4 shrapnel in a + | 1 projectile (split via area, not on card) | yes | [wiki-only] fandom; sim split = spawnfix BulletExplosion |
+| range | not given | CastingRange 23 = 7.67 tiles | ? | [unconfirmed: tried fandom, seemeta, brawlify] [v68 table: table only, skills CrossBomberWeapon CastingRange = 23 (7.67 tiles)] |
+| reload | not given | RechargeTime 2000 | ? | [unconfirmed: tried fandom, seemeta, brawlify] [v68 table: table only, skills CrossBomberWeapon RechargeTime = 2000] |
+| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills CrossBomberWeapon MaxCharge = 3] |
+| projectiles per shot | 1 bomb -> 4 shrapnel in a + | 1 projectile (split via area, not on card) | yes | [wiki-only] fandom; sim split = spawnfix BulletExplosion [v68 table: confirmed, area_effects_logic CrossBomberClusterExplosion CustomValue = 4] |
 | spread | 0 | Spread 0 | yes | [confirmed] single throw, fandom + table |
 | projectile speed | same flight time at any distance (since 01/03/22) | Speed 840, ConstantFlyTime=true | yes | [confirmed] fandom history = table flag |
-| width / radius | not given | Radius 0 (area not on card) | ? | [unconfirmed: tried fandom] |
-| hits to charge super | 6 hits (since 25/01/22) | UltiChargeMul 82 | ? | [wiki-only] fandom (stored copy, history ends 2022) |
+| width / radius | not given | Radius 0 (area not on card) | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic CrossBomberProjectile Radius = 0] |
+| hits to charge super | 6 hits (since 25/01/22) | UltiChargeMul 82 | ? | [wiki-only] fandom (stored copy, history ends 2022) [v68 table: not in tables; Hits-to-charge is a formula result (2022 copy); UltiChargeMul 82 matches quote.] |
 
 **How it works**
 - Lobbed over walls (Indirect), lands after a constant flight time [confirmed: fandom + table Indirect / ConstantFlyTime]; sim: same (libg projectile).
@@ -36,10 +36,10 @@ Web search budget ran out at the start of this batch: only direct fetches of fan
 ## 3. Super: Grom Bomb
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | "huge", no number | Damage 1600 | ? | [unconfirmed: tried fandom, seemeta] |
-| super range | 5.67 tiles (cut from 8.33 on 01/03/22) | CastingRange 25 = 8.33 tiles | no? | [wiki-only] fandom (stored copy, 2022) |
-| pieces | 4 in a + | 1 projectile + area split | yes | [wiki-only] fandom |
-| projectile speed | constant flight time | Speed 800 (no ConstantFlyTime flag) | ? | [unconfirmed: tried fandom] |
+| damage | "huge", no number | Damage 1600 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills CrossBomberUlti Damage = 1600 (3200 lvl 11)] |
+| super range | 5.67 tiles (cut from 8.33 on 01/03/22) | CastingRange 25 = 8.33 tiles | no? | [wiki-only] fandom (stored copy, 2022) [v68 table: different, skills CrossBomberUlti CastingRange = 25 (8.33 tiles); 2022 stored copy; ulti shrapnel BulletExplosionBulletDistance 17 = 5.67 tiles, maybe the source's figure.] |
+| pieces | 4 in a + | 1 projectile + area split | yes | [wiki-only] fandom [v68 table: confirmed, area_effects_logic CrossBomberUltiClusterExplosion CustomValue = 4] |
+| projectile speed | constant flight time | Speed 800 (no ConstantFlyTime flag) | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic CrossBomberUltiProjectile Speed = 800; notes' sim value was wrong; Notes say no ConstantFlyTime flag; table has ConstantFlyTime=true (Indirect, Gravity 75).] |
 | knockback | yes | not on card | ? | [wiki-only] fandom |
 
 **How it works**

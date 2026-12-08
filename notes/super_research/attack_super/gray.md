@@ -6,22 +6,22 @@ Build window of the sim's tables (this batch): Gray's 1280 damage (3 Aug 2026) i
 ## 1. Identity
 - Live name Gray; codename DoorMan; class Support; rarity Mythic [community: fandom stored copy].
 - HP: sim 3400 lvl 1; mobilematters (2022) and gamewith (June 2025) say 3300. No HP change found in the official notes of
-  Oct 2025 - Nov 2026 read here. [unconfirmed: tried fandom, mobilematters, gamewith, noff (failed), 6 official notes]
-- Move speed: live "normal" (gamewith); sim 720 (the normal tier). [community] gamewith.
+  Oct 2025 - Nov 2026 read here. [unconfirmed: tried fandom, mobilematters, gamewith, noff (failed), 6 official notes] [v68 table: different, characters DoorMan Hitpoints = 3400; Live 3300 from 2022 / June 2025 copies, older than the v68 build; table 3400 lvl 1.]
+- Move speed: live "normal" (gamewith); sim 720 (the normal tier). [community] gamewith. [v68 table: table only, characters DoorMan Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range single-shot poke; the Super drops a pair of doors that move him and his team across the map.
 
 ## 2. Main attack: Finger Pistol
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1280 / 2560 (1160 before 3 Aug 2026) | 1280 | yes | [confirmed] official June 2026 notes + table |
-| range | 8.6 tiles (2022) / "long" | 27 / 3 = 9.0 tiles | close | [unconfirmed: mobilematters 2022 only] |
+| range | 8.6 tiles (2022) / "long" | 27 / 3 = 9.0 tiles | close | [unconfirmed: mobilematters 2022 only] [v68 table: different, skills DoorManWeapon CastingRange = 27 (9.0 tiles); Live 8.6 tiles is a 2022 copy; current text only 'long'.] |
 | reload | 1.4 s | RechargeTime 1400 | yes | [confirmed] mobilematters + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, mobilematters, gamewith] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, mobilematters, gamewith] [v68 table: table only, skills DoorManWeapon MaxCharge = 3] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1, Spread 0 | yes | [confirmed] fandom (single dotted line) + table |
-| projectile speed | not given | 3804 u/s = 12.7 tiles/s | ? | [unconfirmed: tried fandom, mobilematters] |
-| projectile radius | thin line | Radius 50 (0.33-tile wide) | yes | [wiki-only] fandom |
-| attack time | 0.75 s to complete | ActiveTime 150 ms, Cooldown 500 ms | ? | [wiki-only] fandom |
-| hits to charge super | not given | UltiChargeMul 100 | ? | [unconfirmed: tried fandom, gamewith] |
+| projectile speed | not given | 3804 u/s = 12.7 tiles/s | ? | [unconfirmed: tried fandom, mobilematters] [v68 table: table only, projectiles_logic DoorManProjectile Speed = 3804 (12.7 tiles/s)] |
+| projectile radius | thin line | Radius 50 (0.33-tile wide) | yes | [wiki-only] fandom [v68 table: table only, projectiles_logic DoorManProjectile Radius = 50] |
+| attack time | 0.75 s to complete | ActiveTime 150 ms, Cooldown 500 ms | ? | [wiki-only] fandom [v68 table: not in tables; No attack-time field; ActiveTime 150 + Cooldown 500 + MsBetweenAttacks 100 = 750 ms fits, unverified formula.] |
+| hits to charge super | not given | UltiChargeMul 100 | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, characters DoorMan UltiChargeMul = 100] |
 
 How it works
 - One straight, thin, fast shot; no pierce, no bounce; it marks the ground where it lands (bang on a hit, a cross on a miss). [wiki-only] fandom. Sim: libg plain projectile from the table.
@@ -33,13 +33,13 @@ How it works
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | doors per cast | 2 (one at Gray, one at the aim point) | Portals handler drops 2 Portal items | yes | [confirmed] fandom + mobilematters + superfix_moves.c |
-| super range | max range, no number | CastingRange 20 = 6.67 tiles | ? | [unconfirmed: tried fandom, gamewith ("normal"), mobilematters] |
-| door trigger radius | standing on it | TriggerRangeSubTiles 3 -> 300 u + character radius | ? | [unconfirmed: tried fandom] |
+| super range | max range, no number | CastingRange 20 = 6.67 tiles | ? | [unconfirmed: tried fandom, gamewith ("normal"), mobilematters] [v68 table: table only, skills DoorManUlti CastingRange = 20 (6.67 tiles)] |
+| door trigger radius | standing on it | TriggerRangeSubTiles 3 -> 300 u + character radius | ? | [unconfirmed: tried fandom] [v68 table: table only, items Portal TriggerRangeSubTiles = 3] |
 | pairs alive | 1 per normal super (+1 hypercharged pair) | cap 2 portals of a kind, oldest pair destroyed | yes | [confirmed] fandom + superfix_moves.c / hyper5 notes |
 | lifetime | until his next super / round end | until the next cast | yes | [wiki-only] fandom |
-| first use delay | allies wait 5 s after creation | none | no | [wiki-only] fandom |
-| reuse cooldown | 3 s after it deactivates (5 s cycle) | none ("[?] no cooldown: the data has none") | no | [wiki-only] fandom |
-| standing delay | 1 s on the door | instant on entering | no | [wiki-only] fandom |
+| first use delay | allies wait 5 s after creation | none | no | [wiki-only] fandom [v68 table: not in tables; No delay field in Portal / DoorManUlti rows (Lifetime, DisappearingTime empty); game or server logic.] |
+| reuse cooldown | 3 s after it deactivates (5 s cycle) | none ("[?] no cooldown: the data has none") | no | [wiki-only] fandom [v68 table: not in tables; No cooldown field in Portal / OverChargedPortal / DoorManUlti rows.] |
+| standing delay | 1 s on the door | instant on entering | no | [wiki-only] fandom [v68 table: not in tables; No standing-delay field in Portal or DoorManUlti rows.] |
 | New Perspective heal | 20 % max HP per door use | card off | missing | [confirmed] fandom + desc_audit text (DoorMan_unique_2 20) |
 | hypercharge shield | 1000, decays 50 per 0.75 s, refreshed on reuse | hyper.c 1000 for 60 ticks (duration a guess) | close | [confirmed] fandom + hyper5 notes (card 2 / 1000 / 300) |
 | hypercharge speed | +20 % | OverchargeSpeedPercent 20 | yes | [confirmed] fandom + table |

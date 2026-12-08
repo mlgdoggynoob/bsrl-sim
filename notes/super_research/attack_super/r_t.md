@@ -5,7 +5,7 @@ Aug 2026 (the table has the 8 Jul 2026 legs damage 1240, not the 16 Sep 2026 Rec
 
 ## 1. Identity
 - Live name R-T, codename Splitter, class damage_dealer (table), rarity Mythic (table mega_epic; fandom: Mythic since 12/12/23) [confirmed].
-- HP lvl 1: sim head 4100, legs (SplitterLegs) 3900; live 3900 "in both forms" (fandom stored copy, 25/04/23 nerf from 4100; gamewith Jun 2025 3900 each) [unconfirmed: no source after Jun 2025 for the head's 4100].
+- HP lvl 1: sim head 4100, legs (SplitterLegs) 3900; live 3900 "in both forms" (fandom stored copy, 25/04/23 nerf from 4100; gamewith Jun 2025 3900 each) [unconfirmed: no source after Jun 2025 for the head's 4100]. [v68 table: different, characters Splitter Hitpoints = 4100 (legs SplitterLegs 3900); head 4100 in v68 vs live 3900 both forms; legs match; line names a 25/04/23 nerf]
 - Speed: sim 720 whole, 820 split (card Value2 +100, measured 756 -> 867 u per 20 ticks); live "normal", +14 % split [confirmed: fandom + table].
 - Playstyle: long-range marker; splits to plant his legs as a stationary area-damage zone while the head roams faster.
 
@@ -13,14 +13,14 @@ Aug 2026 (the table has the 8 Jul 2026 legs damage 1240, not the 16 Sep 2026 Rec
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 700 / 1400 | 700 | yes | [confirmed] gamewith + table |
-| range | "very long" | CastingRange 30 = 10 tiles | n/a | [wiki-only] table |
-| reload / ammo | "normal" | 1500 ms / 3 | n/a | [wiki-only] table |
+| range | "very long" | CastingRange 30 = 10 tiles | n/a | [wiki-only] table [v68 table: table only, skills SplitterWeapon CastingRange = 30 (10 tiles)] |
+| reload / ammo | "normal" | 1500 ms / 3 | n/a | [wiki-only] table [v68 table: table only, skills SplitterWeapon RechargeTime = 1500 ms; MaxCharge 3] |
 | projectiles | 1 siren | 1, Spread 0 | yes | [confirmed] fandom + table |
 | projectile speed / radius | radius +15 % on 11 Nov 2026 | 4500 / 50 | no (after build) | [confirmed] official Nov 2026 |
 | mark bonus | extra damage = his attack damage | SplitterTag DamageReceivedBoostAbsolute 700 | yes | [confirmed] fandom + table |
 | mark duration | 5 s (8 with Quick Maths) | DurationTicks 100 = 5 s; Splitter_unique Value 3 | yes | [confirmed] fandom + table |
 | Eat Static damage | 1240 / 2480 (740 Apr-Jul 2026, back to 1240 on 8 Jul 2026) | SplitterLegsDamageArea 1240 | yes | [confirmed] official Jun 2026 notes + gamewith + table |
-| Eat Static radius | "short", around head and legs | Radius 1000 = 3.33 tiles | n/a | [wiki-only] table |
+| Eat Static radius | "short", around head and legs | Radius 1000 = 3.33 tiles | n/a | [wiki-only] table [v68 table: table only, area_effects_logic SplitterLegsDamageArea Radius = 1000 (3.33 tiles)] |
 | Eat Static reload | 500 ms between attacks (25/04/23) | Cooldown 500, RechargeTime 1800, 3 ammo | yes | [confirmed] fandom + table |
 
 **How it works**
@@ -34,10 +34,10 @@ Aug 2026 (the table has the 8 Jul 2026 legs damage 1240, not the 16 Sep 2026 Rec
 |---|---|---|---|---|
 | split speed | +14 % | card Value2 +100 abs (720 -> 820, +13.9 %) | yes | [confirmed] fandom + table |
 | legs HP | full HP (3900) | SplitterLegs 3900 | yes | [confirmed] fandom + gamewith + table |
-| legs damage reduction | 29 % shield | UniquePropertyValue2 30 (meaning unproven) | unknown | [wiki-only] fandom |
+| legs damage reduction | 29 % shield | UniquePropertyValue2 30 (meaning unproven) | unknown | [wiki-only] fandom [v68 table: different, characters SplitterLegs UniquePropertyValue2 = 30 (UniqueProperty 13); meaning of UniquePropertyValue2 unproven; 30 vs live 29 % shield] |
 | Recording (SP) | 20 % (25 % since 16 Sep 2026) | Value 20 | yes at build | [confirmed] seemeta + table |
 | rejoin heal | 1000 | Splitter_ulti / SplitterLegs_ulti Value3 1000 | yes | [confirmed] fandom + gamewith + table |
-| legs speed | "very fast" (gamewith) / stationary (fandom) | Speed 580 | unclear | [unconfirmed: sources disagree] |
+| legs speed | "very fast" (gamewith) / stationary (fandom) | Speed 580 | unclear | [unconfirmed: sources disagree] [v68 table: table only, characters SplitterLegs Speed = 580 (1.93 tiles/s)] |
 
 **How it works**
 - First super: legs drop at his feet, the head keeps his current HP and moves faster, both get Eat Static [confirmed: fandom + gamewith]. Sim: has it (split_and_paint.patch: legs spawn, weapon swap, speed).

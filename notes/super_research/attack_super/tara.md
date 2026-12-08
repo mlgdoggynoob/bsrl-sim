@@ -14,13 +14,13 @@ consistent with a build from about July 8 - Aug 4 2026 [confirmed: official note
 |---|---|---|---|---|
 | damage per card | 480 / 960 | Damage 480 | yes | [confirmed: noff [4] 3 x 480 = table] |
 | cards per shot | 3 | NumBulletsInOneAttack 3 | yes | [confirmed: [1] + [4] = table] |
-| range | "long" | CastingRange 24 = 8 tiles | yes (class) | [wiki-only: [1] "long"; table value] |
+| range | "long" | CastingRange 24 = 8 tiles | yes (class) | [wiki-only: [1] "long"; table value] [v68 table: table only, skills BlackHoleWeapon CastingRange = 24 (8 tiles)] |
 | reload | 1800 ms | RechargeTime 1800 | yes | [confirmed: [2] June 2026 "2000 to 1800" = table] |
-| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, noff] |
-| spread | "slight" fan | Spread 50 (unit unclear) | n/a | [wiki-only: [1]; spread units not compared] |
-| projectile speed | - | 3152 u/s (10.5 tiles/s) | n/a | [unconfirmed: tried fandom, noff] |
-| projectile radius | - | 100 | n/a | [unconfirmed: tried fandom] |
-| hits to charge super | 12 (2020) | UltiChargeMul 70 | ? | [wiki-only: [1] 10/09/20; not re-checked] |
+| ammo | 3 | MaxCharge 3 | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, skills BlackHoleWeapon MaxCharge = 3] |
+| spread | "slight" fan | Spread 50 (unit unclear) | n/a | [wiki-only: [1]; spread units not compared] [v68 table: table only, skills BlackHoleWeapon Spread = 50] |
+| projectile speed | - | 3152 u/s (10.5 tiles/s) | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, projectiles_logic BlackHoleProjectile Speed = 3152 (10.5 tiles/s)] |
+| projectile radius | - | 100 | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic BlackHoleProjectile Radius = 100] |
+| hits to charge super | 12 (2020) | UltiChargeMul 70 | ? | [wiki-only: [1] 10/09/20; not re-checked] [v68 table: not in tables; Hits to charge is a formula result, not a table field; UltiChargeMul 70 matches the notes.] |
 
 **How it works**
 - Three straight cards in a slight fan; each pierces through brawlers and keeps flying to max range [confirmed: [1] + table PiercesCharacters].
@@ -33,13 +33,13 @@ consistent with a build from about July 8 - Aug 4 2026 [confirmed: official note
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 800 / 1600 | Damage 800 | yes | [confirmed: [1] 16/1/18 + [4] = table] |
-| super range | lobbed | CastingRange 20 = 6.67 tiles, Indirect | ? | [unconfirmed: wiki stored copy says "4 tiles", which looks like the pull radius] |
+| super range | lobbed | CastingRange 20 = 6.67 tiles, Indirect | ? | [unconfirmed: wiki stored copy says "4 tiles", which looks like the pull radius] [v68 table: table only, skills BlackHoleUlti CastingRange = 20 (6.67 tiles)] |
 | pull radius | 4 tiles | BlackHoleUltiSuck Radius 1200 = 4 tiles | yes | [confirmed: [1] = table] |
 | pull time | 0.7 s | Suck TimeMs 700, PushbackStrength -150 | yes | [confirmed: [1] = table] |
-| explosion time | after the pull (wiki: 1.4 s) | BlackHoleUltiExplosion TimeMs 1400, damage at CustomValue 700 ms | ? | [unconfirmed: wiki "1.4 s" vs table 700 ms damage tick] |
-| explosion radius | - | 450 = 1.5 tiles | n/a | [unconfirmed: tried fandom, noff] |
+| explosion time | after the pull (wiki: 1.4 s) | BlackHoleUltiExplosion TimeMs 1400, damage at CustomValue 700 ms | ? | [unconfirmed: wiki "1.4 s" vs table 700 ms damage tick] [v68 table: confirmed, area_effects_logic BlackHoleUltiExplosion TimeMs = 1400 (1.4 s)] |
+| explosion radius | - | 450 = 1.5 tiles | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, area_effects_logic BlackHoleUltiExplosion Radius = 450 (1.5 tiles)] |
 | breaks walls | yes | DestroysEnvironment true | yes | [confirmed: [1] = table] |
-| hypercharge | area +20 %, dmg +25 %, speed +24 % | OverchargeDamagePercent 5 / SpeedPercent 20 | no? | [community: noff [4]; table shows 5 / 20] |
+| hypercharge | area +20 %, dmg +25 %, speed +24 % | OverchargeDamagePercent 5 / SpeedPercent 20 | no? | [community: noff [4]; table shows 5 / 20] [v68 table: different, characters BlackHole OverchargeDamagePercent = 5; Area +20 % matches cards BlackHole_overcharge Value 20; speed: table OverchargeSpeedPercent 20 vs live 24.] |
 
 **How it works**
 - Lobbed over walls; a gravity well pulls every enemy within 4 tiles toward its centre for 0.7 s, then explodes, damaging and breaking walls [confirmed: [1] + table rows]. sim: damage works (superfix.c re-applies the DelayedDamage area after CustomValue 700 ms; host-verified list in .task-notes); the pull (Pushback area, strength -150) is not shown measured anywhere (needs measurement).

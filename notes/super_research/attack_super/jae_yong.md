@@ -18,12 +18,12 @@ Build window of the sim's tables (this batch): the table's party heal 650 and st
 | Party heal per hit (mates) | 750 / 1500 since 1 Sep 2026 (650 / 1300 before) | AlternatorProjectileHeal Healing 650 | no | [confirmed] official Aug 2026 notes + liquipedia 1300 (old) + table |
 | range | 8.33 tiles | 25 / 3 = 8.33 | yes | [confirmed] liquipedia + table |
 | reload | 1.5 s | RechargeTime 1500 | yes | [confirmed] liquipedia + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried liquipedia, sportskeeda, esports.gg] |
+| ammo | not given | 3 | ? | [unconfirmed: tried liquipedia, sportskeeda, esports.gg] [v68 table: table only, skills AlternatorWeaponSpeed MaxCharge = 3] |
 | projectiles per shot | 1, piercing | NumBulletsInOneAttack 1, PiercesCharacters | yes | [confirmed] liquipedia + table |
 | width | 1.5 tiles (trail 1.33) | Radius 225 (1.5 tiles); trail area Radius 200 (1.33) | yes | [confirmed] liquipedia + table |
 | projectile speed | 3700 Work / 3500 Party | 3700 / 3500 | yes | [confirmed] liquipedia + table |
 | slipstream speed | 770 -> 924 (+20 %) | AlternatorProjectileSpeedTrail +20 % for 15 ticks, area 2.5 s | yes | [confirmed] liquipedia + table |
-| super charge per attack | 0.175 % Work, 0.2 % Party | UltiChargeMul 1 | ? | [wiki-only] liquipedia |
+| super charge per attack | 0.175 % Work, 0.2 % Party | UltiChargeMul 1 | ? | [wiki-only] liquipedia [v68 table: not in tables; per-hit charge % is a formula result (ratio follows damage 750/850); UltiChargeMul 1 matches notes] |
 | Extra High Note | +20 % damage per target pierced | card live in sim (libg reads it) | yes | [confirmed] liquipedia + desc_audit (Alternator_unique_2 live) |
 
 How it works
@@ -36,7 +36,7 @@ How it works
 ## 3. Super: Mix It Up!
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| charge | automatic over time (trait); "recharges pretty quickly" | ChargeUltiAutomatically 600; host reads it as 600 / 4000 per s = 6.7 s per super | ? | [unconfirmed: liquipedia and esports.gg give no seconds; host unit is a guess] |
+| charge | automatic over time (trait); "recharges pretty quickly" | ChargeUltiAutomatically 600; host reads it as 600 / 4000 per s = 6.7 s per super | ? | [unconfirmed: liquipedia and esports.gg give no seconds; host unit is a guess] [v68 table: table only, characters Alternator ChargeUltiAutomatically = 600] |
 | radius | 4.17 tiles | AlternatorHealAura / SpeedAura Radius 1250 | yes | [confirmed] liquipedia + table |
 | Party burst heal | 750 / 1500 to self and mates | AlternatorHealAura Healing 750 | yes | [confirmed] liquipedia + table |
 | Work burst speed | 770 -> 1001 (+30 %) for 2 s | AlternatorSpeedAura +30 %, 40 ticks | yes | [confirmed] liquipedia + table |

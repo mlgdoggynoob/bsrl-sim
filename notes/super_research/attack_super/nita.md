@@ -8,7 +8,7 @@ the 11 Nov 2026 notes (Rico Robo Retreat 35 %), so build 68.278.1 is about Aug 2
 - Live name Nita, codename Shaman, class Damage Dealer (Fighter until 27/10/21), rarity Common (wiki lists her as a Common
   Brawler, starting brawler) [wiki-only, fandom (stored copy)].
 - HP: live 4200 lvl 1 / 8400 lvl 11 [confirmed: seemeta Dec 2026 = sim table 4200]; sim 4200.
-- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every "normal" brawler at 750, see mismatches].
+- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every "normal" brawler at 750, see mismatches]. [v68 table: different, characters Shaman Speed = 720 (2.4 tiles/s); seemeta lists 750 for all normal brawlers; its own ~+4 % scale, likely not a real change]
 - Playstyle: mid-range piercing shockwave poke; the super throws a bear over walls that hunts the nearest enemy and
   charges her super back with its hits.
 
@@ -18,12 +18,12 @@ the 11 Nov 2026 notes (Rico Robo Retreat 35 %), so build 68.278.1 is about Aug 2
 | damage | 960 / 1920 | Damage 960 | yes | [confirmed] seemeta 1920 lvl 11 = table |
 | range | 6 tiles | CastingRange 18 = 6.0 tiles | yes | [confirmed] seemeta 6 = table |
 | reload | 1.1 s | RechargeTime 1100 | yes | [confirmed] seemeta 1.1 s, fandom 1.1 s |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, game8, seemeta (no ammo field)] |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, game8, seemeta (no ammo field)] [v68 table: confirmed, skills ShamanWeapon MaxCharge = 3] |
 | projectiles per shot | 1 shockwave | NumBulletsInOneAttack 1 | yes | [confirmed] fandom "sends forth a shockwave" = table |
 | spread | 0 | Spread 0 | yes | [confirmed] single wave, table 0 |
-| projectile speed | n/a | Speed 2718 | ? | [unconfirmed: tried fandom, game8] |
-| width / radius | "fairly wide" (+25 % size 23/03/18) | Radius 250 (0.83 tile) | plausible | [wiki-only] fandom (stored copy) |
-| hits to charge super | 6 hits (since 10/09/20) | UltiChargeMul 85 | ? | [wiki-only] fandom (stored copy, history ends 2022) |
+| projectile speed | n/a | Speed 2718 | ? | [unconfirmed: tried fandom, game8] [v68 table: table only, projectiles_logic ShamanProjectile Speed = 2718 (9.06 tiles/s)] |
+| width / radius | "fairly wide" (+25 % size 23/03/18) | Radius 250 (0.83 tile) | plausible | [wiki-only] fandom (stored copy) [v68 table: table only, projectiles_logic ShamanProjectile Radius = 250 (0.83 tiles)] |
+| hits to charge super | 6 hits (since 10/09/20) | UltiChargeMul 85 | ? | [wiki-only] fandom (stored copy, history ends 2022) [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 85 matches notes (UltiChargeUltiMul 100)] |
 
 **How it works**
 - Straight shockwave, one per shot, instant first attack (ExecuteFirstAttackImmediately) [confirmed: fandom + table]; sim: same (libg weapon).
@@ -35,14 +35,14 @@ the 11 Nov 2026 notes (Rico Robo Retreat 35 %), so build 68.278.1 is about Aug 2
 ## 3. Super: Overbearing (Big Baby Bear)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | "short", thrown over walls | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, game8 (only "short")] |
-| bear HP | n/a (old wiki: = Nita's HP) | ShamanPet Hitpoints 4300 | ? | [unconfirmed: tried fandom (stored, pre-2022), game8 (4000, old)] |
+| throw range | "short", thrown over walls | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, game8 (only "short")] [v68 table: table only, skills ShamanUlti CastingRange = 15 (5 tiles)] |
+| bear HP | n/a (old wiki: = Nita's HP) | ShamanPet Hitpoints 4300 | ? | [unconfirmed: tried fandom (stored, pre-2022), game8 (4000, old)] [v68 table: table only, characters ShamanPet Hitpoints = 4300] |
 | bear damage per swipe | 400 / 800 | AutoAttackDamage 400 | yes | [confirmed] game8 400 lvl 1, seemeta super 800 lvl 11 = table |
 | bear swipe interval | 0.6 s | AutoAttackSpeedMs 600 | yes | [confirmed] fandom 0.6 s = table |
 | bear move speed | 610 | Speed 610 | yes | [confirmed] fandom 610 = table |
-| bear attack range | "very short" | AutoAttackRange 6 (unit unclear) | ? | [wiki-only] fandom |
+| bear attack range | "very short" | AutoAttackRange 6 (unit unclear) | ? | [wiki-only] fandom [v68 table: table only, characters ShamanPet AutoAttackRange = 6 (2 tiles if thirds)] |
 | bear count | 1 (new throw replaces) | NumSpawns 1, MaxSpawns 1 | yes | [confirmed] fandom/game8 one bear = table |
-| bear hits to charge Nita's super | 10 | bear UltiChargeMul 1 | ? | [wiki-only] fandom (stored copy) |
+| bear hits to charge Nita's super | 10 | bear UltiChargeMul 1 | ? | [wiki-only] fandom (stored copy) [v68 table: not in tables; hits-to-super is a formula result; bear UltiChargeMul 1 matches notes] |
 
 **How it works**
 - Lobbed throw (Indirect, Gravity 170), lands over walls, bear spawns at the landing spot (ForceValidTile) [confirmed: fandom "can pass over walls" = table Indirect=true]; sim: same, libg's projectile-end summon (gadget.c comment names Nita's bear; super_audit: Nita works, notes/issue19-final.md).

@@ -18,10 +18,10 @@
 | damage at the centre | 1600 / 3200 (double) | +100 % (trait GhostDeadCenterBoost 100) | yes | [confirmed] clutchpoints [3] + sportskeeda [7] + host measurement (1600 vs 3200, hyper wave c5) |
 | range | 3.7 tiles | 3.67 tiles (CastingRange 11) | yes | [confirmed] brawlplanet [4] + table |
 | reload | 0.8 s ("very fast") | 800 ms per bar | yes | [confirmed] brawlplanet [4] + gamewith [2] + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, clutchpoints, brawlplanet] |
-| arc | 150 degrees | Spread 300 | ? (unit) | [wiki-only: clutchpoints [3]] |
-| windup | "brief windup" (no time) | CastingTime 350 ms | ? | [wiki-only: clutchpoints [3]] (number unconfirmed) |
-| hits to charge super | not given (trait also charges) | UltiChargeMul 100 | ? | [unconfirmed: tried clutchpoints, gamewith] |
+| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, clutchpoints, brawlplanet] [v68 table: table only, skills GhostWeapon MaxCharge = 3] |
+| arc | 150 degrees | Spread 300 | ? (unit) | [wiki-only: clutchpoints [3]] [v68 table: confirmed, skills GhostWeapon Spread = 300; matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
+| windup | "brief windup" (no time) | CastingTime 350 ms | ? | [wiki-only: clutchpoints [3]] (number unconfirmed) [v68 table: table only, skills GhostWeapon CastingTime = 350 (0.35 s)] |
+| hits to charge super | not given (trait also charges) | UltiChargeMul 100 | ? | [unconfirmed: tried clutchpoints, gamewith] [v68 table: table only, characters Ghost UltiChargeMul = 100] |
 
 **How it works**
 - Melee: two arms sweep a wide arc in front of him after a short windup; an enemy at the centre, where the arms meet,
@@ -35,8 +35,8 @@
 ## 3. Super: Incorporeal Form
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| dash length | "short distance forward" | 3.33 tiles (CastingRange 10, AlwaysCastAtMaxRange) | ? | [unconfirmed: tried clutchpoints, sportskeeda, gamewith] |
-| dash speed | not given | ChargeSpeed 3000 | ? | [unconfirmed: tried clutchpoints, sportskeeda] |
+| dash length | "short distance forward" | 3.33 tiles (CastingRange 10, AlwaysCastAtMaxRange) | ? | [unconfirmed: tried clutchpoints, sportskeeda, gamewith] [v68 table: table only, skills GhostUlti CastingRange = 10 (3.33 tiles); AlwaysCastAtMaxRange true] |
+| dash speed | not given | ChargeSpeed 3000 | ? | [unconfirmed: tried clutchpoints, sportskeeda] [v68 table: table only, skills GhostUlti ChargeSpeed = 3000 (10 tiles/s)] |
 | form duration | 6 s at the build; 4 s since 11 Nov 2026 | GhostIncorporeal 120 ticks = 6 s | yes (build) | [confirmed] official Nov 2026 [5] + hyper.c DC_TICKS comment |
 | speed boost | yes, no number | in the status row (not on card) | ? | [unconfirmed: tried gamewith, clutchpoints, sportskeeda] |
 | damage | none | 0 | yes | [confirmed] gamewith [2] + clutchpoints [3] + table (no Damage) |

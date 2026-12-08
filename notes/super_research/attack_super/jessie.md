@@ -15,13 +15,13 @@ turret damage buff (260 -> 300) is not. Consistent with 68.278.1 being from abou
 | damage (first hit) | 1060 / 2120 | 1060 | yes | [confirmed] seemeta + fandom + table |
 | range | 9 tiles | 27 / 3 = 9 | yes | [confirmed] seemeta + table |
 | reload | 1.8 s | 1800 ms | yes | [confirmed] seemeta + fandom + table |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] [v68 table: table only, skills MechanicWeapon MaxCharge = 3] |
 | projectiles per shot | 1 orb, up to 2 bounces (3 targets) | Projectile1 -> 2 -> 3 (ChainBullet) | yes | [confirmed] in-game text (texts.csv) + fandom + table |
 | bounce damage | 25 % less per bounce | Projectile2/3 DamagePercentStart/End 75 | yes (per-bounce base unclear) | [confirmed] fandom + table |
 | bounce reach | 6.67 tiles | ChainTravelDistance 20 (x100 u = 2000 u = 6.67 tiles) | yes | [confirmed] fandom + table |
 | projectile speed | 3050 (8 Jul 2026, from 2870) | 3050; bounces 1522 | yes | [confirmed] official June 2026 notes + seemeta + table |
-| width | not given | Radius 150 (1-tile wide) | ? | [unconfirmed: tried fandom, seemeta] |
-| hits to charge super | not given | UltiChargeMul 63 | ? | [unconfirmed: tried fandom, seemeta] |
+| width | not given | Radius 150 (1-tile wide) | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, projectiles_logic MechanicProjectile1 Radius = 150] |
+| hits to charge super | not given | UltiChargeMul 63 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, characters Mechanic UltiChargeMul = 63] |
 
 How it works
 - Straight shot; on hitting an enemy it bounces to the nearest enemy not yet hit, up to 3 enemies in total. [confirmed] texts.csv + fandom + table ChainsToEnemies 1. Sim: has it (spawnfix.c re-implements the compiled-out chain spawn; `toen` path picks the nearest other enemy within ChainTravelDistance x 100 units).
@@ -37,11 +37,11 @@ How it works
 | turret HP | 3600 / 7200 | MechanicTurret Hitpoints 3600 | yes | [confirmed] fandom (23/07/25) + table |
 | turret damage per shot | 300 / 600 (1 Sep 2026) | AutoAttackDamage 260 | NO | [confirmed] official Aug 2026 notes (1 Sep) + seemeta |
 | fire interval | 0.30 s | AutoAttackSpeedMs 300 | yes | [confirmed] fandom + table |
-| turret range | medium (no number) | AutoAttackRange 27 = 9 tiles | ? | [unconfirmed: tried fandom, seemeta] |
-| turret projectile | not given | MechanicTurretProjectile 3478 u/s, spread 30 | ? | [unconfirmed: table only] |
-| throw range | short | CastingRange 15 = 5 tiles, lobbed (Indirect) | ? | [unconfirmed: tried fandom, seemeta] |
+| turret range | medium (no number) | AutoAttackRange 27 = 9 tiles | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, characters MechanicTurret AutoAttackRange = 27 (9 tiles)] |
+| turret projectile | not given | MechanicTurretProjectile 3478 u/s, spread 30 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic MechanicTurretProjectile Speed = 3478 (11.6 tiles/s)] |
+| throw range | short | CastingRange 15 = 5 tiles, lobbed (Indirect) | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills MechanicUlti CastingRange = 15 (5 tiles)] |
 | duration | until destroyed (no decay since 20/06/17) | no lifetime column | yes | [wiki-only] fandom |
-| max turrets | 1 | MaxSpawns 1 | yes | [unconfirmed: table only] |
+| max turrets | 1 | MaxSpawns 1 | yes | [unconfirmed: table only] [v68 table: table only, skills MechanicUlti MaxSpawns = 1] |
 | hypercharge Scrappy 2.0 | +50 % HP, +20 % damage | Mechanic_overcharge 50 / 20 | yes | [confirmed] texts.csv + table + hyper.c (overcharge_pet_buff_stats Jessie 50 / 20) |
 
 How it works
