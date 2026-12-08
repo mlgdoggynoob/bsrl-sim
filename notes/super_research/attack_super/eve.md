@@ -13,13 +13,13 @@
 |---|---|---|---|---|
 | damage per egg (small / mid / big) | 400 / 520 / 640 (lvl 11: 800 / 1040 / 1280); noff: big 640 | 400 base, DamageModifier 30 (+30 % per egg) | yes | [confirmed] noff.gg + table [2] |
 | range | 9.33 tiles (10 -> 9.33, Mar 2022) | 9.33 tiles (CastingRange 28) | yes | [confirmed] fandom + table [1] |
-| reload | "Normal" | 1600 ms per bar | ? | [unconfirmed: tried noff.gg, fandom] |
-| ammo | not given | 3 | ? | [unconfirmed: tried noff.gg, fandom] |
+| reload | "Normal" | 1600 ms per bar | ? | [unconfirmed: tried noff.gg, fandom] [v68 table: table only, skills FleaWeapon RechargeTime = 1600] |
+| ammo | not given | 3 | ? | [unconfirmed: tried noff.gg, fandom] [v68 table: table only, skills FleaWeapon MaxCharge = 3] |
 | eggs per shot | 3 in a row | 3 projectiles (AttackPattern 11), 150 ms apart | yes | [confirmed] fandom + table |
-| projectile speed | -5 % in Apr 2022, no number | 3500 (egg 1; eggs 2-3 not on card) | ? | [unconfirmed: tried fandom] |
-| projectile radius | not given | 100 (egg 1) | ? | [unconfirmed: tried fandom] |
-| attack cooldown | "very long cooldown" | Cooldown 500 ms | ? | [wiki-only: fandom] |
-| hits to charge super | not given | UltiChargeMul 120 | ? | [unconfirmed: tried fandom, noff.gg] |
+| projectile speed | -5 % in Apr 2022, no number | 3500 (egg 1; eggs 2-3 not on card) | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic FleaProjectile1 Speed = 3500] |
+| projectile radius | not given | 100 (egg 1) | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic FleaProjectile1 Radius = 100] |
+| attack cooldown | "very long cooldown" | Cooldown 500 ms | ? | [wiki-only: fandom] [v68 table: table only, skills FleaWeapon Cooldown = 500] |
+| hits to charge super | not given | UltiChargeMul 120 | ? | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, characters Flea UltiChargeMul = 120] |
 
 **How it works**
 - Three eggs fired one after another along the aim line, each bigger and harder hitting than the last; the biggest egg
@@ -35,15 +35,15 @@
 ## 3. Super: Baby Boom
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| super range | not given (thrown over walls) | 5.0 tiles (CastingRange 15), lobbed | ? | [unconfirmed: tried fandom, noff.gg] |
+| super range | not given (thrown over walls) | 5.0 tiles (CastingRange 15), lobbed | ? | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, skills FleaUlti CastingRange = 15 (5 tiles)] |
 | big egg HP | 1900 / 3800 | 1900 (FleaBigEgg) | yes | [confirmed] noff.gg + table |
 | egg time to hatch | 5 s | LifeTimeTicks 100 = 5 s | yes | [confirmed] fandom + table |
 | hatchlings | 3 until build; **4 since 1 Sep 2026** | 3 per volley (AutoAttackBulletsPerShot 3) | no (post-build) | [confirmed] official Aug/Sep 2026 notes [4] |
-| hatchling HP | 1700 | FleaPet row not on card | ? | [wiki-only: noff.gg] |
-| hatchling damage | 800 (poison over 4 s) | not on card | ? | [wiki-only: noff.gg; fandom gives the 4 s] |
-| hatchling decay | -10 % HP per second | not on card | ? | [wiki-only: fandom] |
+| hatchling HP | 1700 | FleaPet row not on card | ? | [wiki-only: noff.gg] [v68 table: confirmed, characters FleaPet Hitpoints = 1700] |
+| hatchling damage | 800 (poison over 4 s) | not on card | ? | [wiki-only: noff.gg; fandom gives the 4 s] [v68 table: confirmed, status_effects_logic FleaPetDot Damage = 200 x 4 (TriggerRate 20, DurationTicks 80 = 4 s) = 800] |
+| hatchling decay | -10 % HP per second | not on card | ? | [wiki-only: fandom] [v68 table: confirmed, characters FleaPet HealthPromilleLostPerSecond = 100 (10 %/s)] |
 | super charge from super | +17 % since 1 Sep 2026 | UltiChargeUltiMul 50 | no (post-build) | [confirmed] official notes [4] |
-| egg projectile speed | not given | 1200, Gravity 139 | ? | [unconfirmed: tried fandom] |
+| egg projectile speed | not given | 1200, Gravity 139 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic FleaUltiProjectile Speed = 1200; Gravity 139] |
 
 **How it works**
 - The big egg is lobbed over walls to the target tile [confirmed: fandom + table Indirect projectile]. Sim: has it.

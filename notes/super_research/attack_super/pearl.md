@@ -6,7 +6,7 @@ about Aug 2026 (see Nita.md for the dating). No Pearl change found in the Aug or
 ## 1. Identity
 - Live name Pearl, codename Cooker, class Damage Dealer, rarity Epic [unconfirmed: tried mobilematters, gamewith, brawlplanet (no rarity field)].
 - HP: live 4300 lvl 1 / 8600 lvl 11 [confirmed: brawlplanet 4300, seemeta 8600 = sim 4300].
-- Move speed: sim 720; brawlplanet and seemeta list 750 [community: both sites list normal-speed brawlers at 750].
+- Move speed: sim 720; brawlplanet and seemeta list 750 [community: both sites list normal-speed brawlers at 750]. [v68 table: different, characters Cooker Speed = 720 (2.4 tiles/s); brawlplanet/seemeta list 750 for all normal brawlers; their own ~+4 % scale, likely not a real change]
 - Playstyle: long-range 6-cookie burst whose damage grows with a Heat bar that fills over time; the super dumps all Heat
   in a wall-breaking, knockback blast around her.
 
@@ -17,14 +17,14 @@ about Aug 2026 (see Nita.md for the dating). No Pearl change found in the Aug or
 | cookies per attack | 6 | 1 bullet per tick, ActiveTime 650 / MsBetweenAttacks 100 (about 6 ticks) | yes | [confirmed] official notes "6 x", clutchpoints 6 |
 | range | 9 tiles | CastingRange 27 = 9.0 | yes | [confirmed] brawlplanet, clutchpoints, seemeta = table |
 | reload | 1.5 s | RechargeTime 1500 | yes | [confirmed] brawlplanet, clutchpoints, seemeta |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried brawlplanet, gamewith, clutchpoints (no ammo field)] |
-| spread | "20 degrees" | Spread 40 (unit unclear) | n/a | [wiki-only] clutchpoints (2023); not flagged |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried brawlplanet, gamewith, clutchpoints (no ammo field)] [v68 table: confirmed, skills CookerWeapon MaxCharge = 3] |
+| spread | "20 degrees" | Spread 40 (unit unclear) | n/a | [wiki-only] clutchpoints (2023); not flagged [v68 table: confirmed, skills CookerWeapon Spread = 40 (AttackPattern 1); matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
 | projectile speed | 4000 | Speed 4000 | yes | [confirmed] clutchpoints = table |
-| width / radius | n/a | Radius 100 | ? | [unconfirmed: tried clutchpoints, gamewith] |
+| width / radius | n/a | Radius 100 | ? | [unconfirmed: tried clutchpoints, gamewith] [v68 table: table only, projectiles_logic CookerProjectile Radius = 100] |
 | heat used per attack | 380 (was 450) | CookerProjectile CustomUniquePropertyValue -380, UniqueProperty 15 | yes | [confirmed] official June 2026 notes = table |
-| heat bar fill time | 12 s (empty to full) | not on the card | ? | [wiki-only] clutchpoints (2023) |
-| max heat damage bonus | n/a | not on the card | ? | [unconfirmed: tried gamewith, clutchpoints, mobilematters, brawlplanet] |
-| super charge per hit | 6.5 % per cookie | UltiChargeMul 93 | ? | [wiki-only] clutchpoints (2023) |
+| heat bar fill time | 12 s (empty to full) | not on the card | ? | [wiki-only] clutchpoints (2023) [v68 table: not in tables; no decoded heat-rate field; Cooker UniqueProperty 17 values 9000 / 75 are candidates, unverified] |
+| max heat damage bonus | n/a | not on the card | ? | [unconfirmed: tried gamewith, clutchpoints, mobilematters, brawlplanet] [v68 table: not in tables; no decoded heat-bonus field; UniquePropertyValue2 75 may be a max bonus %, unverified] |
+| super charge per hit | 6.5 % per cookie | UltiChargeMul 93 | ? | [wiki-only] clutchpoints (2023) [v68 table: not in tables; charge per hit is a formula result; UltiChargeMul 93 matches notes] |
 
 **How it works**
 - Burst of 6 straight cookies fired one after another along the aim with a small spread, single target each (no pierce flag) [confirmed: official "6 x", mobilematters "rapid-fire ... small spread", table AttackPattern 1, no PiercesCharacters]; sim: same (libg weapon).
@@ -38,13 +38,13 @@ about Aug 2026 (see Nita.md for the dating). No Pearl change found in the Aug or
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage (min heat) | 1550 / 3100 | CookerUltiExplosion Damage 1550 | yes | [confirmed] gamewith 1550, clutchpoints 3100 lvl 11, seemeta 3100 = table |
-| damage at max heat | n/a | not on the card | ? | [unconfirmed: tried gamewith, clutchpoints, brawlplanet] |
+| damage at max heat | n/a | not on the card | ? | [unconfirmed: tried gamewith, clutchpoints, brawlplanet] [v68 table: not in tables; max-heat damage is runtime heat logic (UniqueProperty 17), no table field for it] |
 | radius | 3.33 tiles | Radius 1000 = 3.33 tiles | yes | [confirmed] clutchpoints 3.33 = table |
-| windup | n/a | CastingTime 300 ms, area TimeMs 700 | ? | [unconfirmed: tried clutchpoints, gamewith] |
+| windup | n/a | CastingTime 300 ms, area TimeMs 700 | ? | [unconfirmed: tried clutchpoints, gamewith] [v68 table: table only, skills CookerUlti CastingTime / area_effects_logic CookerUltiExplosion TimeMs = 300, 700] |
 | knockback | yes, size n/a | PushbackStrength 50 | partly | [confirmed] mobilematters "knocks back" = table pushback |
 | wall break | yes | DestroysEnvironment true | yes | [confirmed] mobilematters, clutchpoints = table |
 | heat consumed | all (50 % with Heat Retention) | not on the card | ? | [confirmed] gamewith + mobilematters (all heat; SP halves) |
-| super charge from super hits | 38.75 % per enemy hit | UltiChargeUltiMul 100 | ? | [wiki-only] clutchpoints (2023) |
+| super charge from super hits | 38.75 % per enemy hit | UltiChargeUltiMul 100 | ? | [wiki-only] clutchpoints (2023) [v68 table: not in tables; charge per hit is a formula result; UltiChargeUltiMul 100 matches notes] |
 
 **How it works**
 - Self-centred circular blast (no aim, AttackFacing), 3.33-tile radius, after a 300 ms cast [confirmed: guides "explosion around Pearl" + table Radius 1000, CastingTime 300]; sim: has it (superfix.c re-creates the area, which libg compiled out; Pearl verified in host runs, .task-notes working notes).

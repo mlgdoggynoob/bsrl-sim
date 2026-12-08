@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name **Wendy** (the table name is the real one: texts.csv TID_FUTURE_GIRL = "WENDY"), codename `FutureGirl`, class
   support, rarity Mythic [confirmed: S1 + S3 + cards.csv mega_epic]. Released in Early Access on 13 Aug 2026 (Windstock
-  season), Starr Road from 24 Aug [wiki-only: S1]. The sim build holds her launch kit (brawler_early_access.csv row).
+  season), Starr Road from 24 Aug [wiki-only: S1]. The sim build holds her launch kit (brawler_early_access.csv row). [v68 table: not in tables; Starr Road release date; no release-date field in the game tables.]
 - HP: launch 2000 / 4000 (lvl 1 / 11) [confirmed: S2 + S3 + table]; since 16 Sep 2026 2500 / 5000 [confirmed: S4 + S5 + S6].
   Sim 2000.
 - Move speed: 770, fast [confirmed: S3 + table]; sim Speed 770 (2.57 tiles/s).
@@ -13,15 +13,15 @@
 ## 2. Main attack: Blow Dryer
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | 1100 / 2200 at launch; 1000 / 2000 listed in Sep 2026 | Damage 1100 | yes at launch | [confirmed: S2 + S3 + table]; later value [community: S6] |
+| damage | 1100 / 2200 at launch; 1000 / 2000 listed in Sep 2026 | Damage 1100 | yes at launch | [confirmed: S2 + S3 + table]; later value [community: S6] [v68 table: different, skills FutureGirlWeapon Damage = 1100; tag is on the Sep 2026 value 1000, after v68; launch 1100 matches table] |
 | range | 8 tiles | CastingRange 24 = 8 | yes | [confirmed: S3 + table] |
 | reload per ammo | 1.45 s | RechargeTime 1450 | yes | [confirmed: S3 + table] |
-| ammo | n/a | MaxCharge 3 | n/a | [unconfirmed: tried S1, S2, S3] |
+| ammo | n/a | MaxCharge 3 | n/a | [unconfirmed: tried S1, S2, S3] [v68 table: table only, skills FutureGirlWeapon MaxCharge = 3] |
 | projectile speed | 4000 | Speed 4000 | yes | [confirmed: S3 + table] |
-| blast width | "wide" | Radius 250 (0.83 tiles) | n/a | [unconfirmed: tried S1, S2, S3] |
+| blast width | "wide" | Radius 250 (0.83 tiles) | n/a | [unconfirmed: tried S1, S2, S3] [v68 table: table only, projectiles_logic FutureGirlProjectile Radius = 250 (0.83 tiles)] |
 | shield to self on hit | 580 / 1264 at launch; 300 / 600 since 16 Sep 2026 | trait AddConsumableShieldWhenDealingDamage Value 58 (ServerOnly) | launch likely | [confirmed: S4 + S5 + S2 + S3] |
 | shield to the ally it passes | 1000 / 2000 at launch (760 / 1520 listed in Sep 2026) | action GiveConsumableShieldToAlly 1000 | yes at launch | [confirmed: S2 + S3 + character_actions.csv] |
-| ally shield decay | 10 % a second | no column | n/a | [wiki-only: S3] |
+| ally shield decay | 10 % a second | no column | n/a | [wiki-only: S3] [v68 table: not in tables; no decay field in character_actions FutureGirlGiveConsumableShield (value 1000), traits or globals] |
 | super charge | -20 % and shield-damage charge 50 -> 30 % since 1 Sep 2026 | UltiChargeMul 80 | no (after build) | [confirmed: S4 + S5] |
 
 **How it works**
@@ -39,9 +39,9 @@
 | flight | lobbed, speed 1196 | Indirect, Speed 1196, ForceValidTile | yes | [confirmed: S3 + table] |
 | generator HP | 3500 / 7000 at launch; 2500 / 5000 since 1 Sep 2026 | FutureGirlTurret 3500 (kept power-1 in battle) | no at lvl 11 | [confirmed: S3 + S4 + S5 + table] |
 | damage absorbed | 75 % at launch; 60 % since 1 Sep 2026 | status DamagePercentRedirectToSource 75 | yes at launch | [confirmed: S1 + S3 + S4 + table] |
-| dome radius | "10 tiles" (S3) | FutureGirlTurretArea Radius 2000 = 6.67 tiles | **unclear** | [wiki-only: S3] |
+| dome radius | "10 tiles" (S3) | FutureGirlTurretArea Radius 2000 = 6.67 tiles | **unclear** | [wiki-only: S3] [v68 table: different, area_effects_logic FutureGirlTurretArea Radius = 2000 (6.67 tiles); S3 says 10 tiles; no patch named; table radius 6.67 tiles (13.3 diameter)] |
 | who is protected | Wendy and teammates inside (brawlers only) | StatusEffectSelf + Ally, AffectOnlyHeroes | yes | [confirmed: texts.csv + table] |
-| duration | until destroyed | area TimeMs 600000, MaxSpawns 1 | likely | [unconfirmed: tried S1, S3] |
+| duration | until destroyed | area TimeMs 600000, MaxSpawns 1 | likely | [unconfirmed: tried S1, S3] [v68 table: table only, area_effects_logic FutureGirlTurretArea TimeMs = 600000 (600 s)] |
 | hypercharge | none at the build; added later (90 % absorb, HC generator 4500 -> 3500 on 16 Sep) | no OC rows | no (after build) | [confirmed: S5 + S4 + table] |
 
 **How it works**

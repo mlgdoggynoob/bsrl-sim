@@ -4,7 +4,7 @@
 - Live name Darryl, codename BarrelBot, class tank (fandom: Heavyweight, the old class name), rarity Super Rare
   [wiki-only: S1].
 - HP: sim Hitpoints 5500 lvl 1 (11000 at lvl 11); game8 (undated stored copy, about Mar 2026) says 5300, the fandom
-  stored copy (history to Dec 2020) says 5000 [unconfirmed: tried S1, S3, S4 (cut off before Darryl), official notes
+  stored copy (history to Dec 2020) says 5000 [unconfirmed: tried S1, S3, S4 (cut off before Darryl), official notes [v68 table: different, characters BarrelBot Hitpoints = 5500; Both live copies are older or undated; table 5500.]
   Oct 2025 - Nov 2026 (no Darryl HP line)].
 - Move speed: 770 (fast, 2.57 tiles/s) = sim Speed 770 [confirmed: S1 + sim table].
 - Playstyle: close-range shotgun tank whose super rolls him inside a barrel into enemies (knockback, bounces off walls)
@@ -16,12 +16,12 @@
 | damage per shell | 240 / 480 | Damage 240 | yes | [confirmed: S1 + S3 + sim] |
 | shells per attack | 10 (2 blasts of 5) | NumBulletsInOneAttack 5, TwoGuns | yes | [confirmed: S1 + S3 (10x240) + sim] |
 | reload | 1.8 s | RechargeTime 1800 | yes | [confirmed: S1 + sim] |
-| ammo | 3 (not stated) | MaxCharge 3 | ? | [unconfirmed: tried S1, S3] |
-| range | "between Bull's and Shelly's" | CastingRange 18 = 6 tiles | ? | [unconfirmed: tried S1, S3 (no tile value)] |
-| attack time | 0.8 s | ActiveTime 550, MsBetweenAttacks 250 | close | [wiki-only: S1] |
-| spread | not stated | Spread 80 | ? | [unconfirmed: tried S1] |
-| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S1] |
-| hits to charge super | 11 shells | UltiChargeMul 85 | ? | [wiki-only: S1] |
+| ammo | 3 (not stated) | MaxCharge 3 | ? | [unconfirmed: tried S1, S3] [v68 table: table only, skills BarrelBotWeapon MaxCharge = 3] |
+| range | "between Bull's and Shelly's" | CastingRange 18 = 6 tiles | ? | [unconfirmed: tried S1, S3 (no tile value)] [v68 table: table only, skills BarrelBotWeapon CastingRange = 18 (6 tiles)] |
+| attack time | 0.8 s | ActiveTime 550, MsBetweenAttacks 250 | close | [wiki-only: S1] [v68 table: different, skills BarrelBotWeapon ActiveTime = 550 (0.55 s); ActiveTime 550 + MsBetweenAttacks 250 = 800 would match if the wiki sums them.] |
+| spread | not stated | Spread 80 | ? | [unconfirmed: tried S1] [v68 table: table only, skills BarrelBotWeapon Spread = 80] |
+| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic BarrelBotProjectile Speed = 4000 (13.3 tiles/s)] |
+| hits to charge super | 11 shells | UltiChargeMul 85 | ? | [wiki-only: S1] [v68 table: not in tables; Hits-to-charge is a formula result; UltiChargeMul 85 matches notes.] |
 
 **How it works**
 - Two shotgun blasts in quick succession, one per barrel, each 5 shells in a cone; shells stop on the first enemy
@@ -37,7 +37,7 @@
 | damage | 720 / 1440 since 11 Nov 2026 (660 from 28 Apr 2026, 400 before) | Damage 660 | NO (patch after build) | [confirmed: S5 + S6 official] |
 | roll length | 7 tiles | CastingRange 21 = 7 tiles, AlwaysCastAtMaxRange | yes | [confirmed: S1 + sim] |
 | roll speed | 2400 | ChargeSpeed 2400 (8 tiles/s) | yes | [confirmed: S1 + sim] |
-| knockback | "pushes back" (no number) | ChargePushback 70 (host: 6 x 70 = 420 u, 1.4 tiles) | ? | [wiki-only: S1] |
+| knockback | "pushes back" (no number) | ChargePushback 70 (host: 6 x 70 = 420 u, 1.4 tiles) | ? | [wiki-only: S1] [v68 table: table only, skills BarrelBotUlti ChargePushback = 70] |
 | auto recharge | full bar in 30 s | ChargeUltiAutomatically 132 (host: per second of 4000 = 30.3 s) | yes | [confirmed: S1 + sim data, the host's unit is a guess] |
 | super charge kept on death | yes since 11 Nov 2026 | build era: lost | NO (patch after build) | [confirmed: S6 official] |
 
@@ -51,7 +51,7 @@
 - The super refills by itself over 30 s even without hits [single-source (wiki-only): S1]. Sim: re-implemented (hyper_unmodelled.patch
   auto charge, NB_AUTOCHARGE=0 turns it off; unit read as charge per second, a guess) [confirmed: S1 + sim number].
 - Hypercharge: during the roll, trail areas spray extra shells around him (BarrelBotOverchargedProjectile, BulletSpin
-  40) [unconfirmed: tried S1 (no hypercharge section)]. Sim: superfix_status.c BulletSpin, 14 bullets, audit 1320 ->
+  40) [unconfirmed: tried S1 (no hypercharge section)]. Sim: superfix_status.c BulletSpin, 14 bullets, audit 1320 -> [v68 table: table only, area_effects_logic BarrelBotOverchargeChargeArea Type = BulletSpin; CustomValue 2; BulletExplosionBulletDistance 13; Damage 300; TimeMs 700; notes' sim value was wrong; No value 40 in the row; card BarrelBot_overcharge Value 4000.]
   3178 damage (.task-notes hyper-wave4/c2.md); the card's Value1 4000 is unread.
 
 ## 4. Custom rules

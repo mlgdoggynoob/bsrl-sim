@@ -7,21 +7,21 @@ budget ran out after one search, so no fandom / guide page could be opened.
 
 ## 1. Identity
 - Live name Barley, codename Barkeep, class Artillery [confirmed: texts.csv TID_BARKEEP_SHORT_DESC + table ClassArchetype], rarity Rare [unconfirmed: tried official notes, seemeta; table cards.csv Barkeep_unlock Rarity=rare].
-- HP: sim 2700 lvl 1 / 5400 lvl 11 [unconfirmed: tried official notes, seemeta].
-- Move speed: sim 720 [unconfirmed: tried official notes, seemeta].
+- HP: sim 2700 lvl 1 / 5400 lvl 11 [unconfirmed: tried official notes, seemeta]. [v68 table: table only, characters Barkeep Hitpoints = 2700 (5400 lvl 11)]
+- Move speed: sim 720 [unconfirmed: tried official notes, seemeta]. [v68 table: table only, characters Barkeep Speed = 720 (2.4 tiles/s)]
 - Playstyle: thrower who lobs bottles over walls; each bottle leaves a damaging puddle that denies an area; the super
   covers a huge area in flames.
 
 ## 2. Main attack: Undiluted
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | n/a (card stat is damage per second) | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] |
-| range | n/a | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried official notes, seemeta] |
-| reload | n/a | RechargeTime 2000 | ? | [unconfirmed: tried official notes] |
-| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes] |
+| damage | n/a (card stat is damage per second) | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BarkeepWeapon Damage = 800 (1600 lvl 11)] |
+| range | n/a | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BarkeepWeapon CastingRange = 22 (7.33 tiles)] |
+| reload | n/a | RechargeTime 2000 | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BarkeepWeapon RechargeTime = 2000 (2 s)] |
+| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BarkeepWeapon MaxCharge = 3] |
 | projectiles per shot | 1 bottle | NumBulletsInOneAttack 1 | yes | [confirmed] game text "lobs a bottle" + table |
-| projectile speed | n/a | Speed 1750, Gravity 240 (lobbed) | ? | [unconfirmed: tried official notes] |
-| puddle radius / time | n/a | Barley_def_atk Dot, Radius 600, 1900 ms | ? | [unconfirmed: tried official notes] |
+| projectile speed | n/a | Speed 1750, Gravity 240 (lobbed) | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BarkeepProjectile Speed / Gravity = 1750; 240] |
+| puddle radius / time | n/a | Barley_def_atk Dot, Radius 600, 1900 ms | ? | [unconfirmed: tried official notes] [v68 table: table only, area_effects_logic Barley_def_atk Radius / TimeMs = 600 (2 tiles); 1900] |
 
 **How it works**
 - Lobbed bottle that flies over walls and lands at the aim point [confirmed: game text "lobs" + table Indirect projectile]; sim: same (libg weapon).
@@ -34,12 +34,12 @@ budget ran out after one search, so no fandom / guide page could be opened.
 ## 3. Super: Last Call
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage per area | n/a (card: damage per second each) | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes] |
-| bottles | "a flurry" | AttackPattern 9, ActiveTime 1050 / MsBetweenAttacks 200 = 5 (sim audit: 5 + 5 areas) | ? | [unconfirmed: tried official notes; table + audit only] |
-| super range | n/a | CastingRange 28 = 9.33 tiles | ? | [unconfirmed: tried official notes] |
+| damage per area | n/a (card: damage per second each) | Damage 800 (1600 lvl 11) | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BarkeepUlti Damage = 800 (1600 lvl 11)] |
+| bottles | "a flurry" | AttackPattern 9, ActiveTime 1050 / MsBetweenAttacks 200 = 5 (sim audit: 5 + 5 areas) | ? | [unconfirmed: tried official notes; table + audit only] [v68 table: table only, skills BarkeepUlti ActiveTime / MsBetweenAttacks = 1050; 200] |
+| super range | n/a | CastingRange 28 = 9.33 tiles | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BarkeepUlti CastingRange = 28 (9.33 tiles)] |
 | projectile speed | 1700 (since 3 Aug 2026) | Speed 1700 | yes | [confirmed] official June 2026 notes + seemeta = table |
-| area radius / time | "a huge area" | BarkeepUltiExplosion Dot, Radius 600, 3900 ms | ? | [unconfirmed: tried official notes] |
-| spread | n/a | Spread 75, MinDistanceForSpread 2100 | n/a | [unconfirmed: tried official notes (unit unclear)] |
+| area radius / time | "a huge area" | BarkeepUltiExplosion Dot, Radius 600, 3900 ms | ? | [unconfirmed: tried official notes] [v68 table: table only, area_effects_logic BarkeepUltiExplosion Radius / TimeMs = 600 (2 tiles); 3900] |
+| spread | n/a | Spread 75, MinDistanceForSpread 2100 | n/a | [unconfirmed: tried official notes (unit unclear)] [v68 table: table only, skills BarkeepUlti Spread; projectiles_logic BarkeepUltiProjectile MinDistanceForSpread = 75; 2100] |
 | hypercharge Bottled-Up Rage | 3 big brews, destroy bushes, speed 2300 | 3 projectiles, area r1100, DestroysOnlyBushes, Speed 2300 | yes | [confirmed] official June 2026 (2104 -> 2300) + texts.csv + table |
 
 **How it works**

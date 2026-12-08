@@ -6,7 +6,7 @@ Jun / Aug, Aug / Sep, Nov 2026); the Dec 2026 stat site matches the table (HP 26
 ## 1. Identity
 - Live name Berry, codename Painter, class Support, rarity [unconfirmed: tried gamewith, brawlplanet, theriagames (no rarity field)].
 - HP: live 2600 lvl 1 / 5200 lvl 11 = sim 2600 [confirmed: brawlplanet Dec 2026 = table; 2025 guides said 2500, so a later buff].
-- Move speed: sim 720; brawlplanet 750 [community: site convention, normal brawlers listed at 750].
+- Move speed: sim 720; brawlplanet 750 [community: site convention, normal brawlers listed at 750]. [v68 table: different, characters Painter Speed = 720 (2.4 tiles/s); brawlplanet lists normal-speed brawlers at 750 by site convention, not a balance change]
 - Playstyle: healer-controller who lobs ice cream that hurts enemies and heals allies, leaving puddles that keep doing
   both; the super is a long dash that heals teammates it passes, hits enemies, and paints a trail of puddles.
 
@@ -17,12 +17,12 @@ Jun / Aug, Aug / Sep, Nov 2026); the Dec 2026 stat site matches the table (HP 26
 | impact heal | 330 / 660 | PainterAreaExplosion CustomValue 50 (% of damage) | yes | [confirmed] theriagames 330 = table 50 % |
 | range | 6.33 tiles | CastingRange 19 = 6.33 | yes | [confirmed] brawlplanet 6.3 = table |
 | reload | 2.4 s | RechargeTime 2400 | yes | [confirmed] brawlplanet 2.4 s + gamewith "very slow" = table |
-| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried brawlplanet, gamewith] |
-| splash radius | n/a | PainterAreaExplosion Radius 500 (1.67 tiles) | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] |
+| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried brawlplanet, gamewith] [v68 table: table only, skills PainterWeapon MaxCharge = 3] |
+| splash radius | n/a | PainterAreaExplosion Radius 500 (1.67 tiles) | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] [v68 table: table only, area_effects_logic PainterAreaExplosion Radius = 500 (1.67 tiles)] |
 | puddle damage / heal | 660 / 330 per s lvl 1 (1320 / 660 lvl 11) | PainterAreaEffect HotAndDot 100 % / 50 % of 660 per s | yes | [confirmed] sportskeeda 1320 / 660 + gamewith 660 / 330 = table |
-| puddle duration | n/a | TimeMs 5999 (6 s), DelayFirstTick | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] |
-| projectile speed | n/a | Speed 2200, Gravity 330 (lobbed) | ? | [unconfirmed: tried same] |
-| hits to charge super | n/a (trait: healing charges it) | UltiChargeMul 75, UltiChargeUltiMul 60 | ? | [wiki-only] sportskeeda (trait) |
+| puddle duration | n/a | TimeMs 5999 (6 s), DelayFirstTick | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] [v68 table: table only, area_effects_logic PainterAreaEffect TimeMs = 5999 (6 s)] |
+| projectile speed | n/a | Speed 2200, Gravity 330 (lobbed) | ? | [unconfirmed: tried same] [v68 table: table only, projectiles_logic PainterProjectile Speed / Gravity = 2200; 330] |
+| hits to charge super | n/a (trait: healing charges it) | UltiChargeMul 75, UltiChargeUltiMul 60 | ? | [wiki-only] sportskeeda (trait) [v68 table: table only, characters Painter UltiChargeMul / UltiChargeUltiMul = 75; 60] |
 
 **How it works**
 - A lobbed scoop thrown at a target point, over walls [confirmed: brawlplanet "targeted area" + table Indirect];
@@ -44,9 +44,9 @@ Jun / Aug, Aug / Sep, Nov 2026); the Dec 2026 stat site matches the table (HP 26
 |---|---|---|---|---|
 | dash contact damage (enemies) | 1520 / 3040 | Damage 1520 (sim x2 = 3040) | yes | [confirmed] gamewith 1520 + theriagames = table |
 | dash contact heal (allies) | 1520 / 3040 | env.c heals Damage x2 | yes | [confirmed] gamewith "damage/heal 1520" + theriagames heal 1520 |
-| dash length | n/a ("long") | CastingRange 25 = 8.33 tiles, AlwaysCastAtMaxRange, ChargeSpeed 3000 | ? | [unconfirmed: tried gamewith, sportskeeda, theriagames] |
+| dash length | n/a ("long") | CastingRange 25 = 8.33 tiles, AlwaysCastAtMaxRange, ChargeSpeed 3000 | ? | [unconfirmed: tried gamewith, sportskeeda, theriagames] [v68 table: table only, skills PainterUlti CastingRange / ChargeSpeed = 25 (8.33 tiles); 3000] |
 | trail damage / heal | 660 / 330 per s lvl 1 | PainterAreaEffect 100 % / 50 % of 660 | yes | [confirmed] gamewith 660 / 330 + sportskeeda 1320 / 660 = table |
-| trail patch radius / duration | n/a | Radius 500, 6 s, one patch per 500 u | ? | [unconfirmed: tried same] |
+| trail patch radius / duration | n/a | Radius 500, 6 s, one patch per 500 u | ? | [unconfirmed: tried same] [v68 table: table only, area_effects_logic PainterAreaEffect Radius / TimeMs = 500; 5999] |
 
 **How it works**
 - A spinning dash in a straight line, always to full length [confirmed: sportskeeda + table Charge

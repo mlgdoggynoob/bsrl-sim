@@ -5,23 +5,23 @@
   the fandom copy names no class), rarity Mythic [wiki-only: S1].
 - HP: sim Hitpoints 3300 lvl 1 (6600 lvl 11; the hyper probe saw 6600, .task-notes c5). Live: 3300 -> 3600 in the
   16 Sep 2026 balance changes [confirmed: S2 official, its "from" value equals the table]. Fandom copy still 2800 (05/09/23): stale.
-- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1, no speed given].
+- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1, no speed given]. [v68 table: table only, characters Puppeteer Speed = 720 (2.4 tiles/s)]
 - Playstyle: mid-range thrower who lobs poison lanterns over walls, then takes over a high-HP enemy with Hex and walks
   it into its own team (or into gas / water) while her real body hides.
 
 ## 2. Main attack: Lantern's Curse
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage per tick | not stated on S1 | PuppeteerPoison status Damage 400 (lvl 1, ScaleWithUpgrades) = 800 lvl 11 | ? | [unconfirmed: tried S1, S2-S6] |
+| damage per tick | not stated on S1 | PuppeteerPoison status Damage 400 (lvl 1, ScaleWithUpgrades) = 800 lvl 11 | ? | [unconfirmed: tried S1, S2-S6] [v68 table: table only, status_effects_logic PuppeteerPoison Damage = 400 (800 lvl 11)] |
 | ticks | 3 ticks over 3 s (S1) | DurationTicks 40, TriggerRate 20, TriggerOnFirstTick: ticks at 0 / 1 / 2 s | yes (3 ticks; S1's "3 s" vs 2 s span) | [confirmed: S1 + table] |
 | first tick instant | yes since 30/03/23 | TriggerOnFirstTick TRUE | yes | [confirmed: S1 + table] |
-| range | not stated | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried S1] |
+| range | not stated | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried S1] [v68 table: table only, skills PuppeteerWeapon CastingRange = 22 (7.33 tiles)] |
 | reload | 1800 ms since 16 Sep 2026 (was 2000) | RechargeTime 2000 | no | [confirmed: S2 official] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1] [v68 table: table only, skills PuppeteerWeapon MaxCharge = 3] |
 | splash radius | 2 tiles | PuppeteerPoison area Radius 600 = 2 tiles | yes | [confirmed: S1 + table] |
 | puddle life | damages only on impact | area TimeMs 100 | yes | [confirmed: S1 + table] |
 | projectile speed | "travels slowly" | 1750 u/s = 5.8 tiles/s, Indirect, Gravity 240 | yes (slow, lobbed) | [confirmed: S1 + table] |
-| hits to charge super | 12 (30/03/23) | UltiChargeMul 85 | ? | [wiki-only: S1] |
+| hits to charge super | 12 (30/03/23) | UltiChargeMul 85 | ? | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 85 matches notes] |
 
 **How it works**
 - Lobbed lantern (Indirect projectile) that flies over walls and lands at the aim point, shattering into a 2-tile
@@ -43,10 +43,10 @@
 |---|---|---|---|---|
 | range | 8.33 tiles (06/06/23) | CastingRange 25 = 8.33 tiles | yes | [confirmed: S1 + table] |
 | control time | 4 s | PuppeteerUltiProjectile CustomUniquePropertyValue 80 ticks = 4 s (UniqueProperty 12) | yes (read as ticks) | [confirmed: S1 + table] |
-| early end | target below 30 % HP, or Willow defeated | not on card | ? | [wiki-only: S1] |
-| Willow's shield while controlling | 25 % (06/06/23) | not on card | ? | [wiki-only: S1] |
+| early end | target below 30 % HP, or Willow defeated | not on card | ? | [wiki-only: S1] [v68 table: confirmed, cards Puppeteer_ulti Value2 = 30] |
+| Willow's shield while controlling | 25 % (06/06/23) | not on card | ? | [wiki-only: S1] [v68 table: not in tables; no damage-reduction field for Willow in statuses, traits or characters; Puppeteer_ulti Value 50 is the desc's seconds field] |
 | target heal on hit | to full HP | not on card | ? | [wiki-only: S1] |
-| projectile speed / width | not stated | 4130 u/s, Radius 150 (half tile) | ? | [unconfirmed: tried S1] |
+| projectile speed / width | not stated | 4130 u/s, Radius 150 (half tile) | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic PuppeteerUltiProjectile Speed = 4130; Radius 150 (0.5 tiles)] |
 | damage | none (1500 to spawnables) | Damage empty | yes for brawlers | [confirmed: S1 + table] |
 | Obsession speed (star power) | +33 % for the controlled enemy | PuppeteerStarPowerTargetSpeedBoost 33 %, 80 ticks | yes | [confirmed: S1 + table] |
 

@@ -6,7 +6,7 @@ notes up to 1 Sep 2026; the Nov 2026 gadget change (Porter Reinforcements 22 -> 
 ## 1. Identity
 - Live name Mr. P; codename SpawnerDude; class Controller (since 28/02/23); rarity Mythic [confirmed: fandom (stored copy) + table cards.csv mega_epic].
 - HP: live 3700 lvl 1 / 7400 lvl 11 (seemeta; fandom's 3400 is a 2023 copy); sim 3700. Match [confirmed].
-- Move speed: seemeta 750; sim 720. [unconfirmed: one source; fandom gives none] (seemeta lists 750 for every brawler checked).
+- Move speed: seemeta 750; sim 720. [unconfirmed: one source; fandom gives none] (seemeta lists 750 for every brawler checked). [v68 table: different, characters SpawnerDude Speed = 720 (2.4 tiles/s); seemeta lists 750 for all normal brawlers; its own ~+4 % scale, likely not a real change]
 - Playstyle: mid-range controller; a suitcase that hits, bounces over and explodes behind cover, and a home base that keeps
   sending robo-porters to harass.
 
@@ -16,36 +16,36 @@ notes up to 1 Sep 2026; the Nov 2026 gadget change (Porter Reinforcements 22 -> 
 | damage (hit and explosion, "each way") | 760 / 1520 | 760 (card stat TID_STAT_DAMAGE_EACH_WAY) | yes | [confirmed] seemeta + fandom + table |
 | range | 7 tiles | 21 / 3 = 7 | yes | [confirmed] seemeta + fandom + table |
 | reload | 1.6 s | 1600 ms | yes | [confirmed] seemeta + table |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] [v68 table: confirmed, skills SpawnerDudeWeapon MaxCharge = 3] |
 | explosion radius | 1.5 tiles | SpawnerDudeExplosion Radius 450 = 1.5 tiles | yes | [confirmed] fandom + table |
 | bounce | bounces on hitting an enemy / obstacle or at max range, then lands | ChainBullet SpawnerDudeIndirectProjectile, ExecuteChainSpecialCase 2, ChainTravelDistance 10 (1000 u = 3.33 tiles), BouncePercent 35 | yes (shape) | [confirmed] texts.csv + fandom + table |
-| bounce delay | not given | TriggerWithDelayMs 600, ConstantFlyTime | ? | [unconfirmed: tried fandom, seemeta] |
-| projectile speed / width | not given | 3000 u/s, Radius 200 | ? | [unconfirmed: table only] |
-| hits to charge super | 8 (28/10/25, was 6) | UltiChargeMul 66 | ? | [wiki-only] fandom |
+| bounce delay | not given | TriggerWithDelayMs 600, ConstantFlyTime | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, projectiles_logic SpawnerDudeIndirectProjectile TriggerWithDelayMs = 600] |
+| projectile speed / width | not given | 3000 u/s, Radius 200 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic SpawnerDudeProjectile Speed / Radius = 3000 (10 tiles/s), Radius 200] |
+| hits to charge super | 8 (28/10/25, was 6) | UltiChargeMul 66 | ? | [wiki-only] fandom [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 66 matches notes (UltiChargeUltiMul 86)] |
 
 How it works
 - Straight throw; the suitcase damages the first enemy it hits (no pierce), then bounces forward a short distance and lands with an area explosion; on a wall or at max range it also bounces and explodes. [confirmed] texts.csv + fandom + table. Sim: has it (spawnfix.c: ExecuteChainSpecialCase 2 chains "on every contact", "Mr. P's suitcase hopping over what it hits").
 - The bounce goes over the obstacle, so the explosion hits enemies behind walls; a target that stays put or runs straight back can take both hits. [wiki-only] fandom. Sim: has it (lobbed child projectile); distances not measured.
-- The explosion area carries PushbackStrengthSelf 150 (meaning unclear: no live source mentions a push). [unconfirmed: table only]. Sim: libg.
+- The explosion area carries PushbackStrengthSelf 150 (meaning unclear: no live source mentions a push). [unconfirmed: table only]. Sim: libg. [v68 table: table only, area_effects_logic SpawnerDudeExplosion PushbackStrengthSelf = 150]
 - Handle With Care star power: every 4 s the next explosion deals +40 %. [confirmed] texts.csv + fandom + seemeta + table 4000 / 40. Sim: missing (SpawnerDude_unique off, issue47).
 - Can move while throwing. [confirmed] table CanMoveAtSameTime + normal play. Sim: has it.
 
 ## 3. Super: Porters! Attack!
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | short | CastingRange 15 = 5 tiles, lobbed | ? | [unconfirmed: tried fandom, seemeta] |
+| throw range | short | CastingRange 15 = 5 tiles, lobbed | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills SpawnerDudeUlti CastingRange = 15 (5 tiles)] |
 | home base HP | 2500 / 5000 (23/04/24) | SpawnerDudeTurret 2500 | yes | [confirmed] fandom + table |
 | porter HP | 1400 / 2800 | SpawnerPet 1400 | yes | [confirmed] fandom + table (seemeta's "1520" looks mislabeled) |
-| porter damage | not given | 260 per shot, every 700 ms | ? | [unconfirmed: tried fandom, seemeta] |
+| porter damage | not given | 260 per shot, every 700 ms | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, characters SpawnerPet AutoAttackDamage / AutoAttackSpeedMs = 260, 700 ms] |
 | porter speed | 1000 | 1000 | yes | [confirmed] fandom + table |
-| porter range | short | AutoAttackRange 14 = 4.67 tiles | ? | [unconfirmed: table only] |
+| porter range | short | AutoAttackRange 14 = 4.67 tiles | ? | [unconfirmed: table only] [v68 table: table only, characters SpawnerPet AutoAttackRange = 14 (4.67 tiles)] |
 | porter respawn | 4 s after the last one dies, 1 at a time | PetAutoSpawnDelay 4, MaxSpawns 1 | yes | [confirmed] fandom + table |
-| hypercharge base HP | "more health" | 3000 | ? | [wiki-only] fandom + table |
+| hypercharge base HP | "more health" | 3000 | ? | [wiki-only] fandom + table [v68 table: table only, characters OverchargedSpawnerDudeTurret Hitpoints = 3000] |
 | hypercharge porters | 4000 HP (lvl 11), speed 1300, lose 400 HP/s, 2 at a time | OverchargedSpawnerPet 2000 (x2 = 4000), 1300, HealthPromilleLostPerSecond 100 (400/s at lvl 11), ExtraMinions 1 | yes | [confirmed] fandom + texts.csv + table |
 
 How it works
 - Lobbed base (over walls) lands as a stationary building; a porter walks out and chases the nearest enemy, shooting at short range; when it dies a new one comes 4 s later; porters return to the base when no enemy is around. [confirmed] texts.csv + fandom + table (spawn rule); return-to-base [wiki-only] fandom. Sim: has the spawning (superfix_moves.c bpet_tick, from hyper5/d; first porter 4 s after landing is a guess [?]); porter AI is libg (Minion_FindEnemies).
-- One base at a time; a new super replaces it. [unconfirmed: table MaxSpawns 1 only]. Sim: libg.
+- One base at a time; a new super replaces it. [unconfirmed: table MaxSpawns 1 only]. Sim: libg. [v68 table: table only, skills SpawnerDudeUlti MaxSpawns = 1]
 - Hypercharge: up to 2 stronger porters at once that decay. [confirmed] texts.csv + fandom + table. Sim: has the count (bpet cap 1 + ExtraMinions); the decay (HealthPromilleLostPerSecond) not checked.
 - Revolving Door star power: home-base porters +20 % HP, +30 % damage. [confirmed] texts.csv + seemeta + fandom. Sim: missing (SpawnerDude_unique_2 off).
 - Gadgets: Service Bell buffs the porter (+228 damage / +1480 HP at lvl 11); Porter Reinforcements (next attack spawns a weak porter). [confirmed] desc_audit + seemeta. Live since 11 Nov 2026: Reinforcements 26 s and uses ammo. Sim: build version.

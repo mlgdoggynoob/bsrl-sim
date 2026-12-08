@@ -6,7 +6,7 @@ notes (8 Jul 2026: bug fix for the hypercharged attack's damage). No 2026 balanc
 
 ## 1. Identity
 - Live name Byron, codename SnakeOil, class Support, rarity Mythic [unconfirmed: tried gamewith, game8, theriagames (no rarity field)].
-- HP: sim 2600; guides say 2400 lvl 1 (gamewith Jun 2025, game8, theriagames May 2025) [unconfirmed: no 2026 source;
+- HP: sim 2600; guides say 2400 lvl 1 (gamewith Jun 2025, game8, theriagames May 2025) [unconfirmed: no 2026 source; [v68 table: different, characters SnakeOil Hitpoints = 2600; live guides dated May-Jun 2025; table 2600 suggests a later buff before v68]
   the table's own gadget card text (1300/s = 25 % of 5200) is built on 2600, so a later buff is likely].
 - Move speed: sim 720; mobi.gg "2.4 squares per second" = 720 [confirmed: mobi.gg = table].
 - Playstyle: long-range healer-sniper whose darts poison enemies and heal teammates over time; the super is a lobbed
@@ -17,13 +17,13 @@ notes (8 Jul 2026: bug fix for the hypercharged attack's damage). No 2026 balanc
 |---|---|---|---|---|
 | damage per tick | 380 (one value given) | SnakeOilDot Damage 380, TriggerRate 20 (1 s) | yes | [confirmed] gamewith 380 = table |
 | heal per tick | same as damage | SnakeOilHot Healing 380 | yes | [confirmed] mobi.gg "heals allies for the same amount" + table |
-| ticks / duration | n/a | DurationTicks 40 (2 s), TriggerOnFirstTick, Stacking | ? | [unconfirmed: tried gamewith, game8, mobi.gg, theriagames] |
+| ticks / duration | n/a | DurationTicks 40 (2 s), TriggerOnFirstTick, Stacking | ? | [unconfirmed: tried gamewith, game8, mobi.gg, theriagames] [v68 table: table only, status_effects_logic SnakeOilDot DurationTicks = 40 (2 s)] |
 | range | 10 tiles | CastingRange 30 = 10 | yes | [confirmed] mobi.gg "10 squares" + gamewith "very long" = table |
-| reload | "fast" | RechargeTime 1450 | ? | [unconfirmed: tried gamewith, game8 (words only)] |
-| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried gamewith, game8, mobi.gg] |
-| projectile speed | slightly reduced (Nov 2025, hypercharge context) | Speed 4000 (13.3 tiles/s) | ? | [unconfirmed: tried official Oct 2025 notes (no number)] |
-| width / radius | n/a | Radius 150 | ? | [unconfirmed: same] |
-| super charge per hit | n/a | SnakeOilDot UltiChargePercent 68, UltiChargeMul 175 | ? | [unconfirmed: tried gamewith, game8] |
+| reload | "fast" | RechargeTime 1450 | ? | [unconfirmed: tried gamewith, game8 (words only)] [v68 table: table only, skills SnakeOilWeapon RechargeTime = 1450] |
+| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried gamewith, game8, mobi.gg] [v68 table: table only, skills SnakeOilWeapon MaxCharge = 3] |
+| projectile speed | slightly reduced (Nov 2025, hypercharge context) | Speed 4000 (13.3 tiles/s) | ? | [unconfirmed: tried official Oct 2025 notes (no number)] [v68 table: table only, projectiles_logic SnakeOilProjectile Speed = 4000 (13.3 tiles/s)] |
+| width / radius | n/a | Radius 150 | ? | [unconfirmed: same] [v68 table: table only, projectiles_logic SnakeOilProjectile Radius = 150] |
+| super charge per hit | n/a | SnakeOilDot UltiChargePercent 68, UltiChargeMul 175 | ? | [unconfirmed: tried gamewith, game8] [v68 table: table only, status_effects_logic SnakeOilDot UltiChargePercent = 68] |
 
 **How it works**
 - One long dart in a straight line that hits the first character, enemy or teammate (no pierce) [confirmed: gamewith
@@ -42,8 +42,8 @@ notes (8 Jul 2026: bug fix for the hypercharged attack's damage). No 2026 balanc
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage / heal | 1500 / 3000 (mobi.gg 1500 to 2100 by level, old scale) | Damage 1500 | yes | [confirmed] gamewith + game8 + mobi.gg 1500 = table |
-| range | "long" | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried gamewith, game8, mobi.gg] |
-| radius | n/a | SnakeOilUltiExplosion Radius 800 (2.67 tiles) | ? | [unconfirmed: tried same] |
+| range | "long" | CastingRange 22 = 7.33 tiles | ? | [unconfirmed: tried gamewith, game8, mobi.gg] [v68 table: table only, skills SnakeOilUlti CastingRange = 22 (7.33 tiles)] |
+| radius | n/a | SnakeOilUltiExplosion Radius 800 (2.67 tiles) | ? | [unconfirmed: tried same] [v68 table: table only, area_effects_logic SnakeOilUltiExplosion Radius = 800 (2.67 tiles)] |
 | projectile | lobbed vial | SnakeOilUltiProjectile Indirect, Speed 2000 | yes | [confirmed] mobi.gg "lobbed over walls" = table |
 | hypercharge darts | 6 | BulletExplosion CustomValue 6, offset 600 | yes | [confirmed] official Oct 2025 notes 12 -> 6 = table |
 

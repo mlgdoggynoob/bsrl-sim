@@ -6,7 +6,7 @@ lvl 11 = 3500 lvl 1); no later Stu change outside Brawl Arena was found (Sep and
 ## 1. Identity
 - Live name Stu, codename Roller, class Assassin, rarity Epic [confirmed: gamewith "Epic" + seemeta "Hero" (the Korean name of Epic)].
 - HP: live 3500 lvl 1 / 7000 lvl 11 = sim 3500 [confirmed: official Feb 2026 notes 6800 -> 7000, seemeta 3500 / 7000].
-- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every normal brawler at 750].
+- Move speed: sim 720; seemeta lists 750 [community: seemeta lists every normal brawler at 750]. [v68 table: different, characters Roller Speed = 720; seemeta lists every normal brawler at 750; a site scale, not a balance change.]
 - Playstyle: hit-and-run stunt man; every hit fully charges a short dash that leaves fire, so he chains shot, dash,
   shot to dodge, chase and burn.
 
@@ -17,10 +17,10 @@ lvl 11 = 3500 lvl 1); no later Stu change outside Brawl Arena was found (Sep and
 | shots per attack | 2 | TwoGuns, ActiveTime 250, MsBetweenAttacks 100 | yes | [confirmed] gamewith + game8 + mobi.gg "two" = table TwoGuns |
 | range | 7.67 tiles | CastingRange 23 = 7.67 | yes | [confirmed] seemeta + mobi.gg = table |
 | reload | 1.5 s | RechargeTime 1500 | yes | [confirmed] seemeta + mobi.gg = table |
-| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried gamewith, seemeta, mobi.gg] |
-| spread | n/a | Spread 0 (two guns side by side) | n/a | [unconfirmed: tried gamewith, mobi.gg] |
-| projectile speed | n/a | Speed 3300 (11 tiles/s) | ? | [unconfirmed: tried gamewith, theriagames, mobi.gg] |
-| width / radius | n/a | Radius 150 | ? | [unconfirmed: same] |
+| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried gamewith, seemeta, mobi.gg] [v68 table: table only, skills RollerWeapon MaxCharge = 3] |
+| spread | n/a | Spread 0 (two guns side by side) | n/a | [unconfirmed: tried gamewith, mobi.gg] [v68 table: table only, skills RollerWeapon Spread = 0] |
+| projectile speed | n/a | Speed 3300 (11 tiles/s) | ? | [unconfirmed: tried gamewith, theriagames, mobi.gg] [v68 table: table only, projectiles_logic RollerProjectile Speed = 3300 (11 tiles/s)] |
+| width / radius | n/a | Radius 150 | ? | [unconfirmed: same] [v68 table: table only, projectiles_logic RollerProjectile Radius = 150] |
 | hits to charge super | 1 hit | UltiChargeMul 800 | yes | [confirmed] game8 + mobi.gg "one attack" (table 800 is the largest charge rate) |
 
 **How it works**
@@ -38,9 +38,9 @@ lvl 11 = 3500 lvl 1); no later Stu change outside Brawl Arena was found (Sep and
 | dash contact damage | none | Damage none | yes | [confirmed] seemeta super = fire only + table |
 | fire damage | 200 / 400 per second, 800 total lvl 1 | RollerFire status Damage 200, TriggerRate 20 (1 s) | yes | [confirmed] seemeta 200 / 400 + mobi.gg 800 total = table |
 | fire burn duration | 4 s | DurationTicks 80 = 4 s, Refreshable | yes | [confirmed] mobi.gg 4 s = table |
-| trail area | n/a | RollerFire area Radius 300 (1 tile), TimeMs 3000 | ? | [unconfirmed: tried mobi.gg, gamewith, theriagames] |
-| knockback | none ("can't knockback enemies anymore") | ChargePushback 100 (sim: 600 u) | no | [wiki-only] game8 (2021) |
-| cooldown between supers | n/a | Cooldown 0 | ? | [unconfirmed: tried gamewith, mobi.gg] |
+| trail area | n/a | RollerFire area Radius 300 (1 tile), TimeMs 3000 | ? | [unconfirmed: tried mobi.gg, gamewith, theriagames] [v68 table: table only, area_effects_logic RollerFire Radius = 300 (1 tile)] |
+| knockback | none ("can't knockback enemies anymore") | ChargePushback 100 (sim: 600 u) | no | [wiki-only] game8 (2021) [v68 table: different, skills RollerUlti ChargePushback = 100; Live: game8 Sep 2021 says no knockback; v68 table still holds ChargePushback 100. Sim 600 u is the sim's conversion.] |
+| cooldown between supers | n/a | Cooldown 0 | ? | [unconfirmed: tried gamewith, mobi.gg] [v68 table: table only, skills RollerUlti Cooldown = 0] |
 
 **How it works**
 - A short fixed-length dash in the aimed direction (always full length) [confirmed: mobi.gg + table AlwaysCastAtMaxRange];
