@@ -20,10 +20,10 @@ brawler #101, released 20 Mar 2026). Build note: the sim table already has her 3
 | jar range | 6 tiles | CastingRange 18 = 6.0 | yes | [confirmed] official 19 Mar 2026 (16 -> 18), pinkcrow 6 |
 | snake range | 6.67 tiles | CastingRange 20 = 6.67 | yes | [confirmed] official 19 Mar 2026 (18 -> 20), pinkcrow 6.67 |
 | snake projectile speed | 3100 | Speed 3100 | yes | [confirmed] official 19 Mar 2026 (2800 -> 3100) = table |
-| jar projectile speed | n/a | Speed 1700 | ? | [unconfirmed: tried pinkcrow, esports.gg, mumuplayer] |
-| reload | "slow" | RechargeTime 800 (per skill) | ? | [unconfirmed: tried esports.gg ("slow"), pinkcrow, mumuplayer] |
+| jar projectile speed | n/a | Speed 1700 | ? | [unconfirmed: tried pinkcrow, esports.gg, mumuplayer] [v68 table: table only, projectiles_logic RedirecterProjectile Speed = 1700 (5.67 tiles/s)] |
+| reload | "slow" | RechargeTime 800 (per skill) | ? | [unconfirmed: tried esports.gg ("slow"), pinkcrow, mumuplayer] [v68 table: table only, skills RedirecterWeapon RechargeTime = 800] |
 | ammo | 1 | MaxCharge 1 | yes | [confirmed] pinkcrow "1 slot" = table |
-| width | n/a | jar Radius 100, snake Radius 80 | ? | [unconfirmed: tried pinkcrow, mumuplayer] |
+| width | n/a | jar Radius 100, snake Radius 80 | ? | [unconfirmed: tried pinkcrow, mumuplayer] [v68 table: table only, projectiles_logic RedirecterProjectile / RedirecterProjectileSecondary Radius = 100 / 80] |
 | min poison damage | 350 | status row not on the card | ? | [confirmed] official 19 Mar 2026 (170 -> 350); sim value not read |
 | super charge rate | 85 | UltiChargeMul 85 | yes | [confirmed] official 19 Mar 2026 (80 -> 85) = table |
 
@@ -41,12 +41,12 @@ brawler #101, released 20 Mar 2026). Build note: the sim table already has her 3
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | jars thrown | 3 | NumBulletsInOneAttack 3, Spread 270 | yes | [confirmed] pinkcrow, gamingonphone, mumuplayer = table |
-| throw range | n/a | CastingRange 16 = 5.33 tiles | ? | [unconfirmed: tried pinkcrow, gamingonphone] |
-| jar landing damage | n/a | Damage 750 | ? | [unconfirmed: tried pinkcrow, gamingonphone, mumuplayer] |
+| throw range | n/a | CastingRange 16 = 5.33 tiles | ? | [unconfirmed: tried pinkcrow, gamingonphone] [v68 table: table only, skills RedirecterUlti CastingRange = 16 (5.33 tiles)] |
+| jar landing damage | n/a | Damage 750 | ? | [unconfirmed: tried pinkcrow, gamingonphone, mumuplayer] [v68 table: table only, skills RedirecterUlti Damage = 750] |
 | snakes alive at once | 3 | MaxSpawns 3 | yes | [confirmed] guides "3 snakes" = table |
 | snake HP | 1200 | RedirecterSnakePet Hitpoints 1200 | yes | [confirmed] official April 2026 (1600 -> 1200) = table |
-| snake HP decay | n/a | HealthPromilleLostPerSecond 160 (about 6.25 s life) | ? | [unconfirmed: tried pinkcrow, mumuplayer] |
-| snake move speed | n/a | Speed 950 | ? | [unconfirmed: tried pinkcrow, gamingonphone] |
+| snake HP decay | n/a | HealthPromilleLostPerSecond 160 (about 6.25 s life) | ? | [unconfirmed: tried pinkcrow, mumuplayer] [v68 table: table only, characters RedirecterSnakePet HealthPromilleLostPerSecond = 160 (6.25 s life)] |
+| snake move speed | n/a | Speed 950 | ? | [unconfirmed: tried pinkcrow, gamingonphone] [v68 table: table only, characters RedirecterSnakePet Speed = 950 (3.17 tiles/s)] |
 | super charge from super hits | 50 | UltiChargeUltiMul 50 | yes | [confirmed] official June 2026 (80 -> 50) = table |
 
 **How it works**

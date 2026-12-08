@@ -7,21 +7,21 @@ Web note: the shared web-search budget ran out after one search, so no fandom / 
 
 ## 1. Identity
 - Live name Pierce, codename Bulletstorm, class Marksman [confirmed: texts.csv + table ClassArchetype], rarity Legendary [unconfirmed: tried official notes, seemeta; table cards.csv Bulletstorm_unlock Rarity=legendary].
-- HP: sim 3000 lvl 1 / 6000 lvl 11 [unconfirmed: tried official notes, seemeta (Brawl Arena HP only)].
-- Move speed: sim 720 [unconfirmed: tried official notes, seemeta].
+- HP: sim 3000 lvl 1 / 6000 lvl 11 [unconfirmed: tried official notes, seemeta (Brawl Arena HP only)]. [v68 table: table only, characters Bulletstorm Hitpoints = 3000 (6000 at lvl 11)]
+- Move speed: sim 720 [unconfirmed: tried official notes, seemeta]. [v68 table: table only, characters Bulletstorm Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range sniper with no timed reload: hits drop shells that refill ammo and fire auto shots; the last
   shell in the clip hits harder; the super marks an area and auto-shoots everyone in it.
 
 ## 2. Main attack: Pool Sniper
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage (shots 1-2) | n/a | Damage 950 (1900 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] |
+| damage (shots 1-2) | n/a | Damage 950 (1900 lvl 11) | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BulletstormWeapon Damage = 950 (1900 at lvl 11)] |
 | last-shot damage | 1400 / 2800 (since 11 Nov 2026) | Damage 1500, AlwaysCriticalHit | no | [confirmed] official Nov 2026 notes (1500 -> 1400) |
-| range | n/a | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried official notes, seemeta] |
+| range | n/a | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried official notes, seemeta] [v68 table: table only, skills BulletstormWeapon CastingRange = 30 (10 tiles)] |
 | reload | only by collecting shells or emptying the clip | no RechargeTime | yes (shape) | [confirmed] game text + table |
-| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes] |
-| projectile speed | n/a | Speed 4000 | ? | [unconfirmed: tried official notes] |
-| width / radius | n/a | Radius 100 (last shot 110) | ? | [unconfirmed: tried official notes] |
+| ammo | n/a | MaxCharge 3 | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BulletstormWeapon MaxCharge = 3] |
+| projectile speed | n/a | Speed 4000 | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BulletstormProjectile Speed = 4000 (13.33 tiles/s)] |
+| width / radius | n/a | Radius 100 (last shot 110) | ? | [unconfirmed: tried official notes] [v68 table: table only, projectiles_logic BulletstormProjectile Radius = 100; BulletstormLastShotProjectile Radius 110] |
 | super charge | 10 % slower (25 Feb 2026) | UltiChargeMul 65 | ? | [confirmed] official Feb 2026 + sportsdunia (no table check possible) |
 
 **How it works**
@@ -38,9 +38,9 @@ Web note: the shared web-search budget ran out after one search, so no fandom / 
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per marked shot | 1400 / 2800 (since 12 May 2026) | component Values[4] 1400 (sim measured 2800 lvl 11) | yes | [confirmed] official April 2026 (1600 -> 1400) + table |
-| super range | n/a | CastingRange 25 = 8.33 tiles, lobbed (AimIndirectAsFlat) | ? | [unconfirmed: tried official notes] |
-| mark area | n/a | BulletstormUltiWarning 800 ms -> MarkArea Radius 900, mark 7 ticks | ? | [unconfirmed: tried official notes] |
-| marked shot | homing, passes walls | Speed 4500, TravelType 9, HomeDistance 8, PassesEnvironment | ? | [unconfirmed: tried official notes; table only] |
+| super range | n/a | CastingRange 25 = 8.33 tiles, lobbed (AimIndirectAsFlat) | ? | [unconfirmed: tried official notes] [v68 table: table only, skills BulletstormUlti CastingRange = 25 (8.33 tiles); AimIndirectAsFlat] |
+| mark area | n/a | BulletstormUltiWarning 800 ms -> MarkArea Radius 900, mark 7 ticks | ? | [unconfirmed: tried official notes] [v68 table: table only, area_effects_logic BulletstormUltiWarning TimeMs = 800; MarkArea Radius 900 (3 tiles); BulletstormUltiMark DurationTicks 7] |
+| marked shot | homing, passes walls | Speed 4500, TravelType 9, HomeDistance 8, PassesEnvironment | ? | [unconfirmed: tried official notes; table only] [v68 table: table only, projectiles_logic BulletstormUltiMarkedProjectile Speed = 4500; TravelType 9; HomeDistance 8; PassesEnvironment true] |
 | hypercharge Second Wave | 2 waves, 2nd weaker, pierces Brawlers | 2nd wave 12 ticks later at 50 %, PiercesCharacters | yes | [confirmed] official Feb 2026 + texts.csv + component Values 12 / 50 |
 
 **How it works**

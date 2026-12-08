@@ -5,7 +5,7 @@
 - HP: sim 5700 (lvl 11: 11400); live 5700 / 11400 [confirmed: clutchpoints Jul 2026 [3] + brawlplanet Nov 2026 [4] +
   table]. No change after the build found (Aug and Nov 2026 official notes do not name him [5][6]).
 - Move speed: sim 770 u/s (2.57 tiles/s); live "fast" [confirmed: gamewith [2] + table]. Without his Knuckle Busters
-  he is faster: 970 in the 2023 launch guide [wiki-only: mobilematters [7]]; not on the sim card.
+  he is faster: 970 in the 2023 launch guide [wiki-only: mobilematters [7]]; not on the sim card. [v68 table: not in tables; no speed field for the no-Busters state; Value1 25 might mean +25 % (962), unproven]
 - Playstyle: a two-state bruiser. With Busters: slow, heavy two-punch pierce. He throws the Busters as his super (a long
   piercing line), fights faster and weaker without them, then recalls them through walls for a second hit.
 
@@ -16,13 +16,13 @@
 | damage, without Busters | 500 / 1000 | 500 (WeaponThrowerWeapon2) | yes | [confirmed] clutchpoints [3] + table (2023 guide said 400: older) |
 | punches per attack | 2 | TwoGuns, NumBulletsInOneAttack 1 | yes | [confirmed] gamewith "2 x 800" [2] + clutchpoints [3] + table |
 | range | 3 tiles | 3.0 tiles (CastingRange 9), both states | yes (with) | [confirmed] brawlplanet [4] + mobilematters [7] + table |
-| range without Busters | "slightly less" | same CastingRange 9; slower projectile 3261, HideFaster | ? | [wiki-only: clutchpoints [3]] |
+| range without Busters | "slightly less" | same CastingRange 9; slower projectile 3261, HideFaster | ? | [wiki-only: clutchpoints [3]] [v68 table: table only, skills WeaponThrowerWeapon2 CastingRange = 9 (3 tiles); WeaponThrowerProjectile2 Speed 3261] |
 | reload, with Busters | 1.6 s | 1600 ms per bar | yes | [confirmed] brawlplanet [4] + mobilematters [7] + table |
-| reload, without Busters | "faster" | 900 ms per bar | ? | [wiki-only: clutchpoints [3]] (no number) |
-| ammo | not given | 3 (both states) | ? | [unconfirmed: tried clutchpoints, mobilematters, gamewith] |
-| projectile speed | not given | 5000 (with), 3261 (without) | ? | [unconfirmed: tried clutchpoints, mobilematters] |
-| projectile radius | not given | 150 | ? | [unconfirmed: tried clutchpoints, mobilematters] |
-| spread | "cone" | Spread 100 / 50, AttackPattern 2 | ? (unit) | [wiki-only: clutchpoints [3]] |
+| reload, without Busters | "faster" | 900 ms per bar | ? | [wiki-only: clutchpoints [3]] (no number) [v68 table: table only, skills WeaponThrowerWeapon2 RechargeTime = 900 (0.9 s)] |
+| ammo | not given | 3 (both states) | ? | [unconfirmed: tried clutchpoints, mobilematters, gamewith] [v68 table: table only, skills WeaponThrowerWeapon MaxCharge = 3; WeaponThrowerWeapon2 MaxCharge 3] |
+| projectile speed | not given | 5000 (with), 3261 (without) | ? | [unconfirmed: tried clutchpoints, mobilematters] [v68 table: table only, projectiles_logic WeaponThrowerProjectile Speed = 5000; WeaponThrowerProjectile2 Speed 3261] |
+| projectile radius | not given | 150 | ? | [unconfirmed: tried clutchpoints, mobilematters] [v68 table: table only, projectiles_logic WeaponThrowerProjectile Radius = 150; WeaponThrowerProjectile2 Radius 150] |
+| spread | "cone" | Spread 100 / 50, AttackPattern 2 | ? (unit) | [wiki-only: clutchpoints [3]] [v68 table: table only, skills WeaponThrowerWeapon Spread = 100; WeaponThrowerWeapon2 Spread 50; AttackPattern 2] |
 
 **How it works**
 - Two short-range punches in a cone; they pierce and can hit several enemies [confirmed: clutchpoints + mobilematters +
@@ -39,11 +39,11 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | throw damage | 1400 / 2800 | 1400 (WeaponThrowerUlti) | yes | [confirmed] clutchpoints [3] + gamewith [2] + table |
-| throw range | "long" | 8.67 tiles (CastingRange 26) | ? | [unconfirmed: tried clutchpoints, gamewith, mobilematters] |
-| throw projectile speed / width | not given | 2900 / radius 250 | ? | [unconfirmed: tried clutchpoints, mobilematters] |
+| throw range | "long" | 8.67 tiles (CastingRange 26) | ? | [unconfirmed: tried clutchpoints, gamewith, mobilematters] [v68 table: table only, skills WeaponThrowerUlti CastingRange = 26 (8.67 tiles)] |
+| throw projectile speed / width | not given | 2900 / radius 250 | ? | [unconfirmed: tried clutchpoints, mobilematters] [v68 table: table only, projectiles_logic WeaponThrowerUltiProjectile Speed = 2900; Radius 250] |
 | recall damage | 700 / 1400 | 700 (WeaponThrowerUlti2) | yes | [confirmed] clutchpoints [3] + mobilematters [7] + table |
-| recall speed / width | not given | 3600 (4400 hypercharged) / radius 100 | ? | [unconfirmed: tried clutchpoints] |
-| pickup trigger | walk over them | item TriggerRangeSubTiles 3, CanBePickedUp | yes | [wiki-only: mobilematters [7]] + table |
+| recall speed / width | not given | 3600 (4400 hypercharged) / radius 100 | ? | [unconfirmed: tried clutchpoints] [v68 table: table only, projectiles_logic WeaponThrowerUltiProjectile2 Speed = 3600; overcharged 4400; Radius 100] |
+| pickup trigger | walk over them | item TriggerRangeSubTiles 3, CanBePickedUp | yes | [wiki-only: mobilematters [7]] + table [v68 table: table only, items WeaponThrowerWeapon TriggerRangeSubTiles = 3; CanBePickedUp true] |
 | super at match start | full | ? | ? | [confirmed] mobilematters [7] + clutchpoints [3]; sim unknown |
 | Hearty Recovery heal | 20 % of missing HP on recall | card Value 20 (off in sim) | yes (number) | [confirmed] gamewith [2] + desc_audit card text (mobilematters 2023 said 30 %) |
 

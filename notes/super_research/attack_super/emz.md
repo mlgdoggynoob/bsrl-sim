@@ -6,7 +6,7 @@ the 1 Sep 2026 changes are not: 68.278.1 is from Aug 2026.
 ## 1. Identity
 - Live name Emz; codename Mummy; class Controller (since 28/02/23, liquipedia); rarity Epic [community: fandom stored copy].
 - HP: live 3900 lvl 1 / 7800 lvl 11 (seemeta, 2026-12); sim 3900. Match [confirmed] (fandom's 3600 is a stale copy).
-- Move speed: seemeta lists 750; sim 720 (normal). [unconfirmed: one source; fandom and liquipedia give no number]
+- Move speed: seemeta lists 750; sim 720 (normal). [unconfirmed: one source; fandom and liquipedia give no number] [v68 table: different, characters Mummy Speed = 720 (2.4 tiles/s); seemeta uses its own scale (~+4 %, see El Primo 770 vs 800).]
 - Playstyle: mid-range zoner; a slow, wide spray that lingers and ticks, strongest against enemies that stay in it; Super is
   a damaging, slowing cloud around her for 5 s.
 
@@ -16,13 +16,13 @@ the 1 Sep 2026 changes are not: 68.278.1 is from Aug 2026.
 | damage per tick | 560 / 1120 | 560 (MummyWeapon Damage) | yes | [confirmed] seemeta + table (liquipedia 1040, fandom 520 are older) |
 | range | 6.67 tiles | 20 / 3 = 6.67 | yes | [confirmed] liquipedia + seemeta + table |
 | reload | 2.0 s | 2000 ms | yes | [confirmed] fandom + liquipedia + seemeta + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, liquipedia, seemeta] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, liquipedia, seemeta] [v68 table: table only, skills MummyWeapon MaxCharge = 3] |
 | projectiles per shot | one cloud (5 projectiles, one damages each target) | NumBulletsInOneAttack 5, DamageOnlyWithOneProj | yes | [confirmed] table + gadget.c note (Acid Spray dealt 5x until fixed) |
-| spread | 40 deg | Spread 80 | not flagged (units) | [wiki-only] liquipedia |
+| spread | 40 deg | Spread 80 | not flagged (units) | [wiki-only] liquipedia [v68 table: confirmed, skills MummyWeapon Spread = 80; matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
 | projectile speed | 1500 | 1500 u/s = 5 tiles/s | yes | [confirmed] liquipedia + table |
 | width | 1.33 tiles | Radius 200 (1.33-tile wide), ScaleStart 35 -> ScaleEnd 125 % | yes | [confirmed] liquipedia + table |
-| tick interval | every 0.5 s | DamagesConstantlyTickDelay 7 (unit unclear: 7 ticks = 350 ms?) | ? | [wiki-only] fandom; sim needs measurement |
-| ticks by distance | near 1, middle 3, far end 2 | not a column (follows from speed + lingering) | ? | [wiki-only] fandom |
+| tick interval | every 0.5 s | DamagesConstantlyTickDelay 7 (unit unclear: 7 ticks = 350 ms?) | ? | [wiki-only] fandom; sim needs measurement [v68 table: different, projectiles_logic MummyProjectile DamagesConstantlyTickDelay = 7 (350 ms at 20 ticks/s); Unit of the column unconfirmed; needs a measurement.] |
+| ticks by distance | near 1, middle 3, far end 2 | not a column (follows from speed + lingering) | ? | [wiki-only] fandom [v68 table: not in tables; Ticks per distance is a result of speed, TravelType 1 and tick delay, not a column.] |
 | hits to charge super | about 10 ticks (was 8) | UltiChargeMul 72 | not comparable | [confirmed] official notes Feb 2026 |
 
 How it works
@@ -39,9 +39,9 @@ How it works
 | radius | 5.67 tiles | MummyUltiArea Radius 1700 = 5.67 | yes | [confirmed] liquipedia + table |
 | duration | 5 s | TimeMs 5000 | yes | [confirmed] liquipedia + table |
 | damage | 240 / 480 per second | Damage 240, Type Dot | yes | [confirmed] fandom + liquipedia + seemeta + table |
-| slow | "slows enemies" (no number) | MummyUltiAreaSlow: -350 u/s absolute (720 -> 370), 21 ticks, refreshed every 2 ticks | ? | [unconfirmed: tried fandom, liquipedia, seemeta] |
+| slow | "slows enemies" (no number) | MummyUltiAreaSlow: -350 u/s absolute (720 -> 370), 21 ticks, refreshed every 2 ticks | ? | [unconfirmed: tried fandom, liquipedia, seemeta] [v68 table: table only, status_effects_logic MummyUltiAreaSlow SpeedReduceAbsolute = 350; DurationTicks 21; area StatusEffectTickInterval 2] |
 | aim / range | none, centred on Emz | no CastingRange | yes | [confirmed] fandom + table |
-| Hype heal | 624 /s per enemy inside (lvl 11) | card off | missing | [wiki-only] seemeta (fandom 576 older) |
+| Hype heal | 624 /s per enemy inside (lvl 11) | card off | missing | [wiki-only] seemeta (fandom 576 older) [v68 table: confirmed, cards Mummy_unique_2 Value = 8 (% of max HP: 7800 x 8 % = 624 lvl 11)] |
 | hypercharge | stuns enemies pushed against a wall (fixed 11 Nov 2026) | MummyOverchargedProjectile rows | ? | [wiki-only] official Nov 2026 bug fix |
 
 How it works

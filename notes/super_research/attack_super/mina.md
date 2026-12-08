@@ -18,13 +18,13 @@
 | step 2 range | 6 tiles | 18 -> 6 tiles | yes | [confirmed: liquipedia + table] |
 | step 3 Wind damage (per target) | 1800 / 3600 (2000 -> 1800 in Jun 2026) | 1800, 3 projectiles, DamageOnlyWithOneProj | yes | [confirmed: official Jun 2026 notes + seemeta + table] |
 | step 3 range | 4.67 tiles | 14 -> 4.67 tiles | yes | [confirmed: liquipedia + table] |
-| step 3 spread | 65 degrees | Spread 130 | ? | [unconfirmed: unit unclear] |
-| step 3 windup | ? | CastingTime 500 ms | ? | [unconfirmed: tried liquipedia, esports.gg, gamingonphone] |
+| step 3 spread | 65 degrees | Spread 130 | ? | [unconfirmed: unit unclear] [v68 table: confirmed, skills DancerWeaponTriple Spread = 130 (65 deg if Spread = 2 x degrees); matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
+| step 3 windup | ? | CastingTime 500 ms | ? | [unconfirmed: tried liquipedia, esports.gg, gamingonphone] [v68 table: table only, skills DancerWeaponTriple CastingTime = 500] |
 | reload | 1400 ms | 1400 | yes | [confirmed: liquipedia + table] |
-| ammo | 3 | 3 | n/a | [unconfirmed: table only] |
+| ammo | 3 | 3 | n/a | [unconfirmed: table only] [v68 table: table only, skills DancerWeaponSingle MaxCharge = 3] |
 | projectile speed | 3000 | 3000 | yes | [confirmed: liquipedia + table] |
 | projectile radius 1 / 2 / 3 | narrow / medium / wide | 150 / 200 / 150 x3 | yes (shape) | [confirmed: liquipedia descriptions + table] |
-| super charge per hit | 14.4 / 18 / 36 % (before the Oct-Nov 2025 cuts) | UltiChargeMul 72 | ? | [unconfirmed: liquipedia values predate two charge nerfs] |
+| super charge per hit | 14.4 / 18 / 36 % (before the Oct-Nov 2025 cuts) | UltiChargeMul 72 | ? | [unconfirmed: liquipedia values predate two charge nerfs] [v68 table: not in tables; per-hit charge percent is a formula result (pre-nerf values); UltiChargeMul 72 matches notes] |
 
 **How it works**
 - Each attack moves the combo one step (1 -> 2 -> 3 -> 1); if she does not attack again within the window shown by an
@@ -44,8 +44,8 @@
 | damage | 1000 / 2000 | 1000 | yes | [confirmed: liquipedia + table] |
 | range | 7 tiles | 21 -> 7 tiles | yes | [confirmed: liquipedia + table] |
 | projectile speed | 2200 | 2200 | yes | [confirmed: liquipedia + table] |
-| hurricane radius | ? (large) | 400 (1.33 tiles) | ? | [unconfirmed: tried liquipedia, esports.gg] |
-| knock-up | yes, launches enemies | PushbackStrength -60, PushbackType 4 | likely | [wiki-only: guides describe it, table value meaning unchecked] |
+| hurricane radius | ? (large) | 400 (1.33 tiles) | ? | [unconfirmed: tried liquipedia, esports.gg] [v68 table: table only, projectiles_logic DancerProjectileUlti Radius = 400 (1.33 tiles)] |
+| knock-up | yes, launches enemies | PushbackStrength -60, PushbackType 4 | likely | [wiki-only: guides describe it, table value meaning unchecked] [v68 table: table only, projectiles_logic DancerProjectileUlti PushbackStrength / PushbackType = -60; 4] |
 | pierce | ? | PiercesCharacters, one hit per target | ? | [unconfirmed: table only] |
 | hypercharged | 3 hurricanes in a cone that bounce | DancerOverchargedUlti | yes (sim notes: works) | [confirmed: official Oct 2025 notes + liquipedia] |
 

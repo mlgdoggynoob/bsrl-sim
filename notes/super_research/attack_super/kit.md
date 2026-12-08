@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Kit, codename Attacher, class support, rarity Legendary [confirmed: S1 + S2].
 - HP: live 3100 lvl 1 / 6200 lvl 11 vs sim Hitpoints 3100 [confirmed: S1 + sim]. 2025 copies say 3000 (S2, S3).
-- Move speed: live "Very fast" [confirmed: S1 + S2]; sim Speed 820 = 2.73 tiles/s [unconfirmed number: tried S1, S2, S4].
+- Move speed: live "Very fast" [confirmed: S1 + S2]; sim Speed 820 = 2.73 tiles/s [unconfirmed number: tried S1, S2, S4]. [v68 table: table only, characters Attacher Speed = 820 (2.73 tiles/s)]
 - Playstyle: fast melee cat; claws enemies up close, then jumps on an enemy (stun + damage) or rides a teammate,
   healing them and lobbing yarn balls from their back. His super also charges by itself over time.
 
@@ -17,10 +17,10 @@
 | claw shape | short cone | Spread 150, no projectile | ? (spread unit unclear) | [confirmed shape: S1 + S2] |
 | yarn damage | 1600 / 3200 | AttacherWeaponAlternate Damage 1600 | yes | [confirmed: S2 + S5 + sim] |
 | yarn reload | 2 s ("slow") | RechargeTime 2000 | yes | [confirmed: S2 + S5 + sim] |
-| yarn range | "long"; longer when hypercharged | CastingRange 22 = 7.33 tiles; hyper 30 = 10 tiles | probably | [confirmed longer hyper range: S6 official + sim; number unconfirmed: tried S2, S4, S5] |
+| yarn range | "long"; longer when hypercharged | CastingRange 22 = 7.33 tiles; hyper 30 = 10 tiles | probably | [confirmed longer hyper range: S6 official + sim; number unconfirmed: tried S2, S4, S5] [v68 table: table only, skills AttacherWeaponAlternate CastingRange = 22 (7.33 tiles)] |
 | yarn fuse | 0.8 s (Feb 2026 change) | TriggerWithDelayMs 800 | yes | [confirmed: S5 + sim] |
 | yarn flight | lobbed over cover | Indirect, Gravity 430, Speed 1900 | yes | [confirmed: S5 + sim] |
-| hits to charge super | not stated (also charges over time) | UltiChargeMul 80 | ? | [unconfirmed: tried S1, S4, S5] |
+| hits to charge super | not stated (also charges over time) | UltiChargeMul 80 | ? | [unconfirmed: tried S1, S4, S5] [v68 table: table only, characters Attacher UltiChargeMul = 80] |
 
 **How it works**
 - Claws: instant melee cone in front of Kit, 3.67 tiles, fast 0.8 s reload [confirmed: S1 + S4 + sim]. Sim: shipped weapon.
@@ -39,15 +39,15 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | jump range | 6.67 tiles | AttacherUlti CastingRange 20 = 6.67 | yes | [confirmed: S1 + sim] |
-| jump speed | not stated | ChargeSpeed 6000 | ? | [unconfirmed: tried S1, S4, S5] |
+| jump speed | not stated | ChargeSpeed 6000 | ? | [unconfirmed: tried S1, S4, S5] [v68 table: table only, skills AttacherUlti ChargeSpeed = 6000 (20 tiles/s)] |
 | landing damage | 1000 / 2000 | Damage 1000 | yes | [confirmed: S1 + S2 + sim] |
 | enemy stun | 1.5 s (Feb 2026, was 2 s) | none on a normal super (Kit rides 40 ticks) | no | [confirmed: S7 official + S5] |
 | enemy DoT ticks | at 1 s and 2 s (to Nov 2026), then 0.75 s and 1.5 s | AttacherUltiDot 125 every 20 ticks, 40 ticks | yes until Nov 2026 | [confirmed: S8 official + sim] |
 | ally ride time | 8 s (Feb 2026, was 10 s); +5 s Overly Attached | card Value 20 read as 20 s | no | [confirmed: S7 official + S5] |
-| ally heal | 15 % of ally max hp per s (Feb 2026) | KIT_HEAL 125 per 20 ticks [?] | no | [wiki-only: S7 official] |
-| hyper ally heal | 25 % max hp per s | 125 x 150 % [?] | no | [wiki-only: S7 official] |
+| ally heal | 15 % of ally max hp per s (Feb 2026) | KIT_HEAL 125 per 20 ticks [?] | no | [wiki-only: S7 official] [v68 table: not in tables; no ally-heal field in AttacherUlti, AttacherUltiDot (enemy DoT 125) or cards; KIT_HEAL is a sim constant] |
+| hyper ally heal | 25 % max hp per s | 125 x 150 % [?] | no | [wiki-only: S7 official] [v68 table: not in tables; no hyper heal field; Attacher_overcharge card Value 1 only; 125 x 150 % is a sim guess] |
 | hyper enemy stun | Kit stuns the enemy and stays free | 40-tick stun, Kit free | close (time 2 s vs 1.5 s) | [confirmed: S6 official + sim] |
-| grab radius | not stated | KIT_GRAB_R 400 u [?] | ? | [unconfirmed: tried S1, S4, S5] |
+| grab radius | not stated | KIT_GRAB_R 400 u [?] | ? | [unconfirmed: tried S1, S4, S5] [v68 table: not in tables; KIT_GRAB_R is a sim constant; no grab radius in AttacherUlti or Attacher rows] |
 
 **How it works**
 - Leap (charge type 19) to the aimed spot, damaging on contact; he latches onto the brawler he lands on [confirmed:

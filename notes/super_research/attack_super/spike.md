@@ -7,7 +7,7 @@ before that, so the table's 540 is current.
 
 ## 1. Identity
 - Live name Spike; codename Cactus; class damage_dealer (Damage Dealer on the wiki since 27/10/21); rarity Legendary [confirmed: [1], cards.csv Cactus_unlock legendary].
-- HP: sim 3000 lvl 1 (6000 lvl 11); live current value not found (wiki stored copy gives no number, game8 says 2400, a pre-2024 value) [unconfirmed: tried fandom, game8, noff].
+- HP: sim 3000 lvl 1 (6000 lvl 11); live current value not found (wiki stored copy gives no number, game8 says 2400, a pre-2024 value) [unconfirmed: tried fandom, game8, noff]. [v68 table: table only, characters Cactus Hitpoints = 3000 (6000 lvl 11)]
 - Move speed: sim 720; live 720 [confirmed: [1] (raised 650 -> 720 on 21/03/18) = table].
 - Playstyle: mid-range thrower-like damage dealer; a straight cactus that bursts into 6 needles, and a lobbed slow / damage zone.
 
@@ -15,15 +15,15 @@ before that, so the table's 540 is current.
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per spike (and the cactus itself) | 540 / 1080 | Damage 540 | yes | [confirmed: [2] June 2026 "490 to 540" = table] |
-| range of the cactus | 7.67 tiles ("long") | CastingRange 23 = 7.67 tiles | yes | [wiki-only: [1] gives "long" only; table value] |
+| range of the cactus | 7.67 tiles ("long") | CastingRange 23 = 7.67 tiles | yes | [wiki-only: [1] gives "long" only; table value] [v68 table: table only, skills CactusWeapon CastingRange = 23 (7.67 tiles)] |
 | spike travel after the burst | 4.33 tiles | CactusSpikeExplosion BulletExplosionBulletDistance 13 = 4.33 tiles | yes | [confirmed: [1] 05/12/18 = table] |
 | spikes per burst | 6 at fixed 60 deg | CustomValue 6 | yes | [confirmed: [1] = table] |
 | cactus burst area | cactus hit counts as one spike | CactusExplosion Radius 300 (1 tile), Damage area | yes | [confirmed: [1] "cactus itself deals the same damage as one spike" = table area] |
 | reload | 2000 ms | RechargeTime 2000 | yes | [confirmed: [1] 07/04/21 2.0 s = table] |
-| ammo | 3 | MaxCharge 3 | yes | [wiki-only: table; wiki stored copy silent] |
-| projectile speed | - | cactus 2174 u/s (7.2 tiles/s); spikes 3261 u/s | n/a | [unconfirmed: tried fandom, noff] |
-| projectile radius | - | cactus 150, spike 50 | n/a | [unconfirmed: tried fandom] |
-| hits to charge super | "4 attacks" | UltiChargeMul 94 | ? | [community: [2] says rate 106 -> 90 = 4 attacks; table holds 94, see mismatches] |
+| ammo | 3 | MaxCharge 3 | yes | [wiki-only: table; wiki stored copy silent] [v68 table: table only, skills CactusWeapon MaxCharge = 3] |
+| projectile speed | - | cactus 2174 u/s (7.2 tiles/s); spikes 3261 u/s | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, projectiles_logic CactusProjectile Speed = 2174 (7.25 tiles/s)] |
+| projectile radius | - | cactus 150, spike 50 | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic CactusProjectile Radius = 150] |
+| hits to charge super | "4 attacks" | UltiChargeMul 94 | ? | [community: [2] says rate 106 -> 90 = 4 attacks; table holds 94, see mismatches] [v68 table: different, characters Cactus UltiChargeMul = 94; Community June 2026 notes give rate 106 -> 90 (4 attacks); likely a change after v68.] |
 
 **How it works**
 - Straight shot that bursts into 6 needles flying out 4.33 tiles in a fixed 60-degree star, oriented on the shot's flight [confirmed: [1] + spawnfix.c BulletExplosion: N=CustomValue copies, start angle = parent's flight]. sim: has it (engine/native/loader/spawnfix.c re-implements the server's BulletExplosion children).
@@ -36,12 +36,12 @@ before that, so the table's 540 is current.
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 400 / 800 per second | CactusUlti Damage 400 (card "damage per second") | yes | [confirmed: game8 [6] 400/s lvl 1 = table] |
-| super range | lobbed, 7.67 tiles | CastingRange 23 = 7.67 tiles, Indirect, Gravity 240 | yes | [wiki-only: [1] "lobs over obstacles"; range from table] |
-| area radius | - | CactusUltiExplosion Radius 800 = 2.67 tiles | n/a | [unconfirmed: tried fandom, noff, game8] |
+| super range | lobbed, 7.67 tiles | CastingRange 23 = 7.67 tiles, Indirect, Gravity 240 | yes | [wiki-only: [1] "lobs over obstacles"; range from table] [v68 table: table only, skills CactusUlti CastingRange = 23 (7.67 tiles)] |
+| area radius | - | CactusUltiExplosion Radius 800 = 2.67 tiles | n/a | [unconfirmed: tried fandom, noff, game8] [v68 table: table only, area_effects_logic CactusUltiExplosion Radius = 800 (2.67 tiles)] |
 | duration | 4.5 s | TimeMs 4500 | yes | [confirmed: [1] = table] |
 | slow | slows while inside; wears off after leaving | CactusUltiExplosionSlow SpeedReduceAbsolute 400, 21 ticks, refreshable | yes (shape) | [confirmed: [1] 04/09/17 = table status refresh] |
-| slow amount | - | -400 u/s (720 -> 320) | n/a | [unconfirmed: tried fandom, noff] |
-| hypercharge | area +20 % | OverchargeChargeMul 30 | n/a | [community: noff [5]] |
+| slow amount | - | -400 u/s (720 -> 320) | n/a | [unconfirmed: tried fandom, noff] [v68 table: table only, status_effects_logic CactusUltiExplosionSlow SpeedReduceAbsolute = 400] |
+| hypercharge | area +20 % | OverchargeChargeMul 30 | n/a | [community: noff [5]] [v68 table: confirmed, cards Cactus_overcharge Value = 20 (overcharge_area_radius)] |
 
 **How it works**
 - Lobbed grenade over walls; on landing a 2.67-tile spike patch lasts 4.5 s, damaging every tick and slowing enemies inside [confirmed: [1] + table Dot area]. sim: the slow works (notes/issue19.md: status_check uses Spike's super slow); per-tick damage of a hero Dot area is not measured in the notes (needs measurement).

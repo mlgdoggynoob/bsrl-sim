@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Jacky, codename Driller, class tank (Heavyweight until 27/10/21), rarity Super Rare [confirmed: S1 + S2].
 - HP: live 5200 lvl 1 since the 8 Jul 2026 maintenance (5000 -> 5200) = sim Hitpoints 5200 [confirmed: S3 official + sim].
-- Move speed: live "fast", same as other tanks [wiki-only: S1, S2]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, S2].
+- Move speed: live "fast", same as other tanks [wiki-only: S1, S2]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, S2]. [v68 table: table only, characters Driller Speed = 770 (2.57 tiles/s)]
 - Playstyle: walks into enemies and shakes the ground around her; the area goes through walls; the super pulls nearby
   enemies in. Super charges only from damage taken (trait).
 
@@ -11,12 +11,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1240 lvl 1 (since 31/08/22) | DrillerDamageArea Damage 1240 | yes | [confirmed: S1 + S2 + sim] |
-| radius | circle around her, no tile value | Radius 1000 = 3.33 tiles; CastingRange 10 = 3.33 tiles | ? | [unconfirmed: tried S1, S2] |
+| radius | circle around her, no tile value | Radius 1000 = 3.33 tiles; CastingRange 10 = 3.33 tiles | ? | [unconfirmed: tried S1, S2] [v68 table: table only, area_effects_logic DrillerDamageArea Radius = 1000 (3.33 tiles)] |
 | reload | 1.8 s | RechargeTime 1800 | yes | [confirmed: S1 + sim] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S2] |
-| hit timing | instant, no travel; delay +25 % (26/03/20) | ActiveTime 150, area TimeMs 300, MsBetweenAttacks 1000 | ? | [wiki-only: S1] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills DrillerWeapon MaxCharge = 3] |
+| hit timing | instant, no travel; delay +25 % (26/03/20) | ActiveTime 150, area TimeMs 300, MsBetweenAttacks 1000 | ? | [wiki-only: S1] [v68 table: table only, skills DrillerWeapon ActiveTime = 150] |
 | moves while attacking | yes | CanMoveAtSameTime true | yes | [confirmed: S1 (aim optional, keeps walking) + sim] |
-| hits to charge super | trait: 2.4x max HP of damage taken; hits charge nothing | UltiChargeMul 82 | ? | [wiki-only: S1] |
+| hits to charge super | trait: 2.4x max HP of damage taken; hits charge nothing | UltiChargeMul 82 | ? | [wiki-only: S1] [v68 table: confirmed, characters Driller ChargeUltiFromDamage = 240 (2.4x)] |
 
 **How it works**
 - A ring of damage centred on Jacky, instant (no projectile), follows her (AreaEffectFollowType follow); aiming only
@@ -35,12 +35,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | none stated | no Damage on DrillerUltiArea | yes (none) | [wiki-only: S1, S2 give no damage] |
-| pull radius | "up to 3 tiles" | Radius 1500 = 5 tiles | differs | [wiki-only: S1] |
+| pull radius | "up to 3 tiles" | Radius 1500 = 5 tiles | differs | [wiki-only: S1] [v68 table: different, area_effects_logic DrillerUltiArea Radius = 1500 (5 tiles); no patch date named; live 3 tiles vs table 5 tiles] |
 | pull stops at | 1.33 tiles from Jacky | PushbackDeadzone 400 = 1.33 tiles | yes | [confirmed: S1 + sim] |
-| pull strength | not stated | PushbackStrength -150 (pull) | ? | [unconfirmed: tried S1, S2] |
-| duration | not stated | area TimeMs 1000, skill ActiveTime 500 | ? | [unconfirmed: tried S1] |
+| pull strength | not stated | PushbackStrength -150 (pull) | ? | [unconfirmed: tried S1, S2] [v68 table: table only, area_effects_logic DrillerUltiArea PushbackStrength = -150] |
+| duration | not stated | area TimeMs 1000, skill ActiveTime 500 | ? | [unconfirmed: tried S1] [v68 table: table only, area_effects_logic DrillerUltiArea TimeMs = 1000] |
 | activation delay | none (removed 28/09/21), moves while using | CanMoveAtSameTime true | yes | [confirmed: S1 + sim] |
-| hypercharge slow | 1.5 s, "8.67 tiles" | DrillerOverchargedUltiArea r1500, slow 10 % 30 ticks refreshable | 1.5 s yes / radius differs | [wiki-only: S1 radius; 1.5 s confirmed S1 + S2 + sim] |
+| hypercharge slow | 1.5 s, "8.67 tiles" | DrillerOverchargedUltiArea r1500, slow 10 % 30 ticks refreshable | 1.5 s yes / radius differs | [wiki-only: S1 radius; 1.5 s confirmed S1 + S2 + sim] [v68 table: different, area_effects_logic DrillerOverchargedUltiArea Radius = 1500 (5 tiles); tag is on radius; slow DurationTicks 30 (1.5 s) and SpeedReducePercent 10 match] |
 
 **How it works**
 - Instant pull area around her: every enemy inside is dragged toward her and stops ~1.33 tiles away; enemies already

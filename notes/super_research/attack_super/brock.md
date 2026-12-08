@@ -2,7 +2,7 @@
 
 ## 1. Identity
 - Live name Brock, codename RocketGirl, class Marksman [unconfirmed: table only; fandom copy (2021) predates classes]; rarity Rare [unconfirmed: fandom copy says Common (2018), newer source not found].
-- HP: sim 3000 lvl 1 (6000 lvl 11); metaforge (datamine) 3000 / 6000; gamewith 2700 (8 Jun 2025), game8 / fandom 2400 (older) [community: metaforge = table; no official note for the 2700 -> 3000 buffs found].
+- HP: sim 3000 lvl 1 (6000 lvl 11); metaforge (datamine) 3000 / 6000; gamewith 2700 (8 Jun 2025), game8 / fandom 2400 (older) [community: metaforge = table; no official note for the 2700 -> 3000 buffs found]. [v68 table: confirmed, characters RocketGirl Hitpoints = 3000]
 - Move speed: live 720 (since 21 Mar 2018), sim 720 -> match [confirmed: fandom + table].
 - Playstyle: long-range rocket poker with splash; super is a lobbed rain of 9 rockets that zones an area and breaks cover.
 
@@ -11,13 +11,13 @@
 |---|---|---|---|---|
 | damage | 1160 / 2320 | 1160 | yes | [confirmed: gamewith + game8 + metaforge + table] |
 | range | 9 tiles | 27 -> 9 tiles | yes | [confirmed: metaforge + table] |
-| reload | 2.1 s | RechargeTime 1950 ms | NO | [community: metaforge 2.10 s + fandom 2.1 s (2017-2021); no newer source] |
+| reload | 2.1 s | RechargeTime 1950 ms | NO | [community: metaforge 2.10 s + fandom 2.1 s (2017-2021); no newer source] [v68 table: different, skills RocketGirlWeapon RechargeTime = 1950; live sources are 2017-2021; no later patch named] |
 | ammo | 3 (4 with Rocket No. Four) | MaxCharge 3 | yes | [confirmed: fandom + metaforge + table] |
 | projectiles per shot | 1 | 1 | yes | [confirmed: fandom + table] |
-| projectile speed | n/a | 2700 | ? | [unconfirmed: tried fandom, metaforge] |
-| rocket width | n/a | Radius 101 | ? | [unconfirmed: table only] |
-| splash radius | 1 tile | no explosion row on the card | ? | [wiki-only: fandom (2021)] |
-| hits to charge super | n/a | UltiChargeMul 69, UltiChargeUltiMul 80 | ? | [unconfirmed: tried fandom, gamewith] |
+| projectile speed | n/a | 2700 | ? | [unconfirmed: tried fandom, metaforge] [v68 table: table only, projectiles_logic RocketGirlProjectile Speed = 2700 (9 tiles/s)] |
+| rocket width | n/a | Radius 101 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic RocketGirlProjectile Radius = 101] |
+| splash radius | 1 tile | no explosion row on the card | ? | [wiki-only: fandom (2021)] [v68 table: different, area_effects_logic RocketGirlExplosion Radius = 600 (2 tiles); RocketGirlExplosion row exists but no table row links it; projectile has AreaEffect2DamagePercent 30 only; live source 2021] |
+| hits to charge super | n/a | UltiChargeMul 69, UltiChargeUltiMul 80 | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, characters RocketGirl UltiChargeMul = 69] |
 
 **How it works**
 - One straight rocket that explodes on impact (wall, enemy or end of range), hurting enemies within about 1 tile [single-source (wiki-only): fandom (2021)]. Sim: the card shows no explosion area row -> unknown, measure.
@@ -33,17 +33,17 @@
 | rockets | 9 (fixed pattern since 13 May 2020) | ActiveTime 1850 / MsBetweenAttacks 200 -> 9 | yes | [confirmed: fandom + gamewith + game8 + table] |
 | damage per rocket | 1040 / 2080 | 1040 | yes | [confirmed: gamewith + game8 + table] |
 | range | 8.33 tiles | 25 -> 8.33 tiles | yes | [confirmed: metaforge + table] |
-| duration | 2.05 s | 1850 ms + flight | ~yes | [wiki-only: fandom (2021)] |
-| spread | "large area", fixed pattern | Spread 160, AttackPattern 9 | ? | [unconfirmed: spread unit unknown] |
+| duration | 2.05 s | 1850 ms + flight | ~yes | [wiki-only: fandom (2021)] [v68 table: different, skills RocketGirlUlti ActiveTime = 1850; consistent if ~200 ms flight is added; no flight-time field (ConstantFlyTime, Speed 900)] |
+| spread | "large area", fixed pattern | Spread 160, AttackPattern 9 | ? | [unconfirmed: spread unit unknown] [v68 table: table only, skills RocketGirlUlti Spread = 160] |
 | rocket flight | lobbed | Indirect, Speed 900, Gravity 93, ConstantFlyTime | yes | [confirmed: fandom "fires over" + table] |
-| super charge | 80 -> 70 on 16 Sep 2026 | UltiChargeUltiMul 80 (UltiChargeMul 69) | NO (old value) | [wiki-only: seemeta; which table field is unchecked] |
-| hypercharge Rocket Barrage | 4 waves (gamewith) | 3 volleys x 7 = 21 (hyper.c 192, measured) | ? | [unconfirmed: gamewith only] |
+| super charge | 80 -> 70 on 16 Sep 2026 | UltiChargeUltiMul 80 (UltiChargeMul 69) | NO (old value) | [wiki-only: seemeta; which table field is unchecked] [v68 table: different, characters RocketGirl UltiChargeUltiMul = 80; live 80 -> 70 is the 16 Sep 2026 change, after v68; table equals the old 80] |
+| hypercharge Rocket Barrage | 4 waves (gamewith) | 3 volleys x 7 = 21 (hyper.c 192, measured) | ? | [unconfirmed: gamewith only] [v68 table: different, cards RocketGirl_overcharge Value / Value3 = 750 ms, 7 rockets (3 volleys in ActiveTime 1850); 3 volleys derived: first immediate, then every 750 ms inside 1850 ms (hyper.c 192)] |
 
 **How it works**
 - Brock fires 9 lobbed rockets that land in a fixed pattern around the target point over ~2 s; they fly over walls [confirmed: fandom + table Indirect/AttackPattern]. Sim: native skill.
 - Rockets destroy walls and bushes where they land [single-source (wiki-only): fandom]. Sim: unknown (wall break not measured).
 - Brock can move during the super; rockets keep falling [single-source (wiki-only): fandom (2021)]. The table has IndirectProjectileTracksSource on the rocket, and the 8 Jul 2026 Buffies rework says "Rocket Rain now tracks his movement" (listed in the Buffies section) [single-source: official June 2026 notes (Buffie only?) + table flag]. Sim: whatever libg does with the flag; whether base Brock's rain follows him live is unknown.
-- Hypercharge: extra volleys (sim 21 rockets in 3 volleys, hyper-wave4 c1 "works"); Buffie adds two side rockets at -60 % [confirmed for the sim: hyper.c + c1 notes]. Live wave count 4 (gamewith) vs sim 3 [unconfirmed].
+- Hypercharge: extra volleys (sim 21 rockets in 3 volleys, hyper-wave4 c1 "works"); Buffie adds two side rockets at -60 % [confirmed for the sim: hyper.c + c1 notes]. Live wave count 4 (gamewith) vs sim 3 [unconfirmed]. [v68 table: different, cards RocketGirl_overcharge Value / Value3 = 750 ms, 7 rockets (3 volleys in ActiveTime 1850); same as the table row above; volley count derived from Value 750 and ActiveTime 1850]
 - Gadget Rocket Laces: jump with a knockback blast on take-off and landing, 500 dmg lvl 1, 2.67 tiles; now aimable; cooldown 20 -> 22 s on 16 Sep 2026 [confirmed: fandom + desc_audit + official June 2026 notes + seemeta]. Sim: works (issue46_b34: moved 450, push 1260 u).
 - Hypercharge Buffie damage 60 -> 40 % (1 Sep 2026) [confirmed: seemeta + timesaver]. Sim: Buffies not modelled.
 

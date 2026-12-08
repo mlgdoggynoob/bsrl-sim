@@ -17,12 +17,12 @@
 | reload | 0.8 s | RechargeTime 800 | yes | [confirmed: S3 + sim] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + sim] |
 | projectiles | none (melee swing) | no Projectiles, melee | yes | [confirmed: S1 + sim card] |
-| arc | 150 degrees | Spread 300 | ? | [wiki-only: S1] (spread units unclear) |
-| attack time | 1.3 s for the swing | ActiveTime 700, MsBetweenAttacks 600 | differs? | [wiki-only: S1, 2019 text] |
-| knockback strength | "knocks back" (no number) | ChargePushback 200 (host formula 6 x 200 = 1200 u) | ? | [unconfirmed: tried S1, S3] |
-| Home Run bar fill | 2 s after all 3 ammo are full | bar type 0xb (bar_fix.c) | ? | [wiki-only: S1] |
+| arc | 150 degrees | Spread 300 | ? | [wiki-only: S1] (spread units unclear) [v68 table: confirmed, skills BaseballWeapon Spread = 300; matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
+| attack time | 1.3 s for the swing | ActiveTime 700, MsBetweenAttacks 600 | differs? | [wiki-only: S1, 2019 text] [v68 table: different, skills BaseballWeapon ActiveTime = 700 (0.7 s); MsBetweenAttacks 600; 700+600 = 1300 only as a sum; live text is from 2019] |
+| knockback strength | "knocks back" (no number) | ChargePushback 200 (host formula 6 x 200 = 1200 u) | ? | [unconfirmed: tried S1, S3] [v68 table: table only, skills BaseballWeapon ChargePushback = 200] |
+| Home Run bar fill | 2 s after all 3 ammo are full | bar type 0xb (bar_fix.c) | ? | [wiki-only: S1] [v68 table: not in tables; no 2 s / 40-tick bar-fill field found; Brawler_Baseball component only has Values=100; bar logic is client/host code] |
 | super charge rate | 90 (was 100, 30 Mar 2026) | UltiChargeMul 90 | yes | [confirmed: S4 + sim] |
-| hypercharge rate | 40 (was 50, 30 Mar 2026) | not on card | ? | [wiki-only: S4] |
+| hypercharge rate | 40 (was 50, 30 Mar 2026) | not on card | ? | [wiki-only: S4] [v68 table: confirmed, characters Baseball OverchargeChargeMul = 40] |
 
 **How it works**
 - A short melee swing in a wide 150-degree arc in front of her; she can move while swinging [single-source (wiki-only): S1]. Sim: shipped
@@ -41,10 +41,10 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per hit | 900 / 1800 | Damage 900 | yes | [confirmed: S1 + S3 + sim] |
-| projectile speed | ? | 3000 u/s = 10 tiles/s | ? | [unconfirmed: tried S1, S3] |
-| ball radius | ? | Radius 250 (0.83 tile) | ? | [unconfirmed: tried S1, S3] |
-| lifetime | 5 s | CastingRange 120 = 40 tiles of travel (= 4 s at 10 tiles/s) | close | [wiki-only: S1] |
-| re-hit delay on one target | "can hit the same target multiple times" | DamagesConstantlyTickDelay 10 ticks (500 ms) | ? | [wiki-only: S1] |
+| projectile speed | ? | 3000 u/s = 10 tiles/s | ? | [unconfirmed: tried S1, S3] [v68 table: table only, projectiles_logic BaseballUltiProjectile Speed = 3000 (10 tiles/s)] |
+| ball radius | ? | Radius 250 (0.83 tile) | ? | [unconfirmed: tried S1, S3] [v68 table: table only, projectiles_logic BaseballUltiProjectile Radius = 250 (0.83 tile)] |
+| lifetime | 5 s | CastingRange 120 = 40 tiles of travel (= 4 s at 10 tiles/s) | close | [wiki-only: S1] [v68 table: different, skills BaseballUlti CastingRange = 120 (40 tiles = 4 s at 3000 u/s); no lifetime field on the projectile; 4 s is derived from range and speed] |
+| re-hit delay on one target | "can hit the same target multiple times" | DamagesConstantlyTickDelay 10 ticks (500 ms) | ? | [wiki-only: S1] [v68 table: table only, projectiles_logic BaseballUltiProjectile DamagesConstantlyTickDelay = 10 (500 ms)] |
 | pierce | yes | PiercesCharacters true | yes | [confirmed: S1 + sim] |
 | bounce off walls | yes | IsBouncing true | yes | [confirmed: S1 + sim] |
 

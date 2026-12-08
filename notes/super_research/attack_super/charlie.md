@@ -4,23 +4,23 @@
 - Live name **Charlie**, codename `Cocooner`, class controller (texts.csv TID_COCOONER_SHORT_DESC "CONTROLLER" and
   ClassArchetype controller) [confirmed: texts.csv + table]. Rarity Mythic [unconfirmed: tried fandom (client_error),
   noff.gg (client_error); general knowledge only].
-- HP: table 3700 (lvl 11 by the formula 7400) [unconfirmed: tried fandom, noff.gg; S1 has no Charlie card]; sim 3700.
-- Move speed: table 720 (2.4 tiles/s) [unconfirmed: same]; sim 720.
+- HP: table 3700 (lvl 11 by the formula 7400) [unconfirmed: tried fandom, noff.gg; S1 has no Charlie card]; sim 3700. [v68 table: table only, characters Cocooner Hitpoints = 3700 (7400 at lvl 11)]
+- Move speed: table 720 (2.4 tiles/s) [unconfirmed: same]; sim 720. [v68 table: table only, characters Cocooner Speed = 720 (2.4 tiles/s)]
 - Playstyle: single-ammo returning yo-yo poke; Super cocoons one enemy, taking them out of the fight until the cocoon
   breaks. No official balance change since Feb 2026 for her core stats (S2-S5), so the table is likely still live.
 
 ## 2. Main attack: Yo-Yo
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | not found on the web | Damage 800 (-> 1600 at lvl 11) | n/a | [unconfirmed: tried fandom, noff.gg, S1] |
-| range | not found | CastingRange 27 = 9 tiles | n/a | [unconfirmed: same] |
-| reload | not found | RechargeTime 2000 | n/a | [unconfirmed: same] |
-| ammo | 1 (single yo-yo) | MaxCharge 1, NoExternalAmmoReload | n/a | [wiki-only: table] |
+| damage | not found on the web | Damage 800 (-> 1600 at lvl 11) | n/a | [unconfirmed: tried fandom, noff.gg, S1] [v68 table: table only, skills CocoonerWeapon Damage = 800 (1600 at lvl 11)] |
+| range | not found | CastingRange 27 = 9 tiles | n/a | [unconfirmed: same] [v68 table: table only, skills CocoonerWeapon CastingRange = 27 (9 tiles)] |
+| reload | not found | RechargeTime 2000 | n/a | [unconfirmed: same] [v68 table: table only, skills CocoonerWeapon RechargeTime = 2000] |
+| ammo | 1 (single yo-yo) | MaxCharge 1, NoExternalAmmoReload | n/a | [wiki-only: table] [v68 table: table only, skills CocoonerWeapon MaxCharge = 1] |
 | projectiles per shot | 1, out and back | CocoonerProjectile -> ChainBullet CocoonerProjectile2, BoomerangType 1 | yes (text) | [confirmed: texts.csv TID_COCOONER_WEAPON_DESC + table] |
-| projectile speed / width | not given | Speed 4200 (14 tiles/s), Radius 150 (0.5 tile) | n/a | [wiki-only: table] |
+| projectile speed / width | not given | Speed 4200 (14 tiles/s), Radius 150 (0.5 tile) | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic CocoonerProjectile Speed = 4200 (14 tiles/s)] |
 | return leg | returns to Charlie | CocoonerProjectile2 PiercesCharacters, PassesEnvironment | yes (text) | [confirmed: texts.csv + table] |
-| hits to super | not given | UltiChargeMul 84 | n/a | [unconfirmed: tried S1] |
-| Brawl Arena damage scaling 5 -> 6 | arena only | n/a | n/a | [wiki-only: S3 official, mode-only] |
+| hits to super | not given | UltiChargeMul 84 | n/a | [unconfirmed: tried S1] [v68 table: table only, characters Cocooner UltiChargeMul = 84] |
+| Brawl Arena damage scaling 5 -> 6 | arena only | n/a | n/a | [wiki-only: S3 official, mode-only] [v68 table: confirmed, characters Cocooner ArenaOverrideDmgBuff = 6] |
 
 **How it works**
 - Straight throw that stops at the first enemy hit ("damaging the first enemy hit") and then flies back to Charlie
@@ -36,14 +36,14 @@
 ## 3. Super: Cocoon
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| range | not found | CastingRange 27 = 9 tiles | n/a | [unconfirmed: tried fandom, noff.gg] |
+| range | not found | CastingRange 27 = 9 tiles | n/a | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, skills CocoonerUlti CastingRange = 27 (9 tiles)] |
 | projectile | straight, wraps first enemy hit | CocoonerUltiProjectile Speed 3300, Radius 200, SpawnCharacter CocoonerCocoon | yes (text) | [confirmed: texts.csv TID_COCOONER_ULTI_DESC + table] |
-| cocoon HP | not found | CocoonerCocoon Hitpoints 4200 (8400 at lvl 11) | n/a | [unconfirmed: tried fandom, noff.gg] |
-| cocoon decay | not found | HealthPromilleLostPerSecond 200 = 20 %/s (max ~5 s) | n/a | [wiki-only: table] |
+| cocoon HP | not found | CocoonerCocoon Hitpoints 4200 (8400 at lvl 11) | n/a | [unconfirmed: tried fandom, noff.gg] [v68 table: table only, characters CocoonerCocoon Hitpoints = 4200 (8400 at lvl 11)] |
+| cocoon decay | not found | HealthPromilleLostPerSecond 200 = 20 %/s (max ~5 s) | n/a | [wiki-only: table] [v68 table: table only, characters CocoonerCocoon HealthPromilleLostPerSecond = 200 (20 %/s, 5 s)] |
 | damage | none | no Damage column | yes | [confirmed: texts.csv (disables, no damage named) + table] |
 | hypercharge spiders | 3 | Cocooner_overcharge Value 3; CocoonerPet HP 700, 400 dmg | yes | [confirmed: texts.csv + hyper.c] |
-| SP Digestive (cocooned lose %) | 25 % | card 25 | n/a | [wiki-only: desc_audit] |
-| SP Slimy trail | slow trail | CocoonerTrail 5 s, slow 350 abs | n/a | [wiki-only: desc_audit + table] |
+| SP Digestive (cocooned lose %) | 25 % | card 25 | n/a | [wiki-only: desc_audit] [v68 table: table only, cards Cocooner_unique Value = 25] |
+| SP Slimy trail | slow trail | CocoonerTrail 5 s, slow 350 abs | n/a | [wiki-only: desc_audit + table] [v68 table: table only, area_effects_logic CocoonerTrail TimeMs = 5000 (5 s)] |
 
 **How it works**
 - Straight projectile; the first enemy hit is wrapped in a cocoon character and cannot act until the cocoon is destroyed

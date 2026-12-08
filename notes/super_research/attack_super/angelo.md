@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Angelo (TID_INSECTMAN), codename InsectMan, class marksman (table ClassArchetype; S1 only compares him to
   marksmen), rarity Epic [wiki-only: S1].
-- HP: sim Hitpoints 3100 lvl 1 (6200 lvl 11); S1 says only "low health" [unconfirmed: tried S1, S2-S6].
+- HP: sim Hitpoints 3100 lvl 1 (6200 lvl 11); S1 says only "low health" [unconfirmed: tried S1, S2-S6]. [v68 table: table only, characters InsectMan Hitpoints = 3100 (6200 lvl 11)]
 - Move speed: sim Speed 820 = 2.73 tiles/s; live "very fast" [confirmed: S1 category + table].
 - Trait: walks over water (characters CanWalkOverWater, notes/issue6-split-extras.md) [confirmed: S1 + table].
 - Playstyle: long-range charge-up archer: holds the attack to load a 10-tile arrow, drops a poison swamp on himself and
@@ -13,15 +13,15 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage at full charge | 2000 (25/06/24, was 2200) / about 4000 | Damage 2000 | yes | [confirmed: S1 + table] |
-| tap (no charge) damage | "low" | CustomValue 50 (meaning not decoded) | ? | [unconfirmed: tried S1] |
-| charge time | 2.5 s (S1); -10 % on 11 Nov 2026 (about 2.25 s) | AttackPattern 17, no time column found | ? | [wiki-only: S1; change confirmed: S5 official] |
-| range | "very long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried S1] |
-| reload / ammo | single charge, no ammo bars | RechargeTime 100, MaxCharge 1, Cooldown 500, NoExternalAmmoReload | yes (no ammo economy) | [wiki-only: S1 text + table] |
+| tap (no charge) damage | "low" | CustomValue 50 (meaning not decoded) | ? | [unconfirmed: tried S1] [v68 table: table only, skills InsectManWeapon CustomValue = 50] |
+| charge time | 2.5 s (S1); -10 % on 11 Nov 2026 (about 2.25 s) | AttackPattern 17, no time column found | ? | [wiki-only: S1; change confirmed: S5 official] [v68 table: not in tables; CastingTime empty, AttackPattern 17; no charge-time column holds 2.5 s or 2.25 s] |
+| range | "very long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried S1] [v68 table: table only, skills InsectManWeapon CastingRange = 30 (10 tiles)] |
+| reload / ammo | single charge, no ammo bars | RechargeTime 100, MaxCharge 1, Cooldown 500, NoExternalAmmoReload | yes (no ammo economy) | [wiki-only: S1 text + table] [v68 table: confirmed, skills InsectManWeapon MaxCharge = 1] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1 | yes | [confirmed: S1 + table] |
-| projectile speed / width | not stated | 4000 u/s = 13.3 tiles/s, Radius 100 | ? | [unconfirmed: tried S1] |
-| hits to charge super | 3 at full charge (25/06/24, was 2) | UltiChargeMul 70 | ? | [wiki-only: S1] |
+| projectile speed / width | not stated | 4000 u/s = 13.3 tiles/s, Radius 100 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic MosquitoProjectile Speed = 4000 (13.3 tiles/s); Radius 100] |
+| hits to charge super | 3 at full charge (25/06/24, was 2) | UltiChargeMul 70 | ? | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 70 matches notes] |
 | poisoned arrow DoT | 4 ticks over 3 s, each 12.5 % of the hit | MosquitoProjectilePoison CustomUniquePropertyValue 50 (= 4 x 12.5 %), MosquitoPoison 80 ticks, rate 20 | yes | [confirmed: S1 + table] |
-| poisoned arrow heal cut | not stated | SuppressHealing 40 % for 80 ticks (4 s) | ? | [unconfirmed: tried S1] |
+| poisoned arrow heal cut | not stated | SuppressHealing 40 % for 80 ticks (4 s) | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic MosquitoProjectilePoison SuppressHealing / SuppressHealingTicks = 40; 80 (4 s)] |
 
 **How it works**
 - Hold to charge, release to shoot one straight arrow; damage grows with charge time up to 2000 (lvl 1); a tap fires a
@@ -40,12 +40,12 @@
 ## 3. Super: Welcome To The Swamp
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| radius | not stated | InsectManUltiDamageArea Radius 700 = 2.33 tiles | ? | [unconfirmed: tried S1] |
+| radius | not stated | InsectManUltiDamageArea Radius 700 = 2.33 tiles | ? | [unconfirmed: tried S1] [v68 table: table only, area_effects_logic InsectManUltiDamageArea Radius = 700 (2.33 tiles)] |
 | duration | 8 s | TimeMs 8000 | yes | [confirmed: S1 + table] |
-| damage | "up to 8 hits" | Dot Damage 500 lvl 1 (1000 lvl 11) per tick | yes for count (8 s / 8 hits) | [wiki-only: S1 count; damage table only] |
+| damage | "up to 8 hits" | Dot Damage 500 lvl 1 (1000 lvl 11) per tick | yes for count (8 s / 8 hits) | [wiki-only: S1 count; damage table only] [v68 table: table only, area_effects_logic InsectManUltiDamageArea Damage = 500 (1000 lvl 11)] |
 | range | at his feet | no CastingRange (obs srange 0) | yes | [confirmed: S1 + table] |
 | arrow swap area | same size, owner only | InsectManUltiSwitchSkillArea Radius 700, IsPersonal | yes | [confirmed: S1 + table] |
-| Empower heal (star power) | 600 HP/s in the area, cap 5400 | not on card | ? | [wiki-only: S1] |
+| Empower heal (star power) | 600 HP/s in the area, cap 5400 | not on card | ? | [wiki-only: S1] [v68 table: not in tables; super_area_heal Value 10, unit not decoded; no 600 or 5400 found] |
 | hypercharge | clouds follow Angelo, damage stacks | hyper type 203, area follows Angelo | yes | [confirmed: S1 + hyper.c 379] |
 
 **How it works**

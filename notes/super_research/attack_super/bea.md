@@ -3,24 +3,24 @@
 ## 1. Identity
 - Live name Bea (TID_BEE_SNIPER), codename BeeSniper, class marksman (since 28/02/23) [confirmed: S1 + table
   ClassArchetype]; rarity not on the stored copy [unconfirmed: tried S1].
-- HP: sim Hitpoints 2800 lvl 1 (5600 lvl 11); fandom copy 2500 (25/03/24) [unconfirmed: tried S1-S6; a later raise to
+- HP: sim Hitpoints 2800 lvl 1 (5600 lvl 11); fandom copy 2500 (25/03/24) [unconfirmed: tried S1-S6; a later raise to [v68 table: different, characters BeeSniper Hitpoints = 2800 (5600 lvl 11); 2500 is a 25/03/24 fandom copy, likely stale before a raise]
   2800 is in no source I could open, the copy is stale].
-- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1].
+- Move speed: sim Speed 720 = 2.4 tiles/s ("normal") [unconfirmed: tried S1]. [v68 table: table only, characters BeeSniper Speed = 720 (2.4 tiles/s)]
 - Playstyle: one-ammo sniper: land a shot to supercharge the next one (2.75x), keep 8-10 tiles away, and slow divers
   with the bee swarm.
 
 ## 2. Main attack: Big Sting
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | "moderately low" | Damage 800 lvl 1 (1600 lvl 11) | ? | [unconfirmed: tried S1] |
-| supercharged damage | 2000 (15/05/23, pre power-scaling change), "+150 %" | DamageModifier 275 -> 2200 lvl 1 (4400 lvl 11) | conflict (2.5x vs 2.75x) | [wiki-only: S1, stale] |
-| range | "long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried S1] |
+| damage | "moderately low" | Damage 800 lvl 1 (1600 lvl 11) | ? | [unconfirmed: tried S1] [v68 table: table only, skills BeeSniperWeapon Damage = 800 (1600 lvl 11)] |
+| supercharged damage | 2000 (15/05/23, pre power-scaling change), "+150 %" | DamageModifier 275 -> 2200 lvl 1 (4400 lvl 11) | conflict (2.5x vs 2.75x) | [wiki-only: S1, stale] [v68 table: different, skills BeeSniperWeapon DamageModifier = 275 (2200 lvl 1); live 2.5x is a 15/05/23 copy, stale; table gives 2.75x] |
+| range | "long" | CastingRange 30 = 10 tiles | ? | [unconfirmed: tried S1] [v68 table: table only, skills BeeSniperWeapon CastingRange = 30 (10 tiles)] |
 | reload | one ammo, fast reload, long cooldown | RechargeTime 900, MaxCharge 1, Cooldown 50 | yes (1 bar) | [confirmed: S1 text + table] |
-| projectile speed | +5 % (07/04/20), no number | 3255 u/s = 10.9 tiles/s (both rows) | ? | [unconfirmed: tried S1] |
-| width | not stated | Radius 150 (half tile) | ? | [unconfirmed: tried S1] |
+| projectile speed | +5 % (07/04/20), no number | 3255 u/s = 10.9 tiles/s (both rows) | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic BeeSniperProjectile Speed = 3255 (10.85 tiles/s)] |
+| width | not stated | Radius 150 (half tile) | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic BeeSniperProjectile Radius = 150 (0.5 tiles)] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1 | yes | [confirmed: S1 + table] |
 | charged shots stored | 1 | ChargedShotCount 1 | yes | [confirmed: S1 + table] |
-| hits to charge super | 4 (06/06/23) | UltiChargeMul 130 | ? | [wiki-only: S1] |
+| hits to charge super | 4 (06/06/23) | UltiChargeMul 130 | ? | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 130 matches notes] |
 
 **How it works**
 - One straight, fast, single-target bee shot to 10 tiles; walls block it [single-source (wiki-only): S1 text; tiles from table].
@@ -45,11 +45,11 @@
 |---|---|---|---|---|
 | bees | 7 | NumBulletsInOneAttack 7 | yes | [confirmed: S1 + table] |
 | damage per bee | 130 lvl 1 since 16 Sep 2026 (was 100) | Damage 100 | no | [confirmed: S2 official, "from" = table] |
-| range | not stated | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried S1] |
-| spread | bees fan out after 2.67 tiles | Spread 30, TravelType 3 | yes (shape) | [wiki-only: S1; spread unit unclear] |
+| range | not stated | CastingRange 27 = 9 tiles | ? | [unconfirmed: tried S1] [v68 table: table only, skills BeeSniperUlti CastingRange = 27 (9 tiles)] |
+| spread | bees fan out after 2.67 tiles | Spread 30, TravelType 3 | yes (shape) | [wiki-only: S1; spread unit unclear] [v68 table: not in tables; no 800 u / 2.67 tile fan distance column found; Spread 30, TravelType 3 match notes] |
 | slow | 3 s | BeeSniperUltiProjectileSlow -350 u/s, 60 ticks = 3 s | yes (time) | [confirmed: S1 + table] |
-| projectile speed / width | not stated | 2500 u/s, Radius 150 | ? | [unconfirmed: tried S1] |
-| hypercharge split | not on S1 | BeaOverchargedUltiProjectile ChainBullets 2, ChainSpread 20 (7 -> 7 + 14) | ? | [unconfirmed: tried S1; table + c1 notes] |
+| projectile speed / width | not stated | 2500 u/s, Radius 150 | ? | [unconfirmed: tried S1] [v68 table: table only, projectiles_logic BeeSniperUltiProjectile Speed / Radius = 2500 (8.33 tiles/s); 150] |
+| hypercharge split | not on S1 | BeaOverchargedUltiProjectile ChainBullets 2, ChainSpread 20 (7 -> 7 + 14) | ? | [unconfirmed: tried S1; table + c1 notes] [v68 table: table only, projectiles_logic BeaOverchargedUltiProjectile ChainBullets / ChainSpread = 2; 20] |
 
 **How it works**
 - Seven drone-bees fly out together, then spread into a wide fan after 2.67 tiles, so the cone widens with range

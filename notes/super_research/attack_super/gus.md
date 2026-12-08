@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Gus, codename SoulCollector, class support, rarity Super Rare [wiki-only: S3].
 - HP: live 3300 lvl 1 / 6600 lvl 11 vs sim Hitpoints 3300 [confirmed: S4 + S5 + sim]. 2022-2025 copies say 3200 (S3, S6).
-- Move speed: live "Normal" [confirmed: S3 + S4]; sim Speed 720 = 2.4 tiles/s [unconfirmed number: tried S3, S4, S5].
+- Move speed: live "Normal" [confirmed: S3 + S4]; sim Speed 720 = 2.4 tiles/s [unconfirmed number: tried S3, S4, S5]. [v68 table: table only, characters SoulCollector Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range poke; hits fill a spirit meter and drop healing spirits for the team; the super shields a
   teammate (or Gus) through walls and knocks nearby enemies back.
 
@@ -15,12 +15,12 @@
 | reload | 1.5 s | RechargeTime 1500 | yes | [confirmed: S4 + S5 + sim] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S4 + sim] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1 | yes | [confirmed: S5 + sim] |
-| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S3, S4, S5] |
-| width | not stated | Radius 150 | ? | [unconfirmed: tried S3, S5] |
+| projectile speed | not stated | 4000 u/s = 13.3 tiles/s | ? | [unconfirmed: tried S3, S4, S5] [v68 table: table only, projectiles_logic SoulCollectorProjectile Speed = 4000 (13.3 tiles/s)] |
+| width | not stated | Radius 150 | ? | [unconfirmed: tried S3, S5] [v68 table: table only, projectiles_logic SoulCollectorProjectile Radius = 150] |
 | spirit heal | 800 / 1600 | SoulCollectorSoul Value 800 | yes | [confirmed: S5 + sim] |
-| hits per spirit | 3 hits fill the meter (2022) | not on card (SpawnItemTriggerType 3) | ? | [wiki-only: S7] |
+| hits per spirit | 3 hits fill the meter (2022) | not on card (SpawnItemTriggerType 3) | ? | [wiki-only: S7] [v68 table: confirmed, characters SoulCollector UniquePropertyValue1 = 3] |
 | max spirits on map | 3 (Nov 2026; 10 before) | MaxSpawns 10 | no (post-build) | [confirmed: S8 official + sim] |
-| hits to charge super | 5 hits from empty (Nov 2026 copy) | UltiChargeMul 94 | ? | [community: S5] |
+| hits to charge super | 5 hits from empty (Nov 2026 copy) | UltiChargeMul 94 | ? | [community: S5] [v68 table: not in tables; hit count is a charge-formula result, not a field; UltiChargeMul 94 matches notes; Nov 2026 -8% is post-v68] |
 
 **How it works**
 - Single straight balloon, long range, no pierce, no falloff [confirmed: S4 + S5 + sim card]. Sim: plain projectile.
@@ -38,10 +38,10 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | shield | 2600 / 5200 | ConsumableShield 2600 | yes | [confirmed: S3 + S5 + sim] |
-| shield life | decays 10 % every 0.5 s (2022) | ConsumableShieldTicks 200 = 10 s | ? | [wiki-only: S7] |
+| shield life | decays 10 % every 0.5 s (2022) | ConsumableShieldTicks 200 = 10 s | ? | [wiki-only: S7] [v68 table: different, projectiles_logic SoulCollectorUltiProjectile ConsumableShieldTicks = 200 (10 s); 2022 rate implies ~5 s linear decay vs 200 ticks; decay curve may differ, old copy] |
 | range | 9.33 tiles ("very long") | CastingRange 28 = 9.33 | yes | [confirmed: S3 + S4 + sim] |
-| projectile speed | not stated | 3600 u/s = 12 tiles/s | ? | [unconfirmed: tried S3, S4, S5] |
-| width | not stated | Radius 200 | ? | [unconfirmed: tried S4, S5] |
+| projectile speed | not stated | 3600 u/s = 12 tiles/s | ? | [unconfirmed: tried S3, S4, S5] [v68 table: table only, projectiles_logic SoulCollectorUltiProjectile Speed = 3600 (12 tiles/s)] |
+| width | not stated | Radius 200 | ? | [unconfirmed: tried S4, S5] [v68 table: table only, projectiles_logic SoulCollectorUltiProjectile Radius = 200] |
 | passes walls | yes | PassesEnvironment true | yes | [confirmed: S5 + sim] |
 | pushback | pushes nearby enemies back, no number | CustomObject SoulCollectorPushback | ? | [confirmed effect: S3 + S4; size unconfirmed] |
 | super charge rate | -8 % (Nov 2026) | UltiChargeMul 94 | no (post-build) | [confirmed: S8 official] |

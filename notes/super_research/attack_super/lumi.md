@@ -4,7 +4,7 @@
 - Live name **Lumi**, codename `Morningstar`, class damage_dealer; rarity not found [unconfirmed: tried mobilematters,
   sportskeeda; fandom page failed to load].
 - HP: sim 3500 (lvl 11: 7000); live 3500 lvl 1 (3100 -> 3500, 12 May 2026) [confirmed: official notes + table].
-- Move speed: sim 720 u/s; live not given [unconfirmed: tried mobilematters, sportskeeda].
+- Move speed: sim 720 u/s; live not given [unconfirmed: tried mobilematters, sportskeeda]. [v68 table: table only, characters Morningstar Speed = 720 (2.4 tiles/s)]
 - Playstyle: throws two morning stars that lie on the ground until she recalls them (the recall hits harder); the super is
   three slams in a line, each bigger, the last one roots.
 - Build dating: the table's Ice gadget (3 s, radius 600) already has the 3 Aug 2026 change, and the recall is still 900
@@ -19,9 +19,9 @@
 | ammo | 2 stars | MaxCharge 2 | yes | [confirmed] sportskeeda + mobilematters + table |
 | reload | none: stars come back by recall | no RechargeTime; SecondarySkill recall | yes | [wiki-only: sportskeeda "stay until recalled"] |
 | throw speed | 3500 (3200 -> 3500, 12 May 2026) | 3500 | yes | [confirmed] official notes + table [4] |
-| recall speed | not given | 4000 | ? | [unconfirmed: tried mobilematters, sportskeeda] |
-| projectile radius | not given | 170 (throw and recall) | ? | [unconfirmed: tried mobilematters] |
-| unload speed | ~9 % slower (Oct 2025) | Cooldown 150, MsBetweenAttacks 250 | ? | [wiki-only: official Oct 2025 notes, no number in table terms] |
+| recall speed | not given | 4000 | ? | [unconfirmed: tried mobilematters, sportskeeda] [v68 table: table only, projectiles_logic MorningstarProjectileRecall Speed = 4000 (13.33 tiles/s)] |
+| projectile radius | not given | 170 (throw and recall) | ? | [unconfirmed: tried mobilematters] [v68 table: table only, projectiles_logic MorningstarProjectile Radius = 170] |
+| unload speed | ~9 % slower (Oct 2025) | Cooldown 150, MsBetweenAttacks 250 | ? | [wiki-only: official Oct 2025 notes, no number in table terms] [v68 table: not in tables; relative change; v68 has only the current values, no pre-Oct-2025 row to compare] |
 
 **How it works**
 - Each star is a straight throw that pierces every enemy on its way and then lands where it stops (grounded item)
@@ -42,12 +42,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | blast damage 1 / 2 / 3 | 1000 / 1200 / 1400 (lvl 11 2000 / 2400 / 2800) | 1000, DamageModifier 20 | yes | [confirmed] mobilematters + table [2] |
-| range | not given | 7.33 tiles (CastingRange 22), AlwaysCastAtMaxRange | ? | [unconfirmed: tried mobilematters, sportskeeda] |
+| range | not given | 7.33 tiles (CastingRange 22), AlwaysCastAtMaxRange | ? | [unconfirmed: tried mobilematters, sportskeeda] [v68 table: table only, skills MorningstarUlti CastingRange = 22 (7.33 tiles)] |
 | blasts | 3, each with a bigger area | 3 projectiles (AttackPattern 11) | yes | [confirmed] mobilematters + sportskeeda + table |
-| blast timing | not given | 300 ms apart, ActiveTime 950 | ? | [unconfirmed: tried both guides] |
-| blast radii | grow 1 -> 3, no numbers | projectile Radius 0; area radii not on card | ? | [unconfirmed: tried both guides] |
+| blast timing | not given | 300 ms apart, ActiveTime 950 | ? | [unconfirmed: tried both guides] [v68 table: table only, skills MorningstarUlti MsBetweenAttacks = 300] |
+| blast radii | grow 1 -> 3, no numbers | projectile Radius 0; area radii not on card | ? | [unconfirmed: tried both guides] [v68 table: table only, area_effects_logic MorningstarUltiArea1/2/3 Radius = 270 / 400 / 550 (0.9 / 1.33 / 1.83 tiles)] |
 | last blast root | roots / stuns enemies in it | Morningstar root status (SpeedReducePercent 100) | yes | [confirmed] mobilematters + sportskeeda + superfix_status.c |
-| root duration | not given | not on card | ? | [unconfirmed: tried both guides] |
+| root duration | not given | not on card | ? | [unconfirmed: tried both guides] [v68 table: table only, status_effects_logic MorningstarSuperRoot DurationTicks = 20 (1 s)] |
 | through walls | not given | PassesEnvironment, AllowAimOutsideMap | ? | [unconfirmed: table only] |
 
 **How it works**

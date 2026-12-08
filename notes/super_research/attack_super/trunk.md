@@ -6,49 +6,49 @@ release notes of 1 Sep 2026, "Maintenance - September 16th"), so these are post-
 ## 1. Identity
 - Live name Trunk; codename Domain; class Tank; rarity Epic [confirmed: sportskeeda "latest Epic rarity Brawler" + table cards.csv Domain_unlock "epic"]. Released 21 Aug 2025.
 - HP: live 5200 lvl 1 (noff stored copy 2026-10-18) / 10400 lvl 11; sim 5200. Match [confirmed: noff + table]. Sportskeeda's "10000 HP" at max is the 2025 launch value (5000 lvl 1), no patch line found for the raise.
-- Move speed: live "Fast" (noff, no number); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [unconfirmed: tried noff, mobilematters, sportskeeda (no number)]
+- Move speed: live "Fast" (noff, no number); sim 770 u/s = 2.57 tiles/s (the "fast" tier). [unconfirmed: tried noff, mobilematters, sportskeeda (no number)] [v68 table: table only, characters Domain Speed = 770 (2.57 tiles/s)]
 - Playstyle: close-range bruiser; a delayed spin around himself hits harder on its outer ring and drops ant patches that make him faster and stronger while he stands on them; the Super is a long charge that lays an ant trail.
 
 ## 2. Main attack: Ant Attack! (spin)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage, outer ring | 1400 / 2800 | 1400 (DomainDamageArea Damage) | yes | [confirmed] noff "Edge Damage 1400" + table |
-| damage, inner circle | 980 (70 %) / 1960 | InnerRadiusDamagePercent 75 = 1050 / 2100 | no | [community] noff "Center Damage 980" |
-| area radius (outer) | "short" | 1000 u = 3.33 tiles (CastingRange 10 = 3.33 tiles) | ? | [unconfirmed: tried noff, sportskeeda, mobilematters (no number)] |
-| inner radius | not given | 800 u = 2.67 tiles | ? | [unconfirmed: tried noff, mobilematters] |
-| windup before the hit | "after a short delay" | CastingTime 350 ms (red warning area 350 ms), damage area lives 300 ms | ? | [community] mobilematters text; ms from table only |
-| reload | "Normal" | 1500 ms | ? | [unconfirmed: tried noff (qualitative only)] |
-| ammo | not given | 3 | ? | [unconfirmed: tried noff, mobilematters] |
-| ant patch (from each spin) | radius / duration not given | DomainOwnedArea r 500 u = 1.67 tiles, 20 s (ChainAreaEffect of the spin) | ? | [unconfirmed: tried noff, sportskeeda ("old piles disappear over time")] |
+| damage, inner circle | 980 (70 %) / 1960 | InnerRadiusDamagePercent 75 = 1050 / 2100 | no | [community] noff "Center Damage 980" [v68 table: different, area_effects_logic DomainDamageArea InnerRadiusDamagePercent = 75 (1050 lvl 1 / 2100 lvl 11); noff stored copy "Center Damage 980"; Damage 1400 x 70 %. Possibly a later balance change.] |
+| area radius (outer) | "short" | 1000 u = 3.33 tiles (CastingRange 10 = 3.33 tiles) | ? | [unconfirmed: tried noff, sportskeeda, mobilematters (no number)] [v68 table: table only, area_effects_logic DomainDamageArea Radius = 1000 (3.33 tiles)] |
+| inner radius | not given | 800 u = 2.67 tiles | ? | [unconfirmed: tried noff, mobilematters] [v68 table: table only, area_effects_logic DomainDamageArea InnerRadius = 800 (2.67 tiles)] |
+| windup before the hit | "after a short delay" | CastingTime 350 ms (red warning area 350 ms), damage area lives 300 ms | ? | [community] mobilematters text; ms from table only [v68 table: table only, skills DomainWeapon CastingTime = 350] |
+| reload | "Normal" | 1500 ms | ? | [unconfirmed: tried noff (qualitative only)] [v68 table: table only, skills DomainWeapon RechargeTime = 1500] |
+| ammo | not given | 3 | ? | [unconfirmed: tried noff, mobilematters] [v68 table: table only, skills DomainWeapon MaxCharge = 3] |
+| ant patch (from each spin) | radius / duration not given | DomainOwnedArea r 500 u = 1.67 tiles, 20 s (ChainAreaEffect of the spin) | ? | [unconfirmed: tried noff, sportskeeda ("old piles disappear over time")] [v68 table: table only, area_effects_logic DomainOwnedArea Radius = 500 (1.67 tiles)] |
 | ant buff, move speed | 25 % until 16 Sep 2026, 30 % after | DomainOnAreaBuff SpeedBoostPercent 25 | yes for the build | [confirmed] official 1 Sep 2026 notes "25% -> 30%" + table (noff's "20 %" is stale) |
 | ant buff, damage | +30 % | DamageBoostPercent 30 | yes | [confirmed] noff + table |
 | hits to charge super | not given | UltiChargeMul 70 (75 from 16 Sep 2026) | build yes | [confirmed] official 1 Sep 2026 "70 -> 75" + table |
 
 How it works
-- A circle around Trunk (the area follows him, AreaEffectFollowType follow), not a projectile: it hits every enemy in 3.33 tiles once, after a 350 ms windup shown as a red circle. [community] noff + mobilematters (spin after a short delay); numbers from the table. Sim: libg's own area code runs it (AreaEffectObject + warning area).
+- A circle around Trunk (the area follows him, AreaEffectFollowType follow), not a projectile: it hits every enemy in 3.33 tiles once, after a 350 ms windup shown as a red circle. [community] noff + mobilematters (spin after a short delay); numbers from the table. Sim: libg's own area code runs it (AreaEffectObject + warning area). [v68 table: table only, area_effects_logic DomainDamageArea Radius = 1000 (3.33 tiles)]
 - Damage grows toward the edge: the outer ring takes full damage, the inside less (live 70 %, table 75 %). [confirmed] noff + sportskeeda + mobilematters ("more damage to enemies on the edge") + table InnerRadius columns. Sim: has it (libg reads InnerRadius / InnerRadiusDamagePercent), value 75 % vs 70 %.
-- Each spin drops an ant patch where he stands (20 s). [confirmed] noff + sportskeeda + table ChainAreaEffect. Sim: libg chain area [unconfirmed: not measured].
+- Each spin drops an ant patch where he stands (20 s). [confirmed] noff + sportskeeda + table ChainAreaEffect. Sim: libg chain area [unconfirmed: not measured]. [v68 table: table only, area_effects_logic DomainOwnedArea TimeMs = 20000 (20 s)]
 - While Trunk stands in his own ants (re-applied every 2 ticks) he gets +25 % speed and +30 % damage; the buff is his alone (StatusEffectSelf). [confirmed] noff/mobilematters ("gives Trunk") + table. Sim: has it (superfix_status.c type-36 areas give Self to the owner; speed via superfix_status_speed, damage via superfix_status_mods).
 - Can move while attacking (CanMoveAtSameTime); not blocked by walls (area, not a shot). [unconfirmed: tried noff, mobilematters]. Sim: table + libg.
 
 ## 3. Super: Driven by Revenge (And Ants)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| charge distance | "Long" | CastingRange 21 = 7 tiles, AlwaysCastAtMaxRange | ? | [unconfirmed: tried noff, mobilematters (no number)] |
-| charge speed | not given | ChargeSpeed 2400 u/s = 8 tiles/s | ? | [unconfirmed: tried noff, mobilematters] |
+| charge distance | "Long" | CastingRange 21 = 7 tiles, AlwaysCastAtMaxRange | ? | [unconfirmed: tried noff, mobilematters (no number)] [v68 table: table only, skills DomainUlti CastingRange = 21 (7 tiles)] |
+| charge speed | not given | ChargeSpeed 2400 u/s = 8 tiles/s | ? | [unconfirmed: tried noff, mobilematters] [v68 table: table only, skills DomainUlti ChargeSpeed = 2400 (8 tiles/s)] |
 | damage | 150 "Continuous Damage" / 300 | Damage 150 | value yes | [confirmed] noff + table |
-| wall bounces | "can bounce off walls" (count not given) | CustomValue 3 (likely the bounce count) | ? | [community] noff + mobilematters + sportskeeda (no count) |
+| wall bounces | "can bounce off walls" (count not given) | CustomValue 3 (likely the bounce count) | ? | [community] noff + mobilematters + sportskeeda (no count) [v68 table: table only, skills DomainUlti CustomValue = 3] |
 | ant trail | ants along the path | DomainOwnedArea as a trail (r 500, 20 s each) | yes | [confirmed] noff + sportskeeda + table AreaEffectFollowType trail |
-| shield at start | not given | ActivationSelfStatusEffects BarrelbotShield: 50 % for 18 ticks (0.9 s) | ? | [unconfirmed: tried noff, mobilematters] |
-| hypercharge Retread | ants on hit enemies deal damage over time | DomainOverchargedUlti: OnChargeHitStatusEffect 150 per tick, 20 ticks | ? | [community] noff (no number); [unconfirmed] the per-tick number |
-| hypercharge stats | noff: +15 % damage, +25 % speed, +10 % shield | OverchargeDamage 5, Speed 20, Shield 5 | no | [community] noff (likely pre-28/10/25 all-hypercharge change) |
+| shield at start | not given | ActivationSelfStatusEffects BarrelbotShield: 50 % for 18 ticks (0.9 s) | ? | [unconfirmed: tried noff, mobilematters] [v68 table: table only, status_effects_logic BarrelbotShield ShieldPercent = 50] |
+| hypercharge Retread | ants on hit enemies deal damage over time | DomainOverchargedUlti: OnChargeHitStatusEffect 150 per tick, 20 ticks | ? | [community] noff (no number); [unconfirmed] the per-tick number [v68 table: table only, status_effects_logic DomainOverchargedUltiDamage Damage = 150] |
+| hypercharge stats | noff: +15 % damage, +25 % speed, +10 % shield | OverchargeDamage 5, Speed 20, Shield 5 | no | [community] noff (likely pre-28/10/25 all-hypercharge change) [v68 table: different, characters Domain OverchargeDamagePercent = 5; Shield table 5 vs 10, speed 20 vs 25. noff likely predates the 28/10/25 hypercharge change, older than v68.] |
 
 How it works
 - A long straight charge (always the full 7 tiles) that damages enemies it touches and lays ants behind him. [confirmed] noff + mobilematters + table. Sim: env.c native charge (type 27) + env charge contact: the skill's Damage once per enemy passed within 250 u (RE-IMPLEMENTED, notes/issue5.md); live "continuous damage" wording suggests repeated ticks [unconfirmed: tried noff, mobilematters].
 - Bounces off walls instead of stopping. [community] three guides, no count. Sim: unknown (no bounce code in env.c; libg's per-tick charge mover runs type 27, not measured).
 - Ant trail: a 20 s ant patch every ~1.67 tiles along the path, which feeds his ant buff. [confirmed] guides + table. Sim: has it (env.c trail +0x550, "Trunk's ants"; super_audit saw DomainOwnedArea r500 x3).
-- Hypercharged: the charge puts a damage-over-time ant status on each enemy hit. [community] noff. Sim: has it (env.c OnChargeHitStatusEffect, task notes: hyper total 7258 = 20 ticks x 315 + contact; "real-game number not verified").
-- Short 50 % shield at the start (Darryl's roll shield row). [unconfirmed: table only, no live text]. Sim: superfix_status adds ActivationSelfStatusEffects [unconfirmed: not measured for Trunk].
+- Hypercharged: the charge puts a damage-over-time ant status on each enemy hit. [community] noff. Sim: has it (env.c OnChargeHitStatusEffect, task notes: hyper total 7258 = 20 ticks x 315 + contact; "real-game number not verified"). [v68 table: not in tables; 7258 is a sim measurement; 315 per tick = 300 lvl 11 x 1.05 hypercharge damage, consistent with table.]
+- Short 50 % shield at the start (Darryl's roll shield row). [unconfirmed: table only, no live text]. Sim: superfix_status adds ActivationSelfStatusEffects [unconfirmed: not measured for Trunk]. [v68 table: table only, status_effects_logic BarrelbotShield ShieldPercent = 50]
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status + evidence | same as another rule? |

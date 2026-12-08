@@ -12,12 +12,12 @@
 |---|---|---|---|---|
 | damage per bell | 670 / 1340 (1280 -> 1340 Feb 2026) | Damage 670 | yes | [confirmed: S1 + table] |
 | bells per shot | 1, then 2, 3, 4, repeating | NumBulletsInOneAttack 4, AttackPattern 14 | yes (text) | [confirmed: texts.csv TID_JESTER_WEAPON_DESC + S5] |
-| range | "medium / long", no tiles | CastingRange 25 = 8.33 tiles | n/a | [unconfirmed: tried S3, S4, S5, S6] |
+| range | "medium / long", no tiles | CastingRange 25 = 8.33 tiles | n/a | [unconfirmed: tried S3, S4, S5, S6] [v68 table: table only, skills JesterWeapon CastingRange = 25 (8.33 tiles)] |
 | reload | 1.9 s | RechargeTime 1900 | yes | [confirmed: S4 + table] |
-| ammo | 3 | MaxCharge 3 | yes | [wiki-only: table; S4 says 3-shot cycle] |
+| ammo | 3 | MaxCharge 3 | yes | [wiki-only: table; S4 says 3-shot cycle] [v68 table: confirmed, skills JesterWeapon MaxCharge = 3] |
 | cone spread | wider with more bells | Spread 30 | yes (text) | [confirmed: S4 + S6] |
-| projectile speed / width | not given | Speed 3300 (11 tiles/s), Radius 100 | n/a | [wiki-only: table] |
-| SP Single Bell'O'Mania | first bell 200 % (S5) | card value 150 | **no?** | [unconfirmed: tried S5 only] |
+| projectile speed / width | not given | Speed 3300 (11 tiles/s), Radius 100 | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic JesterProjectile Speed = 3300 (11 tiles/s)] |
+| SP Single Bell'O'Mania | first bell 200 % (S5) | card value 150 | **no?** | [unconfirmed: tried S5 only] [v68 table: different, cards Jester_unique Value = 150; desc: first bell does VALUE1 % damage = 150 %; no later patch named] |
 
 **How it works**
 - Straight projectiles; the count cycles 1 -> 2 -> 3 -> 4 bells per shot, the bigger shots fanned in a cone; each bell stops
@@ -34,7 +34,7 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | Candy Popper damage | 1600 (1880 -> 1600 June 2026, units as posted) | JesterUltiExploding Damage 1600 | yes | [confirmed: S2 official + table] |
-| Candy Popper range / radius | not given | 19 = 6.33 tiles, lobbed; JesterUltiExplosion Radius 800 (2.67 tiles) | n/a | [wiki-only: table] |
+| Candy Popper range / radius | not given | 19 = 6.33 tiles, lobbed; JesterUltiExplosion Radius 800 (2.67 tiles) | n/a | [wiki-only: table] [v68 table: table only, skills JesterUltiExploding CastingRange = 19 (6.33 tiles)] |
 | Candy Popper walls / knockback | destroys environment, knocks back | DestroysEnvironment true, PushbackStrength 150 | yes | [confirmed: texts.csv + S6 + table] |
 | Jawbreaker | 200 dmg, 1 s stun, long range | Damage 200, StunLengthMS 1000, 26 = 8.67 tiles | yes | [confirmed: S3 + S4 + table] |
 | Salmiakki poison | 2030 total over ~6-7 s, cone | 5 piercing bullets, 290 per s x 7 ticks, 17 = 5.67 tiles | yes | [confirmed: S3 + S4 + table] |

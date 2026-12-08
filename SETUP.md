@@ -328,6 +328,8 @@ result with `engine/`:
   `TrioShowdown` location) instead of a fixed 10: `maenv.py` `s.nplayers` (the present players of the reset response) gives the
   default rank n and the place (n - rank) / (n - 1); `diversity.py` `players_of(location)`, `expected` / `check_battle` /
   `save_battle_map` read n players. The observation and the host's `encode.c` (`nalive / 10`, not read by `obs_v5`) are unchanged.
+- `summon_spawn_hit.patch` (issue #81, a diff on top of `star_snappy.patch`): a summon's scaled Dot / Damage area (Janet's
+  speaker) deals the summoner-scaled damage on its spawn hit too, not the row's raw value (`superfix.c` `superfix_summon_area`).
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

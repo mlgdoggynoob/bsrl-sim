@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Colette, codename Percenter, class Damage Dealer, rarity Epic (since 12 Dec 2023) [wiki-only: fandom (stored copy)].
 - HP: live 3600 lvl 1 / 7200 lvl 11 (3500 -> 3600 on 16 Dec 2025); sim 3600 -> match [confirmed: fandom + seemeta 7200 + table].
-- Move speed: sim 720; seemeta lists 750 (its own scale: it lists 750 for most normal-speed brawlers) [unconfirmed: tried fandom, pocketgamer].
+- Move speed: sim 720; seemeta lists 750 (its own scale: it lists 750 for most normal-speed brawlers) [unconfirmed: tried fandom, pocketgamer]. [v68 table: different, characters Percenter Speed = 720 (2.4 tiles/s); seemeta lists 750 for most normal-speed brawlers; likely its own scale, not a change]
 - Playstyle: anti-tank. Her shots take a share of the target's current HP and her super dash (out and back) takes a
   share of max HP, so she shreds high-HP brawlers and does little to low-HP ones.
 
@@ -14,10 +14,10 @@
 | flat damage (minimum / special targets) | 1100 / 2200 (was 1000 / 2000) | Damage 1100 | yes | [confirmed: official Feb 2026 notes + seemeta 2200 + table] |
 | range | 8.67 tiles | 26 -> 8.67 tiles | yes | [confirmed: seemeta + table] |
 | reload | 1600 ms | 1600 | yes | [confirmed: fandom (1.6 s since 22/10/20) + seemeta + table] |
-| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, pocketgamer; table only] |
+| ammo | 3 | 3 | n/a | [unconfirmed: tried fandom, pocketgamer; table only] [v68 table: table only, skills PercenterWeapon MaxCharge = 3] |
 | projectiles per shot | 1 | 1 | yes | [confirmed: fandom ("fires a projectile") + table] |
-| projectile speed | ? | 4000 | ? | [unconfirmed: tried fandom, pocketgamer, seemeta] |
-| projectile radius | ? | 150 | ? | [unconfirmed: same] |
+| projectile speed | ? | 4000 | ? | [unconfirmed: tried fandom, pocketgamer, seemeta] [v68 table: table only, projectiles_logic PercenterProjectile Speed = 4000 (13.33 tiles/s)] |
+| projectile radius | ? | 150 | ? | [unconfirmed: same] [v68 table: table only, projectiles_logic PercenterProjectile Radius = 150 (0.5 tile)] |
 | super charge rate | 90 (Jun 2026 nerf), then +10 % (Sep 2026) | UltiChargeMul 90 | NO (patch) | [confirmed: official Jun + Aug 2026 notes + seemeta] |
 
 **How it works**
@@ -38,9 +38,9 @@
 | passes | 2 (out and back) | sim hits each enemy once per charge | NO | [confirmed: fandom + pocketgamer; sim from env.c hit list] |
 | flat damage (min / special targets) | 2200 / 4400 (was 2000) | Damage 2200 | yes (table) | [confirmed: official Feb 2026 notes + seemeta 4400 + table] |
 | damage the sim applies | 22 % max HP per pass | flat 4400 (Damage x2) per enemy, percent ignored | NO | [confirmed: env.c charge_contact_tick + hyper-wave4 audit 4400] |
-| range | 11 tiles, always max range | 33 -> 11 tiles, AlwaysCastAtMaxRange | yes | [wiki-only: table; fandom says "until max range or a wall"] |
-| dash speed | ? | ChargeSpeed 4000 | ? | [unconfirmed: tried fandom, pocketgamer] |
-| hit radius | ? | sim CHARGE_HIT_R 250 (guess) | ? | [unconfirmed: env.c constant, no data column] |
+| range | 11 tiles, always max range | 33 -> 11 tiles, AlwaysCastAtMaxRange | yes | [wiki-only: table; fandom says "until max range or a wall"] [v68 table: table only, skills PercenterUlti CastingRange = 33 (11 tiles)] |
+| dash speed | ? | ChargeSpeed 4000 | ? | [unconfirmed: tried fandom, pocketgamer] [v68 table: table only, skills PercenterUlti ChargeSpeed = 4000 (13.33 tiles/s)] |
+| hit radius | ? | sim CHARGE_HIT_R 250 (guess) | ? | [unconfirmed: env.c constant, no data column] [v68 table: not in tables; CHARGE_HIT_R 250 is a sim env.c constant; skills has no charge hit radius column] |
 
 **How it works**
 - Dashes in a straight line to max range or the first wall, then dashes back to her start point [confirmed: fandom +

@@ -8,19 +8,23 @@ A texts.csv description has two kinds of placeholder:
             areaEffect, customObjectItem / customObjectProjectile; skill -> projectile (the first of Projectiles),
             summonedCharacter, spawnedItem, areaEffect / areaEffectObject2, activationSelfStatusEffect; projectile ->
             statusEffectEnemy / Ally / SelfOnHit, spawnAreaEffectObject; character -> weaponSkill, areaEffect; area ->
-            statusEffect (Enemy, else Ally, else Self) and the three by name; item -> triggerAreaEffect, statusEffectAlly / Enemy.
+            statusEffect (Enemy, else Ally, else Self) and the three by name; item -> triggerAreaEffect, statusEffectAlly / Enemy;
+            card / character -> component (character_components_logic.csv, its Components), trait (traits.csv, its Traits);
+            component -> statusEffect, trait, projectile, areaEffect, skill. A component's columns are arrays (the unnamed lines
+            below its row): "link[i]" and "column[i]" pick the i-th entry (no index: the first).
             Columns: any column of the current row by name, case ignored, plus the aliases in ALIAS (duration = DurationTicks,
             maxHealth = Hitpoints, activeTime = ActiveTicks, an accessory's value1 = CustomValue1, healingTotal = the status's
             total heal, below). Modifiers: scaleToLevel / scaleStatToLevel (the power-LEVEL number, `lvl`), ticksAsSeconds
             (/ 20), msAsSeconds (/ 1000), scaleAccessoryValueN (x the accessory's CustomValueN %), scaleCardValueN (x the card's
             ValueN %), scaleWeaponDamageLevel (x the brawler's weapon Damage at LEVEL %).
-            Not resolved (None, with the reason): component / trait / arcade roots (brawler-specific components), and names
-            the data has no column for (cactusMinionHealing, maxAmmo).
+            Not resolved (None, with the reason): the arcade root (8-Bit's own data), and names the data has no column for
+            (cactusMinionHealing, maxAmmo).
   <VALUEn>  cards.csv Value / Value2 / Value3 is a code, not the number. For an accessory card (a gadget) libg's description
             builder switches on it: 0x90d5ac, halfword jump table 0x1fc2e0 (index code - 1, target 0x90d548 + 4 x entry), read
             in libg v68.279 with every getter mapped to its column (CODES; the mapping is in notes/desc_values.md). The codes
-            not in CODES are not decoded (None). A star power's Value is a number its card type reads in its own code: not
-            decoded here (None).
+            not in CODES are not decoded (None). A star power's Value columns are numbers its card Type's case shows
+            (star_value, STAR_CASES: as is, ticks as seconds, swapped, x 0.01, at the power level); the Types whose case is
+            not read give None.
 
 Numbers at power LEVEL (11, the sim's brawlers): libg's level scale is x + (level - 1) * (x / 10) with integer division
 (0x90eb00, and inline in the code switch), so 1240 -> 2480 at 11. A status effect's total (0xba5510 damage, 0xba5574
@@ -63,7 +67,21 @@ def _t():
         if r.get("Name"): cards.setdefault(r["Name"], r)
     return {"card": cards, "acc": named("accessories.csv"), "char": named("characters.csv"), "skill": named("skills.csv"),
             "plog": named("projectiles_logic.csv"), "pskin": named("projectiles_skin.csv"), "alog": named("area_effects_logic.csv"),
-            "askin": named("area_effects_skin.csv"), "item": named("items.csv"), "status": named("status_effects_logic.csv")}
+            "askin": named("area_effects_skin.csv"), "item": named("items.csv"), "status": named("status_effects_logic.csv"),
+            "trait": named("traits.csv"), "comp": _arrays("character_components_logic.csv")}
+
+
+def _arrays(f):
+    """a table whose rows continue on the unnamed rows below them (character_components_logic.csv: Values, StatusEffects,
+    Traits, ... are arrays): {name: row}, each row with its first values as columns and "_arr" = {column: [value per line]}"""
+    from nbpc import diversity as D
+    out, cur = {}, None
+    for r in D._rows(f):
+        n = r[next(iter(r))]
+        if n: cur = out[n] = {**r, "_arr": {k: [v] for k, v in r.items()}}
+        elif cur is not None:
+            for k, v in r.items(): cur["_arr"].setdefault(k, []).append(v)
+    return out
 
 
 @functools.lru_cache(maxsize=None)
@@ -92,6 +110,24 @@ def status(name): return _row("status", name)
 def skill(name): return _row("skill", name)
 def char(name): return _row("char", name)
 def item(name): return _row("item", name)
+def trait(name): return _row("trait", name)
+def comp(name): return _row("comp", name)
+
+
+def _list(row, col):
+    """the entries of a list column: an array row's lines (components), else its ;-separated value"""
+    arr = (row or {}).get("_arr") or {}
+    k = next((c for c in arr if c.lower() == col.lower()), None)
+    if k: return arr[k]
+    return (_get(row, col) or "").split(";")
+
+
+def _nth(f, col):
+    """a link through the i-th entry of a list column (path word "link[i]"; no index = the first)"""
+    def link(r, i=0):
+        xs = _list(r, col); return f(xs[i]) if i < len(xs) and xs[i] else None
+    link.indexed = True
+    return link
 
 
 def _area_status(a):
@@ -100,7 +136,8 @@ def _area_status(a):
 
 # row kind -> link name (lower case) -> next row
 LINKS = {
-    "card": {"accessory": lambda r: _row("acc", r.get("Skill")), "character": lambda r: char(r.get("Target"))},
+    "card": {"accessory": lambda r: _row("acc", r.get("Skill")), "character": lambda r: char(r.get("Target")),
+             "component": _nth(comp, "Components"), "trait": _nth(trait, "Traits")},
     "acc": {"skill": lambda r: skill(r.get("Skill")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
             "statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")), "statuseffectself": lambda r: status(r.get("StatusEffectSelf")),
             "areaeffect": lambda r: area(r.get("AreaEffect")), "customobjectitem": lambda r: item(r.get("CustomObject")),
@@ -112,7 +149,10 @@ LINKS = {
     "projectile": {"statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
                    "statuseffectselfonhit": lambda r: status(r.get("StatusEffectSelfOnHit")),
                    "spawnareaeffectobject": lambda r: area(r.get("SpawnAreaEffectObject"))},
-    "char": {"weaponskill": lambda r: skill(r.get("WeaponSkill")), "areaeffect": lambda r: area(r.get("AreaEffect"))},
+    "char": {"weaponskill": lambda r: skill(r.get("WeaponSkill")), "areaeffect": lambda r: area(r.get("AreaEffect")),
+             "component": _nth(comp, "Components"), "trait": _nth(trait, "Traits")},
+    "comp": {"statuseffect": _nth(status, "StatusEffects"), "trait": _nth(trait, "Traits"), "projectile": _nth(proj, "Projectiles"),
+             "areaeffect": _nth(area, "AreaEffects"), "skill": _nth(skill, "Skills")},
     "area": {"statuseffect": _area_status, "statuseffectenemy": lambda r: status(r.get("StatusEffectEnemy")),
              "statuseffectally": lambda r: status(r.get("StatusEffectAlly")), "statuseffectself": lambda r: status(r.get("StatusEffectSelf"))},
     "item": {"triggerareaeffect": lambda r: area(r.get("TriggerAreaEffect")), "statuseffectally": lambda r: status(r.get("StatusEffectAlly")),
@@ -122,6 +162,7 @@ ALIAS = {   # (row kind, path word) -> column; None kind = any row
     (None, "duration"): "DurationTicks", (None, "maxhealth"): "Hitpoints", ("acc", "activetime"): "ActiveTicks",
     ("acc", "value1"): "CustomValue1", ("acc", "value2"): "CustomValue2", ("acc", "value3"): "CustomValue3",
     ("area", "customvalue1"): "CustomValue", ("card", "value1"): "Value", ("card", "value"): "Value",
+    ("comp", "value"): "Values", ("comp", "values"): "Values",
 }
 def _link_by_column(row, w):
     """a column whose value names a row of another table (a star card's StatusEffect, Projectile, ...): that row"""
@@ -135,12 +176,16 @@ def _link_by_column(row, w):
 UNIT = {"ticksasseconds": "s", "msasseconds": "s"}
 
 
-def _leaf(kind, row, word):
-    """(value, src) of a column word on a row, or (None, why)"""
+def _leaf(kind, row, word, idx=None):
+    """(value, src) of a column word on a row (idx: the idx-th entry of an array column), or (None, why)"""
     if kind == "status" and word == "healingtotal": return status_total(row, "Healing"), "Healing total"
     if kind == "status" and word == "damagetotal": return status_total(row, "Damage"), "Damage total"
     col = ALIAS.get((kind, word)) or ALIAS.get((None, word)) or word
     v = _get(row, col)
+    if idx is not None or kind == "comp":   # an array: the idx-th line (no index: the first)
+        xs = _list(row, col) if v is not None else []
+        if (idx or 0) >= len(xs): return None, f"no {word}[{idx or 0}] in the {kind} row"
+        v = xs[idx or 0]; col = f"{col}[{idx or 0}]"
     if v is None: return None, f"no column {word} in the {kind} row"
     n = _num(v)
     return (n, col) if n is not None else (None, f"{col} = {v!r} is not a number")
@@ -168,17 +213,24 @@ def resolve_path(path, ctx):
     words = [w.lower() for w in path.split(".")]
     if not words or words[0] != "card": return None, "", path, f"root {words[0] if words else ''} not resolved"
     kind, row, src, i = "card", ctx["card"], ["card"], 1
+    ix = lambda w: re.fullmatch(r"([a-z0-9_]+)(?:\[(\d+)\])?", w)
     while i < len(words):
-        w = re.sub(r"\[0\]$", "", words[i])
-        if "[" in w: return None, "", ".".join(src), f"index {words[i]} not resolved"
-        nxt = LINKS.get(kind, {}).get(w) or _link_by_column(row, w)
-        if not nxt: break
-        r = nxt(row)
-        if not r: return None, "", ".".join(src), f"{kind} has no {w} row"
+        m = ix(words[i])
+        if not m: return None, "", ".".join(src), f"word {words[i]} not resolved"
+        w, k = m.group(1), int(m.group(2) or 0)
+        nxt = LINKS.get(kind, {}).get(w)
+        if nxt: r = nxt(row, k) if getattr(nxt, "indexed", False) else (nxt(row) if not k else None)
+        else:
+            nxt = _link_by_column(row, w) if not k else None
+            if not nxt: break
+            r = nxt(row)
+        if not r: return None, "", ".".join(src), f"{kind} has no {words[i]} row"
         kind, row = r["_t"], r
-        src.append(w); i += 1
+        src.append(words[i]); i += 1
     if i >= len(words): return None, "", ".".join(src), "the path ends on a row, not a column"
-    v, s = _leaf(kind, row, words[i])
+    m = ix(words[i])
+    if not m: return None, "", ".".join(src), f"word {words[i]} not resolved"
+    v, s = _leaf(kind, row, m.group(1), int(m.group(2)) if m.group(2) else None)
     if v is None: return None, "", ".".join(src), s
     src.append(s); unit = ""
     for w in words[i + 1:]:
@@ -209,6 +261,36 @@ def _skill_area_dmg(sk):   # 0x90d7c4: skill data +0xa0 read as AreaEffectObject
     a = area(_get(sk, "AreaEffectObject")) or {}
     return _tdiv(_n(a, "Damage") * _n(a, "CustomValue"), 100) if _n(a, "CustomValue") >= 1 else _n(sk, "Damage")
 def _named_area_pct(name): return lambda c: _tdiv(-(_n(area(name) or {}, "Damage") * _hp(c)), 100)   # a heal area's negative Damage % of HP
+def _pet(c): return char(_get(c["char"], "Pet")) or {}                         # CharacterData +0x250 = Pet (loader 0xab0298)
+def _true(row, k): return (_get(row, k) or "").lower() == "true"
+
+
+def bullets_per_attack(sk):
+    """libg 0xb0e1f0 on a SkillData: the projectiles one attack fires. In order: a SpawnedItem (+0xd8) of some item Types ->
+    an item field (not read here: None); an AreaEffectObject (+0xa0) of Type BulletExplosion (5, the area Type enum at
+    0xa96604) with CustomValue >= 1 -> that CustomValue; the first projectile's SpawnAreaEffectObject (+0x128) with a
+    BulletExplosionItem (+0x80) -> its CustomValue; AttackPattern 11 (with a field at +0x1a4: None here); else waves x
+    bullets: waves = max(ActiveTime, 1) / MsBetweenAttacks (1 when MsBetweenAttacks < 1), bullets = 1 when the first
+    projectile has DamageOnlyWithOneProj (+0x1ed), else NumBulletsInOneAttack"""
+    if not sk: return None
+    if _get(sk, "SpawnedItem"): return None
+    a = area(_get(sk, "AreaEffectObject"))
+    if a and _get(a, "Type") == "BulletExplosion" and _n(a, "CustomValue") >= 1: return int(_n(a, "CustomValue"))
+    p = proj(_get(sk, "Projectiles")) or {}
+    sa = area(_get(p, "SpawnAreaEffectObject"))
+    if sa and _get(sa, "BulletExplosionItem"): return int(_n(sa, "CustomValue"))
+    if _n(sk, "AttackPattern") == 11: return None
+    ms = _n(sk, "MsBetweenAttacks"); waves = _tdiv(max(int(_n(sk, "ActiveTime")), 1), int(ms)) if ms >= 1 else 1
+    return (1 if _true(p, "DamageOnlyWithOneProj") else int(_n(sk, "NumBulletsInOneAttack"))) * waves
+
+
+def _less_pct(col, total):
+    """100 - the accessory's status total x 100 / the weapon projectile's (codes 75 / 76, 0x90e46c / 0x90e158)"""
+    def f(c):
+        wp = proj(_get(_weapon(c), "Projectiles")) or {}
+        base = status_total(status(_get(wp, col)) or {}, total); g = status_total(_st(c, col), total)
+        return 100 - _tdiv(g * 100, base) if base else None
+    return f
 
 
 CODES = {   # code -> (formula(ctx) -> number, unit, what libg reads); the case address is the jump table's target
@@ -272,6 +354,20 @@ CODES = {   # code -> (formula(ctx) -> number, unit, what libg reads); the case 
     82: (_secs(lambda c: _n(_st(c, "StatusEffectAlly"), "DurationTicks")), "s", "StatusEffectAlly DurationTicks"),
     83: (lambda c: _n(_st(c, "StatusEffectAlly"), "SpeedBoostPercent"), "", "StatusEffectAlly SpeedBoostPercent"),
     85: (lambda c: lvl(_n(skill(_get(c["acc"], "Skill")) or {}, "Damage")), "", "Skill Damage"),
+    # 2026-12-07, read at the case addresses (jump table 0x1fc2e0), column names from the loaders' name strings:
+    47: (lambda c: _tdiv(int(_n(_obj_proj(c), "SilenceDurationMS")), 50) / TICK_S, "s",   # 0x90d87c: proj +0x1d8 = ms / 50 (0xaf742c)
+         "CustomObject projectile SilenceDurationMS (as ticks)"),
+    49: (lambda c: (lambda n: _tdiv(int(_acc(c, "CustomValue1")), n) if n else None)(bullets_per_attack(_weapon(c))), "",   # 0x90dd78
+         "CustomValue1 / the weapon's projectiles per attack (0xb0e1f0)"),
+    60: (lambda c: _tdiv(lvl(_n(_pet(c), "Hitpoints")) * _acc(c, "CustomValue1"), 100), "",   # 0x90e180
+         f"Pet Hitpoints at power {LEVEL} x CustomValue1 %"),
+    65: (lambda c: _tdiv(lvl(_n(skill(_get(_pet(c), "WeaponSkill")) or {}, "Damage")) * _acc(c, "CustomValue4"), 100), "",   # 0x90e00c
+         f"Pet weapon Damage at power {LEVEL} x CustomValue4 %"),
+    67: (lambda c: (lambda st: lvl(_n(st, "Damage")) if _true(st, "ScaleWithUpgrades") else _n(st, "Damage"))(   # 0x90dbb8
+         status(_get(area(_get(c["acc"], "CustomObject")) or {}, "StatusEffectEnemy")) or {}), "",
+         "CustomObject area's StatusEffectEnemy Damage (at the power when ScaleWithUpgrades, status +0x13a)"),
+    75: (_less_pct("StatusEffectEnemy", "Damage"), "", "100 - StatusEffectEnemy total damage x 100 / the weapon projectile's"),
+    76: (_less_pct("StatusEffectAlly", "Healing"), "", "100 - StatusEffectAlly total healing x 100 / the weapon projectile's"),
 }
 for _a, _b in ((19, 18), (46, 11), (84, 82), (86, 23), (64, 59)): CODES[_a] = CODES[_b]
 NO_VALUE = (33, 69)   # the case shows nothing (0x90d5a4)
@@ -287,6 +383,66 @@ def value_code(code, ctx):
     try: v = f(ctx)
     except (TypeError, ZeroDivisionError): v = None
     return (v, unit, f"code {k}: {src}", None) if v is not None else (None, unit, f"code {k}: {src}", "the data it reads is missing")
+
+
+# ------------------------------------------------------------------ <VALUEn> of star power cards
+# libg's description builder also fills a star power's <VALUE> / <VALUE1> / <VALUE2> / <VALUE3> from the card's own Value
+# columns, by its Type: first <VALUE2> = Value2 and <VALUE3> = Value3 / 50 ticks as seconds for every card (0x90bf08 ..
+# 0x90bf50), then a case picked by the Type enum (the enum: the name -> number map the cards loader builds, 0xaa3000 ..
+# 0xaa9800; the dispatch: 0x90bf54 .. 0x90c5e0, halfword tables 0x1fbf3c and 0x1fc058) fills <VALUE> = <VALUE1> and may
+# replace the others. The Types below are the enabled star powers' Types whose case was read (2026-12-07); the rest: None.
+STAR_CASES = {
+    "plain": ("0x90c6a0: <VALUE1> = Value1", (
+        "add_damage_per_projectile_pierce_hit", "ally_area_increase_damage", "alt_character", "alternative_main_attack_changing_projectiles",
+        "ammo_from_pet_damage", "area_effect_no_overlap_bonus", "attack_combo_damage", "attack_max_distance_damage",
+        "attack_sequence_extra_damage", "berserker", "black_hole_healer", "black_hole_monster", "bush_shield", "charge_steal_ammo",
+        "charge_ulti_on_kill", "cocoon_lose_health", "cripple", "curve_ball", "damage_main_attack", "dancer_combo_lifesteal",
+        "electro_shield", "enemy_area_increase_speed", "extra_bounce", "extra_bullet", "extra_damage_against_non_heroes", "extra_rage",
+        "extra_sign", "fast_water", "faster_focus", "faster_reload_speed_when_blood_hunt_active", "fly_vision",
+        "gain_speed_from_close_allies", "gladiator_load_fire_punch_on_arena_enter", "grow_damage_shrapnel", "heal_after_lifesaver",
+        "heal_ulti", "heat_shield", "increase_dmg_consecutive_dot", "increase_team_health", "instant_charged_shot",
+        "katanakid_fish_from_super", "katanakid_speed_boost_attack_max_charge", "last_shot_damage", "low_health_shield",
+        "melee_dead_center_reward", "minion_trait_or_status", "more_petrol", "mount_up_get_status_on_damage",
+        "movements_speed_from_projectiles", "pet_attack_speed", "pet_extra_health", "pet_spawn_shield", "petrol_reload", "plugged_in",
+        "portal_healing", "projectile_reversion", "projectile_steer_lifetime", "push_charge", "pushback_self", "reduce_all_damage",
+        "reduce_all_damage_splitter", "reduce_damage_full_health", "reflect_damage_aoe", "reload_from_rage", "reload_speed_from_own_area",
+        "rock_knock_up_max_speed", "rock_ulti_cc_immunity", "running_charges_weapon", "secondary_pet_buff", "self_heal_increase",
+        "shield_charge", "shield_homerun", "shield_while_charged_shots", "shield_while_charged_up", "shield_while_ulti", "show_next_ulti",
+        "soul_bullet", "spawn_pet_on_poisoned_enemy_death", "start_power_tokens", "status_effect_damage_scale_current_hp", "steal_souls",
+        "steal_souls2", "super_area_recharge_buff", "supply_bomb", "tag_lasts_longer", "takedown_reload", "target_count_damage",
+        "tether_heal_from_enemy", "transfer_damage_to_pet", "transformed_movement_speed", "ulti_cc_and_damage_reduction",
+        "ulti_change_status_effect", "ulti_consume_heat", "ulti_give_status_effect_enemy", "ulti_item_area", "ulti_longer_charge",
+        "voodoo_pet_slow_debuff", "wall_shield", "weapon_pickup_heal")),
+    "ticks": ("0x90c024: <VALUE1> = Value1 ticks as seconds", (
+        "attack_pierce", "attack_steal_ammo", "faster_hp_regen_when_blood_hunt_active", "faster_long_dash",
+        "increase_area_duration_per_damage_dealt_with_projectile_status", "longer_attach_friendly", "min_stun", "repair_self",
+        "spawn_pet_on_hit", "stun_trap", "stun_wall_push", "super_reload", "ulti_defense")),
+    "v2ticks": ("0x90c66c: <VALUE1> = Value1, <VALUE2> = Value2 ticks as seconds (0x90c5a4)", (
+        "consumable_shield_charge", "downgrade_shield", "heal_continuous", "reload_debuff", "suppress_heals", "ulti_damage_buff",
+        "ulti_reload_debuff")),
+    "swap": ("0x90cfcc: <VALUE1> = Value2, <VALUE2> = Value1", ("prey_on_the_weak",)),
+    "hundredth": ("0x90c520: <VALUE1> = Value1 x 0.01", ("reload_on_hit",)),
+    "level": (f"0x90c6bc: <VALUE1> = Value1 at power {LEVEL} (0x90eb00)", ("environment_pierce_damage", "heal_on_blink")),
+}
+_STAR_CASE = {t: k for k, (_, ts) in STAR_CASES.items() for t in ts}
+
+
+def star_value(card, n):
+    """a star power card's <VALUEn> (n 1..3; <VALUE> is 1) -> (value, unit, src, why)"""
+    t = card.get("Type") or ""; k = _STAR_CASE.get(t); v = lambda i: int(_num(card.get("Value" if i == 1 else f"Value{i}")) or 0)
+    if k is None: return None, "", f"Value{'' if n == 1 else n}", f"{t or 'card'} values are not decoded"
+    what = STAR_CASES[k][0]
+    if n == 3: return _tdiv(v(3), 50) / TICK_S, "s", "0x90bf24: Value3 / 50 ticks", None
+    if n == 2:
+        if k == "v2ticks": return v(2) / TICK_S, "s", what, None
+        if k == "swap": return v(1), "", what, None
+        return v(2), "", "0x90bf08: Value2", None
+    if k == "plain": return v(1), "", what, None
+    if k == "ticks": return v(1) / TICK_S, "s", what, None
+    if k == "v2ticks": return v(1), "", what, None
+    if k == "swap": return v(2), "", what, None
+    if k == "hundredth": return v(1) / 100.0, "", what, None
+    return lvl(v(1)), "", what, None
 
 
 # ------------------------------------------------------------------ per card
@@ -319,6 +475,7 @@ def values(card_name, text=None):
             n = int(m.group(2) or 1)
             code = c.get("Value" if n == 1 else f"Value{n}")
             if gadget: v, unit, src, why = value_code(code, ctx)
+            elif c.get("MetaType") == "4": v, unit, src, why = star_value(c, n)
             else: v, unit, src, why = None, "", f"Value{'' if n == 1 else n} {code}", f"{c.get('Type') or 'card'} values are not decoded"
         if v is not None and float(v).is_integer(): v = int(v)
         out.append({"ph": m.group(0), "n": n, "value": v, "unit": unit, "src": src, "why": why, "at": m.start()})
@@ -364,10 +521,21 @@ def _check():
     assert v("TrickshotDude_ShootAround") == 2000                     # summonedcharacter.maxhealth (not scaled)
     assert v("Shaman_Shield") == 3 and v("Shaman_Shield", 1) == 35    # activeTime.ticksAsSeconds, accessory.value1
     # codes
+    assert v("TrickshotDude_unique_2") == 35 and v("TrickshotDude_unique_2", 1) == 40   # component[0].values[2] / [0]: 40 / 10 / 35 / 60
+    assert v("Gunslinger_unique") == 13                               # trait.statuseffect.speedboostpercent (ColtSpeedSp)
+    assert v("KatanaKid_Gadget_2") == 1.25                            # character.component[0].statuseffect[0].duration: 25 ticks
     assert v("JetpackGirl_DamageTower") == 200                        # 63: the speaker area's 10 % of 2000
     assert v("Ruffs_Cover") == 3 and v("Ruffs_Cover", 1) == 40        # 1 / 4
     assert v("InsectMan_Fly") == 1 and v("InsectMan_Fly", 1) == 660  # 20 ticks; 71: 2200 x 15 % at power 11
     assert v("Sniper_HandGun") == 180 and v("BeeSniper_ExtraBee") == 4 and v("BlackHole_Shadows") == 6   # 50, 19, 30
+    assert v("Crow_unique_2") == 30 and v("Crow_unique_2", 1) == 50            # prey_on_the_weak: <VALUE1> = Value2 (0x90cfcc)
+    assert v("BowDude_unique_2") == 2 and v("DoorMan_unique") == 50 and v("Sniper_unique_2") == 0.4   # ticks; <VALUE>; x 0.01
+    assert v("HammerDude_unique") == 15 and v("HammerDude_unique", 1) == 12 and v("Meeple_unique") == 600
+    assert v("Cocooner_SpawnPets") == 3 and v("Duelist_Silence") == 1           # 49: 3 / 1 per attack; 47: 1000 ms = 20 ticks
+    assert v("MechaDude_Heal") == 518 and v("CannonGirl_Dash") == 2320          # 60: 7 % of 7400; 65: 1160 x 200 %
+    assert v("Whirlwind_Trail") == 600 and v("SnakeOil_Spread", 1) == 20 and v("SnakeOil_Spread", 2) == 40   # 67; 75 / 76: 912 / 1140, 684 / 1140
+    assert bullets_per_attack({"ActiveTime": "150", "MsBetweenAttacks": "100", "NumBulletsInOneAttack": "3"}) == 3
+    assert bullets_per_attack({"ActiveTime": "300", "MsBetweenAttacks": "100", "NumBulletsInOneAttack": "2"}) == 6 and bullets_per_attack({"SpawnedItem": "x"}) is None
     print("desc_values: ok")
 
 

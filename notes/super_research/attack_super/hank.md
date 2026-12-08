@@ -6,7 +6,7 @@
 - HP: sim Hitpoints 5200 lvl 1. Live: 5200 in the build era, 5500 from 1 Sep 2026, 6000 / 12000 from 11 Nov 2026
   [confirmed: S5 + S6 official + S3]. Sim is the pre-September value (fandom's 5600 from 2024 is stale).
 - Move speed: sim 720 (normal, 2.4 tiles/s); seemeta lists 750 (its own scale, about +4 % on every brawler); fandom gives
-  no number [unconfirmed: tried S1, S3, S4].
+  no number [unconfirmed: tried S1, S3, S4]. [v68 table: table only, characters FishTank Speed = 720 (2.4 tiles/s)]
 - Playstyle: close-range tank who holds the attack to inflate a water balloon in front of him (bigger and stronger over
   3 s) and pops it on release; the super fires 6 torpedoes in all directions and heals him.
 
@@ -19,9 +19,9 @@
 | auto burst | after 6 s held | not on card | ? | [confirmed: S1 + S4] |
 | range (balloon centre) | 3.33 tiles | CastingRange 10 = 3.33 tiles | yes | [confirmed: S3 + sim] |
 | reload | 0.25 s | RechargeTime 250 | yes | [confirmed: S3 + sim] |
-| ammo | 1 (one balloon at a time) | MaxCharge 1, NoExternalAmmoReload | ? | [unconfirmed: tried S1, S3, S4] |
-| blast radius (full) | not stated | Radius 800 = 2.67 tiles | ? | [unconfirmed: tried S1, S2, S4] |
-| hits to charge super | 4 full blasts (05/09/23); charge scales with damage | UltiChargeMul 50 | ? | [wiki-only: S1] |
+| ammo | 1 (one balloon at a time) | MaxCharge 1, NoExternalAmmoReload | ? | [unconfirmed: tried S1, S3, S4] [v68 table: table only, skills FishTankWeapon MaxCharge = 1] |
+| blast radius (full) | not stated | Radius 800 = 2.67 tiles | ? | [unconfirmed: tried S1, S2, S4] [v68 table: table only, area_effects_logic FishTankBlast Radius = 800 (2.67 tiles)] |
+| hits to charge super | 4 full blasts (05/09/23); charge scales with damage | UltiChargeMul 50 | ? | [wiki-only: S1] [v68 table: not in tables; blast count is a charge-formula result, not a field; UltiChargeMul 50 matches notes] |
 
 **How it works**
 - Holding the attack grows a balloon in front of him for up to 3 s (damage and size grow); release, or 6 s of holding,
@@ -41,7 +41,7 @@
 | torpedoes | 6, at 60 degree steps | FishTankUltiArea CustomValue 6 (BulletExplosion) | yes | [confirmed: S1 + S2 + sim] |
 | damage per torpedo | 1320 / 2640 | Damage 1320 | yes | [confirmed: S2 + S3 + S4 + sim] |
 | self heal | 50 % of missing hp | HealSelfOnActivationType 2, Power 50 | yes | [confirmed: S1 + S4 + sim] |
-| area / torpedo reach | "far targets can't take all 6" | area Radius 1000 (3.33 tiles), BulletExplosionBulletDistance 60 | ? | [unconfirmed: tried S1, S4] |
+| area / torpedo reach | "far targets can't take all 6" | area Radius 1000 (3.33 tiles), BulletExplosionBulletDistance 60 | ? | [unconfirmed: tried S1, S4] [v68 table: table only, area_effects_logic FishTankUltiArea Radius = 1000 (3.33 tiles)] |
 | aim | not aimed (fixed pattern) | no Targeted, no CastingRange | yes | [confirmed: S1 + sim] |
 
 **How it works**
