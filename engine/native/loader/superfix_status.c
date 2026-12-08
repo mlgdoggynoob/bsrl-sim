@@ -32,6 +32,7 @@
  *   (my_lifesteal_pct), Taunt +0x132 / Fear +0x133 for env.c (superfix_status_taunt), and the area types the area apply
  *   drops (area_extra: SmokeScreen, DamageBoost, Heal, HealRegen, Cleanse, super charge areas; issue #19 final: ChargeSuper,
  *   GiveUlti, EnragerOverchargeSuper, SwitchSkill, BulletSpin, HotAndOverheals).
+ * DamagePercentRedirectToSource +0x190 (Wendy's dome, issue #113): env.c's damage root (superfix_status_redirect).
  * DamageBoostTargetCurrentHealthPercent +0x114 (Alli's super): env.c's damage root (superfix_status_hp_boost), CancelOnChargeEnd
  *   +0xa6 at the charge end (my_charge_end; env.c's gadget charge end, superfix_status_charge_end).
  * Not modelled: boolean attributes other than Fear (Kaze's HasStormVision),
@@ -78,7 +79,8 @@ enum { SE_DUR = 0x98, SE_RATE = 0xa0, SE_SRCDEATH = 0xa8, SE_FIRST = 0xab, SE_ST
        /* bytes */
        SE_CCIMM = 0x12a, SE_LOSECTL = 0x131, SE_TAUNT = 0x132, SE_FEAR = 0x133, SE_STASIS = 0x137, SE_SILENCE = 0x138,
        SE_FULLSTUN = 0x139,
-       SE_LEVITATE = 0x157 /* Levitation (BooleanAttributes, store 0xba4ce0; issue #64) */ };
+       SE_LEVITATE = 0x157 /* Levitation (BooleanAttributes, store 0xba4ce0; issue #64) */,
+       SE_REDIRECT = 0x190 /* DamagePercentRedirectToSource (store 0xba470c; issue #113) */ };
 /* character aggregates (manager +0xc4 / +0xec); issue #19: the bytes libg's own checks read. 0xb38b54 ("cannot act": the
  * mover 0xb4790c and the fire code 0xb48bf4 / 0xb48c9c return early on it) = LosePlayerControl +0x984 || Stasis +0x987 ||
  * stun ticks +0xe1c > 0 (the character update counts +0xe1c down at 0xb39a5c); the silence getter 0xb38dec (+0x988) blocks
@@ -462,6 +464,25 @@ typedef struct { int spd_bp, spd_ba, spd_rp, spd_ra, dmg_bp, dmg_rp, recv_bp, re
  * ("the next main attack", her dash). The other 0xba3274 calls (0xb41060, 0xb41148, 0xb4a168) are left alone. */
 static int st_field(uint8_t *ch, int off, uint8_t *src);
 int superfix_status_hp_boost(uint8_t *ch) { return st_field(ch, SE_HPBOOST, NULL); }
+/* Wendy's dome (issue #113; FutureGirlTurretArea, a StatusEffect area that follows her generator FutureGirlTurret, gives
+ * FutureGirlTurretAreaStatusEffect, DamagePercentRedirectToSource 75, 10 ticks, Refreshable, every 5 ticks to the heroes
+ * of her team inside its Radius 2000). No client code reads the column (store 0xba470c, the loader's only use). Returns
+ * the largest such percent over ch's live statuses whose source character (the generator, the area's owner) still
+ * stands, and that source in *src; 0 when none: the dome ends with its generator, though the 10-tick status outlives it. */
+int superfix_status_redirect(uint8_t *ch, uint8_t **src) {
+    *src = NULL;
+    if (!g_superfix || !mode() || !g_nst || !ch) return 0;
+    int t = now_tick(ch), id = I32(ch, 8), best = 0; if (t < 0) return 0;
+    for (int i = 0; i < g_nst; i++) {
+        const St *s = &g_st[i];
+        if (s->ch != ch || s->ch_id != id || t >= s->until || !pulse_on(s, t) || s->src_id < 0) continue;
+        int v = I32(s->data, SE_REDIRECT); if (v <= best) continue;
+        uint8_t *g = by_id(ch, s->src_id);
+        if (!is_char(g) || g == ch || I32(g, 0x3c4) <= 0) continue;
+        best = v; *src = g;
+    }
+    return best > 100 ? 100 : best;
+}
 static long g_ncharge_end;
 /* ch's charge ended: its CancelOnChargeEnd statuses end with this tick. Also env.c's charge_end for a gadget's charge
  * (issue #46 batch 4, Max's SpeedyGadgetDashShield), so the shield ends with the dash whichever end path libg took; a
