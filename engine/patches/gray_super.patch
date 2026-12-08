@@ -8,8 +8,6 @@
 # marked [?]: no data column has them. portal_pass holds the move, the leave / arrive areas, the hypercharged shield and
 # starfx.c's starfx_portal: New Perspective (DoorMan_unique_2, portal_healing) heals a character that goes through the doors
 # (him at the cast too) by Value1 % of its max hp.
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 0a53587..06d9062 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
 @@ -25,6 +25,9 @@
@@ -31,7 +29,7 @@ index 0a53587..06d9062 100644
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -56,6 +59,8 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
+@@ -56,6 +59,8 @@
  #define CARD_RELOAD_KILL 23000773
  /* Gigi's A Helping Hand (Daredevil_unique_2, row 23001069, Type heal_on_blink) */
  #define CARD_HEAL_BLINK 23001069
@@ -40,7 +38,7 @@ index 0a53587..06d9062 100644
  #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
-@@ -77,6 +82,7 @@ static int kind_of(int etype, int card) {
+@@ -77,6 +82,7 @@
      if (card == CARD_START_TOKENS) return K_START_TOKENS;
      if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
      if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
@@ -48,7 +46,7 @@ index 0a53587..06d9062 100644
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -151,6 +157,15 @@ int starfx_blink(int i, uint8_t *ch) {
+@@ -151,6 +157,15 @@
      static int nlog; if (nlog++ < 12) LOG("[starfx] blink heal: player %d hp %d -> %d of %d\n", i, hp, nh, mx);
      return nh - hp;
  }
@@ -64,8 +62,6 @@ index 0a53587..06d9062 100644
  /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
  int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
  
-diff --git a/native/loader/superfix_moves.c b/native/loader/superfix_moves.c
-index 6336e6c..ea118d0 100644
 --- a/native/loader/superfix_moves.c
 +++ b/native/loader/superfix_moves.c
 @@ -87,8 +87,9 @@
@@ -80,7 +76,7 @@ index 6336e6c..ea118d0 100644
   *
   * Also here, two other summons whose server half is missing: the pets a building spawns by itself (Mr. P's porters from his
   * home base, bpet_tick) and the shadows Sirius stores from his hits (superfix_hit_event, from env.c's damage root).
-@@ -438,21 +439,34 @@ static int grapple_tick(GrJob *j) {   /* 0 = job over: the pull ended -> the lan
+@@ -438,21 +439,34 @@
   * hypercharged super) and its leave / arrive area ids (+0x2e4 / +0x2e8); before that it destroys the oldest of his pairs of the
   * same kind past the limit (2, or the hypercharge card's Value) together with the partner in item +0x128, which only the server
   * fills. The walk-in is server code too. Here: each tick the two portals of a cast are linked through +0x128 (so a third cast
@@ -123,7 +119,7 @@ index 6336e6c..ea118d0 100644
      g_portal_sim = sim; g_portal_tick = now; g_nportal = 0;
      int n; void **v = objs(sim, &n);
      for (int i = 0; i < n && g_nportal < 16; i++) {
-@@ -471,38 +485,66 @@ static void portals_scan(void *sim, int now) {   /* once per tick: the live port
+@@ -471,38 +485,66 @@
          }
      }
  }
@@ -165,13 +161,14 @@ index 6336e6c..ea118d0 100644
          long range = (long)I32(d, 0xe0) * 100 + r, dx = I32(p, 0x38) - x, dy = I32(p, 0x3c) - y;
 -        if (dx * dx + dy * dy <= range * range && (!in || (k < g_npin && p == g_pin[k].in))) in = p;   /* the one he is
 -                                               * in stays his, so a door over the one he arrived in does not send him on */
-+        if (dx * dx + dy * dy > range * range) continue;
-+        int rank = g_portal_new[i] && me >= 0 && I32(p, 0x80) == me ? 3 : k < g_npin && p == g_pin[k].in ? 2 : 1;
-+        if (rank > best) { best = rank; in = p; fresh = g_portal_new[i]; }
-     }
+-    }
 -    int fresh = 0; for (int i = 0; in && i < g_nportal; i++) if (g_portal[i] == in) fresh = g_portal_new[i];   /* a door that
 -                                                * opened under him (Gray's own at his feet) counts as one he is already in */
 -    if (k == g_npin) { if (!in || g_npin >= 32) return; g_pin[g_npin++] = (PIn){ch, fresh ? in : NULL, I32(ch, 8)}; }
++        if (dx * dx + dy * dy > range * range) continue;
++        int rank = g_portal_new[i] && me >= 0 && I32(p, 0x80) == me ? 3 : k < g_npin && p == g_pin[k].in ? 2 : 1;
++        if (rank > best) { best = rank; in = p; fresh = g_portal_new[i]; }
++    }
 +    if (k == g_npin) { if (!in || g_npin >= 32) return; g_pin[g_npin++] = (PIn){ch, NULL, NULL, I32(ch, 8), now, 0}; }
 +    PIn *P = &g_pin[k];
 +    if (fresh && in != P->in) { P->in = in; P->cast = me >= 0 && I32(in, 0x80) == me; }   /* a door that opened under him: not
@@ -212,7 +209,7 @@ index 6336e6c..ea118d0 100644
      if (!in && !g_nportal) g_pin[k] = g_pin[--g_npin];
  }
  
-@@ -968,10 +1010,10 @@ void superfix_moves_status(void) {
+@@ -968,10 +1010,10 @@
      LOG("[superfix] moves: flyjump %ld starts, %ld landings (%ld fallback); ww %ld starts, %ld hits; blink %ld (%ld back, %ld returns swapped in, %ld windows over), %ld damage areas, rewind teleports %ld; "
          "change character %ld (%ld left to battle_fix), with area %ld (%ld hits); cross slash %ld (%ld hits); split: rejoins %ld, "
          "component ticks %ld, speed ticks %ld, legs retired without a head %ld, water walks %ld, put on land %ld; portals: %ld links, "
