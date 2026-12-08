@@ -28,7 +28,8 @@ the block: the observation is unchanged):
                        (Mico's super has a 1 s windup; the readiness and the fire as for super)
   super, mode heal     a mate on my screen (anchored),   my super is fired and within HIT_S its hp rises >= HEAL_RISE x its max hp
                        or me (point: my tile)            in one step; invalid: 2 s after the fire without that, or it is down
-                       (heal_mate / heal_panic: Poco)
+                       (heal_mate / heal_panic: Poco, Byron; a turret, candidate heal_s (Pam): HEAL_SLOW_S in place of the
+                       2 s, and the intent lasts heal_s + 1 s)
   super, mode place    point target                      my super is fired (cloak_endgame / cloak_engage: Sandy's cloak)
   engage, mode band    enemy (anchored)                   as engage; the potential is the distance outside band (lo, hi)
                        tiles (snipe_band: Piper 8.5-10), so walking inside lo costs as walking out of hi; radius = hi
@@ -64,7 +65,10 @@ CAP = 0.15                # per-intent total (design 4.3: <= c x start distance 
 SEEN_S, HIT_S = 1.0, 2.0  # s: an unseen target is lost after 1 s; "my damage in the last 2 s" (engage / farm a box)
 ESC_S, ESC_GAIN = 1.0, 3.0   # super escape: >= 1 s after the fire, 3 tiles farther from the threat (Piper ~2 s airborne)
 HEAL_RISE = 0.1           # super heal: a rise of 10 % of max hp in one step (Poco's 2100 of 4000 is 52 %; the HP regen out of
-                          # combat is slower, so it does not count)
+                          # combat is slower, so it does not count; Pam's turret: 14 % of her max hp a tick, >= 10 % of any
+                          # mate's: Frank's 13600 at power 11 is the largest, superfix.c TURRET_HEAL_PCT)
+HEAL_SLOW_S = 3.5         # s: a turret heal's window after the fire (candidate heal_s; Pam's): it lands <= 1.25 s later (1500 u
+                          # at 1196 u/s) and heals once a second (superfix.c HOT_EVERY), so a mate walking in gets 2-3 ticks
 PICK = 1.5                # tiles: a cube picked up this close to the target is the target
 TILE, VIEW = 300.0, (4500.0, 3500.0, 2900.0)   # camera rule of nbpc.fair / env_v5.slider_terms: |dx| < 4500 from the
                                                # clamped camera x, -3500 < dy < 2900
@@ -125,7 +129,8 @@ def new(cand, d0, range_t=None, steps_per_s=10, super_t=None):
           "range": float(range_t or 0.0), "t": 0, "T": int(round(SPEC[k]["max_s"] * steps_per_s)), "sps": int(steps_per_s),
           "tot": 0.0, "dk": 0.0, "box": 0.0, "unseen": 0, "hit_t": -10 ** 6, "box_t": -10 ** 6, "fire_t": None, "shot_t": None,
           "reason": cand.get("reason", "random"), "mode": cand.get("mode"), "threat": int(cand.get("threat", -1)),
-          "near": cand.get("near"), "td0": None, "hid": False, "band": cand.get("band")}
+          "near": cand.get("near"), "td0": None, "hid": False, "band": cand.get("band"), "heal_s": float(cand.get("heal_s") or HIT_S)}
+    if it["heal_s"] > HIT_S: it["T"] = max(it["T"], int(round((it["heal_s"] + 1.0) * steps_per_s)))   # 1 s to fire, then the window
     if it["band"]: it["r"] = float(it["band"][1])       # engage band: the encoded radius = its outer edge
     it["phi"] = phi(it, d0)
     return it

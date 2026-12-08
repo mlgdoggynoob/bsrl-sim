@@ -14,12 +14,12 @@
 | reload per ammo | 2.0 s | RechargeTime 2000 | yes | [confirmed: S1 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + table] |
 | projectiles per shot | 1 pouch | NumBulletsInOneAttack 1 | yes | [confirmed: S5 text + table] |
-| pouch speed / width | n/a | Speed 3400, Radius 150 (1 tile wide) | n/a | [unconfirmed: tried S1, S2] |
+| pouch speed / width | n/a | Speed 3400, Radius 150 (1 tile wide) | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, projectiles_logic ArtilleryDudeProjectile Speed = 3400 (11.33 tiles/s); Radius 150 (0.5 tile)] |
 | coins on burst | 3 behind the target | ChainBullets 3, ChainSpread 20 | yes | [confirmed: S2 + table] |
-| coin travel | 4 tiles (S2, 2021) | ChainTravelDistance 16 (5.33 tiles if /3) | unit unclear | [unconfirmed: tried S1, S2] |
-| coin damage | same as pouch (S2, 2021) | ArtilleryDudeProjectile2 DamagePercent 75 | **no** (S2 is old) | [unconfirmed: tried S1, S2] |
-| coin speed / width | n/a | Speed 2500, Radius 101, PiercesCharacters | n/a | [unconfirmed: tried S2] |
-| hits to charge super | n/a | UltiChargeMul 89 | unknown | [unconfirmed: tried S1, S2] |
+| coin travel | 4 tiles (S2, 2021) | ChainTravelDistance 16 (5.33 tiles if /3) | unit unclear | [unconfirmed: tried S1, S2] [v68 table: different, projectiles_logic ArtilleryDudeProjectile ChainTravelDistance = 16 (5.33 tiles if thirds); unit of ChainTravelDistance unproven; S2 is a 2021 source] |
+| coin damage | same as pouch (S2, 2021) | ArtilleryDudeProjectile2 DamagePercent 75 | **no** (S2 is old) | [unconfirmed: tried S1, S2] [v68 table: different, projectiles_logic ArtilleryDudeProjectile2 DamagePercentStart = 75 (DamagePercentEnd 75); coins deal 75 % in v68; S2 is 2021, may predate a change] |
+| coin speed / width | n/a | Speed 2500, Radius 101, PiercesCharacters | n/a | [unconfirmed: tried S2] [v68 table: table only, projectiles_logic ArtilleryDudeProjectile2 Speed = 2500; Radius 101; PiercesCharacters true] |
+| hits to charge super | n/a | UltiChargeMul 89 | unknown | [unconfirmed: tried S1, S2] [v68 table: table only, characters ArtilleryDude UltiChargeMul = 89] |
 
 **How it works**
 - One straight pouch; on hitting an enemy it bursts and 3 coin clumps fly on in a cone behind that enemy [confirmed: S5 card
@@ -38,15 +38,15 @@
 |---|---|---|---|---|
 | throw range | 5 tiles | CastingRange 15 = 5 | yes | [confirmed: S1 + table] |
 | throw | lobbed | ArtilleryDudeUltiProjectile Indirect, Speed 1196, ForceValidTile | yes | [confirmed: S5 text "over cover" + table] |
-| cannon HP | 3400 / 6800 | ArtilleryDudeTurret Hitpoints 3400; host keeps summons at data hp (3400 at P11) | **no** at lvl 11 | [unconfirmed: tried S1, S2; host from notes/issue22.md] |
-| cannonball damage | n/a | AutoAttackDamage 1200 | unknown | [unconfirmed: tried S1, S2] |
-| fire interval | slow (S2) | AutoAttackSpeedMs 3300 | likely | [wiki-only: S2] |
-| cannon range | "extremely large" (S2) | AutoAttackRange 40 = 13.33 tiles | likely | [wiki-only: S2] |
-| blast radius | n/a | ArtilleryDudeTurretExplosion Radius 450 = 1.5 tiles | n/a | [unconfirmed: tried S2] |
+| cannon HP | 3400 / 6800 | ArtilleryDudeTurret Hitpoints 3400; host keeps summons at data hp (3400 at P11) | **no** at lvl 11 | [unconfirmed: tried S1, S2; host from notes/issue22.md] [v68 table: confirmed, characters ArtilleryDudeTurret Hitpoints = 3400 (6800 at lvl 11)] |
+| cannonball damage | n/a | AutoAttackDamage 1200 | unknown | [unconfirmed: tried S1, S2] [v68 table: table only, characters ArtilleryDudeTurret AutoAttackDamage = 1200] |
+| fire interval | slow (S2) | AutoAttackSpeedMs 3300 | likely | [wiki-only: S2] [v68 table: table only, characters ArtilleryDudeTurret AutoAttackSpeedMs = 3300 (3.3 s)] |
+| cannon range | "extremely large" (S2) | AutoAttackRange 40 = 13.33 tiles | likely | [wiki-only: S2] [v68 table: table only, characters ArtilleryDudeTurret AutoAttackRange = 40 (13.33 tiles)] |
+| blast radius | n/a | ArtilleryDudeTurretExplosion Radius 450 = 1.5 tiles | n/a | [unconfirmed: tried S2] [v68 table: table only, area_effects_logic ArtilleryDudeTurretExplosion Radius = 450 (1.5 tiles)] |
 | fire on the ground | burns (card text) | second area BurnUlti: 3.9 s, Radius 600 = 2 tiles, AreaEffect2DamagePercent 22 | yes (shape) | [confirmed: S5 text + table] |
-| flight time | n/a | PreExplosionTimeMs 1200, ConstantFlyTime | n/a | [unconfirmed: tried S2] |
-| cannons at once | 1 | MaxSpawns 1 | yes | [wiki-only: S2] |
-| hypercharge New Lobber | bigger cannon, several balls at once | card Value4 5; host fires 5 (hyper.c pet_volley); S1 says 2 | unclear | [unconfirmed: tried S1, S5] |
+| flight time | n/a | PreExplosionTimeMs 1200, ConstantFlyTime | n/a | [unconfirmed: tried S2] [v68 table: table only, projectiles_logic ArtilleryDudeTurretProjectile PreExplosionTimeMs = 1200; ConstantFlyTime true] |
+| cannons at once | 1 | MaxSpawns 1 | yes | [wiki-only: S2] [v68 table: confirmed, skills ArtilleryDudeUlti MaxSpawns = 1] |
+| hypercharge New Lobber | bigger cannon, several balls at once | card Value4 5; host fires 5 (hyper.c pet_volley); S1 says 2 | unclear | [unconfirmed: tried S1, S5] [v68 table: different, cards ArtilleryDude_overcharge Value4 = 5; Type overcharge_pet_buff_stats; Value4 meaning undecoded, may not be ball count; base turret fires 2 per shot] |
 
 **How it works**
 - Penny lobs the cannon over walls to a walkable tile within 5 tiles; it becomes a stationary turret with HP that enemies

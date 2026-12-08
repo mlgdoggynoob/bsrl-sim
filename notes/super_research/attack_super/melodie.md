@@ -17,15 +17,15 @@
 | orbiting note damage | 920 / 1840 (2x the shot) at the build; 1000 since 11 Nov 2026 | AxeJugglerProjectile2 damage not on card | ? | [confirmed] official Nov 2026 [4] + clutchpoints [8]; sim unknown |
 | range | 8 tiles | 8.0 tiles (CastingRange 24) | yes | [confirmed] brawlplanet [5] + table |
 | reload | 1.5 s | 1500 ms per bar | yes | [confirmed] brawlplanet [5] + sportskeeda [9] + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] |
+| ammo | not given | 3 | ? | [unconfirmed: tried gamewith, sportskeeda, brawlplanet] [v68 table: table only, skills AxeJugglerWeapon MaxCharge = 3] |
 | projectiles per shot | 1 | NumBulletsInOneAttack 1 | yes | [confirmed] sportskeeda [9] + table |
-| projectile speed | not given | 4500 | ? | [unconfirmed: tried sportskeeda, brawlplanet] |
-| projectile radius | not given | 125 | ? | [unconfirmed: tried sportskeeda, brawlplanet] |
+| projectile speed | not given | 4500 | ? | [unconfirmed: tried sportskeeda, brawlplanet] [v68 table: table only, projectiles_logic AxeJugglerProjectile Speed = 4500 (15 tiles/s)] |
+| projectile radius | not given | 125 | ? | [unconfirmed: tried sportskeeda, brawlplanet] [v68 table: table only, projectiles_logic AxeJugglerProjectile Radius = 125] |
 | max notes | 3 | ChainBulletsMax 3 | yes | [confirmed] sportskeeda [9] + clutchpoints [8] + table |
 | note lifetime | 8 s (10 s with Extended Mix) | not on card | ? | [confirmed] sportskeeda [9] + clutchpoints [8]; sim unknown |
-| orbit radius | not given | 650 u (TravelTypeVariable, hyper.c comment) | ? | [unconfirmed: tried sportskeeda, clutchpoints] |
-| orbit speed | not given | Speed 860 read as u/s along the ring (host guess: a lap in 4.7 s) | ? | [unconfirmed: tried sportskeeda, clutchpoints] |
-| hits to charge super | 4 (25 % per hit) | UltiChargeMul 180 (meaning unmeasured) | ? | [wiki-only: sportskeeda [9]] |
+| orbit radius | not given | 650 u (TravelTypeVariable, hyper.c comment) | ? | [unconfirmed: tried sportskeeda, clutchpoints] [v68 table: table only, projectiles_logic AxeJugglerProjectile2 TravelTypeVariable = 650] |
+| orbit speed | not given | Speed 860 read as u/s along the ring (host guess: a lap in 4.7 s) | ? | [unconfirmed: tried sportskeeda, clutchpoints] [v68 table: table only, projectiles_logic AxeJugglerProjectile2 Speed = 860] |
+| hits to charge super | 4 (25 % per hit) | UltiChargeMul 180 (meaning unmeasured) | ? | [wiki-only: sportskeeda [9]] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 180 (UltiChargeUltiMul 100) matches notes] |
 
 **How it works**
 - A single fast straight projectile; she can move while firing (CanMoveAtSameTime) [confirmed: gamewith + sportskeeda
@@ -44,11 +44,11 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | uses per super | 3 dashes | not on the card | ? | [confirmed] gamewith [2] + sportskeeda [9] + clutchpoints [8]; sim unknown |
-| dash length | not given ("forward") | 5.33 tiles (CastingRange 16, AlwaysCastAtMaxRange) | ? | [unconfirmed: tried sportskeeda, clutchpoints, gamewith] |
-| dash speed | not given | ChargeSpeed 3700 (12.3 tiles/s) | ? | [unconfirmed: tried sportskeeda, clutchpoints] |
+| dash length | not given ("forward") | 5.33 tiles (CastingRange 16, AlwaysCastAtMaxRange) | ? | [unconfirmed: tried sportskeeda, clutchpoints, gamewith] [v68 table: table only, skills AxeJugglerUlti CastingRange = 16 (5.33 tiles)] |
+| dash speed | not given | ChargeSpeed 3700 (12.3 tiles/s) | ? | [unconfirmed: tried sportskeeda, clutchpoints] [v68 table: table only, skills AxeJugglerUlti ChargeSpeed = 3700 (12.3 tiles/s)] |
 | dash damage | none | 0 (no Damage on the ulti row) | yes | [confirmed] clutchpoints [8] + sportskeeda [9] + table |
 | charge lost on death | yes at the build; kept since 11 Nov 2026 | ? | ? | [confirmed] official Nov 2026 [4] |
-| hypercharge notes | up to 3, 300 dmg each (card 3 / 120) | AxeJugglerOverchargedProjectile2 via hyper.c | yes | [wiki-only: gamewith [2]] + desc text in hyper.c |
+| hypercharge notes | up to 3, 300 dmg each (card 3 / 120) | AxeJugglerOverchargedProjectile2 via hyper.c | yes | [wiki-only: gamewith [2]] + desc text in hyper.c [v68 table: different, cards AxeJuggler_overcharge Value2 = 120; note count Value 3 matches; Value2 120 (240 lvl 11), not 300; display formula not decoded, could be post-build change] |
 
 **How it works**
 - Three separate dashes in any direction; the next super cannot charge until all three are used [confirmed:

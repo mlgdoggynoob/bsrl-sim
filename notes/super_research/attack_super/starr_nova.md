@@ -8,7 +8,7 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
 ## 1. Identity
 - Live name Starr Nova, codename MagicalGirl, class Assassin, rarity Mythic [confirmed: official Apr 2026 notes + seemeta].
 - HP: live 3700 lvl 1 / 7400 lvl 11; sim 4000 [confirmed: official 4 Aug 2026 "4000 > 3700", seemeta, brawlplanet] -> mismatch.
-- Move speed: sim 820; seemeta / brawlplanet list 855 [community: those sites list normal 720 brawlers as 750, so 855 fits 820].
+- Move speed: sim 820; seemeta / brawlplanet list 855 [community: those sites list normal 720 brawlers as 750, so 855 fits 820]. [v68 table: different, characters MagicalGirl Speed = 820; Site scale: these sites list normal 720 brawlers as 750; 820 x 750/720 = 854, so likely the same speed.]
 - Playstyle: fast assassin who pokes with two piercing hair shots, then dashes in and transforms for 7 s into a
   short-range sword form with +25 % speed and 30 % lifesteal.
 
@@ -19,11 +19,11 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
 | projectiles per attack | 2 (two waves) | 2 rows MagicalGirlProjectile;2, ActiveTime 400, MsBetweenAttacks 250, TwoGuns | yes | [confirmed] official Apr 2026 "2 projectiles" + gamingonphone "two waves" = table |
 | range | 5.67 tiles | CastingRange 17 = 5.67 | yes | [confirmed] seemeta + brawlplanet = table |
 | reload | 1.6 s | RechargeTime 1400 | no | [confirmed] official 4 Aug 2026 "1400 > 1600", seemeta, brawlplanet |
-| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried seemeta, brawlplanet, mumuplayer] |
-| spread | "slight horizontal spread" | Spread 0 (two guns) | n/a | [wiki-only] mumuplayer |
-| projectile speed | n/a | Speed 15000 (50 tiles/s, near instant) | ? | [unconfirmed: tried seemeta, mumuplayer, gamingonphone] |
-| width / radius | n/a | Radius 250 (wide) | ? | [unconfirmed: same] |
-| hits to charge super | 10 hits | UltiChargeMul 84 | ? | [wiki-only] official 8 Jul 2026 "10 hits to charge Super" (one source) |
+| ammo | 3 | MaxCharge 3 | ? | [unconfirmed: tried seemeta, brawlplanet, mumuplayer] [v68 table: table only, skills MagicalGirlWeapon MaxCharge = 3] |
+| spread | "slight horizontal spread" | Spread 0 (two guns) | n/a | [wiki-only] mumuplayer [v68 table: table only, skills MagicalGirlWeapon Spread = 0] |
+| projectile speed | n/a | Speed 15000 (50 tiles/s, near instant) | ? | [unconfirmed: tried seemeta, mumuplayer, gamingonphone] [v68 table: table only, projectiles_logic MagicalGirlProjectile Speed = 15000 (50 tiles/s)] |
+| width / radius | n/a | Radius 250 (wide) | ? | [unconfirmed: same] [v68 table: table only, projectiles_logic MagicalGirlProjectile Radius = 250] |
+| hits to charge super | 10 hits | UltiChargeMul 84 | ? | [wiki-only] official 8 Jul 2026 "10 hits to charge Super" (one source) [v68 table: not in tables; Hits to charge is a formula result, not a table field; UltiChargeMul 84 matches the notes.] |
 
 **How it works**
 - Two hair shots, one after the other (about 250 ms apart), straight line [confirmed: official + gamingonphone + table];
@@ -44,14 +44,14 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | dash damage | 300 / 600 | Damage 300 | yes | [confirmed] seemeta 300 / 600 + mumuplayer 300 = table |
-| dash range | n/a | CastingRange 13 = 4.33 tiles, ChargeSpeed 2300 | ? | [unconfirmed: tried mumuplayer, gamingonphone, brawlplanet] |
+| dash range | n/a | CastingRange 13 = 4.33 tiles, ChargeSpeed 2300 | ? | [unconfirmed: tried mumuplayer, gamingonphone, brawlplanet] [v68 table: table only, skills MagicalGirlUlti CastingRange = 13 (4.33 tiles)] |
 | transformation time | 7 s | MountUp CustomValue 140 ticks = 7 s | yes | [confirmed] official Apr 2026 "lasts 7 sec" = table |
 | speed boost | +25 % | MagicalGirlUltiStatus SpeedBoostPercent 25 | yes | [confirmed] mumuplayer + table |
 | lifesteal | 30 % of damage dealt | LifeSteal 30 | yes | [confirmed] mumuplayer + table (sim measured 180 of 600) |
 | sword damage | 1100 / 2200 | MagicalGirlWeaponTransformed Damage 1100 | yes | [confirmed] official Jun 2026 notes (Ramen Rebellion: 1000 -> 1100) = table |
-| sword range | n/a | CastingRange 11 = 3.67 tiles | ? | [unconfirmed: tried mumuplayer, gamingonphone] |
-| sword arc | 135 degrees | Spread 300 (unit unclear) | n/a | [wiki-only] mumuplayer |
-| sword reload | n/a | RechargeTime 700, 3 bars | ? | [unconfirmed: tried mumuplayer, gamingonphone] |
+| sword range | n/a | CastingRange 11 = 3.67 tiles | ? | [unconfirmed: tried mumuplayer, gamingonphone] [v68 table: table only, skills MagicalGirlWeaponTransformed CastingRange = 11 (3.67 tiles)] |
+| sword arc | 135 degrees | Spread 300 (unit unclear) | n/a | [wiki-only] mumuplayer [v68 table: not in tables; Spread 300 is there but its unit is unknown (Shelly 60, Bull 90), so 135 degrees cannot be checked.] |
+| sword reload | n/a | RechargeTime 700, 3 bars | ? | [unconfirmed: tried mumuplayer, gamingonphone] [v68 table: table only, skills MagicalGirlWeaponTransformed RechargeTime = 700] |
 
 **How it works**
 - A short dash toward the aim that hits enemies on the path for 300 [confirmed: official + mumuplayer + table Charge];

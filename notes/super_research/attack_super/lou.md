@@ -6,7 +6,7 @@ Build window (batch 19): Lou's Feb 2026 changes (HP 7000 at lvl 11, super freeze
 ## 1. Identity
 - Live name Lou; codename IceDude; class Controller; rarity Mythic (cards.csv IceDude_unlock mega_epic, the same value as Mr. P, whom fandom lists as Mythic) [unconfirmed: tried fandom (no rarity in stored copy), seemeta].
 - HP: live 3500 lvl 1 / 7000 lvl 11 (official Feb 2026: 6800 -> 7000; seemeta); sim 3500. Match [confirmed].
-- Move speed: seemeta 750; sim 720. [unconfirmed: one source; fandom gives none] (seemeta lists 750 for every brawler checked).
+- Move speed: seemeta 750; sim 720. [unconfirmed: one source; fandom gives none] (seemeta lists 750 for every brawler checked). [v68 table: different, characters IceDude Speed = 720 (2.4 tiles/s); seemeta lists 750 for normal-speed brawlers (own scale); likely not a real change]
 - Playstyle: long-range controller; steady snow-cone fire fills a freeze meter that stuns, and a slippery syrup zone that
   slowly freezes and damages whoever stands in it.
 
@@ -16,14 +16,14 @@ Build window (batch 19): Lou's Feb 2026 changes (HP 7000 at lvl 11, super freeze
 | damage per cone | 440 / 880 | 440 | yes | [confirmed] seemeta + table (fandom 400 is a 2020 copy) |
 | range | 9.33 tiles | 28 / 3 = 9.33 | yes | [confirmed] seemeta + table |
 | reload | 1.1 s | 1100 ms | yes | [confirmed] seemeta + table |
-| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] |
+| ammo | 3 | MaxCharge 3 | yes | [unconfirmed: tried fandom, seemeta; table only] [v68 table: table only, skills IceDudeWeapon MaxCharge = 3] |
 | cones per attack | 3 in quick succession (0.45 s) | ActiveTime 350, MsBetweenAttacks 100, TwoGuns (a burst like Colt's 650 -> 6) | yes | [confirmed] fandom + table pattern |
 | projectile size | 60 (June 2026, from 50) | Radius 60 | yes | [confirmed] official June 2026 notes + seemeta + table |
-| projectile speed | not given | 4000 u/s | ? | [unconfirmed: tried fandom, seemeta] |
+| projectile speed | not given | 4000 u/s | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, projectiles_logic IceDudeProjectile Speed = 4000 (13.33 tiles/s)] |
 | freeze per cone | 14.3 % | PartialStunPromille 143 | yes | [confirmed] fandom + table |
-| freeze stun length | 1 s (fandom 2020) / card text constant 1.5 s | sim FREEZE_TICKS 30 = 1.5 s | ? | [unconfirmed: fandom stored copy disagrees with the client's text constant] |
-| freeze decay | starts after 2.5 s (Feb 2026, was 2 s), then -5 %/s | FREEZE_KEEP 60 ticks (3 s) then meter -> 0 | NO | [confirmed] official Feb 2026 (delay); -5 %/s [wiki-only] fandom |
-| hits to charge super | not given | UltiChargeMul 110 | ? | [unconfirmed: tried fandom, seemeta] |
+| freeze stun length | 1 s (fandom 2020) / card text constant 1.5 s | sim FREEZE_TICKS 30 = 1.5 s | ? | [unconfirmed: fandom stored copy disagrees with the client's text constant] [v68 table: not in tables; no StunLengthMS/StunTicks on IceDudeProjectile or Lou rows; FREEZE_TICKS is a sim constant] |
+| freeze decay | starts after 2.5 s (Feb 2026, was 2 s), then -5 %/s | FREEZE_KEEP 60 ticks (3 s) then meter -> 0 | NO | [confirmed] official Feb 2026 (delay); -5 %/s [wiki-only] fandom [v68 table: not in tables; no freeze-decay field in Lou rows or globals; FREEZE_KEEP is a sim constant] |
+| hits to charge super | not given | UltiChargeMul 110 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, characters IceDude UltiChargeMul = 110] |
 
 How it works
 - Straight snow cones, 3 per attack, each a separate hit; no pierce. [confirmed] fandom + table (no pierce flag). Sim: has it (libg).
@@ -35,19 +35,19 @@ How it works
 ## 3. Super: Can-Do
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not given | CastingRange 23 = 7.67 tiles, lobbed (Indirect) | ? | [unconfirmed: tried fandom, seemeta] |
-| area radius | not given | IceDudeUltiArea Radius 1100 = 3.67 tiles | ? | [unconfirmed: tried fandom, seemeta] |
-| duration | not given | TimeMs 10000 = 10 s | ? | [unconfirmed: tried fandom, seemeta] |
-| damage | 40 / 80 (interval not given) | skill Damage 40; sim deals it once a second | ? | [confirmed amount] seemeta + table; interval [unconfirmed] |
+| throw range | not given | CastingRange 23 = 7.67 tiles, lobbed (Indirect) | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills IceDudeUlti CastingRange = 23 (7.67 tiles)] |
+| area radius | not given | IceDudeUltiArea Radius 1100 = 3.67 tiles | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, area_effects_logic IceDudeUltiArea Radius = 1100 (3.67 tiles)] |
+| duration | not given | TimeMs 10000 = 10 s | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, area_effects_logic IceDudeUltiArea TimeMs = 10000 (10 s)] |
+| damage | 40 / 80 (interval not given) | skill Damage 40; sim deals it once a second | ? | [confirmed amount] seemeta + table; interval [unconfirmed] [v68 table: confirmed, skills IceDudeUlti Damage = 40 (80 lvl 11)] |
 | time in area to freeze | 7.1 s (Feb 2026, from 8.3 s) | CustomValue2 7 promille/tick -> 143 ticks = 7.15 s | yes | [confirmed] official Feb 2026 + table (1000 / 7 x 50 ms) |
-| slide | enemies slip when changing direction | CustomValue 90 | ? | [wiki-only] fandom + texts.csv |
-| hypercharge | super instantly freezes enemies in the area | OC area CustomValue2 6 + invisible area CustomValue2 1000 | yes | [wiki-only] in-game text (quoted in superfix_cc.c) + table |
+| slide | enemies slip when changing direction | CustomValue 90 | ? | [wiki-only] fandom + texts.csv [v68 table: table only, area_effects_logic IceDudeUltiArea CustomValue = 90] |
+| hypercharge | super instantly freezes enemies in the area | OC area CustomValue2 6 + invisible area CustomValue2 1000 | yes | [wiki-only] in-game text (quoted in superfix_cc.c) + table [v68 table: table only, area_effects_logic IceDudeOverchargedUltiAreaInvisible CustomValue2 = 1000] |
 
 How it works
-- A lobbed can (over walls) that leaves a 3.67-tile slippery syrup pool for 10 s; enemies on it slip and slide when they turn; Lou and allies are unaffected. [wiki-only] fandom + texts.csv ("icy, slippery area"). Sim: slide missing (broken_supers.md: "the slide (CustomValue 90) ... not done").
+- A lobbed can (over walls) that leaves a 3.67-tile slippery syrup pool for 10 s; enemies on it slip and slide when they turn; Lou and allies are unaffected. [wiki-only] fandom + texts.csv ("icy, slippery area"). Sim: slide missing (broken_supers.md: "the slide (CustomValue 90) ... not done"). [v68 table: table only, area_effects_logic IceDudeUltiArea Radius = 1100 (3.67 tiles)]
 - Enemies standing in it build freeze (full in 7.1 s) and take small damage. [confirmed] official Feb 2026 + texts.csv + table. Sim: has it (superfix.c slippery_tick re-runs the area as a Damage area every 20 ticks [?]; superfix_cc.c adds CustomValue2 per tick).
 - Supercool star power: area freezes 8 % faster. [confirmed] texts.csv + table Value 8. Sim: missing (IceDude_unique off).
-- Hypercharge: instant freeze in the area (invisible 100 ms area, CustomValue2 1000). [wiki-only] in-game text. Sim: has it (hyper5/b.md: OC invisible area freezes).
+- Hypercharge: instant freeze in the area (invisible 100 ms area, CustomValue2 1000). [wiki-only] in-game text. Sim: has it (hyper5/b.md: OC invisible area freezes). [v68 table: table only, area_effects_logic IceDudeOverchargedUltiAreaInvisible CustomValue2 = 1000]
 - Gadgets in this build: Ice Block (invulnerable 1 s) and Cryo Syrup (+50 % freeze to enemies in the super). Live from Nov 2026: Ice Block 2 s; Avalanche (lobbed snowball, damage + 40 % freeze). [confirmed] official Nov 2026 + seemeta + table. Sim: build rows only.
 
 ## 4. Custom rules

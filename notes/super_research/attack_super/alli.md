@@ -12,13 +12,13 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1300 / 2600 | Damage 1300 (dash and jump) | yes | [confirmed: S1 + S3 + table] |
-| dash length (ground) | "0.67 tiles" (S1, S3), scales with move speed | CastingRange 8 = 2.67 tiles, AlwaysCastAtMaxRange | unclear units | [unconfirmed: tried S1, S3; 0.67 looks like a different unit] |
-| leap length (bush / water) | "1 tile" (S1) | StalkerWeaponJump CastingRange 11 = 3.67 tiles | unclear units | [unconfirmed: tried S1] |
+| dash length (ground) | "0.67 tiles" (S1, S3), scales with move speed | CastingRange 8 = 2.67 tiles, AlwaysCastAtMaxRange | unclear units | [unconfirmed: tried S1, S3; 0.67 looks like a different unit] [v68 table: different, skills StalkerWeaponDash CastingRange = 8 (2.67 tiles); units of live figure unclear; table range 2.67 tiles, AlwaysCastAtMaxRange true] |
+| leap length (bush / water) | "1 tile" (S1) | StalkerWeaponJump CastingRange 11 = 3.67 tiles | unclear units | [unconfirmed: tried S1] [v68 table: different, skills StalkerWeaponJump CastingRange = 11 (3.67 tiles); units of live figure unclear] |
 | reload (dash / leap) | 2.1 s / 2.8 s | RechargeTime 2100 / 2800 | yes | [confirmed: S1 + S3 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S3 + table] |
-| dash / leap speed | 1970 / 2680 u/s (S1) | ChargeSpeed 4000 / 9000 | no (units?) | [wiki-only: S1] |
-| leap landing area | not given | StalkerWeaponJumpArea Radius 450 (1.5 tiles), RequireLineOfSight | n/a | [wiki-only: table] |
-| hits to charge super | 4 hits (32.5 % each) | UltiChargeMul 100 | unknown | [wiki-only: S1] |
+| dash / leap speed | 1970 / 2680 u/s (S1) | ChargeSpeed 4000 / 9000 | no (units?) | [wiki-only: S1] [v68 table: different, skills StalkerWeaponDash ChargeSpeed = 4000 (13.3 tiles/s); StalkerWeaponJump ChargeSpeed 9000; both differ; live units likely not table units] |
+| leap landing area | not given | StalkerWeaponJumpArea Radius 450 (1.5 tiles), RequireLineOfSight | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic StalkerWeaponJumpArea Radius = 450 (1.5 tiles)] |
+| hits to charge super | 4 hits (32.5 % each) | UltiChargeMul 100 | unknown | [wiki-only: S1] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 100 matches notes, no per-hit charge column] |
 | projectiles / spread | none (dash) | BehaviorType Charge | yes | [confirmed: S1 + table] |
 
 **How it works**
@@ -40,7 +40,7 @@
 | stealth pulse | pulsing | on 40 ticks (2 s) / off 10 ticks (0.5 s) | yes | [confirmed: texts.csv + table] |
 | attacks reveal? | no | Invisibility=attacks_dont_reveal | yes | [confirmed: texts.csv + S3 + table] |
 | next-attack bonus | % of target's CURRENT hp, higher hp = more | DamageBoostTargetCurrentHealthPercent 25, CancelOnChargeEnd | yes | [confirmed: texts.csv + S1] |
-| bonus floor | "2600 minimum, 5200 vs some targets" (S1) | host: min 500 x level scale, max the hit's own damage | partly | [unconfirmed: tried S1, S2, S3 for the formula] |
+| bonus floor | "2600 minimum, 5200 vs some targets" (S1) | host: min 500 x level scale, max the hit's own damage | partly | [unconfirmed: tried S1, S2, S3 for the formula] [v68 table: not in tables; no minimum or cap column in the status row; floor is host logic] |
 | range / cast | self cast, instant | BehaviorType StatusEffect, no range | yes | [confirmed: table + S3] |
 | hypercharge | bonus = 25 % of MAX hp, heals 20 % of damage | card 319 Value1 25 / Value2 20 | yes | [confirmed: S6 official Oct 2025 + table] |
 

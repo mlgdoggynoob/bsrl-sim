@@ -7,7 +7,7 @@ spent before this batch began; only direct fetches were possible.
 ## 1. Identity
 - Live name Juju, codename Voodoo, class Artillery (sim card), rarity Mythic [wiki-only: fandom (stored copy)].
 - HP: live 3500 lvl 1 / 7000 lvl 11 since 16 Sep 2026 [confirmed: seemeta balance list 3100 -> 3500 + seemeta card 7000]; sim 3100.
-- Move speed: sim 720; seemeta 750 [community: seemeta lists every normal brawler at 750]. Walks over water [confirmed: fandom + table CanWalkOverWater on the pet, issue6 note on Voodoo].
+- Move speed: sim 720; seemeta 750 [community: seemeta lists every normal brawler at 750]. Walks over water [confirmed: fandom + table CanWalkOverWater on the pet, issue6 note on Voodoo]. [v68 table: different, characters Voodoo Speed = 720 (2.4 tiles/s); seemeta lists every normal brawler at 750 (own scale); Voodoo CanWalkOverWater true also on table]
 - Playstyle: mid-range thrower whose attack changes with the ground under her (ground damage, bush range, water slow);
   the super drops Gris-Gris, a ranged doll that hunts enemies.
 
@@ -19,10 +19,10 @@ spent before this batch began; only direct fetches were possible.
 | range (ground / water) | 6.33 tiles | CastingRange 19 = 6.33 | yes | [confirmed] seemeta 6.33 = table |
 | range (bush) | +2.67 tiles = 9 | Forest CastingRange 27 = 9.0 | yes | [confirmed] fandom +2.67 = table |
 | reload | 1.6 s | RechargeTime 1600 | yes | [confirmed] seemeta 1.6 s = table |
-| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] |
+| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills VoodooWeaponEarth MaxCharge = 3] |
 | projectiles per shot | 1 toy | NumBulletsInOneAttack 1 | yes | [confirmed] fandom = table |
-| explosion radius | 2 tiles | Radius 0 (area not on card) | ? | [wiki-only] fandom (stored copy) |
-| water slow | 300 speed for 3 s | status not on card | ? | [wiki-only] fandom |
+| explosion radius | 2 tiles | Radius 0 (area not on card) | ? | [wiki-only] fandom (stored copy) [v68 table: confirmed, area_effects_logic VoodooAttackEarth Radius = 600 (2 tiles)] |
+| water slow | 300 speed for 3 s | status not on card | ? | [wiki-only] fandom [v68 table: confirmed, status_effects_logic VoodooAreaSlow SpeedReduceAbsolute = 300] |
 | projectile speed | lands sooner when thrown closer | Speed 1750, no ConstantFlyTime | yes | [confirmed] fandom text = table flag |
 | hits to charge super | 7 ground / 8 bush or water (Jun 2025) | UltiChargeMul 65 (live 75 since 16 Sep 2026) | no | [confirmed] seemeta 65 -> 75 |
 
@@ -36,14 +36,14 @@ spent before this batch began; only direct fetches were possible.
 ## 3. Super: From the Other Side (Gris-Gris)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not given | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, seemeta] |
+| throw range | not given | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills VoodooUlti CastingRange = 15 (5 tiles)] |
 | Gris-Gris HP | 4000 (3600 -> 4000, Jun 2026) | VoodooPet Hitpoints 4000 | yes | [confirmed] seemeta balance list = table |
 | Gris-Gris damage | 800 / 1600 | AutoAttackDamage 800 | yes | [confirmed] seemeta 1600 lvl 11 = table |
-| attack interval | "medium frequency" | AutoAttackSpeedMs 900 | ? | [wiki-only] fandom |
-| attack range | "medium range" | AutoAttackRange 20 | ? | [wiki-only] fandom |
-| needle width | 1.67 tiles (0.67 with Numbing Needles) | not on card | ? | [wiki-only] fandom |
-| move speed | not given | Speed 610 | ? | [unconfirmed: tried fandom] |
-| count | 1 | NumSpawns 1, MaxSpawns 1 | yes | [wiki-only] fandom + table |
+| attack interval | "medium frequency" | AutoAttackSpeedMs 900 | ? | [wiki-only] fandom [v68 table: table only, characters VoodooPet AutoAttackSpeedMs = 900] |
+| attack range | "medium range" | AutoAttackRange 20 | ? | [wiki-only] fandom [v68 table: table only, characters VoodooPet AutoAttackRange = 20 (6.67 tiles)] |
+| needle width | 1.67 tiles (0.67 with Numbing Needles) | not on card | ? | [wiki-only] fandom [v68 table: different, projectiles_logic VoodooPetProjectile Radius = 100 (0.67 tiles wide); VoodooPetSlowProjectile Radius 100 matches the 0.67 Numbing value; normal needle same width] |
+| move speed | not given | Speed 610 | ? | [unconfirmed: tried fandom] [v68 table: table only, characters VoodooPet Speed = 610 (2.03 tiles/s)] |
+| count | 1 | NumSpawns 1, MaxSpawns 1 | yes | [wiki-only] fandom + table [v68 table: confirmed, skills VoodooUlti MaxSpawns = 1] |
 
 **How it works**
 - Lobbed doll head over walls, Gris-Gris spawns at the landing spot, can spawn on and walk over water [confirmed: fandom + table CanWalkOverWater]; sim: has it (super_audit: Juju works, issue19-final).

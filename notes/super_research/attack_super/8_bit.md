@@ -14,10 +14,10 @@
 | damage per beam | 340 / 680 | Damage 340 | yes | [confirmed: S3 + table] |
 | beams per attack | 6 | ActiveTime 650, MsBetweenAttacks 100, 1 bullet each (sim measured 6 x 680 = 4080) | yes | [confirmed: S1 + S4 + host probe hyper5/g.md] |
 | range | 10 tiles ("very long") | CastingRange 30 = 10 tiles | yes | [confirmed: S3 + table] |
-| reload | 1.50 s (S3) | RechargeTime 1350 | no? | [unconfirmed: tried S3 only; no patch line found in S5 / S6 / S7] |
+| reload | 1.50 s (S3) | RechargeTime 1350 | no? | [unconfirmed: tried S3 only; no patch line found in S5 / S6 / S7] [v68 table: different, skills ArcadeWeapon RechargeTime = 1350 (1.35 s); S3 gives 1.50 s; no patch date named on the line, so source may be stale or newer] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S3 + table] |
 | spread | "slight spread" | Spread 18, AttackPattern 3 | yes (text) | [confirmed: texts.csv + S2] |
-| projectile speed / width | not given | Speed 4500 (15 tiles/s), Radius 50 | n/a | [wiki-only: table] |
+| projectile speed / width | not given | Speed 4500 (15 tiles/s), Radius 50 | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic ArcadeProjectile Speed = 4500 (15 tiles/s); Radius 50] |
 | move while shooting | yes | CanMoveAtSameTime | yes | [wiki-only: table] |
 
 **How it works**
@@ -37,8 +37,8 @@
 | damage boost | +35 % | area DamageBoost Damage 35 | yes | [confirmed: S4 + table] |
 | aura radius | not given (SP: +50 %) | Radius 1000 = 3.33 tiles; SP row 1500 | yes (ratio) | [confirmed: S2 + S3 + table for +50 %] |
 | SP Boosted Booster extra | +15 % damage | DamageBoost_larger 50 | yes | [confirmed: S2 + S3 + table] |
-| lifetime | until destroyed | TimeMs 600000, Speed 0 | yes | [wiki-only: table] |
-| count | one at a time | MaxSpawns 1 | yes | [wiki-only: table] |
+| lifetime | until destroyed | TimeMs 600000, Speed 0 | yes | [wiki-only: table] [v68 table: table only, area_effects_logic DamageBoost TimeMs = 600000 (600 s)] |
+| count | one at a time | MaxSpawns 1 | yes | [wiki-only: table] [v68 table: confirmed, skills ArcadeUlti MaxSpawns = 1] |
 | super charge rate | 80 since 4 Aug 2026 | UltiChargeMul 99 | **no** | [confirmed: S5 official + S6] |
 | HC turret shot | 230 / shot (S4), "laser" | AutoAttackDamage 230, 250 ms, range 27 = 9 tiles | yes | [confirmed: S4 + table] |
 

@@ -4,23 +4,23 @@
 - Live name Frank, codename HammerDude, class tank (Heavyweight until 27/10/21), rarity Epic [confirmed: S1 + S2].
 - HP: live 13600 at lvl 11 since the Feb 2026 notes (14000 -> 13600) = sim Hitpoints 6800 lvl 1 (6800 + 10*680 = 13600)
   [confirmed: S3 + sim table].
-- Move speed: live "fast" [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, S2 (no number)].
+- Move speed: live "fast" [wiki-only: S1]; sim Speed 770 = 2.57 tiles/s [unconfirmed: tried S1, S2 (no number)]. [v68 table: table only, characters HammerDude Speed = 770 (2.57 tiles/s)]
 - Playstyle: slow-swinging hammer tank; wide piercing shockwaves at 6 tiles, a wall-breaking 2 s stun super, punishes
   groups that bunch up; easily kited and interrupted.
 
 ## 2. Main attack: Hammer Hit
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | 2480 lvl 11 on the 2023 copy (1240 lvl 1, set 07/04/21) | Damage 1160 (2320 lvl 11; host measured 2320, issue47) | differs from old copy | [unconfirmed: tried S2 (stored 2023), S3-S7 (no Frank damage line)] |
+| damage | 2480 lvl 11 on the 2023 copy (1240 lvl 1, set 07/04/21) | Damage 1160 (2320 lvl 11; host measured 2320, issue47) | differs from old copy | [unconfirmed: tried S2 (stored 2023), S3-S7 (no Frank damage line)] [v68 table: different, skills HammerDudeWeapon Damage = 1160 (2320 lvl 11); Live figure is a 2023 stored copy (1240 lvl 1); v68 table 1160, matching host measurement 2320.] |
 | range | 6 tiles (since 27/9/18) | CastingRange 18 = 6.0 tiles | yes | [confirmed: S1 + S2 + sim] |
 | reload | 0.8 s | RechargeTime 800 | yes | [confirmed: S2 + sim] |
-| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S2] |
+| ammo | not stated | MaxCharge 3 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills HammerDudeWeapon MaxCharge = 3] |
 | projectiles per swing | "4 Nita blasts" (shockwave) | NumBulletsInOneAttack 4, DamageOnlyWithOneProj | yes | [confirmed: S1 + sim] |
-| spread | 65 deg (S2) | Spread 130 | not flagged (unit unclear) | [wiki-only: S2] |
+| spread | 65 deg (S2) | Spread 130 | not flagged (unit unclear) | [wiki-only: S2] [v68 table: confirmed, skills HammerDudeWeapon Spread = 130 (65 deg if Spread = 2 x degrees); matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
 | projectile speed | 5000 | Speed 5000 | yes | [confirmed: S2 + sim] |
-| width | not stated | Radius 150 (0.5 tile) | ? | [unconfirmed: tried S1, S2] |
+| width | not stated | Radius 150 (0.5 tile) | ? | [unconfirmed: tried S1, S2] [v68 table: table only, projectiles_logic HammerDudeProjectile Radius = 150 (0.5 tile)] |
 | windup | 1.3 s, cannot move | ActiveTime 700 + MsBetweenAttacks 600 = 1300 ms, no CanMoveAtSameTime | yes | [confirmed: S1 + sim] |
-| hits to charge super | 3 (37.2 % per hit) + trait: charges from damage taken | UltiChargeMul 120 | ? | [wiki-only: S2] |
+| hits to charge super | 3 (37.2 % per hit) + trait: charges from damage taken | UltiChargeMul 120 | ? | [wiki-only: S2] [v68 table: not in tables; Hits-to-charge is a formula result; UltiChargeMul 120 matches quote but no table field gives 3 hits / 37.2 %.] |
 
 **How it works**
 - Long windup (1.3 s) standing still, then the hammer slams and sends a wide cone shockwave out to 6 tiles
@@ -42,10 +42,10 @@
 | damage | 1240 / 2480 | Damage 1240 | yes | [confirmed: S2 + sim] |
 | range | 7 tiles (since 27/9/18) | CastingRange 21 = 7.0 tiles | yes | [confirmed: S1 + S2 + sim] |
 | width | 1.67 tiles | Radius 250 (0.83 tile half-width = 1.67 wide) | yes | [confirmed: S2 + sim] |
-| projectiles | 4 (cone, as the attack) | NumBulletsInOneAttack 4, Spread 130 | yes | [wiki-only: S2 spread 65 deg] |
+| projectiles | 4 (cone, as the attack) | NumBulletsInOneAttack 4, Spread 130 | yes | [wiki-only: S2 spread 65 deg] [v68 table: confirmed, skills HammerDudeUlti NumBulletsInOneAttack = 4] |
 | projectile speed | 6000 | Speed 6000 | yes | [confirmed: S2 + sim] |
 | stun | 2 s | StunLengthMS 2000 | yes | [confirmed: S1 + S2 + sim] |
-| windup | not stated | ActiveTime 1200, MsBetweenAttacks 1100 | ? | [unconfirmed: tried S1, S2] |
+| windup | not stated | ActiveTime 1200, MsBetweenAttacks 1100 | ? | [unconfirmed: tried S1, S2] [v68 table: table only, skills HammerDudeUlti ActiveTime = 1200] |
 | wall break | breaks obstacles in the cone | PiercesEnvironmentLikeButter | yes | [confirmed: S1 + sim] |
 
 **How it works**
