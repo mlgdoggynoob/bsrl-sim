@@ -354,6 +354,11 @@ result with `engine/`:
   starts the native charge to it along a straight lane (ChargeSpeed 3700, ChargeType 17) with env's charge contact (Damage 1750
   x2), spends the super and gives him UniquePropertyValue2 (50 %) shield until the charge ends; with none the post is thrown as
   before. `NB_RAIL=0` off. `python -m rail_check`.
+- `berry_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Berry's attack puddle (PainterAreaEffect, HotAndDot,
+  chained from the impact) acted on nobody: the area apply skips HotAndDot and `env.c`'s zones were made only for a charge's
+  areas. `superfix.c`'s area tick hands each HotAndDot area to `env.c` `env_area_tick`, which gives one that no charge zoned a
+  zone: 100 % of her attack's Damage a second to enemies (x2 power level), 50 % of that as a heal to teammates, its hits
+  charging her super as the attack's hits do. `python -m berry_check`.
 - `chester_super.patch` (issue #113, a diff on top of `chuck_rail.patch`): Chester's super is a new random candy each charge
   (`superfix_cc.c` `jester_*`). libg rolls his first super at spawn with its own picker (0xb5c588) and hands it to the
   change-skill stub for slot 1, which the host now honours; after each cast the next one (char +0x800, rolled by libg's picker

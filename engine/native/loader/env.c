@@ -777,19 +777,20 @@ static int charge_ground_ok(void *sim, int x, int y) {   /* Bull's lane: open, o
  *   HotAndDot: once a second (SameAreaEffectCanNotDamageMs 1000, DelayFirstTick), Damage x2 (the power-level scale of the
  *     charge contact; DamageScaleType 4, Berry's paint: Damage % of the owner's main attack Damage first, see zone_add) to
  *     every enemy inside, and CustomValue % of that as a heal to every ally inside (the charger too), at most once a second
- *     per character over all of one owner's zones. [?] the server's heal formula is not in the client.
+ *     per character over all of one owner's zones. [?] the server's heal formula is not in the client. The same zone for
+ *     a HotAndDot area no charge spawned (Berry's attack puddle, env_area_tick), whose hits charge the owner's super.
  *   EdgeCrossing: an enemy inside at spawn that reaches the edge is knocked back toward the centre, one outside is knocked
  *     away from it (PushbackStrength 70 -> 420 u), at most every 10 ticks (the knockback's length); nobody crosses.
  * --native-charge 2 = no zones. */
 #define ZONE_MAX 64
 #define ZONE_EDGE 150   /* EdgeCrossing: the knockback starts this far inside the ring (one knockback tick is ~42 u) */
-typedef struct { int kind, owner, team, x, y, r, start, until, dmg, heal, push, nside, side_id[16], side[16], next[16]; } Zone;
+typedef struct { int kind, owner, team, x, y, r, start, until, dmg, heal, push, nside, side_id[16], side[16], next[16], atk; } Zone;   /* atk: an attack's area */
 static Zone g_zone[ZONE_MAX]; static int g_nzone; static long g_zone_hits, g_zone_heals, g_zone_pushes;
 typedef struct { int owner, cid, tick; } ZoneHit;   /* HotAndDot: last tick a character was hit / healed by an owner's zones */
 static ZoneHit g_zh[64]; static int g_nzh;
-static void zone_add(void *sim, uint8_t *ch, void *data, int x, int y) {
-    if (!data || !ch || g_native_charge != 1) return;
-    int t = I32(data, 0x118); if (t != 35 && t != 56) return;
+static Zone *zone_add(void *sim, uint8_t *ch, void *data, int x, int y) {
+    if (!data || !ch || g_native_charge != 1) return NULL;
+    int t = I32(data, 0x118); if (t != 35 && t != 56) return NULL;
     if (g_nzone >= ZONE_MAX) memmove(g_zone, g_zone + 1, --g_nzone * sizeof *g_zone);   /* the oldest goes */
     int now = I32(sim, 0x10), base = I32(data, 0x134);
     if (I32(data, 0x138) == 4) {   /* DamageScaleType 4 (Berry's paint): the client's area create 0xb2aefc takes Damage as a
@@ -804,6 +805,7 @@ static void zone_add(void *sim, uint8_t *ch, void *data, int x, int y) {
     int d = jround(base * 2.0 * (1 + 0.10 * cubes_of(I32(ch, 8))));
     g_zone[g_nzone++] = (Zone){t, I32(ch, 0x80), I32(ch, 0x84), x, y, I32(data, 0x12c), now, now + I32(data, 0x124) / 50,
                                d, jround(d * I32(data, 0x13c) / 100.0), I32(data, 0x154), 0, {0}, {0}, {0}};
+    return &g_zone[g_nzone - 1];
 }
 static int zone_seen(int owner, int cid, int now) {   /* HotAndDot: 1 = this owner's zones already acted on cid this second */
     for (int i = 0; i < g_nzh; i++) if (g_zh[i].owner == owner && g_zh[i].cid == cid) {
@@ -819,6 +821,42 @@ void env_repel_zone(void *sim, uint8_t *ch, int x, int y, int r, int ticks, int 
     if (!ch || g_nzone >= ZONE_MAX) return;
     int now = I32(sim, 0x10);
     g_zone[g_nzone++] = (Zone){ZONE_REPEL, I32(ch, 0x80), I32(ch, 0x84), x, y, r, now, now + ticks, 0, 0, push, 0, {0}, {0}, {0}};
+}
+/* Berry's attack puddle (#113, RE-IMPLEMENTED like the charge zones): the lob's PainterAreaExplosion chains PainterAreaEffect,
+ * a HotAndDot area libg spawns by itself, so no charge zones it and it acted on nobody. superfix.c's area tick (0xb28c0c) hands
+ * every area here; a HotAndDot area seen for the first time gets a zone (zone_add: the trail's numbers, 100 % of the attack's
+ * Damage a second to enemies, 50 % of that as a heal to allies), unless a charge zoned it already: its owner is charging and it
+ * is within HOT_NEAR of him (the trail the game spawns under him, zoned by charge_contact_tick), or a zone of its owner started
+ * at most HOT_SAME_T ticks ago within HOT_SAME_R of it (charge_area's). Its hits charge the owner's super as the attack's
+ * own hits do (zone_tick: kind 1, UltiChargeMul 75 % of the damage without the power scale, 495 per 1320 hit) [?] (the
+ * server's rule is not in the client). */
+#define HOT_NEAR 300      /* the trail area spawns at the charger (char +0xc98), a tile of slack */
+#define HOT_SAME_R 100    /* charge_area zones the point it spawns the area at */
+#define HOT_SAME_T 3      /* ticks between an area's spawn and its first area tick, with slack */
+#define HOT_SEEN 64
+typedef struct { void *a; int id, tick; } HotSeen;
+static HotSeen g_hot[HOT_SEEN]; static int g_nhot, g_hot_i; static long g_hot_zones, g_hot_charge;
+void env_area_tick(uint8_t *a) {
+    if (!a || g_native_charge != 1) return;
+    uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
+    if (!d || !sim || I32(d, 0x118) != 35) return;
+    int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
+    for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
+        if (g_hot[i].a == a && g_hot[i].id == id && now >= g_hot[i].tick && now - g_hot[i].tick < 300) return;
+    g_hot[g_hot_i] = (HotSeen){a, id, now}; g_hot_i = (g_hot_i + 1) % HOT_SEEN; if (g_nhot < HOT_SEEN) g_nhot++;
+    uint8_t *ch = PTR(a, 0x108), *own = NULL; int n; void **v = objvec(sim, &n);
+    for (int i = 0; i < n && !own; i++) if (v[i] == ch && VTOF(ch) == VT_CHAR && I32(ch, 0x3c4) > 0) own = ch;
+    if (!own) return;   /* the owner is gone: no attacker for the damage root */
+    int charging = U8(own, 0x490) && hypot(I32(own, 0x38) - ax, I32(own, 0x3c) - ay) <= HOT_NEAR;
+    for (int k = 0; k < g_nzone && !charging; k++) {
+        Zone *z = &g_zone[k];
+        if (z->kind == 35 && z->owner == I32(own, 0x80) && now - z->start <= HOT_SAME_T && now >= z->start &&
+            abs(z->x - ax) <= HOT_SAME_R && abs(z->y - ay) <= HOT_SAME_R) charging = 1;
+    }
+    Zone *z = charging ? NULL : zone_add(sim, own, d, ax, ay);
+    if (z) { z->atk = 1; g_hot_zones++; } else g_hot_charge++;
+    if (g_hot_zones + g_hot_charge <= 20) LOG("[env] HotAndDot area %d (data %d) of player %d at %d,%d tick %d (area ticks %d..%d): %s (dmg %d heal %d)\n",
+        id, I32(d, 0x20), I32(own, 0x80), ax, ay, now, I32(a, 0xd0), I32(a, 0xd8), z ? "a zone" : "a charge's", z ? z->dmg : 0, z ? z->heal : 0);
 }
 static void zone_tick(void *sim) {   /* pre-snapshot, once per tick */
     int now = I32(sim, 0x10), n; void **v = objvec(sim, &n);
@@ -839,9 +877,12 @@ static void zone_tick(void *sim) {   /* pre-snapshot, once per tick */
                     uint8_t *atk = NULL; for (int q = 0; q < n && !atk; q++) { uint8_t *o = v[q];
                         if (o && VTOF(o) == VT_CHAR && I32(o, 0x80) == z->owner && I32(o, 0x3c4) > 0) atk = o; }
                     if (!atk || just_popped(c)) continue;   /* the painter is gone: no attacker for the damage root */
-                    int charge0 = pl_ ? I32(pl_, 0x54) : 0; E.in_own_call = 3;
-                    o_root(c, z->owner, z->dmg, z->dmg, 0, atk, NULL, 1, z->x, z->y, NULL, 0, 0, 0, 1, 0, 0, 0);
-                    if (pl_) I32(pl_, 0x54) = charge0;   /* a super's hits do not recharge that super */
+                    int charge0 = pl_ ? I32(pl_, 0x54) : 0, lvl0 = E.charge_level; E.in_own_call = 3;
+                    if (z->atk) E.charge_level = 2;   /* an attack's area charges as the attack's hits: the root's kind 1 (main
+                                                       * attack: UltiChargeMul) for the damage without the power scale */
+                    o_root(c, z->owner, z->dmg, z->dmg, 0, atk, NULL, 1, z->x, z->y, NULL, 0, z->atk, 0, 1, 0, 0, 0);
+                    E.charge_level = lvl0;
+                    if (pl_ && !z->atk) I32(pl_, 0x54) = charge0;   /* a super's hits do not recharge that super */
                     int pz = mech_pop(sim, c, hp0);
                     E.in_own_call = 0; record_event(c, atk, pz ? hp0 + 1 : hp0, pz ? 1 : I32(c, 0x3c4)); g_zone_hits++;
                     if (!pz) split_link(sim, c, hp0, atk, z->owner, NULL);
