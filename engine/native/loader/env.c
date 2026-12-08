@@ -210,6 +210,7 @@ int superfix_status_speed(uint8_t *ch, int base) __attribute__((weak));
 int hyper_shield_absorb(void *victim, int dmg) __attribute__((weak));   /* hyper.c: Poco's overheal shield */
 int superfix_status_mods(uint8_t *ch, StMods *m) __attribute__((weak));
 int superfix_status_hp_boost(uint8_t *ch) __attribute__((weak)); int hyper_stalk(uint8_t *ch, int idx);
+int superfix_status_redirect(uint8_t *ch, uint8_t **src) __attribute__((weak));   /* issue #113: Wendy's dome */
 int superfix_status_blocked(uint8_t *ch) __attribute__((weak));
 int superfix_status_silenced(uint8_t *ch) __attribute__((weak));
 int superfix_status_taunt(uint8_t *ch, int *x, int *y) __attribute__((weak));   /* issue #19: 1 taunted, 2 feared */
@@ -466,6 +467,7 @@ static void stalk_heal_after(void *att, int pct, int removed) {
     static int nlog; if (nlog++ < 20) LOG("[status] hp boost heal: attacker %d +%d (%d %% of %d), hp %d -> %d\n", I32(att, 8), h, pct,
                                           removed, hp, I32(att, 0x3c4));
 }
+static long g_redirects;   /* issue #113: hits on a character in Wendy's dome whose blocked part her generator took */
 static int mech_pop(void *sim, uint8_t *c, int before);   /* Meg's mech at 0 HP: she ejects (below, after dig_ok) */
 static int just_popped(uint8_t *c);                       /* ... and takes no other hit in that tick */
 static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1, int *lost);   /* R-T's legs at 0 HP: the head goes too (below) */
@@ -537,6 +539,24 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     int vchar = victim && VTOF(victim) == VT_CHAR, before = vchar ? I32(victim, 0x3c4) : 0;
     if (vchar && mode3 && just_popped(victim)) { E.charge_level = saved_level; return 0; }
     int ow = vchar && mode3 && resp_on() && E.sim ? brawler_owner(E.sim, victim) : -1;
+    /* Wendy's dome (issue #113, superfix_status_redirect): a hit on a character with a DamagePercentRedirectToSource
+     * status whose generator stands loses that percent (75), and the generator takes it, through libg's root with the same
+     * attacker (no projectile, the env's own-call arguments) and with this hit's charge scale, before the character's own
+     * hit; the event counts as dealt damage, not as a second hit (record_event's linked-hit branch). After the status and
+     * damage modifiers, before the gadget clamps. [?] the server's order against the gear shield, that the storm's damage
+     * (in_own_call 1) is not redirected and that a block larger than the generator's HP is all spent on it. */
+    if (dmg > 0 && vchar && mode3 && !E.split_hit && E.in_own_call != 1 && superfix_status_redirect && !waiting(ow)) {
+        uint8_t *gen; int pct = superfix_status_redirect(victim, &gen), blk = (int)((long)dmg * pct / 100);
+        if (blk > 0 && gen && I32(gen, 0x84) == I32(victim, 0x84)) {
+            int g0 = I32(gen, 0x3c4);
+            o_root(gen, a1, blk, blk, 0, attacker, NULL, 1, I32(gen, 0x38), I32(gen, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
+            E.split_hit = 1; record_event(gen, attacker, g0, I32(gen, 0x3c4)); E.split_hit = 0;
+            if (a3 == dmg) a3 -= blk;
+            dmg -= blk; g_redirects++;
+            static int nlog; if (nlog++ < 20) LOG("[status] redirect %ld: ch %d takes %d, generator %d %d %% = %d (hp %d -> %d)\n",
+                                                  g_redirects, I32(victim, 8), dmg, I32(gen, 8), pct, blk, g0, I32(gen, 0x3c4));
+        }
+    }
     /* gadget round (issue #46): Trunk's inversion heals the hit, Draco's Last Stand clamps it to hp - 1. Not for a hit the
      * game drops anyway (Meg just ejected, a respawning brawler) and not for the storm's damage [?] (the cards speak of
      * damage taken from attacks; a gas tick would spend Trunk's inversion) */
