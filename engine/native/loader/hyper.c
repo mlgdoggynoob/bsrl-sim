@@ -160,21 +160,25 @@ static int my_is_oc(void *ch) {
  * so the projectile was swept towards world (0, 0) on its first tick and ended there without a hit. Here an enter hook on
  * 0xb709e4 writes that position: Speed (proj +0x14c, units/s) / 20 per tick along a heading that starts at the aim
  * (+0xb0 start -> +0xb8 target) and, from SteerIgnoreTicks (data +0x224) on, turns by at most SteerStrength degrees per tick
- * towards the nearest live enemy character within HomeDistance (data +0x228) x 100 units of the projectile. The game's own
+ * towards the nearest live enemy character within HomeDistance (data +0x228) x 100 units of the projectile (Doug's hot dog,
+ * UniqueProperty 14 (data +0x234): the nearest live teammate of the thrower other than himself; "extreme homing towards
+ * teammates", release notes June 2025, TID_REVIVER_ULTI_DESC "for a target ally"). The game's own
  * code then sweeps to that position (walls, hits, damage) and ends the flight at SteerLifeTime (its end tick +0x2c). */
 #define STEER_MAX 64
 static struct { uint8_t *pr; int start, last, heading; } g_steer[STEER_MAX];
 static long g_nsteer, g_nsteer_turn;
 static int sin1024(int deg) { return ((int (*)(int))B(0xd005e0))(deg); }   /* sin x 1024, degrees */
 static int angle_to(int dx, int dy) { return (dx | dy) ? ((int (*)(int, int))B(0xd00960))(dx, dy) : 0; }   /* degrees */
-/* nearest live enemy character of projectile pr within r of (x, y) (the object list and tests of spawnfix.c nearest_enemy) */
+#define UP_LIFESAVER 14   /* projectiles_logic UniqueProperty of Doug's hot dog (ReviverUltiProjectile; env.c life_mark) */
+/* nearest live enemy character of projectile pr within r of (x, y) (the object list and tests of spawnfix.c nearest_enemy);
+ * for a hot dog the nearest live teammate */
 static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
     uint8_t *mgr = PTR(pr, 0x20); void **arr = mgr ? PTR(mgr, 0x28) : NULL; int cnt = mgr ? I32(mgr, 0x34) : 0;
     if (!arr || cnt < 1 || cnt > 512) return NULL;
-    uint8_t *best = NULL; long bd = (long)r * r;
+    uint8_t *best = NULL, *d = PTR(pr, 0x10); long bd = (long)r * r; int mates = d && I32(d, 0x234) == UP_LIFESAVER;
     for (int i = 0; i < cnt; i++) {
         uint8_t *o = arr[i]; void **vt = o && o != pr ? *(void ***)o : NULL;
-        if (!vt || o == PTR(pr, 0xe0) || I32(o, 0x88) != I32(pr, 0x88) || I32(o, 0x84) == I32(pr, 0x84)) continue;
+        if (!vt || o == PTR(pr, 0xe0) || I32(o, 0x88) != I32(pr, 0x88) || (I32(o, 0x84) == I32(pr, 0x84)) != mates) continue;
         if (!(((uint64_t (*)(void *))vt[0x68 / 8])(o) & 1) || !(((uint64_t (*)(void *))B(0xc70134))(o) & 1)) continue;
         long dx = I32(o, 0x38) - x, dy = I32(o, 0x3c) - y, d2 = dx * dx + dy * dy;
         if (d2 < bd) { bd = d2; best = o; }

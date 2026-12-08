@@ -6,7 +6,7 @@ ways (the puddle point P, Berry LOB_D behind it: a lobbed attack lands at full r
      charges Berry's super as much as the impact did;
   2. the same enemy put back at P after the puddle's 6 s (TimeMs 5999): it loses nothing;
   3. a hurt teammate at P (shot by an enemy first): the puddle heals it once a second (ZONE_HEAL each: 50 % of ZONE_DMG) and
-     never hurts it (the impact's own heal is printed, not judged: the host does not apply it);
+     never hurts it (the impact's own heal is printed, not judged: doug_check judges it);
   4. Berry's super through an enemy: its trail of puddles hurts it at most once a second (the attack's puddles and the
      trail's share one owner limit, SameAreaEffectCanNotDamageMs 1000), and those hits do not charge her super (a super's
      area is not taken for an attack's puddle).
@@ -69,8 +69,8 @@ def judge_gone(loss):
 
 def judge_mate(ch, hurt):
     """scene 3: [(ticks after the fire, hp change, _)] of the teammate at P; hurt: it was down by 3 * ZONE_HEAL at the fire.
-    Judged: >= 2 puddle heals of ZONE_HEAL (from FIRST_PUDDLE on, GAP apart) and no HP lost; the impact's own heal (#113: the
-    host does not apply a HealAndDamage area's heal) is only printed"""
+    Judged: >= 2 puddle heals of ZONE_HEAL (from FIRST_PUDDLE on, GAP apart) and no HP lost; the impact's own heal (a
+    HealAndDamage area's, env.c area_heal) is only printed here (doug_check judges it)"""
     if not hurt: return [f"the teammate was not hurt by {3 * ZONE_HEAL}+ before the lob: the scene is void"]
     bad = []; gain = [(t, d) for t, d, _ in ch if d > 0]; loss = [d for _, d, _ in ch if d < 0]
     if loss: bad.append(f"the teammate lost HP in Berry's puddle: {loss}")
