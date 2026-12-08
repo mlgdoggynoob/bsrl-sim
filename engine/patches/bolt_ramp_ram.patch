@@ -1,5 +1,5 @@
 # Bolt's speed ramp, ram and vent: the rest of his Brawler_Rock component (type 25, tick 0xb99070 is a bare ret), a diff on
-# top of the other patches (after star_snappy.patch). Paths relative to engine/. superfix_status.c rock_tick: his speed
+# top of the other patches (after summon_spawn_hit.patch). Paths relative to engine/. superfix_status.c rock_tick: his speed
 # grows with the distance he moves to the component's Values[0] (900) and is lost when he stops (superfix_status_speed scales
 # env.c's mover); moving into an enemy rams it once per contact for 540..760 by speed (power 1); his main attack's
 # RockWeaponDamageBoost (re)add vents: a ram on every enemy in contact (doubled by its DamageBoostPercent) and more speed;
