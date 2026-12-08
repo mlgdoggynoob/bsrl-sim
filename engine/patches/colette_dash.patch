@@ -1,8 +1,6 @@
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 0e87d01..6797c52 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -707,10 +707,16 @@ static void sf_spawn_box(void *sim, void *itemData, int x, int y, int owner) {
+@@ -707,11 +707,17 @@
  int g_native_charge = 1; static long g_native_charges;
  /* env charge contact (RE-IMPLEMENTED, not the game's code): the native start state for the charge's own hit processing is not
   * known, so env applies the charge skill's Damage once to every living enemy character (brawlers, summons, boxes) the charger
@@ -12,7 +10,8 @@ index 0e87d01..6797c52 100644
 + * flat on a special target such as a box, by libg's own percent rule 0xc70898, as her shot's projectile hit 0xb75744 uses
 + * it on current HP), then the skill's
   * ChargePushback with the game's knockback (a negative one pulls the hit enemies to the landing point, charge_end) and its
-  * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead. The
+  * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead; other
+  * chargers pass teammates untouched. The
   * charge's areas and Bull's wall breaking are env's too (charge_end, below).
 + * Colette's dash (ChargeType 10, a super): the native mover only takes her out (to max range or the first wall); the way back
 + * to her start point is server code, so env lays it (charge_back: the same mover and speed, back to where she started) and
@@ -20,9 +19,9 @@ index 0e87d01..6797c52 100644
   * --native-charge 2 = movement only (no env contact damage, pushback, areas or wall breaking). */
  #define CHARGE_HIT_R 250
  #define CHARGE_WALL_R 200    /* Bull: tiles within 200 u of his centre break (1 tile wide lane; [?] the server's radius is unknown:
-@@ -719,7 +725,10 @@ int g_native_charge = 1; static long g_native_charges;
-                                   * wiki only says "in a radius around him"; one tile ring) */
- #define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out) */
+@@ -721,7 +727,10 @@
+ #define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out;
+                                   * the wiki's 2.33 tiles = 700 u is that row's TimeMs, not a radius in the tables) */
  typedef struct { int id, owner, dmg, start_tick, nhit, ulti, type, push, tx, ty; void *area1, *area_end, *old550, *area2; int hit[32]; void *hit_st; int dx, dy;
 -                 int gad; } ChargeJob;   /* gad: a gadget's charge (env_charge_start) */
 +                 int gad, pct, x0, y0, speed, back; } ChargeJob;   /* gad: a gadget's charge (env_charge_start); pct: the skill's
@@ -32,7 +31,7 @@ index 0e87d01..6797c52 100644
  static ChargeJob g_cj[NBE_MAXP]; static int g_ncj; static long g_charge_hits, g_charge_pushes, g_charge_areas, g_charge_walls, g_charge_heals;
  /* knockback 0xb49834(victim, srcX, srcY, strength, a4..a7, 10 stack slots, the last = pusher's owner index): pushes the victim
   * 6 * strength u away from (srcX, srcY) over 10 ticks (half for CollisionRadius >= 150), the call the game's own charge sweep
-@@ -950,16 +959,17 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
+@@ -961,16 +970,17 @@
            if (d && I32(d, 0x1a8) == 2) { I32(ch, 0x6d8) = k + 1; break; } } }
      /* OnChargeHitStatusEffect (SkillData +0x1f0, the resolved StatusEffectData: loader 0xb0b410; no libg reader in this build):
       * the active skill's data as the skill code sees it (+49 = overcharged: Trunk's DomainOverchargedUlti, DomainOverchargedUltiDamage) */
@@ -53,7 +52,7 @@ index 0e87d01..6797c52 100644
          /* trail (Stu's fire, Berry's paint, Trunk's ants): while +0x490 is set and +0x550 holds area data, the character tick
           * spawns it through 0xb47360 each time the charger is farther than the area's Radius (+0x12c) from the last spawn point
           * (+0xc98/+0xc9c); the far point makes the first one land at the start. Only the client constructor writes +0x550. */
-@@ -1059,11 +1069,29 @@ static void painter_scoops(void *sim, ChargeJob *j, uint8_t *ch) {
+@@ -1070,11 +1080,29 @@
          charge_area(sim, ch, j->area1, jround(j->tx + off * (ux * cos(a) - uy * sin(a))), jround(j->ty + off * (ux * sin(a) + uy * cos(a))));
      }
  }
@@ -84,9 +83,9 @@ index 0e87d01..6797c52 100644
          int x = I32(ch, 0x38), y = I32(ch, 0x3c), n; void **v = objvec(sim, &n);
          if (j->type == 1) charge_break(sim, ch, x, y, CHARGE_WALL_R);   /* Bull breaks the walls and bushes of his lane */
          if (j->area1 && PTR(ch, 0x550) == j->area1 && (I32(ch, 0xc98) != j->tx || I32(ch, 0xc9c) != j->ty) && I32(ch, 0xc98) > -1000000) {
-@@ -1087,6 +1115,9 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
-                 continue;
+@@ -1099,6 +1127,9 @@
              }
+             if (I32(c, 0x84) == I32(ch, 0x84)) continue;   /* no damage to teammates (Kit's jump onto one, a team mode) */
              int d = jround(j->dmg * 2.0 * (1 + 0.10 * cubes_of(j->id)));
 +            /* a PercentDamage skill (Colette): libg's percent rule 0xc70898(pct, special-target damage, 1 = of max HP, boost 0,
 +             * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
