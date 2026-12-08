@@ -55,8 +55,9 @@ CustomObject projectile / area / item rows it uses.
 Live numbers (--live DIR: super_audit_gadget.json / super_audit_gadget_2.json from `python -m super_audit --gadget
 [--gadget-slot 1]`): each resolved number the text ties to something the audit measures (`claims`) against that row's best
 attempt. damage "<n> damage" -> the target's HP lost, within TOL; "each" or a kind that fires several -> from n to
-count x n; "up to <n>" -> more than 0 and at most count x n; "per second" -> at most n x the watched seconds (the
-attempt's watch_ticks, else super_audit.WATCH) and at least one second's worth. heal "heals <n>" -> the shooter's HP gain (the same bounds); a heal can't exceed the pre-hit (the
+count x n; "up to <n>" -> more than 0 and at most count x n; "per second" -> the target's own HP lost (not the damage
+summed over every enemy in an area), at most n x (the watched seconds + 1: a hit at the spawn; the attempt's watch_ticks, else
+super_audit.WATCH) and at least one second's worth. heal "heals <n>" -> the shooter's HP gain (the same bounds); a heal can't exceed the pre-hit (the
 target's shot before the fire), so with pre_hit < n it is "capped": the amount itself is not confirmed. count "<n> spiders /
 sandbags / shadows" -> the summons seen; "<n> bullets / bees" -> at least n projectiles. Seconds and percents are not
 measured. Result per claim: ok, low, high, capped or unchecked (with why); low / high rows exit 1.
@@ -273,7 +274,10 @@ def judge(c, m, n_shots=None, watch=None):
         got = float(m.get("damage") or 0)
         if m.get("foreign_near"): return "unchecked", got, "a foreign summon was near: its damage may count"
         if w == "damage_rate":
-            if got > hi * v * ws: return "high", got, f"{got:g} in {ws:g} s is more than {v:g}/s for the whole watch"
+            if m.get("thp0") is not None and m.get("thp_min") is not None:   # issue #81: per enemy (the target's own HP lost); the
+                got = float(m["thp0"] - m["thp_min"])                       # shooter's damage dealt sums every enemy in the area
+            top = v * (int(ws) + 1)   # a hit at the spawn, then one each second of the watch
+            if got > hi * top: return "high", got, f"{got:g} in {ws:g} s is more than {v:g}/s for the whole watch"
             if got < lo * v * min(1.0, ws): return "low", got, f"{got:g} is less than one second's {v:g}"
             return "ok", got, f"{got:g} in {ws:g} s, at most {v:g}/s"
         top = v * (n_shots or 1) if (c.get("each") or c.get("upto") or (n_shots or 1) > 1) else v
@@ -493,7 +497,8 @@ def _check():
     assert judge(dmg, {"damage": 2480})[0] == "ok" and judge(dmg, {"damage": 1240})[0] == "low" and judge(dmg, {"damage": 4000})[0] == "high"
     assert judge({**dmg, "each": True}, {"damage": 4000}, n_shots=2)[0] == "ok"
     rate = {"what": "damage_rate", "value": 200, "each": False}
-    assert judge(rate, {"damage": 1220, "watch_ticks": 80})[0] == "high" and judge(rate, {"damage": 700, "watch_ticks": 80})[0] == "ok"
+    assert judge(rate, {"damage": 1640, "watch_ticks": 81})[0] == "high" and judge(rate, {"damage": 700, "watch_ticks": 80})[0] == "ok"
+    assert judge(rate, {"damage": 1640, "thp0": 7800, "thp_min": 6800, "watch_ticks": 81})[0] == "ok"   # #81: two enemies in Janet's area
     heal = {"what": "heal", "value": 3200, "each": False}
     assert judge(heal, {"heal": 600, "pre_hit": 600})[0] == "capped" and judge(heal, {"heal": 3200, "pre_hit": 4000})[0] == "ok"
     assert judge(heal, {"heal": 1000, "pre_hit": 4000})[0] == "low" and judge(heal, {"heal": 0, "pre_hit": 0})[0] == "unchecked"
