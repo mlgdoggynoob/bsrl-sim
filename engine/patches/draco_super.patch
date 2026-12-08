@@ -6,11 +6,9 @@
 # a projectile's damage at 100 % before DamageChangeStartPromille: Draco's lance (200 / 200 from 700 to 1000) doubles only at
 # its tip, not over the whole flight (500 u: 1400, 1300 u: 2800; before both 2800). The mount's 20 % shield, the flames
 # (4 x 140), the mount time and the recast were right already.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 608f2f5..a57d7a5 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -412,6 +412,10 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
+@@ -435,6 +435,10 @@
  }
  
  /* ------------------------------------------------------------------ damage root: damage model, cubes, events */
@@ -21,7 +19,7 @@ index 608f2f5..a57d7a5 100644
  static int proj_pct(uint8_t *src) {
      if (!src || VTOF(src) != VT_PROJ) return -1;
      uint8_t *d = PTR(src, 0x10); if (!d) return -1;
-@@ -419,6 +423,7 @@ static int proj_pct(uint8_t *src) {
+@@ -442,6 +446,7 @@
      if (s0 == 100 && e0 == 100) return 100;
      int ps = I32(d, 0x1c4), pe = I32(d, 0x1c8), span = pe - ps; if (span < 1) span = 1;
      int tr = I32(src, 0x144) - I32(src, 0x148); if (tr < 0) tr = 0; if (tr > 1000) tr = 1000;
@@ -29,7 +27,7 @@ index 608f2f5..a57d7a5 100644
      int t = tr - ps; t = t > 0 ? (int)floor((double)(t < span ? t : span) * 1000 / span) : 0;
      return LERP(s0, e0, t);
  }
-@@ -620,20 +625,23 @@ static void *my_mkarea(void *data, void *owner, int x, int y, int z, int kind, i
+@@ -647,13 +652,16 @@
  }
  /* super charge 0xc420d8(player, damage, ...): the root's calls charge for the level-scaled damage; the real game's
   * charge does not depend on the power level: divide by it (agent: only from the root's call sites). Issue #19 final: the
@@ -46,8 +44,9 @@ index 608f2f5..a57d7a5 100644
 -    int root = ra == 0xb4328c || ra == 0xb43300 || ra == 0xb43498;
 +    int root = ra == 0xb4328c || ra == 0xb43300, taken = ra == 0xb43498;   /* the hitter's charge; the victim's (above) */
      if (E.charge_level > 0 && root && d > 0) { d = jround((double)d / E.charge_level); E.charge_fixes++; }
+     if (E.heal_level > 0 && ra == 0xb41b18 && d > 0) d = jround((double)d / E.heal_level);   /* env_area_tick's heal: as the root's */
      if (root && d > 0 && p && E.sim && superfix_status_charge_pct) {   /* the hitter's charge percent, + CustomValue2 % */
-         uint8_t *ch = obj_by_id(E.sim, player_char_id(p));
+@@ -661,7 +669,7 @@
          int pct = ch && VTOF(ch) == VT_CHAR ? superfix_status_charge_pct(ch) : 0;
          if (pct > 0) d = jround(d * (100 + pct) / 100.0);
      }
