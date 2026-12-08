@@ -1,0 +1,181 @@
+# Ash's Rage meter (issue #113), a diff on top of the other patches (after damian_super.patch). Paths relative to engine/.
+# His bar (UniqueProperty 1, bar type 8, max 1000; bar_fix.c) never filled: libg keeps only its decay and the client's
+# level encode min(2, 3 x value / max); the fill and what the level does are server code. superfix_status.c superfix_rage_*
+# fill it from his wave's hits on enemies, his rats' blasts and damage enemies deal him (not teammates, not the storm), empty
+# it when he is knocked out, scale his wave by the level as his KnightProjectile2 / 3 rows (DamagePercent 150 / 200) and add
+# speed per level in superfix_status_speed; env.c's damage root calls both. NB_SUPERFIX_STATUS=0 leaves it out. Guessed
+# (fandom only) and marked [?]: Rage per hit 145, per rat hit 150, damage taken for a full bar 125 % of max HP, +50 u/s a level.
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 99970dd..f8c8dc1 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -473,6 +473,8 @@ static int just_popped(uint8_t *c);                       /* ... and takes no ot
+ static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1, int *lost);   /* R-T's legs at 0 HP: the head goes too (below) */
+ void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
+ void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
++int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
++void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
+ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
+                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
+     int mode3 = I32(g_libg->base, 0x12eefb4) == 3;
+@@ -513,6 +515,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+         if (vm && (mv.recv_bp || mv.recv_ba)) nd = nd * (100 + mv.recv_bp) / 100 + mv.recv_ba;
+         if (nd != dmg) { if (a3 == dmg) a3 = (int)nd; dmg = (int)nd; E.st_dmg++; }
+     }
++    if (dmg > 0 && !E.split_hit && mode3 && superfix_rage_damage && victim) {   /* issue #113: Ash's Rage scales his wave (KnightProjectile2 / 3) */
++        int nd = superfix_rage_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
+     int stalk_heal = 0;
+     if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
+     if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* star power round (issue #47): the cards' damage dealt / taken modifiers (before the gear shield) */
+@@ -571,6 +575,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
+     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
+     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
++    if (vchar && mode3 && superfix_rage_hit && !E.split_hit)   /* issue #113: Ash's Rage from his hits, his rats' and the hits he takes */
++        superfix_rage_hit(attacker, victim, src, pop ? 0 : before - I32(victim, 0x3c4), E.in_own_call == 1);
+     if (superfix_hit_event && vchar && mode3 && !E.in_own_call && dmg > 0 && before > 0 && attacker && src)   /* his hit event (char +0x280) */
+         superfix_hit_event(victim, attacker, src);
+     if (!pop && ow >= 0 && I32(victim, 0x3c4) <= 0 && resp_mate(E.sim, ow)) {   /* knocked out while a teammate lives */
+diff --git a/native/loader/gadget.c b/native/loader/gadget.c
+index 24d15c3..0b675e7 100644
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -125,8 +125,8 @@
+  * gadget_self.c's T_* are the same enum).
+  * The table is cleared when a new battle is built (env.c env_on_build, before its intro ticks: the old accessories are
+  * freed with the old battle) and set up again at the RESET response (gadget_reset_player).
+- * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (rage meter not
+- * modelled), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
++ * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (not wired to
++ * superfix_status.c's Rage meter), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
+  * Shooting (token counter), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
+  * More Lumens (tether model), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
+  * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
+diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
+index 90cadf5..3882986 100644
+--- a/native/loader/superfix_status.c
++++ b/native/loader/superfix_status.c
+@@ -50,6 +50,8 @@
+  * MountUp (Draco): the component's tick 0xba0048 is never called in this libg; it is run from the character tick (below).
+  * Brawler_Rock (Bolt: his speed ramp, ram, vent and the super's speed boost and trail; its component tick 0xb99070 is a bare
+  *   `ret`): re-implemented from the character tick (rock_tick, below).
++ * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
++ *   superfix_status_speed (superfix_rage_*, below).
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
+ #include "nbhost.h"
+ #include <stdlib.h>
+@@ -430,6 +432,76 @@ static void rock_tick(uint8_t *ch, uint8_t *comp, int t) {
+     if (g_superfix_dbg) LOG("[superfix] Bolt's trail: ch %d area %d at %d,%d tick %d (%p)\n", I32(ch, 8), data_id(ad), x, y, t, a);
+ }
+ 
++/* Ash (Knight): his Rage meter (bsrl-sim #113). His CharacterData UniqueProperty 1 gives him the special bar of type 8,
++ * max 1000 (bar_fix.c: value +0xbf8, max +0xc0c, type +0xc08). What libg still has of it: the character update's decay
++ * (0xb39984..0xb39a48: for UniqueProperty 1, once 21 ticks have passed since the tick in +0xbfc, the bar loses 3 a tick,
++ * less with a card of type 0x169) and the client encode of his Rage level min(2, 3 x value / max) (0xb36fb0..0xb36fe8, the
++ * level the client draws as rage_level_1 / rage_level_2). The rest is server code, compiled out of this build: nothing
++ * fills the bar and nothing reads the level for his damage or speed (no writer of +0xbf8 / +0xbfc for type 8, no reader
++ * of AddKnightRageSpeedPercent with a row). RE-IMPLEMENTED here from the texts ("explode on contact, dealing damage to
++ * opponents and greatly increasing Ash's Rage level", TID_KNIGHT_ULTI_DESC; the Rotten Banana / First Bash / Chill Pill
++ * texts speak of his Rage going up and of "how enraged he's become") and the research (notes/super_research/attack_super/
++ * ash.md: Rage from his hits, his rats and damage taken, more damage and speed with it):
++ * - gain (superfix_rage_hit, from env.c's damage root after libg's root): a hit of his main attack on an enemy RAGE_HIT,
++ *   a hit of one of his summons (the rats' blast) on an enemy RAGE_RAT, damage an enemy deals him RAGE_TAKEN_PCT % of max
++ *   HP for a full bar. Each sets +0xbfc to the tick, so libg's own decay waits 21 ticks again. The bar is emptied when
++ *   he is knocked out. Teammates and the storm give none.
++ * - damage (superfix_rage_damage, at the damage root): his main attack's hits are scaled by the Rage level, as his weapon's
++ *   KnightProjectile2 / 3 rows would (DamagePercentStart = End 150 / 200; KnightWeapon itself only lists KnightProjectile1),
++ *   level by libg's formula above. [?] that the server picks the row by that level, and at the hit (live picks it at the
++ *   fire: the wave flies at most 0.3 s).
++ * - speed (superfix_status_speed): + RAGE_SPEED x level u/s on his base, under his statuses. */
++#define RAGE_HIT 145         /* [?] bar per attack hit on an enemy: 14.5 % (one source, fandom; no table column) */
++#define RAGE_RAT 150         /* [?] bar per rat blast hit on an enemy: the super's 15 % (one source, fandom) */
++#define RAGE_TAKEN_PCT 125   /* [?] damage taken that fills the bar, % of max HP (one source, fandom) */
++#define RAGE_SPEED 50        /* [?] u/s per Rage level: 720 -> 770 -> 820 (one source, fandom; no table column) */
++static const int g_rage_pct[3] = {100, 150, 200};   /* damage % by level: KnightProjectile1 / 2 / 3 DamagePercentStart */
++static long g_nrage_gain, g_nrage_dmg, g_nrage_reset;
++static int g_st_on;   /* (below) the status part is installed: NB_SUPERFIX_STATUS=0 leaves Rage out too */
++static int rage_is(void *c) {   /* Ash: a character whose data has UniqueProperty 1 (bar_fix.c's bar type 8) */
++    if (!is_char(c)) return 0;
++    void *d = ((getp_t)B(0xb6a384))(c);
++    return d && ((geti_t)B(0xab3d04))(d) == 1 && I32(c, 0xc0c) > 0;
++}
++static int rage_level(uint8_t *ch) {   /* libg's own level (the encode 0xb36fcc): min(2, 3 x value / max), >= 0 */
++    int mx = I32(ch, 0xc0c), l = mx > 0 ? 3 * I32(ch, 0xbf8) / mx : 0;
++    return l < 0 ? 0 : l > 2 ? 2 : l;
++}
++/* src is a projectile (VT_PROJ below): of an Ash, his main attack's wave (his super's rat throw deals no damage) */
++static int rage_wave(void *src) { return src && (int)((uint8_t *)PTR(src, 0) - g_libg->base) == 0x1209318; }
++static uint8_t *rage_owner(uint8_t *c) {   /* the Ash that owns summon c (same player and team), or NULL */
++    int n; void **v = objects(c, &n);
++    for (int i = 0; v && i < n; i++)
++        if (v[i] != c && rage_is(v[i]) && I32(v[i], 0x80) == I32(c, 0x80) && I32(v[i], 0x84) == I32(c, 0x84)) return v[i];
++    return NULL;
++}
++static void rage_add(uint8_t *ch, int add, const char *why) {
++    int mx = I32(ch, 0xc0c), v0 = I32(ch, 0xbf8), v = v0 + add; if (add <= 0 || I32(ch, 0x3c4) <= 0) return;
++    I32(ch, 0xbf8) = v < mx ? v : mx; I32(ch, 0xbfc) = now_tick(ch); g_nrage_gain++;
++    if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
++                            I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
++}
++/* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack */
++int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
++    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
++    if (!rage_wave(src)) return dmg;
++    int l = rage_level(attacker); if (!l) return dmg;
++    g_nrage_dmg++;
++    return (int)((long)dmg * g_rage_pct[l] / 100);
++}
++/* after a hit that removed `removed` HP of victim: Rage for the Ash who dealt it (or whose rat did) and the Ash who took it */
++void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) {
++    if (!g_superfix || !g_st_on || !mode() || !is_char(victim)) return;
++    if (rage_is(victim) && I32(victim, 0x3c4) <= 0 && I32(victim, 0xbf8)) { I32(victim, 0xbf8) = 0; g_nrage_reset++; return; }
++    if (removed <= 0 || storm || !is_char(attacker) || I32(attacker, 0x84) == I32(victim, 0x84)) return;
++    if (rage_is(victim)) {
++        long full = (long)I32(victim, 0x3c8) * RAGE_TAKEN_PCT / 100;
++        if (full > 0) rage_add(victim, (int)((long)removed * I32(victim, 0xc0c) / full), "taken");
++    }
++    if (rage_is(attacker)) { if (rage_wave(src)) rage_add(attacker, RAGE_HIT, "hit"); }
++    else { uint8_t *a = rage_owner(attacker); if (a) rage_add(a, RAGE_RAT, "rat"); }
++}
++
+ static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (below, before area_extra) */
+ /* enter hook on the character update 0xb3941c: ctx[0] = character */
+ static int g_last_tick = -1;
+@@ -634,7 +706,7 @@ int superfix_status_mods(uint8_t *ch, StMods *m) {
+     return 1;
+ }
+ /* the move speed (units/s) a character with base speed `base` moves at under its statuses (and R-T's split speed,
+- * superfix_split_speed; Bolt's speed ramp, rock_tick, scales the base first), -1 = no speed modifier.
++ * superfix_split_speed; Bolt's speed ramp, rock_tick, scales the base first, Ash's Rage adds to it), -1 = no speed modifier.
+  * Boosts first (base * (100 + percent) / 100 + absolute), then slows ((...) * (100 - percent) / 100 - absolute), floored at
+  * 0 (SpeedReducePercent 100 = a root: Kenji's hide, Morningstar's root). The order and the floor are this host's choice:
+  * the server code that does it is not in the client build. */
+@@ -644,11 +716,14 @@ int superfix_status_speed(uint8_t *ch, int base) {
+     StMods m; if (base <= 0) return -1;
+     int rq = g_superfix && mode() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
+     if (rq > 1000) base = (int)((long)base * rq / 1000);
++    int rl = g_superfix && g_st_on && mode() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
++    if (rl) base += RAGE_SPEED * rl;
++    int own = rq > 1000 || rl;
+     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
+-    if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return rq > 1000 ? base : -1; memset(&m, 0, sizeof m); }
++    if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return own ? base : -1; memset(&m, 0, sizeof m); }
+     m.spd_ba += extra > 0 ? extra : 0;   /* added like a status's SpeedBoostAbsolute */
+     if (slow > m.spd_rp) m.spd_rp = slow;   /* like a non-Stacking status's SpeedReducePercent */
+-    if (!m.spd_bp && !m.spd_ba && !m.spd_rp && !m.spd_ra) return rq > 1000 ? base : -1;
++    if (!m.spd_bp && !m.spd_ba && !m.spd_rp && !m.spd_ra) return own ? base : -1;
+     long v = (long)base * (100 + m.spd_bp) / 100 + m.spd_ba;
+     int rp = m.spd_rp > 100 ? 100 : m.spd_rp;
+     v = v * (100 - rp) / 100 - m.spd_ra;
+@@ -1092,8 +1167,9 @@ void superfix_status_status(void) {
+         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
+         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
+         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
+-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld\n",
++        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld\n",
+         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
+         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
+-        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev);
++        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
++        g_nrage_gain, g_nrage_dmg, g_nrage_reset);
+ }
