@@ -22,8 +22,9 @@ A texts.csv description has two kinds of placeholder:
   <VALUEn>  cards.csv Value / Value2 / Value3 is a code, not the number. For an accessory card (a gadget) libg's description
             builder switches on it: 0x90d5ac, halfword jump table 0x1fc2e0 (index code - 1, target 0x90d548 + 4 x entry), read
             in libg v68.279 with every getter mapped to its column (CODES; the mapping is in notes/desc_values.md). The codes
-            not in CODES are not decoded (None). A star power's Value is a number its card type reads in its own code: not
-            decoded here (None).
+            not in CODES are not decoded (None). A star power's Value columns are numbers its card Type's case shows
+            (star_value, STAR_CASES: as is, ticks as seconds, swapped, x 0.01, at the power level); the Types whose case is
+            not read give None.
 
 Numbers at power LEVEL (11, the sim's brawlers): libg's level scale is x + (level - 1) * (x / 10) with integer division
 (0x90eb00, and inline in the code switch), so 1240 -> 2480 at 11. A status effect's total (0xba5510 damage, 0xba5574
@@ -384,6 +385,66 @@ def value_code(code, ctx):
     return (v, unit, f"code {k}: {src}", None) if v is not None else (None, unit, f"code {k}: {src}", "the data it reads is missing")
 
 
+# ------------------------------------------------------------------ <VALUEn> of star power cards
+# libg's description builder also fills a star power's <VALUE> / <VALUE1> / <VALUE2> / <VALUE3> from the card's own Value
+# columns, by its Type: first <VALUE2> = Value2 and <VALUE3> = Value3 / 50 ticks as seconds for every card (0x90bf08 ..
+# 0x90bf50), then a case picked by the Type enum (the enum: the name -> number map the cards loader builds, 0xaa3000 ..
+# 0xaa9800; the dispatch: 0x90bf54 .. 0x90c5e0, halfword tables 0x1fbf3c and 0x1fc058) fills <VALUE> = <VALUE1> and may
+# replace the others. The Types below are the enabled star powers' Types whose case was read (2026-12-07); the rest: None.
+STAR_CASES = {
+    "plain": ("0x90c6a0: <VALUE1> = Value1", (
+        "add_damage_per_projectile_pierce_hit", "ally_area_increase_damage", "alt_character", "alternative_main_attack_changing_projectiles",
+        "ammo_from_pet_damage", "area_effect_no_overlap_bonus", "attack_combo_damage", "attack_max_distance_damage",
+        "attack_sequence_extra_damage", "berserker", "black_hole_healer", "black_hole_monster", "bush_shield", "charge_steal_ammo",
+        "charge_ulti_on_kill", "cocoon_lose_health", "cripple", "curve_ball", "damage_main_attack", "dancer_combo_lifesteal",
+        "electro_shield", "enemy_area_increase_speed", "extra_bounce", "extra_bullet", "extra_damage_against_non_heroes", "extra_rage",
+        "extra_sign", "fast_water", "faster_focus", "faster_reload_speed_when_blood_hunt_active", "fly_vision",
+        "gain_speed_from_close_allies", "gladiator_load_fire_punch_on_arena_enter", "grow_damage_shrapnel", "heal_after_lifesaver",
+        "heal_ulti", "heat_shield", "increase_dmg_consecutive_dot", "increase_team_health", "instant_charged_shot",
+        "katanakid_fish_from_super", "katanakid_speed_boost_attack_max_charge", "last_shot_damage", "low_health_shield",
+        "melee_dead_center_reward", "minion_trait_or_status", "more_petrol", "mount_up_get_status_on_damage",
+        "movements_speed_from_projectiles", "pet_attack_speed", "pet_extra_health", "pet_spawn_shield", "petrol_reload", "plugged_in",
+        "portal_healing", "projectile_reversion", "projectile_steer_lifetime", "push_charge", "pushback_self", "reduce_all_damage",
+        "reduce_all_damage_splitter", "reduce_damage_full_health", "reflect_damage_aoe", "reload_from_rage", "reload_speed_from_own_area",
+        "rock_knock_up_max_speed", "rock_ulti_cc_immunity", "running_charges_weapon", "secondary_pet_buff", "self_heal_increase",
+        "shield_charge", "shield_homerun", "shield_while_charged_shots", "shield_while_charged_up", "shield_while_ulti", "show_next_ulti",
+        "soul_bullet", "spawn_pet_on_poisoned_enemy_death", "start_power_tokens", "status_effect_damage_scale_current_hp", "steal_souls",
+        "steal_souls2", "super_area_recharge_buff", "supply_bomb", "tag_lasts_longer", "takedown_reload", "target_count_damage",
+        "tether_heal_from_enemy", "transfer_damage_to_pet", "transformed_movement_speed", "ulti_cc_and_damage_reduction",
+        "ulti_change_status_effect", "ulti_consume_heat", "ulti_give_status_effect_enemy", "ulti_item_area", "ulti_longer_charge",
+        "voodoo_pet_slow_debuff", "wall_shield", "weapon_pickup_heal")),
+    "ticks": ("0x90c024: <VALUE1> = Value1 ticks as seconds", (
+        "attack_pierce", "attack_steal_ammo", "faster_hp_regen_when_blood_hunt_active", "faster_long_dash",
+        "increase_area_duration_per_damage_dealt_with_projectile_status", "longer_attach_friendly", "min_stun", "repair_self",
+        "spawn_pet_on_hit", "stun_trap", "stun_wall_push", "super_reload", "ulti_defense")),
+    "v2ticks": ("0x90c66c: <VALUE1> = Value1, <VALUE2> = Value2 ticks as seconds (0x90c5a4)", (
+        "consumable_shield_charge", "downgrade_shield", "heal_continuous", "reload_debuff", "suppress_heals", "ulti_damage_buff",
+        "ulti_reload_debuff")),
+    "swap": ("0x90cfcc: <VALUE1> = Value2, <VALUE2> = Value1", ("prey_on_the_weak",)),
+    "hundredth": ("0x90c520: <VALUE1> = Value1 x 0.01", ("reload_on_hit",)),
+    "level": (f"0x90c6bc: <VALUE1> = Value1 at power {LEVEL} (0x90eb00)", ("environment_pierce_damage", "heal_on_blink")),
+}
+_STAR_CASE = {t: k for k, (_, ts) in STAR_CASES.items() for t in ts}
+
+
+def star_value(card, n):
+    """a star power card's <VALUEn> (n 1..3; <VALUE> is 1) -> (value, unit, src, why)"""
+    t = card.get("Type") or ""; k = _STAR_CASE.get(t); v = lambda i: int(_num(card.get("Value" if i == 1 else f"Value{i}")) or 0)
+    if k is None: return None, "", f"Value{'' if n == 1 else n}", f"{t or 'card'} values are not decoded"
+    what = STAR_CASES[k][0]
+    if n == 3: return _tdiv(v(3), 50) / TICK_S, "s", "0x90bf24: Value3 / 50 ticks", None
+    if n == 2:
+        if k == "v2ticks": return v(2) / TICK_S, "s", what, None
+        if k == "swap": return v(1), "", what, None
+        return v(2), "", "0x90bf08: Value2", None
+    if k == "plain": return v(1), "", what, None
+    if k == "ticks": return v(1) / TICK_S, "s", what, None
+    if k == "v2ticks": return v(1), "", what, None
+    if k == "swap": return v(2), "", what, None
+    if k == "hundredth": return v(1) / 100.0, "", what, None
+    return lvl(v(1)), "", what, None
+
+
 # ------------------------------------------------------------------ per card
 @functools.lru_cache(maxsize=None)
 def _card(name):
@@ -414,6 +475,7 @@ def values(card_name, text=None):
             n = int(m.group(2) or 1)
             code = c.get("Value" if n == 1 else f"Value{n}")
             if gadget: v, unit, src, why = value_code(code, ctx)
+            elif c.get("MetaType") == "4": v, unit, src, why = star_value(c, n)
             else: v, unit, src, why = None, "", f"Value{'' if n == 1 else n} {code}", f"{c.get('Type') or 'card'} values are not decoded"
         if v is not None and float(v).is_integer(): v = int(v)
         out.append({"ph": m.group(0), "n": n, "value": v, "unit": unit, "src": src, "why": why, "at": m.start()})
@@ -466,6 +528,9 @@ def _check():
     assert v("Ruffs_Cover") == 3 and v("Ruffs_Cover", 1) == 40        # 1 / 4
     assert v("InsectMan_Fly") == 1 and v("InsectMan_Fly", 1) == 660  # 20 ticks; 71: 2200 x 15 % at power 11
     assert v("Sniper_HandGun") == 180 and v("BeeSniper_ExtraBee") == 4 and v("BlackHole_Shadows") == 6   # 50, 19, 30
+    assert v("Crow_unique_2") == 30 and v("Crow_unique_2", 1) == 50            # prey_on_the_weak: <VALUE1> = Value2 (0x90cfcc)
+    assert v("BowDude_unique_2") == 2 and v("DoorMan_unique") == 50 and v("Sniper_unique_2") == 0.4   # ticks; <VALUE>; x 0.01
+    assert v("HammerDude_unique") == 15 and v("HammerDude_unique", 1) == 12 and v("Meeple_unique") == 600
     assert v("Cocooner_SpawnPets") == 3 and v("Duelist_Silence") == 1           # 49: 3 / 1 per attack; 47: 1000 ms = 20 ticks
     assert v("MechaDude_Heal") == 518 and v("CannonGirl_Dash") == 2320          # 60: 7 % of 7400; 65: 1160 x 200 %
     assert v("Whirlwind_Trail") == 600 and v("SnakeOil_Spread", 1) == 20 and v("SnakeOil_Spread", 2) == 40   # 67; 75 / 76: 912 / 1140, 684 / 1140

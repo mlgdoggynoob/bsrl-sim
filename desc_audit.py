@@ -314,20 +314,22 @@ STAR_WORDS = {
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
-# Value columns, as (Value index, unit) with the host's conversion: a damage-taken cut is the text's "shield" for Bull (the
-# text: "a shield that reduces all damage he takes"); heal_continuous's V2 is ticks (20 a second); reload_on_hit gives V1 x 10
-# of a 1000 ammo bar (V1 / 100 ammo)
+# Value columns, as (Value index, unit, role) with the host's conversion: a damage-taken cut is the text's "shield" for Bull
+# (the text: "a shield that reduces all damage he takes"); heal_continuous's V2 is ticks (20 a second); reload_on_hit gives
+# V1 x 10 of a 1000 ammo bar (V1 / 100 ammo). role: a regex the text around the number must match (ROLE)
 STAR_FX = {
-    "reduce_all_damage": ({"damage_taken"}, ((1, "%"),)),
-    "low_health_shield": ({"damage_taken", "shield"}, ((1, "%"), (2, "%"))),
-    "reduce_damage_full_health": ({"damage_taken"}, ((1, "%"),)),
-    "prey_on_the_weak": ({"damage_dealt"}, ((1, "%"), (2, "%"))),
-    "berserker": ({"reload"}, ((1, "%"),)),
-    "heal_continuous": ({"heal"}, ((1, "%"), (2, "ticks"))),
-    "steal_souls": ({"heal"}, ((1, "%"),)),
-    "steal_souls2": ({"damage_dealt"}, ((1, "%"), (2, "s"))),
-    "reload_on_hit": ({"reload"}, ((1, "ammo/100"),)),
+    "reduce_all_damage": ({"damage_taken"}, ((1, "%", "damage"),)),
+    "low_health_shield": ({"damage_taken", "shield"}, ((1, "%", "hp"), (2, "%", "damage"))),
+    "reduce_damage_full_health": ({"damage_taken"}, ((1, "%", "damage"),)),
+    "prey_on_the_weak": ({"damage_dealt"}, ((1, "%", "damage"), (2, "%", "hp"))),
+    "berserker": ({"reload"}, ((1, "%", "hp"),)),
+    "heal_continuous": ({"heal"}, ((1, "%", "hp"), (2, "ticks", "time"))),
+    "steal_souls": ({"heal"}, ((1, "%", "hp"),)),
+    "steal_souls2": ({"damage_dealt"}, ((1, "%", "damage"), (2, "s", "time"))),
+    "reload_on_hit": ({"reload"}, ((1, "ammo/100", "ammo"),)),
 }
+ROLE = {"damage": r"damage", "hp": r"health", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
+        "super": r"super"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -349,31 +351,42 @@ def star_text_effects(text):
 
 
 def star_host(name, ctype, values):
-    """a star_check.LIVE card -> (the effects the host runs, its numbers [(value, unit "%" / "s" / "")]); None: not one the
-    host runs itself. values: the card's Value .. Value3 as numbers"""
+    """a star_check.LIVE card -> (the effects the host runs, its numbers [(value, unit "%" / "s" / "", role)]); None: not one
+    the host runs itself. values: the card's Value .. Value3 as numbers"""
     import star_check as SC
     if name not in SC.LIVE: return None
     if name in STAR_TRAIT:
         if name == "TrickshotDude_unique_2":
-            k = starfx_consts(); return STAR_TRAIT[name], [(k.get("SPEED_LOWHP_BELOW_PCT"), "%"), (k.get("SPEED_LOWHP_PCT"), "%")]
-        return STAR_TRAIT[name], [(SC.GENERIC[name][1], "%")]
+            k = starfx_consts(); return STAR_TRAIT[name], [(k.get("SPEED_LOWHP_BELOW_PCT"), "%", "hp"), (k.get("SPEED_LOWHP_PCT"), "%", "speed")]
+        return STAR_TRAIT[name], [(SC.GENERIC[name][1], "%", "super" if "super" in STAR_TRAIT[name] else "speed")]
     fx = STAR_FX.get(ctype)
     if not fx: return set(), []
     conv = {"%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) for i, u in fx[1]]
+    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+
+
+def _clause(text, nums, k):
+    """the words around the k-th placeholder: from the end of the one before it (or the sentence start) to the start of the
+    one after it (or the sentence end), tags and placeholders cut out"""
+    x = nums[k]; a = nums[k - 1]["at"] + len(nums[k - 1]["ph"]) if k > 0 else 0; b = nums[k + 1]["at"] if k + 1 < len(nums) else len(text)
+    lo = max(text.rfind(".", a, x["at"]) + 1, a); hi = text.find(".", x["at"] + len(x["ph"]), b); hi = b if hi < 0 else hi
+    return re.sub(r"<[^>]*>", " ", text[lo:x["at"]] + " " + text[x["at"] + len(x["ph"]):hi]).lower()
 
 
 def star_flags(text, nums, hfx, hnums):
     """flags of a star power the host runs itself: effect (the text's effects and the host's differ, either way), number (a
-    number the text shows that the host does not use, with its unit: seconds against seconds)"""
+    number the text shows that is not one the host uses in that place: same value, seconds against seconds, and the host
+    number's role (ROLE) in the words around the placeholder, _clause)"""
     fl = []
     if star_text_effects(text) != set(hfx): fl.append("effect")
-    for x in nums:
+    for k, x in enumerate(nums):
         v = x.get("value")
         if v is None: continue
         aft = _TAG.sub("", text[x["at"] + len(x["ph"]):x["at"] + len(x["ph"]) + 20]).lower()
         u = "s" if x.get("unit") == "s" or re.match(r"\s*(?:seconds?|secs?)\b", aft) else ""
-        if not any(hv is not None and abs(float(hv) - float(v)) < 1e-6 and (hu == "s") == (u == "s") for hv, hu in hnums):
+        cl = _clause(text, nums, k)
+        if not any(hv is not None and abs(float(hv) - float(v)) < 1e-6 and (hu == "s") == (u == "s") and re.search(ROLE[r], cl)
+                   for hv, hu, r in hnums):
             fl.append("number"); break
     return fl
 
@@ -523,7 +536,7 @@ def rows():
             out.append({"type": "star", "brawler": r["Target"], "card": r["Name"], "id": 23 * 1000000 + k, "kind": kind, "masked": False,
                         "tid": tid, "text": text, "numbers": nums, "filled": V.fill(r["Name"], text), "values": vals,
                         "accessory": {}, "data": {"type": r.get("Type", ""), "projectiles": r.get("Projectiles", "")},
-                        "host_effects": sorted(hfx), "host_numbers": [V.fmt(v) + u for v, u in hnums], "host_count": None,
+                        "host_effects": sorted(hfx), "host_numbers": [V.fmt(v) + u for v, u, _ in hnums], "host_count": None,
                         "flags": star_flags(text, nums, hfx, hnums) if host else []})
         k += 1
     return out
@@ -634,10 +647,14 @@ def _check():
     assert star_text_effects("Crow deals <c00cc00>+<VALUE1>%</c> damage with his attack") == {"damage_dealt"}
     t = "Every <!card.value2.ticksasseconds> seconds, Griff regains up to <!card.value1>% of his missing health."
     nm = [{"ph": "<!card.value2.ticksasseconds>", "at": 6, "value": 2, "unit": "s"}, {"ph": "<!card.value1>", "at": t.index("<!card.value1>"), "value": 15, "unit": ""}]
-    assert star_flags(t, nm, {"heal"}, [(15, "%"), (2.0, "s")]) == []
-    assert star_flags(t, nm, {"heal"}, [(15, "%"), (40, "s")]) == ["number"]          # V2 read as seconds, not ticks
-    assert star_flags(t, nm, {"heal"}, [(2, "%"), (15, "%")]) == ["number"]           # the 2 s is no percent
-    assert star_flags(t, nm, {"damage_dealt"}, [(15, "%"), (2.0, "s")]) == ["effect"]
+    assert star_flags(t, nm, {"heal"}, [(15, "%", "hp"), (2.0, "s", "time")]) == []
+    assert star_flags(t, nm, {"heal"}, [(15, "%", "hp"), (40, "s", "time")]) == ["number"]          # V2 read as seconds, not ticks
+    assert star_flags(t, nm, {"heal"}, [(2, "%", "hp"), (15, "%", "hp")]) == ["number"]             # the 2 s is no percent
+    assert star_flags(t, nm, {"damage_dealt"}, [(15, "%", "hp"), (2.0, "s", "time")]) == ["effect"]
+    t = "Crow deals +<VALUE1>% damage with his attack and Super to targets with <VALUE2>% or less health."
+    nm = [{"ph": "<VALUE1>", "at": t.index("<VALUE1>"), "value": 30, "unit": ""}, {"ph": "<VALUE2>", "at": t.index("<VALUE2>"), "value": 50, "unit": ""}]
+    assert star_flags(t, nm, {"damage_dealt"}, [(30, "%", "damage"), (50, "%", "hp")]) == []
+    assert star_flags(t, nm, {"damage_dealt"}, [(50, "%", "damage"), (30, "%", "hp")]) == ["number"]   # the roles swapped
     assert star_flags("Moves 20% faster", [], {"speed", "reload"}, []) == ["effect"]   # the host does more than the text
     try:
         rs = rows()
@@ -685,6 +702,8 @@ def _check():
     assert [x["value"] for x in sp["TrickshotDude_unique_2"]["numbers"]] == [35, 40] and [x["value"] for x in sp["Gunslinger_unique"]["numbers"]] == [13]
     assert sp["BullDude_unique"]["host_effects"] == ["reload"] and sp["Gunslinger_unique"]["kind"] == "trait"
     assert all(not r["flags"] for r in sp.values() if r["kind"] in ("live", "off"))
+    # Crow's Carrion Crow: the text shows Value2 / Value1 (+30 % damage at 50 % hp), starfx.c runs +Value1 % at Value2 % hp
+    assert [r["card"] for r in flagged(type="star")] == ["Crow_unique_2"] and sp["Crow_unique_2"]["flags"] == ["number"]
     print(f"desc_audit: ok ({len(rs)} rows, {len(flagged())} gadgets and {len(flagged(type='star'))} star powers flagged, "
           f"{sum(x['value'] is not None for r in g for x in r['numbers'])} of {sum(len(r['numbers']) for r in g)} gadget numbers resolved)")
 

@@ -55,7 +55,9 @@ GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("P
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])
 
 
-DESC_OPEN = {}   # flagged star powers with an open fix (card -> issue); none
+DESC_OPEN = {"Crow_unique_2": 55}   # flagged star powers with an open fix (card -> issue). Crow: libg's description shows
+# Value2 as <VALUE1> and Value1 as <VALUE2> (0x90cfcc): "+30 % damage to targets with 50 % or less health"; starfx.c K_PREY and
+# the check below give +Value1 (50) % at Value2 (30) % hp. Swapping them needs the host (starfx.c, then this check, live)
 
 
 def desc_mismatches():

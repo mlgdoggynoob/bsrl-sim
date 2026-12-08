@@ -116,5 +116,24 @@ the unnamed lines under a row) and traits.csv, with `[i]` indexes. Left unresolv
 `cactusMinionHealing`, `bulletExplosionTriggerCount`, and `actionsOnCancelOnDamage`. With the codes, 191 of the 195
 placeholders in gadget texts resolve.
 
-Star power cards fill their `<VALUEn>` from their own card type's code (the values are numbers like 15000 or 2050, not
-codes). That code is not read here.
+## Star powers (2026-12-07)
+
+A star power card's Value columns are numbers, and the same builder shows them by the card's Type. Before the Type switch,
+every card gets `<VALUE2>` = Value2 (0x90bf08) and `<VALUE3>` = Value3 / 50 ticks as seconds (0x90bf24). The Type enum is
+the name -> number map the cards loader builds (0xaa3000 .. 0xaa9800: `berserker` 7, `prey_on_the_weak` 2, `accessory` 80,
+... the numbers starfx.c and star_audit print). The dispatch (0x90bf54 .. 0x90c5e0) tests bit masks, then the halfword
+tables 0x1fbf3c (Type - 11) and 0x1fc058 (Type - 2, base 0x90c024; `accessory` lands on 0x90ccd0 as above); the case fills
+`<VALUE>` = `<VALUE1>` and may replace the others. Read so far (`desc_values.STAR_CASES`, the Types of enabled star powers):
+
+| Case | `<VALUE1>` (`<VALUE2>`) | Types |
+|---|---|---|
+| 0x90c6a0 (default) | Value1 | 99 Types: `reduce_all_damage`, `berserker`, `steal_souls2`, ... |
+| 0x90c024 | Value1 ticks as seconds | 13: `stun_trap`, `stun_wall_push`, ... |
+| 0x90c66c | Value1 (Value2 ticks as seconds, 0x90c5a4) | 7: `heal_continuous`, ... |
+| 0x90cfcc | Value2 (Value1) | `prey_on_the_weak` |
+| 0x90c520 | Value1 x 0.01 | `reload_on_hit` |
+| 0x90c6bc | Value1 at the power level (0x90eb00) | `environment_pierce_damage`, `heal_on_blink` |
+
+The other cases (about 60 Types, each with its own code) are not read: desc_values gives None. Crow's Carrion Crow
+(`prey_on_the_weak`, Value 50, Value2 30) reads "+30% damage ... to targets with 50% or less health": the swap is the
+game's own text, while starfx.c applies +Value1 % at Value2 % hp (desc_audit flags it; star_check.DESC_OPEN).
