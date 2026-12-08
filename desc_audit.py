@@ -335,8 +335,9 @@ STAR_FX = {
     "start_power_tokens": (set(), ((1, "", "tokens"),)),   # Clancy's Recon: V1 tokens at the start (superfix_cc.c crab_tok)
     "takedown_reload": ({"reload"}, ()),                   # Clancy's Pumping Up: all of his ammo on a takedown (the text has no number)
     "heal_on_blink": ({"heal"}, ((1, "lvl", "heal"),)),     # Gigi's A Helping Hand: V1 at power 11 healed at her blink (starfx_blink)
+    "portal_healing": ({"heal"}, ((1, "%", "hp"),)),        # Gray's New Perspective: V1 % of max hp at a pass through his doors (starfx_portal)
 }
-ROLE = {"damage": r"damage", "hp": r"health", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
+ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
         "super": r"super", "tokens": r"tokens?", "heal": r"heals?"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())

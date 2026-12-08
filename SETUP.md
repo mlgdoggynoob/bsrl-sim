@@ -413,6 +413,14 @@ result with `engine/`:
   and in sight an enemy tether deals Values[1] (110, power 1) and an ally tether heals Values[0] (90) x P11_SCALE (charging
   his super); a tether out of range or sight for the tether status's 30 ticks breaks, and all break when he loses control or
   is knocked out. Star powers and More Lumens are not modelled. `python -m glowy_check`.
+- `gray_super.patch` (issue #113, a diff on top of `glowy_super.patch`): Gray's Dimensional Doors (`superfix_moves.c`
+  `portal_tick`, `portal_pass`). A door that opened under him did not move him (he had to step off and back on) and the doors
+  had no delays. Now his cast moves him to the far door at once (allies at his feet stay); the pair is then off for 1 s + 3 s;
+  anyone standing in a door of a pair that is off and not cooling turns it on after 1 s, an on pair moves each character of
+  its team that steps in, stays on 1 s after its first pass, then cools down 3 s (fandom's times, marked [?]: no data column
+  has them); enemies are never moved. `starfx.c`: his star power New Perspective (DoorMan_unique_2, portal_healing) heals a
+  character that goes through his doors (him at the cast too) by Value1 % (20) of its max hp (`starfx_portal`).
+  `python -m gray_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
