@@ -709,7 +709,8 @@ int g_native_charge = 1; static long g_native_charges;
  * known, so env applies the charge skill's Damage once to every living enemy character (brawlers, summons, boxes) the charger
  * passes within CHARGE_HIT_R, through the damage root like the leap bombs (x2 power level, +10 % per cube), then the skill's
  * ChargePushback with the game's knockback (a negative one pulls the hit enemies to the landing point, charge_end) and its
- * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead. The
+ * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead; other
+ * chargers pass teammates untouched. The
  * charge's areas and Bull's wall breaking are env's too (charge_end, below).
  * --native-charge 2 = movement only (no env contact damage, pushback, areas or wall breaking). */
 #define CHARGE_HIT_R 250
@@ -1086,6 +1087,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
                 if (hv > 0 && hp < mx) { I32(c, 0x3c4) = hp + hv < mx ? hp + hv : mx; g_charge_heals++; }
                 continue;
             }
+            if (I32(c, 0x84) == I32(ch, 0x84)) continue;   /* no damage to teammates (Kit's jump onto one, a team mode) */
             int d = jround(j->dmg * 2.0 * (1 + 0.10 * cubes_of(j->id)));
             if (just_popped(c)) continue;
             int hp0 = I32(c, 0x3c4); E.in_own_call = 3;
