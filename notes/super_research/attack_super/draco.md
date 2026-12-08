@@ -5,7 +5,7 @@ Build note: the tables carry values from patches up to 4 Aug 2026 (Meg's rework,
 
 ## 1. Identity
 - Live name Draco, codename DragonRider, class tank, rarity Legendary (table `DragonRider_unlock` Rarity=legendary; fandom) [confirmed].
-- HP lvl 1: sim 5600; live 5500 on gamewith (8 Jun 2025); a +100 like Meg's 16/12/25 HP buff is likely but not found [unconfirmed: tried fandom (stored copy), gamewith, noff (failed)].
+- HP lvl 1: sim 5600; live 5500 on gamewith (8 Jun 2025); a +100 like Meg's 16/12/25 HP buff is likely but not found [unconfirmed: tried fandom (stored copy), gamewith, noff (failed)]. [v68 table: different, characters DragonRider Hitpoints = 5600; Live 5500 is gamewith 8 Jun 2025, older than the ~Aug 2026 build.]
 - Move speed: sim 720 (normal); live "normal" (gamewith) [confirmed].
 - Playstyle: short-range tank who pokes with a lance (double damage at the tip), then mounts a dragon for 10 s of flamethrower.
 
@@ -14,11 +14,11 @@ Build note: the tables carry values from patches up to 4 Aug 2026 (Meg's rework,
 |---|---|---|---|---|
 | damage | 700 / 1400 | 700 | yes | [confirmed] gamewith + table |
 | tip damage (last 30 % of range) | 2x = 1400 / 2800 | DamagePercentStart/End 200 from 700 to 1000 promille | yes | [confirmed] fandom + table |
-| range | "normal" | CastingRange 12 = 4.0 tiles | n/a | [wiki-only] table only |
-| reload / ammo | "very fast" | 1000 ms / 3 | plausible | [wiki-only] table; gamewith word only |
+| range | "normal" | CastingRange 12 = 4.0 tiles | n/a | [wiki-only] table only [v68 table: table only, skills DragonRiderWeapon CastingRange = 12 (4 tiles)] |
+| reload / ammo | "very fast" | 1000 ms / 3 | plausible | [wiki-only] table; gamewith word only [v68 table: table only, skills DragonRiderWeapon RechargeTime = 1000; MaxCharge 3] |
 | projectiles per shot | 1 beam | 1, PiercesCharacters | yes | [confirmed] fandom + table |
-| projectile speed / radius | n/a | 3800 u/s / 200 | n/a | [unconfirmed: tried fandom, gamewith] |
-| hits to charge super | none: charges from damage TAKEN (2.4x max HP) | UltiChargeMul 100, UltiChargeUltiMul 80 | unknown | [wiki-only] fandom |
+| projectile speed / radius | n/a | 3800 u/s / 200 | n/a | [unconfirmed: tried fandom, gamewith] [v68 table: table only, projectiles_logic DragonRiderProjectile Speed = 3800; Radius 200] |
+| hits to charge super | none: charges from damage TAKEN (2.4x max HP) | UltiChargeMul 100, UltiChargeUltiMul 80 | unknown | [wiki-only] fandom [v68 table: confirmed, characters DragonRider ChargeUltiFromDamage = 240 (2.4x)] |
 
 **How it works**
 - Straight piercing thrust, 4 tiles; every enemy on the line is hit [confirmed: fandom + table PiercesCharacters]. Sim: same (table projectile).
@@ -32,14 +32,14 @@ Build note: the tables carry values from patches up to 4 Aug 2026 (Meg's rework,
 |---|---|---|---|---|
 | duration | 10 s, recast resets | CustomValue 200 ticks = 10 s | yes | [confirmed] fandom + table |
 | ammo refund on mount | 50 % | CustomValue2 50 | yes | [confirmed] fandom + table |
-| cast delay | n/a | CastingTime 500 ms | n/a | [unconfirmed: tried fandom, gamewith] |
+| cast delay | n/a | CastingTime 500 ms | n/a | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills DragonRiderUlti CastingTime = 500] |
 | mounted speed | +20 % (15 -> 20 in May 2026 notes) | DragonRiderUltiSpeed +20 % (720 -> 864) | yes | [confirmed] patch notes Apr/May 2026 + table |
 | mounted damage reduction | 20 % (May 2026), 25 % since 11 Nov 2026 | ShieldPercent 20 | no (after build) | [confirmed] patch notes Nov 2026 |
 | flame damage | 70 / 140 per flame, 4 flames per volley | Damage 70, NumBullets 4, Spread 90 | yes at build | [confirmed] table + gamewith "1280/s" (= 4 x 70 / 0.22 s) |
 | super damage card | 1120 -> 1620 on 11 Nov 2026 | (none) | no (after build) | [confirmed] official notes Nov 2026; what 1120 counts is unclear |
 | flame rate / fuel | one volley per 0.22 s, 8.8 s full bar | RechargeTime 220, MaxCharge 40, HoldToShoot | yes | [confirmed] fandom + table |
-| flame range | "normal" | CastingRange 17 = 5.67 tiles | n/a | [wiki-only] table |
-| flame speed / radius | n/a | 3500 u/s, Radius 250, grows 10 -> 100 % | n/a | [unconfirmed: tried fandom] |
+| flame range | "normal" | CastingRange 17 = 5.67 tiles | n/a | [wiki-only] table [v68 table: table only, skills DragonRiderDragonWeapon CastingRange = 17 (5.67 tiles)] |
+| flame speed / radius | n/a | 3500 u/s, Radius 250, grows 10 -> 100 % | n/a | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic DragonRiderDragonProjectile Speed = 3500; Radius 250; ScaleStart 10 -> ScaleEnd 100] |
 
 **How it works**
 - On cast he mounts for 10 s; the weapon swaps to the dragon's flamethrower and back at dismount [confirmed: fandom + table SecondarySkill]. Sim: has it (superfix_cc weapon swap, superfix_status MountUp tick; status_check scene 5 ok).

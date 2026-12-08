@@ -5,7 +5,7 @@
   Chromatic, current rarity after the Chromatic removal) [unconfirmed: tried liquipedia, clutchpoints, noff].
 - HP: sim 4000 (lvl 11: 8000); live 4000 / 8000 (July 2026) [confirmed: clutchpoints level table [3] + table]. The
   liquipedia stored copy still shows 3800 (2023).
-- Move speed: sim 720 u/s (2.4 tiles/s, normal) [unconfirmed: table only; tried liquipedia, clutchpoints, noff].
+- Move speed: sim 720 u/s (2.4 tiles/s, normal) [unconfirmed: table only; tried liquipedia, clutchpoints, noff]. [v68 table: table only, characters Blower Speed = 720 (2.4 tiles/s)]
 - Playstyle: mid-long range controller; a wide wall of six snowballs for chip, and a wide gust that pushes enemies
   back (and stuns them against walls with Blustery Blow) to peel divers or shove enemies into gas / off objectives.
 
@@ -16,10 +16,10 @@
 | snowballs per shot | 6 | 6 (NumBulletsInOneAttack) | yes | [confirmed] liquipedia [2] + clutchpoints [3] + table |
 | range | 8.33 tiles | 8.33 (CastingRange 25) | yes | [confirmed] liquipedia [2] + table |
 | reload | 1.2 s | 1200 ms | yes | [confirmed] liquipedia [2] + table |
-| ammo | not given | 3 | ? | [unconfirmed: tried liquipedia, clutchpoints, noff] |
+| ammo | not given | 3 | ? | [unconfirmed: tried liquipedia, clutchpoints, noff] [v68 table: table only, skills BlowerWeapon MaxCharge = 3] |
 | projectile speed | 3000 | 3000 | yes | [confirmed] liquipedia [2] + table |
-| width | 2 tiles | AttackPattern 7, no Spread, Radius 50 each | ? | [wiki-only: liquipedia [2]] |
-| hits to charge super | 15-16 (2022 value) | UltiChargeMul 90 | ? | [wiki-only: liquipedia [2]] |
+| width | 2 tiles | AttackPattern 7, no Spread, Radius 50 each | ? | [wiki-only: liquipedia [2]] [v68 table: not in tables; Wall width set by AttackPattern 7 spacing in game code; Radius 50, no Spread match quote; no width field.] |
+| hits to charge super | 15-16 (2022 value) | UltiChargeMul 90 | ? | [wiki-only: liquipedia [2]] [v68 table: not in tables; Hits-to-charge is a formula result (2022 value); UltiChargeMul 90 matches quote.] |
 
 **How it works**
 - Six snowballs fly out side by side as a wall (a parallel line pattern, not a cone), straight to 8.33 tiles
@@ -36,9 +36,9 @@
 | damage | 800 / 1600 (600 -> 800, June 2026) | 800 | yes | [confirmed] official June 2026 [5] + clutchpoints [3] + table |
 | range | 10 tiles | 10 (CastingRange 30) | yes | [confirmed] liquipedia [2] + table |
 | projectile speed | 5000 | 5000 | yes | [confirmed] liquipedia [2] + table |
-| width | 5 tiles | 4 projectiles, Radius 150 each, AttackPattern 7 | ? | [wiki-only: liquipedia [2]] |
-| pushback | not given | PushbackStrength 450, PushbackType 1 | ? | [unconfirmed: table only; tried liquipedia, clutchpoints] |
-| hits to charge (super) | 10 | UltiChargeUltiMul 83 | ? | [wiki-only: liquipedia [2]] |
+| width | 5 tiles | 4 projectiles, Radius 150 each, AttackPattern 7 | ? | [wiki-only: liquipedia [2]] [v68 table: not in tables; No width field; 4 projectiles, BlowerUltiProjectile Radius 150, AttackPattern 7 match quote.] |
+| pushback | not given | PushbackStrength 450, PushbackType 1 | ? | [unconfirmed: table only; tried liquipedia, clutchpoints] [v68 table: table only, projectiles_logic BlowerUltiProjectile PushbackStrength = 450] |
+| hits to charge (super) | 10 | UltiChargeUltiMul 83 | ? | [wiki-only: liquipedia [2]] [v68 table: not in tables; Super hits-to-charge is a formula result; UltiChargeUltiMul 83 matches quote.] |
 | Blustery Blow stun | 1.25 s (noff copy: 1.2 s) | card V1 25 ticks = 1.25 s | yes | [confirmed] liquipedia [2] + desc_audit card |
 | hypercharge (Blizzard) | wider, fires twice, pushes further | 4 -> 7 projectiles, ActiveTime (hyper.c type 200) | yes | [confirmed] noff [4] + clutchpoints [3] + hyper.c |
 

@@ -14,17 +14,17 @@ Force Field 40 %) and the 8 Jul 2026 mech charge nerf (UltiChargeChangePercent -
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | small: damage per bolt | 300 / 600 | 300 | yes | [confirmed] gamewith + table |
-| small: bolts per attack | 2 | NumBullets 1, ActiveTime 250, MsBetweenAttacks 100, AttackPattern 6 | unknown | [unconfirmed: count not measured in sim] |
-| small: range | "long" | CastingRange 27 = 9 tiles | n/a | [wiki-only] table |
-| small: reload / ammo | "very fast" | 1300 ms / 3 | n/a | [wiki-only] table |
-| small: projectile speed / radius | n/a | 4000 / 150 | n/a | [unconfirmed: tried fandom, gamewith] |
+| small: bolts per attack | 2 | NumBullets 1, ActiveTime 250, MsBetweenAttacks 100, AttackPattern 6 | unknown | [unconfirmed: count not measured in sim] [v68 table: not in tables; bolt count is host logic from ActiveTime and MsBetweenAttacks (AttackPattern 6); no count field. Values match notes] |
+| small: range | "long" | CastingRange 27 = 9 tiles | n/a | [wiki-only] table [v68 table: table only, skills MechaDudeWeapon CastingRange = 27 (9 tiles)] |
+| small: reload / ammo | "very fast" | 1300 ms / 3 | n/a | [wiki-only] table [v68 table: table only, skills MechaDudeWeapon RechargeTime / MaxCharge = 1300; 3] |
+| small: projectile speed / radius | n/a | 4000 / 150 | n/a | [unconfirmed: tried fandom, gamewith] [v68 table: table only, projectiles_logic MechaDudeProjectile Speed / Radius = 4000; 150] |
 | Mecha: damage per bolt | 150 / 300 | 150 | yes | [confirmed] fandom + gamewith + table |
 | Mecha: bolts per attack | 16 in two streams | 2 per volley (TwoGuns), ActiveTime 850, 100 ms apart, Spread 20 | likely | [confirmed] fandom + table |
 | Mecha: range | 7.33 tiles | CastingRange 22 = 7.33 | yes | [confirmed] fandom + table |
 | Mecha: reload / ammo | 1.1 s | 1100 ms / 3 | yes | [confirmed] fandom + table |
-| Mecha: projectile | n/a | 4500 u/s, Radius 100, IgnoreCloseWalls | n/a | [wiki-only] table |
+| Mecha: projectile | n/a | 4500 u/s, Radius 100, IgnoreCloseWalls | n/a | [wiki-only] table [v68 table: table only, projectiles_logic MechaDudeBigProjectile Speed / Radius / IgnoreCloseWalls = 4500; 100; true] |
 | Mecha: super charge per hit | cut by 60 % (8 Jul 2026) | UltiChargeChangePercent -60 | yes | [confirmed] official Aug 2026 + table |
-| hits to charge | small 8; Mecha 15 (before the -60 %) | UltiChargeMul 180 | unknown | [wiki-only] fandom |
+| hits to charge | small 8; Mecha 15 (before the -60 %) | UltiChargeMul 180 | unknown | [wiki-only] fandom [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 180 (UltiChargeUltiMul 50) matches notes; MechaDudeBig has no own charge mul] |
 
 **How it works**
 - Small Meg: two quick long-range bolts, 0.4 s unload [single-source (wiki-only): fandom]. Sim: client skill; bolt count unknown (needs a probe).
@@ -37,11 +37,11 @@ Force Field 40 %) and the 8 Jul 2026 mech charge nerf (UltiChargeChangePercent -
 |---|---|---|---|---|
 | summon delay | 1 s, no move or attack | CastingTime 1000 | yes | [confirmed] fandom + table |
 | entry explosion damage | 3000 at lvl 11 | MechaDudeUltiSpawnExplosion 1500 (scale 5) = 3000 at lvl 11 | yes | [confirmed] official Aug 2026 + table |
-| entry explosion radius / push | "nearby" | Radius 1000 = 3.33 tiles, Pushback 250 | n/a | [wiki-only] table |
+| entry explosion radius / push | "nearby" | Radius 1000 = 3.33 tiles, Pushback 250 | n/a | [wiki-only] table [v68 table: table only, area_effects_logic MechaDudeUltiSpawnExplosion Radius / PushbackStrength = 1000 (3.33 tiles); 250] |
 | Mecha HP | 3700 / 7400 | 3700 | yes | [confirmed] fandom + table |
 | Feel the Steel damage | 1700 / 3400 | 1700 | yes | [confirmed] fandom + gamewith + table |
 | Feel the Steel range | "normal"; hyper +2.33 tiles | CastingRange 13 = 4.33 tiles; hyper 20 = 6.67 | yes (diff 2.33) | [confirmed] fandom + table |
-| Feel the Steel width | wide piercing swing, 0.2 s delay | Spread 300, ActiveTime 350 | plausible | [wiki-only] fandom |
+| Feel the Steel width | wide piercing swing, 0.2 s delay | Spread 300, ActiveTime 350 | plausible | [wiki-only] fandom [v68 table: confirmed, skills MechaDudeBigUlti MsBetweenAttacks = 200] |
 | Heavy Metal (SP) | +1200 Mecha HP per enemy hit by the swing | Value 600 (= 1200 at lvl 11) | yes | [confirmed] official Aug 2026 + table |
 | Force Field (SP) | 40 % (Aug 2026), 30 % since 1 Sep 2026 | Value 40, Value2 100 | no (after build) | [confirmed] seemeta + official |
 

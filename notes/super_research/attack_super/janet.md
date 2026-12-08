@@ -2,8 +2,8 @@
 
 ## 1. Identity
 - Live name Janet, codename JetpackGirl, class Marksman [confirmed: gamewith + table cls marksman]; rarity Mythic (was Chromatic at release, 2 May 2022) [wiki-only: gamewith].
-- HP: sim 3400 lvl 1 (6800 lvl 11); metaforge (datamine) 3400 / 6800; gamewith 3200 (8 Jun 2025) [community: metaforge = table; no official note for the buff found].
-- Move speed: sim 720; live "normal" [unconfirmed: tried fandom, gamewith, metaforge (words only)].
+- HP: sim 3400 lvl 1 (6800 lvl 11); metaforge (datamine) 3400 / 6800; gamewith 3200 (8 Jun 2025) [community: metaforge = table; no official note for the buff found]. [v68 table: confirmed, characters JetpackGirl Hitpoints = 3400 (6800 lvl 11)]
+- Move speed: sim 720; live "normal" [unconfirmed: tried fandom, gamewith, metaforge (words only)]. [v68 table: table only, characters JetpackGirl Speed = 720 (2.4 tiles/s)]
 - Playstyle: mid-range piercing wave whose spread narrows and range grows while aimed; super is a 6-7 s
   invulnerable jetpack flight dropping bombs, used to dive, scout or escape.
 
@@ -11,14 +11,14 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1100 / 2200 (1000 -> 1100 on 1 Sep 2026) | 1000 | NO | [confirmed: seemeta + timesaver] |
-| range (unfocused) | 4 tiles, growing as she focuses | 12 -> 4 tiles | yes (base) | [community: metaforge = table; fandom "short at first, grows"] |
-| max focused range | n/a | AttackPattern 13 (focus pattern) | ? | [unconfirmed: tried fandom, gamewith, metaforge] |
-| reload | 1.5 s | RechargeTime 1500 | yes | [community: metaforge = table] |
-| ammo | 3 | MaxCharge 3 | yes | [community: metaforge = table] |
-| projectiles per shot | 4 (one wave) | NumBulletsInOneAttack 4, DamageOnlyWithOneProj | yes | [community: metaforge = table] |
-| spread | wide, narrows while aimed | Spread 160 | ? | [wiki-only: fandom] |
-| projectile speed | +4.2 % on 31 Mar 2026 | 3650 (3500 x 1.043) | likely in table | [unconfirmed: official Feb 2026 notes give the % only] |
-| width | n/a | Radius 100 | ? | [unconfirmed: table only] |
+| range (unfocused) | 4 tiles, growing as she focuses | 12 -> 4 tiles | yes (base) | [community: metaforge = table; fandom "short at first, grows"] [v68 table: confirmed, skills JetpackGirlWeapon CastingRange = 12 (4 tiles)] |
+| max focused range | n/a | AttackPattern 13 (focus pattern) | ? | [unconfirmed: tried fandom, gamewith, metaforge] [v68 table: table only, skills JetpackGirlWeapon AttackPattern = 13] |
+| reload | 1.5 s | RechargeTime 1500 | yes | [community: metaforge = table] [v68 table: confirmed, skills JetpackGirlWeapon RechargeTime = 1500 (1.5 s)] |
+| ammo | 3 | MaxCharge 3 | yes | [community: metaforge = table] [v68 table: confirmed, skills JetpackGirlWeapon MaxCharge = 3] |
+| projectiles per shot | 4 (one wave) | NumBulletsInOneAttack 4, DamageOnlyWithOneProj | yes | [community: metaforge = table] [v68 table: confirmed, skills JetpackGirlWeapon NumBulletsInOneAttack = 4] |
+| spread | wide, narrows while aimed | Spread 160 | ? | [wiki-only: fandom] [v68 table: table only, skills JetpackGirlWeapon Spread = 160] |
+| projectile speed | +4.2 % on 31 Mar 2026 | 3650 (3500 x 1.043) | likely in table | [unconfirmed: official Feb 2026 notes give the % only] [v68 table: table only, projectiles_logic JetpackGirlProjectile Speed = 3650 (12.2 tiles/s)] |
+| width | n/a | Radius 100 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic JetpackGirlProjectile Radius = 100] |
 
 **How it works**
 - A piercing shockwave of 4 side-by-side projectiles; a target takes damage once per shot (DamageOnlyWithOneProj) [confirmed: fandom "piercing shockwave" + table PiercesCharacters]. Sim: native.
@@ -34,12 +34,12 @@
 |---|---|---|---|---|
 | bomb damage | 800 / 1600 | 800 | yes | [confirmed: gamewith + table] |
 | bombs | 7 | 6000 / 760 -> 7 | yes | [confirmed: gamewith "7 x 800" + table] |
-| bomb interval | 1 per second (2022 copy) | 760 ms | ? | [wiki-only: fandom (2022)] |
-| flight duration | 7 s (2022 copy) | ActiveTime 6000 ms | ? | [wiki-only: fandom (2022)] |
-| bomb drop distance | short distance ahead | 7 -> 2.33 tiles | yes (likely) | [community: metaforge 2.33 = table; fandom words] |
-| flight speed | boosted | ChargeSpeed 1400 u/s (vs 720 walk) | ? | [wiki-only: fandom] |
-| bombs | lobbed | Indirect, Speed 1500, Gravity 20 | yes | [unconfirmed: table only] |
-| hypercharge Magnum Opus | full movement control, +20 % speed, +5 % dmg / shield | LevitationFullControl status | ? | [community: metaforge + c3 notes] |
+| bomb interval | 1 per second (2022 copy) | 760 ms | ? | [wiki-only: fandom (2022)] [v68 table: different, skills JetpackGirlUlti MsBetweenAttacks = 760 (0.76 s); live from a 2022 copy; likely older than v68] |
+| flight duration | 7 s (2022 copy) | ActiveTime 6000 ms | ? | [wiki-only: fandom (2022)] [v68 table: different, skills JetpackGirlUlti ActiveTime = 6000 (6 s); live from a 2022 copy; likely older than v68] |
+| bomb drop distance | short distance ahead | 7 -> 2.33 tiles | yes (likely) | [community: metaforge 2.33 = table; fandom words] [v68 table: confirmed, skills JetpackGirlUlti CastingRange = 7 (2.33 tiles)] |
+| flight speed | boosted | ChargeSpeed 1400 u/s (vs 720 walk) | ? | [wiki-only: fandom] [v68 table: table only, skills JetpackGirlUlti ChargeSpeed = 1400 (4.67 tiles/s)] |
+| bombs | lobbed | Indirect, Speed 1500, Gravity 20 | yes | [unconfirmed: table only] [v68 table: table only, projectiles_logic JetpackGirlUltiProjectile Speed = 1500] |
+| hypercharge Magnum Opus | full movement control, +20 % speed, +5 % dmg / shield | LevitationFullControl status | ? | [community: metaforge + c3 notes] [v68 table: confirmed, characters JetpackGirl OverchargeSpeedPercent = 20] |
 
 **How it works**
 - Janet flies for several seconds at boosted speed, steering with the joystick, and drops a bomb slightly ahead of her about once a second [single-source (wiki-only): fandom (2022)]. Sim: c3 notes "walks under joystick during super"; bombs native.

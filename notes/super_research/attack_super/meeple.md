@@ -6,40 +6,40 @@ the in-game texts. Build window: the June 2026 Rage Quit nerf (radius 2000 -> 16
 
 ## 1. Identity
 - Live name Meeple; codename Meeple; class Controller (table class) [unconfirmed: tried noff, seemeta]; rarity Epic (cards.csv Meeple_unlock epic) [unconfirmed: table only].
-- HP: sim 3300 lvl 1 (6600 lvl 11). Live [unconfirmed: tried seemeta (card not in the read part), noff (no HP), fandom (failed)].
-- Move speed: sim 720 (normal). Live [unconfirmed: same sources].
+- HP: sim 3300 lvl 1 (6600 lvl 11). Live [unconfirmed: tried seemeta (card not in the read part), noff (no HP), fandom (failed)]. [v68 table: table only, characters Meeple Hitpoints = 3300 (6600 lvl 11)]
+- Move speed: sim 720 (normal). Live [unconfirmed: same sources]. [v68 table: table only, characters Meeple Speed = 720 (2.4 tiles/s)]
 - Playstyle: mid-range controller with a strong, slightly homing single shot; the super is a team buff zone that lets
   every allied shot inside it go through walls (a board-game "cheat").
 
 ## 2. Main attack: Boomhaven
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| damage | not found | 1260 (2520 at lvl 11) | ? | [unconfirmed: tried seemeta, noff, fandom] |
-| range | not found | 23 / 3 = 7.67 tiles | ? | [unconfirmed: same] |
-| reload | not found | 1700 ms | ? | [unconfirmed: same] |
-| ammo | not found | MaxCharge 3 | ? | [unconfirmed: same] |
+| damage | not found | 1260 (2520 at lvl 11) | ? | [unconfirmed: tried seemeta, noff, fandom] [v68 table: table only, skills MeepleWeapon Damage = 1260 (2520 lvl 11)] |
+| range | not found | 23 / 3 = 7.67 tiles | ? | [unconfirmed: same] [v68 table: table only, skills MeepleWeapon CastingRange = 23 (7.67 tiles)] |
+| reload | not found | 1700 ms | ? | [unconfirmed: same] [v68 table: table only, skills MeepleWeapon RechargeTime = 1700] |
+| ammo | not found | MaxCharge 3 | ? | [unconfirmed: same] [v68 table: table only, skills MeepleWeapon MaxCharge = 3] |
 | projectiles per shot | 1 ("a powerful projectile") | NumBulletsInOneAttack 1 | yes | [confirmed] texts.csv + table |
 | homing | slight, towards the nearest enemy | TravelType 4, SteerStrength 2 (deg/tick), SteerIgnoreTicks 5, HomeDistance 5 (500 u = 1.67 tiles), SteerLifeTime 15 | yes | [confirmed] texts.csv + noff + table |
-| projectile speed | not found | 3000 u/s (10 tiles/s) | ? | [unconfirmed: table only] |
-| width | not found | Radius 101 | ? | [unconfirmed: table only] |
-| time between shots | not found | Cooldown 500 ms (most brawlers 250) | ? | [unconfirmed: table only] |
-| hits to charge super | not found | UltiChargeMul 70 | ? | [unconfirmed: table only] |
+| projectile speed | not found | 3000 u/s (10 tiles/s) | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic MeepleProjectile Speed = 3000 (10 tiles/s)] |
+| width | not found | Radius 101 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic MeepleProjectile Radius = 101] |
+| time between shots | not found | Cooldown 500 ms (most brawlers 250) | ? | [unconfirmed: table only] [v68 table: table only, skills MeepleWeapon Cooldown = 500] |
+| hits to charge super | not found | UltiChargeMul 70 | ? | [unconfirmed: table only] [v68 table: table only, characters Meeple UltiChargeMul = 70] |
 
 How it works
 - Straight shot that, after 5 ticks (250 ms), turns up to 2 degrees per tick toward the nearest enemy within 1.67 tiles of the projectile, for its 15-tick life. [confirmed] texts.csv + noff ("slightly home in") + table. Sim: has it (hyper.c on_travel steers every TravelType 4 projectile with SteerStrength, not only in hypercharge; target radius HomeDistance x 100 u).
 - No pierce, blocked by walls unless inside the super's area. [confirmed] texts.csv (super grants the pierce) + table (no pierce flag on MeepleProjectile). Sim: libg default (blocked).
 - Do Not Pass Go star power: +300 damage when a shot goes through environment. [confirmed] texts.csv + noff + table Value 300. Sim: card "live" (desc_audit), but the shots never pass walls in the sim (below), so it never triggers.
-- Mansions of Meeple gadget: next attack builds dice towers (walls) around the impact and deals damage (table 1000 via MeepleWallWeapon 500 x 2 at lvl 11; noff stored copy says 500). [wiki-only] noff + texts.csv. Sim: missing (issue19-final: MeepleWallSpawn implemented but unreached; swap_weapon_skill not in gadget.c).
+- Mansions of Meeple gadget: next attack builds dice towers (walls) around the impact and deals damage (table 1000 via MeepleWallWeapon 500 x 2 at lvl 11; noff stored copy says 500). [wiki-only] noff + texts.csv. Sim: missing (issue19-final: MeepleWallSpawn implemented but unreached; swap_weapon_skill not in gadget.c). [v68 table: confirmed, skills MeepleWallWeapon Damage = 500 (1000 lvl 11)]
 
 ## 3. Super: Critical Success
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not found | CastingRange 15 = 5 tiles, lobbed (Indirect, AutoAttackTargetingType 2) | ? | [unconfirmed: table only] |
-| area radius | not found | MeepleSuperArea Radius 1000 = 3.33 tiles | ? | [unconfirmed: table only] |
+| throw range | not found | CastingRange 15 = 5 tiles, lobbed (Indirect, AutoAttackTargetingType 2) | ? | [unconfirmed: table only] [v68 table: table only, skills MeepleUlti CastingRange = 15 (5 tiles)] |
+| area radius | not found | MeepleSuperArea Radius 1000 = 3.33 tiles | ? | [unconfirmed: table only] [v68 table: table only, area_effects_logic MeepleSuperArea Radius = 1000 (3.33 tiles)] |
 | duration | 10 s | TimeMs 10000 | yes | [confirmed] noff + table (texts.csv "for <VALUE1> seconds") |
 | effect | all team projectiles in the area pierce environment | status MeepleSuperArea: AttackThroughWalls, UltiAttackThroughWalls, AttackPierceCharacters (10 ticks, refreshed) | yes (data) | [confirmed] texts.csv + noff + table |
 | damage | none | no Damage | yes | [confirmed] texts.csv + table |
-| hypercharge (The Last Rulebender) | larger area; Meeple and teammates walk through walls and over water | MeepleOverchargedSuperArea 1300 (4.33 tiles) + PassWall status (MoveThroughWalls, MoveThroughWater) | yes (data) | [wiki-only] texts.csv + table |
+| hypercharge (The Last Rulebender) | larger area; Meeple and teammates walk through walls and over water | MeepleOverchargedSuperArea 1300 (4.33 tiles) + PassWall status (MoveThroughWalls, MoveThroughWater) | yes (data) | [wiki-only] texts.csv + table [v68 table: table only, area_effects_logic MeepleOverchargedSuperArea Radius = 1300 (4.33 tiles)] |
 | Rule Bending | +20 % reload speed for allies in the area | Meeple_unique_2 Value 20 | yes (data) | [confirmed] texts.csv + noff + table |
 
 How it works

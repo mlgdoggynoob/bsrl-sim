@@ -14,12 +14,12 @@
 |---|---|---|---|---|
 | damage (direct hit) | 1000 / 2000 | 1000 | yes | [confirmed] clutchpoints [4] + metaforge [3] + gamewith [2] + table |
 | split pieces | 6 | ChainBullets 6 | yes | [confirmed] clutchpoints [4] + table |
-| split damage per piece | 166 / 326 | HookProjectile2 not on the card | ? | [wiki-only: clutchpoints [4]] |
+| split damage per piece | 166 / 326 | HookProjectile2 not on the card | ? | [wiki-only: clutchpoints [4]] [v68 table: not in tables; HookProjectile2 has no Damage; split damage set by chain code (ExecuteChainSpecialCase 1). 166 is about 1000/6.] |
 | range | 5.67 tiles | 5.67 (CastingRange 17) | yes | [confirmed] metaforge [3] + table |
 | reload | 2.0 s | 2000 ms | yes | [confirmed] metaforge [3] + table |
 | ammo | 3 | 3 | yes | [confirmed] metaforge [3] + table |
-| projectile speed / radius | "slow" | 3200 / 150 | ? | [unconfirmed: table only; tried metaforge, clutchpoints, gamewith] |
-| split cone | "spreads out farther" | ChainSpread 40, ChainTravelDistance 17 | ? | [unconfirmed: table only] |
+| projectile speed / radius | "slow" | 3200 / 150 | ? | [unconfirmed: table only; tried metaforge, clutchpoints, gamewith] [v68 table: table only, projectiles_logic HookProjectile Speed = 3200 (10.7 tiles/s)] |
+| split cone | "spreads out farther" | ChainSpread 40, ChainTravelDistance 17 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic HookProjectile ChainSpread = 40] |
 
 **How it works**
 - A single slow ball flies straight; on a hit it deals the full 1000; if it reaches the end of its range without
@@ -37,8 +37,8 @@
 | damage | none (Spirit Slap adds it) | no Damage | yes | [confirmed] gamewith [2] + metaforge [3] + table |
 | Spirit Slap damage | 1000 / 2000 on hit | HookDude_unique_2 off | no | [confirmed] gamewith [2] + noff [5] + clutchpoints 2000 [4] |
 | pull distance | to Gene | GrapplesEnemy (no number) | ? | [unconfirmed: tried gamewith, clutchpoints, metaforge] |
-| hand speed / width | not given | 3200 / Radius 200 | ? | [unconfirmed: table only] |
-| Magic Puffs heal | 288 /s (gamewith, noff) or 304 /s (metaforge) | HookDude_unique off | no | [unconfirmed: sources disagree] |
+| hand speed / width | not given | 3200 / Radius 200 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic HookUltiProjectile Speed = 3200] |
+| Magic Puffs heal | 288 /s (gamewith, noff) or 304 /s (metaforge) | HookDude_unique off | no | [unconfirmed: sources disagree] [v68 table: not in tables; aoe_regenerate Value 8 has no decodable heal-per-second scale; 288 / 304 per s not in tables.] |
 | hypercharge (Hyper Hands) | 3 hands (one straight, two diagonal), faster pull | hyper.c type 194: Spread 150, 3 bullets | yes | [confirmed] gamewith [2] + metaforge [3] + hyper.c |
 
 **How it works**

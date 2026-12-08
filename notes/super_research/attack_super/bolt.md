@@ -20,8 +20,8 @@
 | ammo | 2 | MaxCharge 2 | yes | [confirmed: S3 + S6 + sim] |
 | reload | 2.2 s | RechargeTime 2200 ms | yes | [confirmed: S3 + S6 + sim] |
 | range | contact / melee | no CastingRange (facts melee true) | yes | [confirmed: S1 + sim] |
-| vent radius / speed gain | not stated | not on card | ? | [unconfirmed: tried S1, S2, S3, S4, S6] |
-| top speed / ramp | ~8 tiles to top; Sep 2026 acceleration -15 % | Brawler_Rock component (tick is a bare ret) | ? | [wiki-only: S3; S7 official for -15 %] |
+| vent radius / speed gain | not stated | not on card | ? | [unconfirmed: tried S1, S2, S3, S4, S6] [v68 table: not in tables; no vent area or speed-gain field; RockWeapon only self-applies DamageBoostPercent 100, 16 ticks; Brawler_Rock Values unlabelled] |
+| top speed / ramp | ~8 tiles to top; Sep 2026 acceleration -15 % | Brawler_Rock component (tick is a bare ret) | ? | [wiki-only: S3; S7 official for -15 %] [v68 table: not in tables; component Values unlabelled, no ramp/top-speed field identifiable; ramp is server logic; -15 % is Sep 2026, after v68] |
 
 **How it works**
 - Rolling into a brawler deals damage that grows with his current speed [confirmed: S1 official + S2 + S3]. Sim:
@@ -40,10 +40,10 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage reduction | 40 % at release; Aug 4 2026: 30 % | RockUltiDamageReduction ShieldPercent 40 (probe 4320 -> 2592) | no (post-build) | [confirmed: S3 + S5 + sim] |
-| duration | not stated (trail lasts 4 s) | 80 ticks = 4 s | ? | [unconfirmed: tried S2, S3, S4] |
-| speed boost | "significant"; fills the speed bar | RockSpeedUpMovement +20 % (probe 545 -> 667) | ? | [unconfirmed amount: tried S1, S2, S3] |
+| duration | not stated (trail lasts 4 s) | 80 ticks = 4 s | ? | [unconfirmed: tried S2, S3, S4] [v68 table: table only, status_effects_logic RockUltiDamageReduction DurationTicks = 80 (4 s)] |
+| speed boost | "significant"; fills the speed bar | RockSpeedUpMovement +20 % (probe 545 -> 667) | ? | [unconfirmed amount: tried S1, S2, S3] [v68 table: table only, status_effects_logic RockSpeedUpMovement SpeedBoostPercent = 20] |
 | trail damage | 550 -> 700 (Ramen Rebellion) per second / 1100 -> 1400 lvl 11 | RockUltiTrail status: 700 per trigger (1400 at lvl 11) | yes | [confirmed: S5 + sim probe hyper5/bolt.md] |
-| trail size / life | burn 4 s | Radius 300 (1 tile), TimeMs 3900 | yes (life) | [community: S3; radius unconfirmed] |
+| trail size / life | burn 4 s | Radius 300 (1 tile), TimeMs 3900 | yes (life) | [community: S3; radius unconfirmed] [v68 table: table only, area_effects_logic RockUltiTrail Radius = 300 (1 tile)] |
 | charge from super | 100 -> 90 (Ramen Rebellion) | UltiChargeUltiMul 90 | yes | [confirmed: S5 + sim] |
 | charge by moving (trait) | Aug 4 2026: -23 % | UltiChargeMul 25, Traits RockChargeUltiOnMove | no (post-build) | [confirmed: S5 official] |
 | hypercharge | destroys all walls while the hyper super is on | wall pass breaks tiles (env.c) | yes | [confirmed: S5 + walls.md probe] |

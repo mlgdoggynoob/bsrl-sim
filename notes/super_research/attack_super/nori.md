@@ -7,7 +7,7 @@ and the 11 Nov 2026 fish nerf all came after build 68.278.1.
 ## 1. Identity
 - Live name Nori (character row ItemName katanakid, icon hero_icon_nori, VO Nori_*); codename KatanaKid; class Assassin; rarity Legendary [confirmed: official June 2026 notes + seemeta].
 - HP: live 3500 lvl 1 / 7000 lvl 11 (1 Sep 2026: "Health reduced from 3,800 to 3,500"); sim 3800. Mismatch [confirmed: official + seemeta].
-- Move speed: live 855 (seemeta, unit as theirs); sim 820 u/s = 2.73 tiles/s ("very fast" tier). [community: seemeta only]
+- Move speed: live 855 (seemeta, unit as theirs); sim 820 u/s = 2.73 tiles/s ("very fast" tier). [community: seemeta only] [v68 table: different, characters KatanaKid Speed = 820 (2.73 tiles/s); seemeta's own ~+4 % speed scale (820 x 1.04 = 853); likely not a real change]
 - Playstyle: melee slasher with a hold-to-charge rod cast that pulls him to walls or brawlers; a dive super whose area grows with the fish he caught.
 - Table: LockedForChronos=true, but his unlock card is enabled, so he is in the sim pool (.task-notes working notes).
 
@@ -15,12 +15,12 @@ and the 11 Nov 2026 fish nerf all came after build 68.278.1.
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | slash damage | 1000 / 2000 (since 1 Sep 2026) | 1100 (KatanaKidWeaponSlash) | no | [confirmed] official Aug 2026 notes ("1100 to 1000") + seemeta table |
-| slash range | not given | 11 / 3 = 3.67 tiles, Spread 260 (wide arc) | ? | [unconfirmed: tried seemeta, esports.gg, official] |
+| slash range | not given | 11 / 3 = 3.67 tiles, Spread 260 (wide arc) | ? | [unconfirmed: tried seemeta, esports.gg, official] [v68 table: table only, skills KatanaKidWeaponSlash CastingRange / Spread = 11 (3.67 tiles), Spread 260] |
 | reload | 0.1 s | RechargeTime 100, MaxCharge 1, Cooldown 300 ms | yes | [confirmed] seemeta + table |
-| charged cast damage | not given | 720 (KatanaKidWeaponRanged / FullChargeRanged) | ? | [unconfirmed: tried seemeta, esports.gg, official] |
-| charged cast range | "longer charge casts farther"; seemeta range 8.33 tiles | CastingRange 8 -> MaxCastingRange 24 = 2.67 -> 8 tiles | close | [community] seemeta (8.33) vs table 8.0 |
-| charge time | +25 % on 16 Sep 2026 | component Brawler_KatanaKid Values 10 / 4 (unit unknown) | after build | [wiki-only] official maintenance note (no base number) |
-| cast projectile | not given | KatanaKidProjectile speed 4000 u/s, Radius 130, UniqueProperty 18 | ? | [unconfirmed: tried official, esports.gg] |
+| charged cast damage | not given | 720 (KatanaKidWeaponRanged / FullChargeRanged) | ? | [unconfirmed: tried seemeta, esports.gg, official] [v68 table: table only, skills KatanaKidWeaponRanged / KatanaKidWeaponFullChargeRanged Damage = 720 (1440 lvl 11)] |
+| charged cast range | "longer charge casts farther"; seemeta range 8.33 tiles | CastingRange 8 -> MaxCastingRange 24 = 2.67 -> 8 tiles | close | [community] seemeta (8.33) vs table 8.0 [v68 table: different, skills KatanaKidWeaponRanged MaxCastingRange = 24 (8 tiles); CastingRange 8 (2.67 tiles) min; seemeta 8.33 = 25, may be its rounding or a later change] |
+| charge time | +25 % on 16 Sep 2026 | component Brawler_KatanaKid Values 10 / 4 (unit unknown) | after build | [wiki-only] official maintenance note (no base number) [v68 table: table only, character_components_logic Brawler_KatanaKid Values = 10 / 4 / 300 / 720] |
+| cast projectile | not given | KatanaKidProjectile speed 4000 u/s, Radius 130, UniqueProperty 18 | ? | [unconfirmed: tried official, esports.gg] [v68 table: table only, projectiles_logic KatanaKidProjectile Speed / Radius / UniqueProperty = 4000 (13.3 tiles/s), 130, 18] |
 | fish per hit | main-attack hits catch fish | trait Nano_Nori_Fish +1 (NanoPower only); character UniqueProperty 81, values 20 / 100 | unknown | [confirmed] official June 2026 notes; sim counter unknown |
 
 How it works
@@ -34,13 +34,13 @@ How it works
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1250 / 2500 | 1250 (KatanaKidUlti, KatanaKidUltiDamage) | yes | [confirmed] seemeta + table |
-| range (dive length) | not given | CastingRange 20 = 6.67 tiles, ChargeType 11 (jump), ChargeSpeed 5000 | ? | [unconfirmed: tried seemeta, esports.gg, official] |
-| radius | not given | 700 = 2.33 tiles | ? | [unconfirmed: tried same] |
-| delay before the hit | "after a short delay" | warning area 800 ms, then damage area 600 ms | plausible | [wiki-only] official text; number table only |
-| hidden time | not given | KatanaKidHide 27 ticks = 1.35 s: 100 % shield, CC immune, attack immune, full invisibility, no control | ? | [unconfirmed: tried official, esports.gg] |
+| range (dive length) | not given | CastingRange 20 = 6.67 tiles, ChargeType 11 (jump), ChargeSpeed 5000 | ? | [unconfirmed: tried seemeta, esports.gg, official] [v68 table: table only, skills KatanaKidUlti CastingRange / ChargeType / ChargeSpeed = 20 (6.67 tiles), 11, 5000] |
+| radius | not given | 700 = 2.33 tiles | ? | [unconfirmed: tried same] [v68 table: table only, area_effects_logic KatanaKidUltiDamage Radius = 700 (2.33 tiles)] |
+| delay before the hit | "after a short delay" | warning area 800 ms, then damage area 600 ms | plausible | [wiki-only] official text; number table only [v68 table: table only, area_effects_logic KatanaKidUltiWarning / KatanaKidUltiDamage TimeMs = 800 / 600] |
+| hidden time | not given | KatanaKidHide 27 ticks = 1.35 s: 100 % shield, CC immune, attack immune, full invisibility, no control | ? | [unconfirmed: tried official, esports.gg] [v68 table: table only, status_effects_logic KatanaKidHide DurationTicks = 27 (1.35 s)] |
 | size per fish | +5 % | trait KatanaKidUltiAreaSizeBoost 5 (stackable) | yes | [confirmed] official + table |
 | damage per fish | +4 % at launch, 3 % since 11 Nov 2026 | not in a column (server / component) | after build | [confirmed] official June + Nov 2026 notes |
-| hypercharge | rate 50 -> 28 (16 Sep 2026); none listed at launch | no KatanaKid_overcharge card (super_audit hyper_owner None); OverchargeChargeMul 30 | missing | [wiki-only] official Sep maintenance |
+| hypercharge | rate 50 -> 28 (16 Sep 2026); none listed at launch | no KatanaKid_overcharge card (super_audit hyper_owner None); OverchargeChargeMul 30 | missing | [wiki-only] official Sep maintenance [v68 table: different, characters KatanaKid OverchargeChargeMul = 30; no KatanaKid_overcharge card in v68; hypercharge and rates come from 16 Sep 2026 notes, after the build] |
 
 How it works
 - Nori jumps to the aim point, goes under water (hidden, untouchable, no control), then bursts out and hits the area after a short delay. [confirmed] official text + table (KatanaKidUltiWarning -> KatanaKidHide self status -> chain KatanaKidUltiDamage). Sim: has the landing area (env.c charge_end spawns AreaEffect2AtEndOfCharge, comment names Nori); the hide status comes from libg's StatusEffect area apply, unmeasured.
