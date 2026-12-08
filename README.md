@@ -10,7 +10,7 @@
 <p align="center">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
   <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white">
-  <img alt="Observation v5.11" src="https://img.shields.io/badge/observation-v5.12-blue">
+  <img alt="Observation v5.13" src="https://img.shields.io/badge/observation-v5.13-blue">
   <a href="LICENSE"><img alt="Licence: AGPL v3" src="https://img.shields.io/badge/licence-AGPL--3.0-green"></a>
 </p>
 
@@ -58,7 +58,7 @@ intent (or none = free play), with a readable reason. The intent goes into the o
 
 ```mermaid
 flowchart LR
-    H["Game host"] -->|"obs + state"| O["Observation v5.12<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
+    H["Game host"] -->|"obs + state"| O["Observation v5.13<br/>self · cond · intent · 39 entity rows · 25×25 grid"]
     O -->|"1 / s"| PL["Rule planner"] -->|"intent"| O
     O -->|"10 / s"| P["Policy (GRU)"] -->|"actions"| H
 ```
@@ -149,6 +149,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | v5.10 | power cubes held per enemy / teammate player row + known flag (entity rows 36 → 38); intent kinds super and check_bush (block 11 → 13) | zero-padded (the new one-hot columns inserted before dx, dy), act the same |
 | v5.11 | brawler class one-hot (ClassArchetype, 7) per identified entity row (rows 38 → 45) and own class at the end of cond (30 → 37) | zero-padded (the cond class columns inserted before the intent block), act the same |
 | v5.12 | no input change: vision noise mode `NOISE_2M` (`train_fast --noise 2`) for BSRL's two-model vision. Projectiles are seen only inside the crop set (`crop_seen`: me, 3 enemies ranked threats first, lanes to threats), velocity = learned per-box motion (given on first sight, noise `vel`), matching back-shifts rows by it and is one-to-one (`one_to_one`). Default `--noise 1` unchanged | loads as is; a policy trained with `--noise 2` expects BSRL `brain_two_model` on |
+| v5.13 | no shape change: brawler stats read a weapon's `;` Projectiles list by its first row (`obs_v5.skill_projectile`), so Chester, Bea, Griff, Eve, Finx, Sirius and Starr Nova are no longer melee with projectile speed 0 (cond stats and identity columns; Sirius now thrown) | loads; their `hero_stats` rows move to the new stats (`obs_v5.stats_v512`), so their per-brawler embedding stays; inputs for those 7 change |
 
 ## What is here
 
@@ -176,9 +177,9 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `status_check.py` | One-boot check of status effects and movement (issue #19): walk speeds against the table, Max's super speeds him up, Spike's super slows its target, Frank's super stuns its target (no move, no attack, then free again), Draco's mount speeds him up and swaps his weapon, Leon's super hides him from a far enemy's observation (obs v5.9); in a second battle Ollie's super taunts and Glowy's fears their target, Starr Nova's super heals her by its damage and her hypercharged super speeds up her reload, Sandy's sandstorm hides her; in a third battle (hypercharged, teams of two) Max's drink charges a teammate's super, Edgar's hypercharged super speeds up his reload and super charge, Darryl's hypercharged roll shoots, Pam's turret heals 14 % of her max hp a second (#22) and her hypercharged turret heals, Angelo's super poisons his arrows; in a fourth Fang's sweep stuns only in line of sight, Meeple's RageQuit stuns and Damian's wall gadget builds walls. `python -m status_check`, `--check`, `--battles 3,4` |
 | `gadget_check.py` | One-boot check of gadget activation: the loadout reaches the host, each implemented kind's effect, uses and cooldown spent, fire 3 while not ready spends nothing, `Env.gadget` agrees with the host. `python -m gadget_check`, `--check` |
 | `star_audit.py` | Star power probe (issue #20): one boot, native-AI battles where every player carries a star power card, the host counting which card types libg looks up and which card answered each hit (`star.c`, `NB_STAR_PROBE=1`), plus a static scan of libg's lookup call sites; classes per card and `LIVE` (the cards found read, what `--star-powers 1` hands out). Results in `notes/issue20.md`. `python -m star_audit [--rounds 3] [--cards A,B]`, `--check` |
-| `desc_audit.py` | Offline description audit (issue #55): one row per gadget / star power card, the game's own text against what the host implements, flags effect / aim / range / count / number, with the numbers the text shows filled in; writes `notes/desc_audit.md`. `python -m desc_audit`, `--check`, `--live DIR` (the numbers against the live gadget audits) |
-| `desc_values.py` | The numbers the game's card descriptions show (issue #55 step 2), from the game data: `<!path>` placeholders and libg's `<VALUEn>` codes for gadgets (`notes/desc_values.md`). `python -m desc_values`, `--check` |
-| `star_check.py` | One-boot check of the star power cards the host re-implements or libg attaches itself (issue #47): the loadout reaches the host, then per card a small scripted battle with a carrier and a control of the same brawler (damage taken, damage dealt, reload, periodic heal, heal and damage after a kill, speed below an hp line, trait speed and super at spawn), each effect against the card's own Value columns; `LIVE` = what `--star-powers 1` hands out besides `star_audit.LIVE`. `python -m star_check [--only A,B]`, `--check` |
+| `desc_audit.py` | Offline description audit (issue #55): one row per gadget / star power card, the game's own text against what the host implements, flags effect / aim / range / count / number, with the numbers the text shows filled in, also for the star powers the host runs itself (`star_check.LIVE`: effect / number against starfx.c's model); writes `notes/desc_audit.md`. `python -m desc_audit`, `--check`, `--live DIR` (the numbers against the live gadget audits) |
+| `desc_values.py` | The numbers the game's card descriptions show (issue #55 step 2), from the game data: `<!path>` placeholders (component and trait paths too), libg's `<VALUEn>` codes for gadgets and the star powers' `<VALUEn>` by card Type (`notes/desc_values.md`). `python -m desc_values`, `--check` |
+| `star_check.py` | One-boot check of the star power cards the host re-implements or libg attaches itself (issue #47): the loadout reaches the host, then per card a small scripted battle with a carrier and a control of the same brawler (damage taken, damage dealt, reload, periodic heal, heal and damage after a kill, speed below an hp line, trait speed and super at spawn), each effect against the card's own Value columns; `LIVE` = what `--star-powers 1` hands out besides `star_audit.LIVE`; fails (also `--check`) on a `LIVE` card desc_audit flags. `python -m star_check [--only A,B]`, `--check` |
 | `hyper_check.py` | One-boot check of hypercharge: the card reaches the host, charging from hits, fire 4 activates only at a full charge with the card, +speed / +damage / shield while active, the end after 5 s and normal speed after it, a hypercharged super deals at least the normal super's damage, `Env.hyper` agrees with the host. `python -m hyper_check [--brawler Piper]`, `--check` |
 | `gear_check.py` | One-boot check of gears (issue #51): per gear in `LIVE` a carrier and a control of the same brawler (damage below 50 % hp, the 900 shield, regen, bush speed, reload, super charge, gadget cooldown); `LIVE` = what `--gears 1` hands out. `python -m gear_check`, `--check` |
 | `live_check.py` | One-boot check of the host round: team reward, area effects (radius, kind), teammate respawn, HUD mask, live map tiles, cubes lost at a knock-out. |
@@ -191,7 +192,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `setup.sh` | One-command setup: host build, venv, game files (SETUP.md). Rebuilds the host when its sources changed. |
 | `update.sh` | Updates a checkout to the latest `main` (fast-forward, or a merge into your branch), then reruns `setup.sh`; `--check` runs the self-checks. |
 | `engine/` | nirkt's battle host and environment as one tree: `native/` (host sources, qemu patches), `py/` (`nbpc`, `models4.py`), `train/`, nirkt's vision-label tools; this project's changes applied. What came from where: `engine/NOTICE.md`. |
-| `engine/patches/` | Record of this project's changes to nirkt's host and camera rules (in the order of `engine/patches/series`: `training_round`, `fair_view`, `live_state`, `gadgets`, `gadgets_dash_heal`, `charge`, `hypercharge`, `hypercharged_supers`, `supers`, `status_movement`, `showdown`, `obs_invisibility`, `area_gadgets`, `star_probe`, `showdown_leftovers`, `gadgets_batch2`, `hyper_supers_fix`, `star_card_hits`, `trio_respawn_gas`, `broken_supers`, `guessed_numbers`, `status_leftovers`, `meg_mech`, `split_and_paint`, `status_final`, `heal_scale`, `gears`, `repeat_spin_off`, `hyper_piper_bombs`, `hyper_supers_all`, `desc_audit`, `gadget_damage`, `repeat_spin_rebuild`, `hyper_desc_match`, `split_extras`, `hyper_unmodelled`, `gadgets_batch3`, `no_trains`, `bolt_overdrive`, `facing_sync`, `repeat_masked`, `star_powers2`, `masked_seven`, `summons_dashes`, `bot_level`, `botfx`, `trio12`, `trio12_players`; already applied in `engine/`; `engine/patches/check_chain.sh` replays them). |
+| `engine/patches/` | Record of this project's changes to nirkt's host and camera rules (in the order of `engine/patches/series`: `training_round`, `fair_view`, `live_state`, `gadgets`, `gadgets_dash_heal`, `charge`, `hypercharge`, `hypercharged_supers`, `supers`, `status_movement`, `showdown`, `obs_invisibility`, `area_gadgets`, `star_probe`, `showdown_leftovers`, `gadgets_batch2`, `hyper_supers_fix`, `star_card_hits`, `trio_respawn_gas`, `broken_supers`, `guessed_numbers`, `status_leftovers`, `meg_mech`, `split_and_paint`, `status_final`, `heal_scale`, `gears`, `repeat_spin_off`, `hyper_piper_bombs`, `hyper_supers_all`, `desc_audit`, `gadget_damage`, `repeat_spin_rebuild`, `hyper_desc_match`, `split_extras`, `hyper_unmodelled`, `gadgets_batch3`, `no_trains`, `bolt_overdrive`, `facing_sync`, `repeat_masked`, `star_powers2`, `masked_seven`, `summons_dashes`, `bot_level`, `botfx`, `trio12`, `trio12_players`, `star_snappy`, `summon_spawn_hit`; already applied in `engine/`; `engine/patches/check_chain.sh` replays them). |
 | `notes/` | Working notes from the sessions behind each host change (libg offsets, measurements, guesses); index and dates in `notes/README.md`; `notes/pro_strategies.md`: community Showdown habits and what each means for the observation / reward. |
 
 ## Vision models
@@ -301,7 +302,7 @@ cd $SIM_WORK/runs && python -m http.server 8766      # dashboard: http://localho
   effect that needs a number or state the host does not have (`notes/issue47.md`). Not in the observation.
   `python -m star_check` asserts each effect in one boot, `--check` without the host.
 - Observation layout changes must be mirrored by anything that consumes exported policies. `obs_v5` carries the
-  version (`obs_v5.OBS_VERSION`, now `v5.12`; saved in every checkpoint) that exported policies are checked against.
+  version (`obs_v5.OBS_VERSION`, now `v5.13`; saved in every checkpoint) that exported policies are checked against.
 
 ## Licence
 

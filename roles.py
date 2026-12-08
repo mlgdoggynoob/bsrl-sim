@@ -144,7 +144,7 @@ def facts(name):
     ch, sk = _rows(); c = ch[name][1]
     w, u = sk.get(c.get("WeaponSkill"), {}), sk.get(c.get("UltimateSkill"), {})
     import obs_v5 as O
-    st = O.brawler_stats(name); up = O._tables()[1].get(u.get("Projectiles"), {})
+    st = O.brawler_stats(name); up = O.skill_projectile(u)   # a `;` list: its first row (Lumi's super)
     num = lambda r, k: float(r.get(k) or 0)
     return dict(cls=c.get("ClassArchetype") or "damage_dealer", display=(c.get("ItemName") or name).replace("_", " ").title(),
                 beh=u.get("BehaviorType") or "", range=float(w.get("CastingRange") or 0) / 3.0,
@@ -304,8 +304,8 @@ def _check():
     # rules from the game tables (MECHANIC): who gets each one (a new brawler or a table change shows up here)
     has = lambda r: sorted(n for n in names if r in default(facts(n))["rules"])
     assert has("point_blank") == ["AssaultShotgun", "HammerDude", "Mender", "ShotgunGirl"], has("point_blank")
-    assert has("barrel_zone") == ["Barkeep", "BlackHole", "CrossBomber", "Jester", "RocketGirl", "Ruffs", "SnakeOil", "StickyBomb",
-                                  "TntDude"], has("barrel_zone")
+    assert has("barrel_zone") == ["Barkeep", "BlackHole", "CrossBomber", "Jester", "Morningstar", "RocketGirl", "Ruffs", "SnakeOil",
+                                  "StickyBomb", "TntDude"], has("barrel_zone")   # Lumi: her super's `;` list is lobbed (obs v5.13)
     assert has("heal_mate") == has("heal_panic") == ["DeadMariachi"] and "heal_team" in default(facts("DeadMariachi"))["roles"]
     assert has("charge_cover") == ["BarrelBot", "BullDude", "Domain", "Gladiator", "Luchador", "Skater"], has("charge_cover")
     assert len(has("avoid_brawl")) == 13 and {"Enrager", "Undertaker", "KickerDude"} <= set(has("avoid_brawl")), has("avoid_brawl")
