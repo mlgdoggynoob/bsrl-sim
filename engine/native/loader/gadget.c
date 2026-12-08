@@ -128,7 +128,7 @@
  * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (not wired to
  * superfix_status.c's Rage meter), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
  * Shooting (double tokens: superfix_cc.c counts them, nothing doubles them yet), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
- * More Lumens (tether model), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
+ * More Lumens (not wired to superfix_status.c's tethers), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
  * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
  * (no freeze meter when batch 2 was done; superfix_cc.c has one now: for a later batch), Sirius Master of Shadows (shadows
  * not spawned then; superfix_moves.c spawns them now: for a later batch), Eve Motherly Love (no egg-hatch hook), Jessie Recoil

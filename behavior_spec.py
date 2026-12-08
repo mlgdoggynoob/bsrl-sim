@@ -503,9 +503,9 @@ SPEC = {
         T("super", "damage", "wide cone of piercing shots damages each enemy once", "confirmed"),
         T("super", "slow", "enemies hit (not facing him) are slowed", "single-source"),
     ], unprobed=[
-        "enemy tether deals damage over time (sim probably has no tether model)",
-        "teammate tether heals over time",
-        "tether breaks out of range or behind a wall for a while",
+        "enemy tether deals damage over time (glowy_check)",
+        "teammate tether heals over time, the beam does not hurt teammates (glowy_check)",
+        "tether breaks out of range or behind a wall for a while (glowy_check)",
         "super fears enemies facing him: they run away and cannot attack",
         "super shots pierce enemies",
     ]),

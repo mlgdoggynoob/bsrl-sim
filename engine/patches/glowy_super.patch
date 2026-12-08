@@ -1,0 +1,186 @@
+# Glowy's glowbeam tethers (bsrl-sim #113), a diff on top of the other patches (after draco_super.patch). Paths relative to
+# engine/. His Brawler_Mender component (type 15, ctor 0xb95ac8, tick 0xb964cc) holds the client's tether model, but the
+# stubbed status manager (add 0xba3230, lookup 0xba3240) drives it and libg never calls its tick: his beam only did its hit,
+# to enemies and teammates alike. superfix_status.c re-implements it from that code: superfix_mender_hit (called from env.c's
+# damage root) makes a beam hit on an enemy brawler his enemy tether and drops a hit on a teammate, which becomes his ally
+# tether; mender_tick deals the component's Values[1] (enemy) or heals Values[0] x P11_SCALE (teammate) every Values[2]
+# ticks while the target is in range (CastingRange x 100 + 2 x Radius) and in sight (0xa56398 / 0xb937ec), and breaks a
+# tether out of range or sight for the tether status's DurationTicks, or when he loses control or is knocked out.
+diff --git a/native/loader/env.c b/native/loader/env.c
+index cc45b44..4b54266 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -503,12 +503,14 @@ static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1,
+ void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
+ void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
+ int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
++int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((weak));   /* superfix_status.c: Glowy's tethers */
+ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
+ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
+                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
+     int mode3 = I32(g_libg->base, 0x12eefb4) == 3;
+     E.root_calls++;
+     if (superfix_cc_hit) superfix_cc_hit(victim, attacker, src, (uint64_t)__builtin_return_address(0));
++    if (mode3 && superfix_mender_hit && superfix_mender_hit(victim, attacker, src)) return 0;   /* #113: Glowy's beam on a teammate */
+     if (spawnfix_proj_hit && dmg > 0) spawnfix_proj_hit(src, victim);
+     int saved_level = E.charge_level; E.charge_level = 0;
+     if (mode3 && !E.in_own_call && attacker) {   /* agent: entryScale (attackerArg 5) + dmgModelApply */
+diff --git a/native/loader/gadget.c b/native/loader/gadget.c
+index 2017786..519c267 100644
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -128,7 +128,7 @@
+  * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (not wired to
+  * superfix_status.c's Rage meter), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
+  * Shooting (double tokens: superfix_cc.c counts them, nothing doubles them yet), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
+- * More Lumens (tether model), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
++ * More Lumens (not wired to superfix_status.c's tethers), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
+  * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
+  * (no freeze meter when batch 2 was done; superfix_cc.c has one now: for a later batch), Sirius Master of Shadows (shadows
+  * not spawned then; superfix_moves.c spawns them now: for a later batch), Eve Motherly Love (no egg-hatch hook), Jessie Recoil
+diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
+index 3882986..685cd90 100644
+--- a/native/loader/superfix_status.c
++++ b/native/loader/superfix_status.c
+@@ -432,6 +432,121 @@ static void rock_tick(uint8_t *ch, uint8_t *comp, int t) {
+     if (g_superfix_dbg) LOG("[superfix] Bolt's trail: ch %d area %d at %d,%d tick %d (%p)\n", I32(ch, 8), data_id(ad), x, y, t, a);
+ }
+ 
++/* Glowy (Mender): his glowbeam tethers (bsrl-sim #113). His Brawler_Mender component (character_components_logic Values
++ * 90 / 110 / 4, StatusEffects MenderWeaponAllyTether / MenderWeaponEnemyTether / the star power's two buffs) is type 15 (the
++ * type-name table 0xaaddd8), built by the factory 0xb9e688 with the ctor 0xb95ac8 (vtable 0x120a128). The client keeps the
++ * whole tether model (tick 0xb964cc = vtable +0x40: ally tick 0xb9679c, enemy ticks 0xb969e4 / 0xb96b9c; range 0xb972c0,
++ * sight 0xb9739c), but the status manager drives it: a tether starts when MenderWeapon...Tether is added to the hit brawler
++ * (the add 0xba3230 is a stub, so its listener 0xb97b40 never runs) and lives while the status is found on the target (the
++ * lookup 0xba3240 is a stub too); the tick itself is never called. In a host run (no trains) his beam only did its hit:
++ * 560 to an enemy 600 u ahead and nothing more for 100 ticks, and the same 560 to a hurt teammate (charging his super).
++ * RE-IMPLEMENTED here from that client code:
++ * - the beam's hit (superfix_mender_hit, from env.c's damage root before libg's root; TID_MENDER_WEAPON_DESC "If it hits,
++ *   it creates a tether which damages enemies and heals teammates"): a hit of his weapon's Projectiles[0] on an enemy
++ *   brawler keeps its damage and makes that brawler his enemy tether; on a teammate it deals nothing (the root is skipped)
++ *   and makes a teammate brawler his ally tether. One tether of each kind: a new one replaces the old.
++ * - a tether's effect (mender_tick, once per update of a living Glowy), every Values[2] (4) ticks counted from its start,
++ *   while the target is within range and in sight: enemy Values[1] (110, power 1; env.c's root scales it) damage through
++ *   the root with the arguments of 0xb96b9c's call, teammate Values[0] (90) x P11_SCALE healing through 0xb41554 (it caps
++ *   at max HP and charges his super: ChargeUltiFromHealing 100). At power 11: 1100 damage / 900 healing a second, the
++ *   client's own formula (0xb5c0c4 / 0xb969e4: Values x (1 + (level - 1) / 10)).
++ * - range (0xb972c0): his weapon's CastingRange x 100 + twice the projectile's Radius (2200 + 300), centre to centre. Sight
++ *   (0xb9739c): the tile map's line test 0xa56398 and the obstacle test 0xb937ec between the two, skipped when either is
++ *   above z 300 (a jump). Out of range or out of sight the tether does nothing; it breaks once that lasted the tether
++ *   status's DurationTicks (30: libg refreshes the status only while both hold), or when the target is gone or dead.
++ * - all his tethers break when he loses control or is silenced (the listener 0xb97cc4 on his own statuses: LosePlayerControl
++ *   +0x131, Silence +0x138; here the aggregates and the stun ticks) and when he was not updated for a tick (knocked out).
++ * Not modelled: the star powers (cards 325 / 326: Biotic Ecosystem, Parasitism; not handed out here), More Lumens (the
++ *   component's +96 / +100 rate override, gadget code), the cards 331 / 371 / 377 (range, second enemy tether, sight). */
++#define CT_MENDER 15
++#define VT_PROJ 0x1209318     /* (also below) the projectile vtable */
++static int g_st_on;   /* (below) the status part is installed */
++#define MENDER_TICK 0xb964cc  /* the component's tick (vtable 0x120a128 +0x40), never called in this libg */
++#define MENDER_HIT_Z 300      /* above this z (0xb6a638) the sight test is skipped (0xb973f8) */
++typedef struct { int id, start, ok; } MTether;   /* target character id (-1 none), start tick, last tick in range and sight */
++typedef struct { uint8_t *ch; int id, pt; MTether ally, enemy; } Mender;
++static Mender g_mender[16];   /* one per Glowy */
++static long g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break;
++static uint8_t *mender_comp(uint8_t *ch) {   /* his Brawler_Mender component (char +0xa60, count +0xa6c), or NULL */
++    int nc = I32(ch, 0xa6c); void **c = PTR(ch, 0xa60);
++    for (int i = 0; c && i < nc && i < 64; i++)
++        if (c[i] && I32(c[i], 0x10) == CT_MENDER && PTR(c[i], 8) == ch && (*(void ***)c[i])[0x40 / 8] == (void *)B(MENDER_TICK)) return c[i];
++    return NULL;
++}
++static Mender *mender_of(uint8_t *ch, int t) {
++    int k; for (k = 0; k < 16 && g_mender[k].ch && !(g_mender[k].ch == ch && g_mender[k].id == I32(ch, 8)); k++) {}
++    if (k == 16) k = (int)(g_nmender_hit % 16);   /* full: reuse a slot (never with 10 brawlers) */
++    Mender *m = &g_mender[k];
++    if (m->ch != ch || m->id != I32(ch, 8)) *m = (Mender){.ch = ch, .id = I32(ch, 8), .pt = t, .ally.id = -1, .enemy.id = -1};
++    return m;
++}
++static void mender_drop(Mender *m, MTether *tt, const char *why, int t) {
++    if (tt->id < 0) return;
++    if (g_superfix_dbg) LOG("[superfix] Glowy's %s tether: ch %d -> ch %d breaks (%s), tick %d\n", tt == &m->ally ? "ally" : "enemy",
++                            m->id, tt->id, why, t);
++    tt->id = -1; g_nmender_break++;
++}
++/* from env.c's damage root (before libg's): src is his beam (his weapon's Projectiles[0]) -> the tether; 1 = drop the hit */
++int superfix_mender_hit(void *victim, void *attacker, void *src) {
++    if (!g_superfix || !g_st_on || !mode() || !src || !is_char(victim) || !is_char(attacker) || victim == attacker) return 0;
++    if ((int)((uint8_t *)PTR(src, 0) - g_libg->base) != VT_PROJ || PTR(src, 0xe0) != attacker || !mender_comp(attacker)) return 0;
++    uint8_t *sd = ((getp_t)B(0xb35c00))(attacker), *pd = sd ? ((void *(*)(void *, int))B(0xb0dbb0))(sd, 0) : NULL;
++    if (!pd || ((getp_t)B(0xb6a384))(src) != pd) return 0;
++    int t = now_tick(attacker), mate = I32(victim, 0x84) == I32(attacker, 0x84);
++    if (I32(victim, 0x3c4) > 0 && ((geti_t)B(0xb34de4))(victim) & 1) {   /* a living brawler: the tether */
++        Mender *m = mender_of(attacker, t); MTether *tt = mate ? &m->ally : &m->enemy;
++        if (tt->id >= 0 && tt->id != I32(victim, 8)) mender_drop(m, tt, "replaced", t);
++        *tt = (MTether){.id = I32(victim, 8), .start = t, .ok = t};
++        g_nmender_hit++;
++        if (g_superfix_dbg) LOG("[superfix] Glowy's beam: ch %d -> ch %d (%s tether), tick %d\n", m->id, tt->id, mate ? "ally" : "enemy", t);
++    }
++    if (mate) g_nmender_mate++;
++    return mate;
++}
++static int mender_sight(uint8_t *ch, uint8_t *c) {   /* 0xb9739c without the cards: 1 = in sight */
++    if (((geti_t)B(0xb6a638))(ch) > MENDER_HIT_Z || ((geti_t)B(0xb6a638))(c) > MENDER_HIT_Z) return 1;
++    void *sim = ((getp_t)B(0xb6a378))(ch), *tm = sim ? ((getp_t)B(0xc2a588))(sim) : NULL;
++    int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), x1 = I32(c, 0x38), y1 = I32(c, 0x3c);
++    if (tm && !(((int (*)(void *, int, int, int, int))B(0xa56398))(tm, x0, y0, x1, y1) & 1)) return 0;
++    return !(((int (*)(void *, int, int, int, int))B(0xb937ec))(sim, x0, y0, x1, y1) & 1);
++}
++static void mender_tick(uint8_t *ch, uint8_t *comp, int t) {
++    uint8_t *cd = PTR(comp, 0x30); if (!cd) return;
++    Mender *m = mender_of(ch, t);
++    if (m->pt != t - 1 && m->pt != t) { mender_drop(m, &m->ally, "knocked out", t); mender_drop(m, &m->enemy, "knocked out", t); }
++    m->pt = t;
++    if (m->ally.id < 0 && m->enemy.id < 0) return;
++    int *vals = I32(cd, 0x58 + 12) >= 3 ? PTR(cd, 0x58) : NULL;   /* Values (count +0x64): heal, damage, ticks */
++    void **sts = I32(cd, 0xb8 + 12) >= 2 ? PTR(cd, 0xb8) : NULL;    /* StatusEffects: ally / enemy tether */
++    uint8_t *sd = ((getp_t)B(0xb35c00))(ch), *pd = sd ? ((void *(*)(void *, int))B(0xb0dbb0))(sd, 0) : NULL;
++    if (!vals || !sts || !sts[0] || !sts[1] || !pd || vals[2] <= 0) return;
++    if (U8(ch, CH_LOSECTL) || U8(ch, CH_SILENCE) || I32(ch, CH_STUN_TICKS) > 0) {
++        mender_drop(m, &m->ally, "he lost control", t); mender_drop(m, &m->enemy, "he lost control", t); return; }
++    int owner = I32(ch, 0x80), reach = 100 * ((geti_t)B(0xb0d948))(sd) + 2 * ((geti_t)B(0xafa710))(pd);
++    for (int a = 0; a < 2; a++) {
++        MTether *tt = a ? &m->enemy : &m->ally; if (tt->id < 0) continue;
++        uint8_t *c = by_id(ch, tt->id);
++        if (!c || I32(c, 0x3c4) <= 0) { mender_drop(m, tt, "target gone", t); continue; }
++        long dx = I32(c, 0x38) - I32(ch, 0x38), dy = I32(c, 0x3c) - I32(ch, 0x3c);
++        if (dx * dx + dy * dy > (long)reach * reach || !mender_sight(ch, c)) {
++            if (t - tt->ok >= I32(sts[a], SE_DUR)) mender_drop(m, tt, "out of range or sight", t);
++            continue;
++        }
++        tt->ok = t;
++        if ((t - tt->start) % vals[2]) continue;
++        int hp0 = I32(c, 0x3c4);
++        if (a) {   /* 0xb96b9c's root call: power 1 (env.c scales it), from his position */
++            ((rock_root_t)B(0xb422d0))(c, owner, vals[1], vals[1], 0, ch, NULL, 1, I32(ch, 0x38), I32(ch, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
++            g_nmender_dmg++;
++        } else if (hp0 < I32(c, 0x3c8)) {   /* 0xb9679c's heal (power 1 x P11_SCALE, as the status heals above) */
++            ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, owner, vals[0] * P11_SCALE, 1, NULL, 0, 0, 0, 0, 0);
++            g_nmender_heal++;
++        }
++        if (g_superfix_dbg) LOG("[superfix] Glowy's %s tether: ch %d -> ch %d hp %d -> %d, tick %d\n", a ? "enemy" : "ally", m->id, tt->id,
++                                hp0, I32(c, 0x3c4), t);
++    }
++}
++
+ /* Ash (Knight): his Rage meter (bsrl-sim #113). His CharacterData UniqueProperty 1 gives him the special bar of type 8,
+  * max 1000 (bar_fix.c: value +0xbf8, max +0xc0c, type +0xc08). What libg still has of it: the character update's decay
+  * (0xb39984..0xb39a48: for UniqueProperty 1, once 21 ticks have passed since the tick in +0xbfc, the bar loses 3 a tick,
+@@ -545,6 +660,7 @@ static void on_char_update(uint64_t *ctx) {
+             void *tk = (*(void ***)c[i])[0x40 / 8];
+             if (I32(c[i], 0x10) == 19 && tk == (void *)B(0xb855ac)) { ((void (*)(void *))B(0xb855ac))(c[i]); g_ntrail++; }
+             else if (I32(c[i], 0x10) == CT_ROCK && tk == (void *)B(ROCK_TICK)) rock_tick(ch, c[i], t);   /* Bolt's super (above) */
++            else if (I32(c[i], 0x10) == CT_MENDER && tk == (void *)B(MENDER_TICK)) mender_tick(ch, c[i], t);   /* Glowy's tethers (above) */
+             else if (I32(c[i], 0x10) == 28 && tk == (void *)B(0xb95154) && U8(c[i], 76)) {
+                 ((void (*)(void *))B(0xb95214))(c[i]); g_nmech++;
+                 if (g_superfix_dbg) LOG("[superfix] mech deploy areas: ch %d tick %d\n", I32(ch, 8), t);
+@@ -1167,9 +1283,9 @@ void superfix_status_status(void) {
+         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
+         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
+         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
+-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld\n",
++        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
+         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
+         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
+         g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+-        g_nrage_gain, g_nrage_dmg, g_nrage_reset);
++        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break);
+ }
