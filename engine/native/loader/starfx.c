@@ -25,6 +25,9 @@
  *   heal_on_blink 1200 (Daredevil_unique_2, A Helping Hand) Gigi's Shadow Puppet heals her for V1 at the power level after
  *                                                   its charge-up: starfx_blink, at the blink (superfix_moves.c blink_start;
  *                                                   not the return), capped at her max hp; by data id
+ *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
+ *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
+ *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -36,7 +39,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -56,6 +59,8 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_RELOAD_KILL 23000773
 /* Gigi's A Helping Hand (Daredevil_unique_2, row 23001069, Type heal_on_blink) */
 #define CARD_HEAL_BLINK 23001069
+/* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
+#define CARD_HEAL_PORTAL 23000536
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -77,6 +82,7 @@ static int kind_of(int etype, int card) {
     if (card == CARD_START_TOKENS) return K_START_TOKENS;
     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
+    if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -149,6 +155,15 @@ int starfx_blink(int i, uint8_t *ch) {
     if (hp <= 0 || mx <= 0) return 0;
     int nh = hp + v < mx ? hp + v : mx; I32(ch, 0x3c4) = nh; S->st[2]++;
     static int nlog; if (nlog++ < 12) LOG("[starfx] blink heal: player %d hp %d -> %d of %d\n", i, hp, nh, mx);
+    return nh - hp;
+}
+/* superfix_moves.c portal_pass: ch went through a door of player i (the doors' owner) -> the hp healed */
+int starfx_portal(int i, uint8_t *ch) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || !ch || g_s[i].kind != K_HEAL_PORTAL) return 0;
+    SFx *S = &g_s[i]; int hp = I32(ch, 0x3c4), mx = I32(ch, 0x3c8);
+    if (hp <= 0 || mx <= 0) return 0;
+    long v = (long)mx * S->v[0] / 100; int nh = hp + v < mx ? hp + (int)v : mx; I32(ch, 0x3c4) = nh; S->st[2]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] portal heal: player %d's door, hp %d -> %d of %d\n", i, hp, nh, mx);
     return nh - hp;
 }
 /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */

@@ -511,12 +511,13 @@ SPEC = {
     ]),
     "DoorMan": B("Gray", "ranged", [
         T("attack", "damage", "single thin fast shot damages the enemy", "confirmed"),
-        T("super", "move", "casting the doors moves Gray to the far door at once", "single-source", sim="wrong", why="a door that opens under him does not move him; he must step off and back on"),
+        T("super", "move", "casting the doors moves Gray to the far door at once", "single-source"),
     ], unprobed=[
-        "teammates stepping on a door come out at the other door",
+        "teammates stepping on a door come out at the other door (gray_check)",
         "door move crosses walls",
-        "doors have stand delay, reuse cooldown and first-use delay (sim has none)",
-        "enemies using the doors: sources conflict (sim team only)",
+        "doors have stand delay, reuse cooldown and first-use delay (gray_check: 1 s, 1 s on, 3 s, 5 s; fandom's numbers)",
+        "enemies standing on a door turn it on but are not moved (gray_check; fandom's tip: not in Solo Showdown, open)",
+        "New Perspective heals 20 % of max hp at each door use, the cast too (gray_check)",
     ]),
     "AssaultShotgun": B("Griff", "ranged", [
         T("attack", "damage", "three salvos of coins in a cone damage the enemy", "confirmed"),
@@ -1192,7 +1193,6 @@ XFAIL = {
     ("BullDude", "super.slow"): "research: no slow number confirmed in the sim; scene: target walked 682 u/s after the hit (free 805)",
     ("Enrager", "attack.heal"): "research: older note does not cover the sim; scene: pre-damaged Edgar dealt 2160 damage, healed 0",
     ("HookDude", "super.pull"): "research: no host code for Gene's grab, only a client flag; scene: hand projectile, target not pulled",
-    ("DoorMan", "super.move"): "research: a door that opens under Gray does not move him (he must step off and back on)",
     ("CrossBomber", "super.push"): "research: push lives in the area row, not measured; scene: 6800 damage, no knockback",
     ("SoulCollector", "super.push"): "research: pushback object on the card, size not measured; scene: projectile, no knockback",
     ("Alternator", "attack.area"): "research: likely has the trail, not measured; scene: speed shot hit, no trail area seen",

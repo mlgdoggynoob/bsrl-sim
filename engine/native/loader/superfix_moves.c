@@ -87,8 +87,9 @@
  * stunned (superfix_cc.c), longer the longer the pull. The hypercharged torpedo that stops on a wall gives the super back.
  * The speed, the radius and the stun times are host guesses (no data columns).
  *
- * Portals (Gray, DoorManUlti, type 16): libg drops the two Portal items; their link, the walk-in teleport and the leave /
- * arrive areas are here (portal_tick, see the comment there), the hypercharged pair's shield in hyper.c.
+ * Portals (Gray, DoorManUlti, type 16): libg drops the two Portal items; their link, Gray's move to the far door at the cast,
+ * the doors' on / off / cooldown times, the walk-in teleport and the leave / arrive areas are here (portal_tick, see the comment
+ * there), the hypercharged pair's shield in hyper.c, New Perspective's heal in starfx.c.
  *
  * Also here, two other summons whose server half is missing: the pets a building spawns by itself (Mr. P's porters from his
  * home base, bpet_tick) and the shadows Sirius stores from his hits (superfix_hit_event, from env.c's damage root).
@@ -438,21 +439,34 @@ static int grapple_tick(GrJob *j) {   /* 0 = job over: the pull ended -> the lan
  * hypercharged super) and its leave / arrive area ids (+0x2e4 / +0x2e8); before that it destroys the oldest of his pairs of the
  * same kind past the limit (2, or the hypercharge card's Value) together with the partner in item +0x128, which only the server
  * fills. The walk-in is server code too. Here: each tick the two portals of a cast are linked through +0x128 (so a third cast
- * destroys a whole pair, not a NULL partner), and a character of the portal's team that steps into one (the client pickup range:
- * TriggerRangeSubTiles (ItemData +0xe0) x 100 + its CollisionRadius, 0xb6d964..0xb6d9bc) is moved to the partner, the item's
- * CustomAreaEffect1 (leave, 0xae81b4) spawned at the one it entered and CustomAreaEffect2 (arrive, 0xae81bc) at the one it
- * reached; it goes again only after it has left the portal it arrived in (a door that opens under it does not move it). A hypercharged pair shields (hyper.c
- * hyper_portal_shield). [?] no cooldown: the data has none (Portal Value 1 is the count the handler caps). */
+ * destroys a whole pair, not a NULL partner). A character in a portal is one within the client pickup range
+ * (TriggerRangeSubTiles (ItemData +0xe0) x 100 + its CollisionRadius, 0xb6d964..0xb6d9bc). A pass moves it to the partner,
+ * spawns the item's CustomAreaEffect1 (leave, 0xae81b4) at the one it entered and CustomAreaEffect2 (arrive, 0xae81bc) at the
+ * one it reached, shields it from a hypercharged pair (hyper.c hyper_portal_shield) and heals it with New Perspective
+ * (starfx.c starfx_portal). The doors' rules are fandom's (no data column has them):
+ *  - the cast: the door that opens under Gray (its player +0x80 is his) moves him to the far door at once; the pair then turns
+ *    off at once and cools down PORTAL_OPEN + PORTAL_COOL ticks ("allies must wait 5 seconds after creation");
+ *  - a pair that is off and not cooling turns on when anyone (an enemy too) has stood in one of its doors PORTAL_STAND ticks;
+ *  - an on pair moves each character of its team that steps in; after its first pass it stays on PORTAL_OPEN ticks, then is
+ *    off and cools down PORTAL_COOL ticks; enemies are never moved;
+ *  - a character goes again only after it has left the door it arrived in, or one that opened under it (allies at Gray's
+ *    feet are not moved by the cast). */
 #define PORTAL_KIND 0x31
-typedef struct { uint8_t *ch, *in; int id; } PIn;   /* the portal a character stands in (NULL: none) */
+#define PORTAL_STAND 20   /* [?] fandom: "after a 1-second delay" standing on it */
+#define PORTAL_OPEN 20    /* [?] fandom: "remains active for 1 more second before deactivating" */
+#define PORTAL_COOL 60    /* [?] fandom: "a 3-second cooldown after the teleporter deactivates" */
+typedef struct { uint8_t *ch, *in, *wait; int id, since, cast; } PIn;   /* the door it is in and does not use (NULL: none),
+                                                                * the one it stands in waiting (since that tick), a cast move due */
 static PIn g_pin[32]; static int g_npin;
 static uint8_t *g_portal[16]; static int g_nportal, g_portal_tick = -1, g_portal_new[16]; static void *g_portal_sim;
 static struct { uint8_t *p; int id, tick; } g_pseen[32]; static int g_npseen;   /* when each portal was first seen */
-static long g_portal_tp, g_portal_links, g_portal_shields;
+static struct { int key, on, until, off; } g_pst[16]; static int g_npst;   /* a pair's state: on, on until (0: no pass yet), cool to */
+static long g_portal_tp, g_portal_links, g_portal_shields, g_portal_casts;
 int hyper_portal_shield(void *ch, int player) __attribute__((weak));   /* hyper.c */
+int starfx_portal(int player, uint8_t *ch) __attribute__((weak));      /* starfx.c */
 static void portals_scan(void *sim, int now) {   /* once per tick: the live portals, partners linked */
     if (sim == g_portal_sim && now == g_portal_tick) return;
-    if (sim != g_portal_sim || now < g_portal_tick) g_npin = g_npseen = 0;   /* a new battle or episode */
+    if (sim != g_portal_sim || now < g_portal_tick) g_npin = g_npseen = g_npst = 0;   /* a new battle or episode */
     g_portal_sim = sim; g_portal_tick = now; g_nportal = 0;
     int n; void **v = objs(sim, &n);
     for (int i = 0; i < n && g_nportal < 16; i++) {
@@ -471,38 +485,66 @@ static void portals_scan(void *sim, int now) {   /* once per tick: the live port
         }
     }
 }
+static typeof(g_pst[0]) *pair_state(uint8_t *p, uint8_t *q, int now) {   /* the pair's state (keyed by its lower item id), up to date */
+    int key = I32(p, 8) < I32(q, 8) ? I32(p, 8) : I32(q, 8), k;
+    for (k = 0; k < g_npst && g_pst[k].key != key; k++) {}
+    if (k == g_npst) { if (g_npst >= 16) g_npst = k = 0; g_pst[g_npst++] = (typeof(g_pst[0])){key, 0, 0, 0}; }
+    typeof(g_pst[0]) *s = &g_pst[k];
+    if (s->on && s->until && now >= s->until) { s->on = 0; s->off = s->until + PORTAL_COOL; s->until = 0; }
+    return s;
+}
+static void portal_pass(uint8_t *ch, uint8_t *in, uint8_t *q, int cast) {   /* ch from door in to its partner q */
+    uint8_t *d = ((getp_t)B(0xb6a384))(in);
+    void *aLeave = ((getp_t)B(0xae81b4))(d), *aArrive = ((getp_t)B(0xae81bc))(d);
+    int px = I32(in, 0x38), py = I32(in, 0x3c), qx = I32(q, 0x38), qy = I32(q, 0x3c);
+    stop_mover(ch);
+    ((void (*)(void *, int, int, int))B(0xb6a61c))(ch, qx, qy, 0);
+    if (aLeave) spawn_area(ch, aLeave, px, py, 0, 2);
+    if (aArrive) spawn_area(ch, aArrive, qx, qy, 0, 2);
+    int sh = U8(in, 0x2c4) && hyper_portal_shield ? hyper_portal_shield(ch, I32(in, 0x80)) : 0;
+    int hl = starfx_portal ? starfx_portal(I32(in, 0x80), ch) : 0;   /* New Perspective of the doors' owner */
+    g_portal_tp++; g_portal_shields += sh > 0; g_portal_casts += cast;
+    if (g_superfix_dbg) LOG("[superfix] portal%s: char %d %d,%d -> %d,%d (pair %d of player %d%s), shield %d, heal %d\n", cast ? " (cast)" : "",
+                            I32(ch, 8), px, py, qx, qy, I32(in, 0x2c0), I32(in, 0x80), U8(in, 0x2c4) ? ", hypercharged" : "", sh, hl);
+}
 static void portal_tick(uint8_t *ch) {
     void *sim = sim_of(ch); if (!sim) return;
     int now = I32(sim, 0x10); portals_scan(sim, now);
     int k; for (k = 0; k < g_npin && !(g_pin[k].ch == ch && g_pin[k].id == I32(ch, 8)); k++) {}
     if (!g_nportal && k == g_npin) return;
-    uint8_t *in = NULL; int x = I32(ch, 0x38), y = I32(ch, 0x3c), r = I32(ch, 0x3c4) > 0 ? char_radius(ch) : 0;
-    for (int i = 0; i < g_nportal && I32(ch, 0x3c4) > 0; i++) {
+    int me = env_char_owner ? env_char_owner(ch) : -1;
+    uint8_t *in = NULL; int x = I32(ch, 0x38), y = I32(ch, 0x3c), r = I32(ch, 0x3c4) > 0 ? char_radius(ch) : 0, fresh = 0, best = 0;
+    for (int i = 0; i < g_nportal && I32(ch, 0x3c4) > 0; i++) {   /* the door he is in: his own cast's at his feet first, then
+                                     * the one he is in already (a door over the one he arrived in does not send him on) */
         uint8_t *p = g_portal[i], *d = ((getp_t)B(0xb6a384))(p);
-        if (I32(p, 0x84) != I32(ch, 0x84)) continue;   /* his team's doors only */
         long range = (long)I32(d, 0xe0) * 100 + r, dx = I32(p, 0x38) - x, dy = I32(p, 0x3c) - y;
-        if (dx * dx + dy * dy <= range * range && (!in || (k < g_npin && p == g_pin[k].in))) in = p;   /* the one he is
-                                               * in stays his, so a door over the one he arrived in does not send him on */
+        if (dx * dx + dy * dy > range * range) continue;
+        int rank = g_portal_new[i] && me >= 0 && I32(p, 0x80) == me ? 3 : k < g_npin && p == g_pin[k].in ? 2 : 1;
+        if (rank > best) { best = rank; in = p; fresh = g_portal_new[i]; }
     }
-    int fresh = 0; for (int i = 0; in && i < g_nportal; i++) if (g_portal[i] == in) fresh = g_portal_new[i];   /* a door that
-                                                * opened under him (Gray's own at his feet) counts as one he is already in */
-    if (k == g_npin) { if (!in || g_npin >= 32) return; g_pin[g_npin++] = (PIn){ch, fresh ? in : NULL, I32(ch, 8)}; }
+    if (k == g_npin) { if (!in || g_npin >= 32) return; g_pin[g_npin++] = (PIn){ch, NULL, NULL, I32(ch, 8), now, 0}; }
+    PIn *P = &g_pin[k];
+    if (fresh && in != P->in) { P->in = in; P->cast = me >= 0 && I32(in, 0x80) == me; }   /* a door that opened under him: not
+                                                * one he walked into; his own cast's moves him (below) once it has a partner */
     uint8_t *q = in ? PTR(in, 0x128) : NULL;
-    if (in && in != g_pin[k].in && !fresh && q && !U8(q, 144) && !U8(ch, 0x490)) {   /* stepped in (not in a dash / charge) */
-        uint8_t *d = ((getp_t)B(0xb6a384))(in);
-        void *aLeave = ((getp_t)B(0xae81b4))(d), *aArrive = ((getp_t)B(0xae81bc))(d);
-        int px = I32(in, 0x38), py = I32(in, 0x3c), qx = I32(q, 0x38), qy = I32(q, 0x3c);
-        stop_mover(ch);
-        ((void (*)(void *, int, int, int))B(0xb6a61c))(ch, qx, qy, 0);
-        if (aLeave) spawn_area(ch, aLeave, px, py, 0, 2);
-        if (aArrive) spawn_area(ch, aArrive, qx, qy, 0, 2);
-        int sh = U8(in, 0x2c4) && hyper_portal_shield ? hyper_portal_shield(ch, I32(in, 0x80)) : 0;
-        g_portal_tp++; g_portal_shields += sh > 0;
-        if (g_superfix_dbg) LOG("[superfix] portal: char %d %d,%d -> %d,%d (pair %d of player %d%s), shield %d\n", I32(ch, 8), px, py, qx, qy,
-                                I32(in, 0x2c0), I32(in, 0x80), U8(in, 0x2c4) ? ", hypercharged" : "", sh);
-        in = q;
+    if (!in) { P->in = P->wait = NULL; P->cast = 0; }
+    else if (q && !U8(q, 144)) {
+        typeof(g_pst[0]) *S = pair_state(in, q, now);
+        if (in == P->in) {
+            if (P->cast) {   /* the cast: he goes to the far door; the pair is off and cools down from now */
+                P->cast = 0; portal_pass(ch, in, q, 1); P->in = q; P->wait = NULL;
+                S->on = 0; S->until = 0; S->off = now + PORTAL_OPEN + PORTAL_COOL;
+            }
+        } else {
+            if (P->wait != in) { P->wait = in; P->since = now; }
+            int from = P->since > S->off ? P->since : S->off;
+            if (!S->on && now >= S->off && now - from >= PORTAL_STAND) S->on = 1;   /* anyone standing turns it on */
+            if (S->on && I32(in, 0x84) == I32(ch, 0x84) && !U8(ch, 0x490)) {   /* his team, not in a dash / charge: through */
+                portal_pass(ch, in, q, 0); P->in = q; P->wait = NULL;
+                if (!S->until) S->until = now + PORTAL_OPEN;
+            }
+        }
     }
-    g_pin[k].in = in;
     if (!in && !g_nportal) g_pin[k] = g_pin[--g_npin];
 }
 
@@ -968,10 +1010,10 @@ void superfix_moves_status(void) {
     LOG("[superfix] moves: flyjump %ld starts, %ld landings (%ld fallback); ww %ld starts, %ld hits; blink %ld (%ld back, %ld returns swapped in, %ld windows over), %ld damage areas, rewind teleports %ld; "
         "change character %ld (%ld left to battle_fix), with area %ld (%ld hits); cross slash %ld (%ld hits); split: rejoins %ld, "
         "component ticks %ld, speed ticks %ld, legs retired without a head %ld, water walks %ld, put on land %ld; portals: %ld links, "
-        "%ld teleports (%ld shields); grapple: %ld character / %ld wall pulls, %ld landings (%ld stuns), %ld supers given back; "
+        "%ld teleports (%ld at a cast, %ld shields); grapple: %ld character / %ld wall pulls, %ld landings (%ld stuns), %ld supers given back; "
         "kit: %ld jumps, %ld on teammates (%ld heals), %ld on enemies (%ld stuns)\n", g_fj_start, g_fj_land,
         g_fj_fallback, g_ww_start, g_ww_hits, g_blink, g_blink_back, g_blink_swap, g_blink_expire, g_blink_hits, g_rewind_tp, g_change, g_change_skip, g_change_area, g_change_hits,
         g_slash_n, g_slash_hits, g_split_rejoin, g_split_comp, g_split_spd, g_split_orphan, g_split_wow, g_split_land, g_portal_links, g_portal_tp,
-        g_portal_shields, g_gr_char, g_gr_wall, g_gr_land, g_gr_stun, g_gr_reload, g_kit_jumps,
+        g_portal_casts, g_portal_shields, g_gr_char, g_gr_wall, g_gr_land, g_gr_stun, g_gr_reload, g_kit_jumps,
         g_kit_ally, g_kit_heal, g_kit_enemy, g_kit_stun);
 }
