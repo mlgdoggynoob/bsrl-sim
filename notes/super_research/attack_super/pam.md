@@ -13,11 +13,11 @@
 | range | 9 tiles | CastingRange 27 = 9 | yes | [confirmed: S1 + S2 + table] |
 | reload per ammo | 1.3 s | RechargeTime 1300 | yes | [confirmed: S1 + S2 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + table] |
-| shards per attack | 9 | ActiveTime 950, MsBetweenAttacks 100, first shot at once (9-10 shots) | likely | [wiki-only: S2] |
-| spread | 30 degrees (S2) | Spread 60, AttackPattern 3 | unit unclear | [wiki-only: S2] |
+| shards per attack | 9 | ActiveTime 950, MsBetweenAttacks 100, first shot at once (9-10 shots) | likely | [wiki-only: S2] [v68 table: not in tables; shard count is engine logic; fields match notes; shots at 0..900 ms would give 10] |
+| spread | 30 degrees (S2) | Spread 60, AttackPattern 3 | unit unclear | [wiki-only: S2] [v68 table: confirmed, skills MinigunDudeWeapon Spread = 60 (AttackPattern 3); matches if the source quotes the half-angle (table Spread is the full fan in degrees, gadget_check.py); same 2:1 for 7 brawlers] |
 | projectile speed | 4130 | Speed 4130 | yes | [confirmed: S2 + table] |
-| shard width | n/a | Radius 50 (0.17 tiles) | n/a | [unconfirmed: tried S1, S2] |
-| hits to charge super | 15 shard hits (6.825 % a hit, old) | UltiChargeMul 90 | unknown | [wiki-only: S2] |
+| shard width | n/a | Radius 50 (0.17 tiles) | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, projectiles_logic MinigunDudeProjectile Radius = 50 (0.17 tiles)] |
+| hits to charge super | 15 shard hits (6.825 % a hit, old) | UltiChargeMul 90 | unknown | [wiki-only: S2] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 90 matches notes (UltiChargeUltiMul 130)] |
 
 **How it works**
 - A burst of single shards fired one by one over about 1 s while she can keep walking (CanMoveAtSameTime), sprayed in a fan
@@ -38,7 +38,7 @@
 | turret HP | 3040 / 6080 at the build; 3300 / 6600 since 16 Sep 2026 | HealingStation 3040, kept at 3040 in battle (not x2) | **no** at lvl 11 | [confirmed: S4 + S5 + table; notes/issue22.md] |
 | heal per second | 500 / 1000 (10 % of Pam's HP) at the build; 600 / 1200 since 16 Sep 2026 | data -10 % of owner HP (DamageScaleType 2); host 14 % of Pam's max HP every 20 ticks | **no** (sim 1400 vs 1200) | [confirmed: S4 + S5 + table] |
 | heal radius | 3.33 tiles | HealingStationHeal Radius 1000 = 3.33 | yes | [confirmed: S2 + table] |
-| duration | until destroyed | area TimeMs 600000; MaxSpawns 1 | yes | [wiki-only: S2] |
+| duration | until destroyed | area TimeMs 600000; MaxSpawns 1 | yes | [wiki-only: S2] [v68 table: table only, area_effects_logic HealingStationHeal TimeMs = 600000 (600 s)] |
 | turrets at once | 1 | NumSpawns 1, MaxSpawns 1 | yes | [confirmed: S6 card text + table] |
 | hypercharged turret HP | 4200 at the build; 4500 since 16 Sep 2026 | OverchargedHealingStation 4200 | yes at build | [confirmed: S4 + S5 + table] |
 | hypercharge overheal | decaying shield past max HP | OverHealTicks 150, MaxOverHeal 6000, x80 % | modelled | [confirmed: texts.csv + S1; host hyper.c] |

@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Doug, codename Reviver, class support, rarity Mythic [confirmed: S1 + S2].
 - HP: live 5200 lvl 1 / 10400 lvl 11 vs sim Hitpoints 5200 [confirmed: S1 + S4 + sim]. Older 2025 copy says 5000 (S2).
-- Move speed: live "Fast" [confirmed: S1 + S2]; sim Speed 770 = 2.57 tiles/s (the usual "fast" value) [unconfirmed number: tried S1, S2, S4].
+- Move speed: live "Fast" [confirmed: S1 + S2]; sim Speed 770 = 2.57 tiles/s (the usual "fast" value) [unconfirmed number: tried S1, S2, S4]. [v68 table: table only, characters Reviver Speed = 770 (2.57 tiles/s)]
 - Playstyle: short-range brawler who pulses a ring around himself that damages enemies and heals teammates, and throws a
   hot dog that lets the buffed brawler (or Doug himself) come back to life if defeated in the next few seconds.
 
@@ -15,8 +15,8 @@
 | radius / range | 3.33 tiles around Doug | Radius 1000 = 3.33 tiles; CastingRange 10 = 3.33 | yes | [confirmed: S4 + S5 + sim] |
 | reload | 1.5 s | RechargeTime 1500 | yes | [confirmed: S4 + S5 + sim] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S4 + sim] |
-| windup | not stated | Cooldown 250, ActiveTime 150, area TimeMs 300 | ? | [unconfirmed: tried S1, S2, S5] |
-| hits to charge super | 5 enemy hits from empty (Oct 2026 copy) | UltiChargeMul 70 | ? | [community: S5] |
+| windup | not stated | Cooldown 250, ActiveTime 150, area TimeMs 300 | ? | [unconfirmed: tried S1, S2, S5] [v68 table: table only, skills ReviverWeapon Cooldown = 250; ActiveTime 150; ReviverDamageArea TimeMs 300] |
+| hits to charge super | 5 enemy hits from empty (Oct 2026 copy) | UltiChargeMul 70 | ? | [community: S5] [v68 table: not in tables; Hits-to-charge is a formula result; UltiChargeMul 70 matches notes.] |
 
 **How it works**
 - Not aimed: an instant ring centred on Doug (radius 3.33 tiles) that hits every enemy and every teammate inside it
@@ -37,13 +37,13 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | range | 9.33 tiles ("very long") | CastingRange 28 = 9.33 tiles | yes | [confirmed: S4 + S5 + sim] |
-| projectile speed | not stated | 4500 u/s = 15 tiles/s | ? | [unconfirmed: tried S1, S4, S5] |
-| width | not stated | Radius 200 | ? | [unconfirmed: tried S4, S5] |
+| projectile speed | not stated | 4500 u/s = 15 tiles/s | ? | [unconfirmed: tried S1, S4, S5] [v68 table: table only, projectiles_logic ReviverUltiProjectile Speed = 4500 (15 tiles/s)] |
+| width | not stated | Radius 200 | ? | [unconfirmed: tried S4, S5] [v68 table: table only, projectiles_logic ReviverUltiProjectile Radius = 200] |
 | passes walls | yes | PassesEnvironment true | yes | [confirmed: S5 + sim] |
 | homing | "extreme homing towards teammates" | TravelType 4, SteerStrength 7, HomeDistance 4, SteerLifeTime 11 | partly (target side differs, see 5) | [confirmed: S6 official + sim] |
-| buff (mark) window | 5 s | UniqueProperty 14, CustomUniquePropertyValue 40 (meaning unknown) | ? | [community: S5] |
+| buff (mark) window | 5 s | UniqueProperty 14, CustomUniquePropertyValue 40 (meaning unknown) | ? | [community: S5] [v68 table: not in tables; No 5 s/100-tick field in Reviver rows; 40 meaning unknown (2 s if ticks).] |
 | revive health | 100 % | card Reviver_ulti Value 100 | yes | [confirmed: S1 + S4 + sim card value] |
-| revive delay | "short delay" | not on card | ? | [unconfirmed: tried S1, S2, S4, S5] |
+| revive delay | "short delay" | not on card | ? | [unconfirmed: tried S1, S2, S4, S5] [v68 table: not in tables; Searched Reviver skills, projectiles, cards, traits: no revive-delay field.] |
 | damage | none | none | yes | [confirmed: S1 + sim] |
 
 **How it works**

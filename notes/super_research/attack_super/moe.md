@@ -4,7 +4,7 @@
 - Live name **Moe**, codename `Digger`, class damage_dealer, rarity Mythic [wiki-only: fandom (stored copy)].
 - HP: sim 3600 (lvl 11: 7200); live 3400 per gamewith (Jun 2025), 6400 lvl 11 per a pre-release article (Aug 2024).
   No Moe HP change in the official notes Jun 2025 - Nov 2026 [unconfirmed: tried gamewith, sportskeeda, supercell notes].
-- Move speed: sim 770 u/s (2.57 tiles/s, above the usual 720); live "fast" [wiki-only: fandom + gamewith call it fast, no number].
+- Move speed: sim 770 u/s (2.57 tiles/s, above the usual 720); live "fast" [wiki-only: fandom + gamewith call it fast, no number]. [v68 table: table only, characters Digger Speed = 770 (2.57 tiles/s)]
 - Playstyle: mid-range thrower whose stone splits into shrapnel; the super is an untouchable tunnel dive that surfaces with
   an area hit and turns him into the Driller, a fast short-range drill form.
 
@@ -12,14 +12,14 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage per stone / rock | 500 / 1000 (540 -> 500, Nov 2024) | 500 | yes | [confirmed] official Nov 2024 notes (via esports.net) + gamewith [2][3] |
-| range | "long" (no number) | 5.0 tiles (CastingRange 15) + shrapnel travel | ? | [unconfirmed: tried fandom, gamewith] |
-| reload | "slow" | 1500 ms per bar | ? | [unconfirmed: tried gamewith, fandom] |
-| ammo | not given | 3 | ? | [unconfirmed: tried fandom, gamewith] |
+| range | "long" (no number) | 5.0 tiles (CastingRange 15) + shrapnel travel | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills DiggerWeapon CastingRange = 15 (5 tiles)] |
+| reload | "slow" | 1500 ms per bar | ? | [unconfirmed: tried gamewith, fandom] [v68 table: table only, skills DiggerWeapon RechargeTime = 1500] |
+| ammo | not given | 3 | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills DiggerWeapon MaxCharge = 3] |
 | projectiles per shot | 1 stone, splits into 4 rocks | 1 (ChainBullet DiggerProjectileBounce, ChainBullets 1) | yes (shape) | [confirmed] fandom + sportskeeda [1][4] |
-| shrapnel travel | 2.67 tiles, extra split 1.67 tiles | ChainTravelDistance 8 (unit unclear) | ? | [wiki-only: fandom] |
+| shrapnel travel | 2.67 tiles, extra split 1.67 tiles | ChainTravelDistance 8 (unit unclear) | ? | [wiki-only: fandom] [v68 table: confirmed, projectiles_logic DiggerProjectile ChainTravelDistance = 8 (2.67 tiles)] |
 | projectile speed | 3600 -> 2800 (Nov 2024) | 2800 | yes | [confirmed] official Nov 2024 notes [3] |
-| radius | not given | 150 | ? | [unconfirmed: tried fandom] |
-| hits to charge super | 10 (7 -> 10, Oct 2024) | UltiChargeMul 80 | ? | [wiki-only: fandom history] |
+| radius | not given | 150 | ? | [unconfirmed: tried fandom] [v68 table: table only, projectiles_logic DiggerProjectile Radius = 150] |
+| hits to charge super | 10 (7 -> 10, Oct 2024) | UltiChargeMul 80 | ? | [wiki-only: fandom history] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 80 (UltiChargeUltiMul 100) matches notes] |
 
 **How it works**
 - Straight throw; on hitting a target, a wall or max range the stone splits into 4 rocks in a cross that fly on
@@ -39,14 +39,14 @@
 |---|---|---|---|---|
 | surfacing damage | 600 / 1200 per gamewith 2025 (fandom history: 1000 -> 800, Aug 2024, level unclear) | 600 (skill Damage; area's own 100 inside it) | yes | [confirmed] gamewith + table [2] |
 | surfacing radius | 2.67 tiles | 800 u = 2.67 tiles (DiggerDrillSurface) | yes | [confirmed] fandom + table [1] |
-| knockback | yes | PushbackStrength 100 | yes (amount ?) | [confirmed] fandom + desc_audit gadget text; amount [unconfirmed] |
+| knockback | yes | PushbackStrength 100 | yes (amount ?) | [confirmed] fandom + desc_audit gadget text; amount [unconfirmed] [v68 table: table only, area_effects_logic DiggerDrillSurface PushbackStrength = 100] |
 | path damage (hit on the way) | yes (1640 lvl 11 pre-release) | none ("no contact hits on the path", env.c) | **no** | [confirmed] fandom + sportskeeda [1][4] |
-| dive range | max range always unless blocked | 7.33 tiles (CastingRange 22) | ? | [unconfirmed: tried fandom, gamewith] |
-| dive speed | "very high speed" | ChargeSpeed 2500 u/s | ? | [unconfirmed: tried fandom, sportskeeda] |
-| Driller HP | not given | 3500 / 7000 (DiggerDrill) | ? | [unconfirmed: tried fandom, gamewith] |
-| Driller move speed | "very fast", faster while attacking | 900 u/s | ? | [wiki-only: fandom, no number] |
-| Driller duration | ammo drains while drilling (4 s full burst); hypercharge "lasts longer" | 100 ticks = 5 s (UniquePropertyValue1), hyper x3 = 15 s (guess) | ? | [unconfirmed: tried fandom, official Jun 2025 notes] |
-| Driller attack | 2800 dps (Aug 2024 wiki), pierces, 0.1 s ticks | DiggerDrillWeapon (not on card), range 5 tiles (hyper.c) | ? | [wiki-only: fandom (stored copy)] |
+| dive range | max range always unless blocked | 7.33 tiles (CastingRange 22) | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills DiggerUlti CastingRange = 22 (7.33 tiles)] |
+| dive speed | "very high speed" | ChargeSpeed 2500 u/s | ? | [unconfirmed: tried fandom, sportskeeda] [v68 table: table only, skills DiggerUlti ChargeSpeed = 2500 (8.33 tiles/s)] |
+| Driller HP | not given | 3500 / 7000 (DiggerDrill) | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, characters DiggerDrill Hitpoints = 3500 (7000 lvl 11)] |
+| Driller move speed | "very fast", faster while attacking | 900 u/s | ? | [wiki-only: fandom, no number] [v68 table: table only, characters DiggerDrill Speed = 900 (3 tiles/s)] |
+| Driller duration | ammo drains while drilling (4 s full burst); hypercharge "lasts longer" | 100 ticks = 5 s (UniquePropertyValue1), hyper x3 = 15 s (guess) | ? | [unconfirmed: tried fandom, official Jun 2025 notes] [v68 table: not in tables; 4 s = MaxCharge 40 x 100 ms (formula); 5 s reading and hyper x3 (Digger_overcharge Value2 300) are host guesses] |
+| Driller attack | 2800 dps (Aug 2024 wiki), pierces, 0.1 s ticks | DiggerDrillWeapon (not on card), range 5 tiles (hyper.c) | ? | [wiki-only: fandom (stored copy)] [v68 table: confirmed, skills DiggerDrillWeapon Damage / MsBetweenAttacks = 280; 100; notes' sim value was wrong; 280 per 100 ms = 2800 dps lvl 1; pierces matches. Notes' '5 tiles' wrong: CastingRange 5 = 1.67 tiles] |
 
 **How it works**
 - Dives underground toward the aim; immune to damage except status / damage over time while under [confirmed: fandom +

@@ -4,8 +4,8 @@
 - Live name **Finx**, codename `Chronomancer` (texts.csv TID_CHRONOMANCER "FINX"), class controller (ClassArchetype
   controller; no short-desc text in this build) [wiki-only: table]. Rarity Mythic [unconfirmed: tried fandom
   (client_error), brawlify (client_error); general knowledge only].
-- HP: table 3700 (7400 at lvl 11 by the formula) [unconfirmed: tried fandom, brawlify, S1 (no Finx card)]; sim 3700.
-- Move speed: table 770 (2.57 tiles/s) [unconfirmed: same]; sim 770.
+- HP: table 3700 (7400 at lvl 11 by the formula) [unconfirmed: tried fandom, brawlify, S1 (no Finx card)]; sim 3700. [v68 table: table only, characters Chronomancer Hitpoints = 3700]
+- Move speed: table 770 (2.57 tiles/s) [unconfirmed: same]; sim 770. [v68 table: table only, characters Chronomancer Speed = 770 (2.57 tiles/s)]
 - Playstyle: long-range 3-shot poke; the Super is a zone that slows enemy shots and speeds and buffs his team's shots.
   No official core balance change found from Feb to Nov 2026 (only a Brawl Arena reload line), so the table is likely live.
 
@@ -13,15 +13,15 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | projectiles per shot | 3 | NumBulletsInOneAttack 3, AttackPattern 23 | yes | [confirmed: texts.csv TID_CHRONOMANCER_WEAPON_DESC + table] |
-| center damage | not found on the web | Damage 900 (-> 1800 lvl 11) | n/a | [unconfirmed: tried fandom, brawlify, S1] |
+| center damage | not found on the web | Damage 900 (-> 1800 lvl 11) | n/a | [unconfirmed: tried fandom, brawlify, S1] [v68 table: table only, skills ChronomancerWeapon Damage = 900 (1800 lvl 11)] |
 | side damage | 50 % of center | ChronomancerProjectileSecondary (450 if 50 %) | yes (text) | [confirmed: texts.csv "outer ones dealing 50%" + table second projectile] |
 | range | "long range" | CastingRange 25 = 8.33 tiles | yes (text) | [confirmed: texts.csv + table] |
-| reload | not found | RechargeTime 1300 | n/a | [unconfirmed: tried fandom, brawlify] |
-| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] |
-| projectile speed | not found | Speed 3000 (10 tiles/s), both projectiles | n/a | [wiki-only: table] |
-| width | center wider | Radius 100 center, 60 sides | n/a | [wiki-only: table] |
-| super charge | slow | UltiChargeMul 50 | n/a | [wiki-only: table] |
-| Brawl Arena reload scaling 200 -> 300 | arena only | n/a | n/a | [wiki-only: S3 official, mode-only] |
+| reload | not found | RechargeTime 1300 | n/a | [unconfirmed: tried fandom, brawlify] [v68 table: table only, skills ChronomancerWeapon RechargeTime = 1300] |
+| ammo | 3 | MaxCharge 3 | n/a | [wiki-only: table] [v68 table: table only, skills ChronomancerWeapon MaxCharge = 3] |
+| projectile speed | not found | Speed 3000 (10 tiles/s), both projectiles | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic ChronomancerProjectile Speed = 3000 (10 tiles/s)] |
+| width | center wider | Radius 100 center, 60 sides | n/a | [wiki-only: table] [v68 table: table only, projectiles_logic ChronomancerProjectile Radius = 100] |
+| super charge | slow | UltiChargeMul 50 | n/a | [wiki-only: table] [v68 table: table only, characters Chronomancer UltiChargeMul = 50] |
+| Brawl Arena reload scaling 200 -> 300 | arena only | n/a | n/a | [wiki-only: S3 official, mode-only] [v68 table: confirmed, characters Chronomancer ArenaOverrideReloadBuff = 300] |
 
 **How it works**
 - Three straight long-range projectiles fired together, a stronger center and two weaker sides, each stopped by the
@@ -38,9 +38,9 @@
 ## 3. Super: Time Warp
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not found | CastingRange 22 = 7.33 tiles, lobbed (Indirect, Gravity 300) | n/a | [unconfirmed: tried fandom, brawlify] |
-| area radius | not found | ChronomancerUltiTimebend Radius 900 = 3 tiles | n/a | [wiki-only: table] |
-| duration | not found | TimeMs 7000 | n/a | [wiki-only: table] |
+| throw range | not found | CastingRange 22 = 7.33 tiles, lobbed (Indirect, Gravity 300) | n/a | [unconfirmed: tried fandom, brawlify] [v68 table: table only, skills ChronomancerUlti CastingRange = 22 (7.33 tiles)] |
+| area radius | not found | ChronomancerUltiTimebend Radius 900 = 3 tiles | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic ChronomancerUltiTimebend Radius = 900 (3 tiles)] |
+| duration | not found | TimeMs 7000 | n/a | [wiki-only: table] [v68 table: table only, area_effects_logic ChronomancerUltiTimebend TimeMs = 7000] |
 | enemy projectile speed | decreased | SpeedReducePercent 70 | yes (text) | [confirmed: texts.csv ulti desc + table] |
 | ally / own projectile speed | increased | SpeedBoostPercent 30 | yes (text) | [confirmed: texts.csv + table] |
 | Finx damage buff | "damage buff" | DamageBoostPercent 25 (self status) | yes (text) | [confirmed: texts.csv + table] |

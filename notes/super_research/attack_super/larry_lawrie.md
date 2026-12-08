@@ -7,7 +7,7 @@ list). Web search budget was spent before this batch; only direct fetches were p
 ## 1. Identity
 - Live name Larry & Lawrie, codename Twins, class Artillery (sim card), rarity Epic [wiki-only: fandom (stored copy)].
 - HP (Larry): live 3000 lvl 1 / 6000 lvl 11 [confirmed: seemeta 6000 = table 3000; the stored wiki's 2800 (14/11/24) is older].
-- Move speed: sim 770; seemeta 800, wiki "fast" [community: seemeta lists normal brawlers 30 above the table].
+- Move speed: sim 770; seemeta 800, wiki "fast" [community: seemeta lists normal brawlers 30 above the table]. [v68 table: different, characters Twins Speed = 770 (2.57 tiles/s); seemeta lists normal brawlers ~30 above the table (own scale); likely not a real change]
 - Playstyle: long-range thrower whose ticket bundle explodes twice; the super calls Lawrie, a shotgun twin who fights on
   his own near Larry.
 
@@ -17,12 +17,12 @@ list). Web search budget was spent before this batch; only direct fetches were p
 | damage | 700 / 1400 per blast | Damage 700 | yes | [confirmed] fandom 700 + seemeta 1400 = table |
 | range | 7.33 tiles | CastingRange 22 = 7.33 | yes | [confirmed] fandom + seemeta = table |
 | reload | 2.2 s | RechargeTime 2200 | yes | [confirmed] seemeta = table |
-| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] |
+| ammo | not given | MaxCharge 3 | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills TwinsWeaponThrower MaxCharge = 3] |
 | time between shots | 0.3 s (25/03/24) | MsBetweenAttacks 300 | yes | [confirmed] fandom = table |
-| projectiles per shot | 1 bundle, 2 blasts | NumBulletsInOneAttack 1 (blasts in area rows, not on card) | yes | [wiki-only] fandom |
-| blast radii | 1.5 tiles, then 2.67 tiles 0.6 s later | not on card | ? | [wiki-only] fandom |
+| projectiles per shot | 1 bundle, 2 blasts | NumBulletsInOneAttack 1 (blasts in area rows, not on card) | yes | [wiki-only] fandom [v68 table: confirmed, skills TwinsWeaponThrower NumBulletsInOneAttack = 1] |
+| blast radii | 1.5 tiles, then 2.67 tiles 0.6 s later | not on card | ? | [wiki-only] fandom [v68 table: confirmed, area_effects_logic TwinsThrowerExplosion Radius = 450 (1.5 tiles); Explosion2 Radius 800 (2.67 tiles); TimeMs 600] |
 | projectile speed | lands sooner when thrown closer | Speed 2000, no ConstantFlyTime | yes | [confirmed] fandom text = table flag |
-| hits to charge super | 8 (since 07/02/24) | UltiChargeMul 72 | ? | [wiki-only] fandom |
+| hits to charge super | 8 (since 07/02/24) | UltiChargeMul 72 | ? | [wiki-only] fandom [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 72 matches notes] |
 
 **How it works**
 - Lobbed over obstacles, explodes twice at the landing spot: small blast, then a bigger one 0.6 s later; an enemy in both takes 2 hits [single-source (wiki-only): fandom]; sim: unknown (second blast is an area chain, not on the card; spawnfix/superfix_items chain areas exist but not measured for Twins).
@@ -32,13 +32,13 @@ list). Web search budget was spent before this batch; only direct fetches were p
 ## 3. Super: Call For Backup (Lawrie)
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
-| throw range | not given | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, seemeta] |
+| throw range | not given | CastingRange 15 = 5.0 tiles | ? | [unconfirmed: tried fandom, seemeta] [v68 table: table only, skills TwinsUlti CastingRange = 15 (5.0 tiles)] |
 | Lawrie HP | 3300 (3000 -> 3300, Jun 2026) | TwinsPet Hitpoints 3300 | yes | [confirmed] seemeta balance list = table |
 | Lawrie damage per plug | 200 / 400 (150 -> 200, Jun 2026) | TwinsWeaponShotgun Damage 200 | yes | [confirmed] seemeta list + card 400 = table |
-| plugs per wave | 3 and 5, alternating | NumBulletsInOneAttack 3, AttackPattern 16 | ? | [wiki-only] fandom |
-| Lawrie range | short (shotgun) | CastingRange 20 = 6.67, AutoAttackRange 20 | ? | [unconfirmed: tried fandom] |
-| Lawrie reload | n/a | RechargeTime 1800, 3 ammo | ? | [unconfirmed: tried fandom] |
-| Lawrie speed | n/a | Speed 770 (= Larry) | ? | [unconfirmed: tried fandom] |
+| plugs per wave | 3 and 5, alternating | NumBulletsInOneAttack 3, AttackPattern 16 | ? | [wiki-only] fandom [v68 table: confirmed, skills TwinsWeaponShotgun NumBulletsInOneAttack = 3] |
+| Lawrie range | short (shotgun) | CastingRange 20 = 6.67, AutoAttackRange 20 | ? | [unconfirmed: tried fandom] [v68 table: table only, skills TwinsWeaponShotgun CastingRange = 20 (6.67 tiles)] |
+| Lawrie reload | n/a | RechargeTime 1800, 3 ammo | ? | [unconfirmed: tried fandom] [v68 table: table only, skills TwinsWeaponShotgun RechargeTime = 1800] |
+| Lawrie speed | n/a | Speed 770 (= Larry) | ? | [unconfirmed: tried fandom] [v68 table: table only, characters TwinsPet Speed = 770 (2.57 tiles/s)] |
 
 **How it works**
 - Larry throws a signal over walls; Lawrie spawns there (next to Larry when auto-aimed); a new super replaces him [single-source (wiki-only): fandom]; sim: has it (super_audit: Larry & Lawrie works, issue19-final).

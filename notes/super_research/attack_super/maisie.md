@@ -3,7 +3,7 @@
 ## 1. Identity
 - Live name Maisie, codename Maisie, class Marksman [unconfirmed: table only; fandom does not list a class]; rarity Epic (Chromatic until 12 Dec 2023) [wiki-only: fandom (stored copy)].
 - HP: live 4000 (3600 -> 3700 on 28 Oct 2025, -> 4000 on 16 Dec 2025), sim 4000 lvl 1 (8000 lvl 11) -> match [confirmed: fandom + table].
-- Move speed: sim 720; live not stated [unconfirmed: tried fandom, gamewith (words only)].
+- Move speed: sim 720; live not stated [unconfirmed: tried fandom, gamewith (words only)]. [v68 table: table only, characters Maisie Speed = 720 (2.4 tiles/s)]
 - Playstyle: long-range marksman whose rocket speeds up as it travels; super is a self-centred shockwave after a
   0.5 s windup that damages and knocks enemies away (peel), and refunds most of its own charge when it hits.
 
@@ -11,14 +11,14 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1500 / 3000 (1400 -> 1500 on 10 Dec 2024) | 1500 | yes | [confirmed: fandom + gamewith + table] |
-| range | long (no tile count found) | 26 -> 8.67 tiles | ? | [unconfirmed: tried fandom, gamewith] |
-| reload | "normal" | 1500 ms | ? | [unconfirmed: gamewith words only] |
+| range | long (no tile count found) | 26 -> 8.67 tiles | ? | [unconfirmed: tried fandom, gamewith] [v68 table: table only, skills MaisieWeapon CastingRange = 26 (8.67 tiles)] |
+| reload | "normal" | 1500 ms | ? | [unconfirmed: gamewith words only] [v68 table: table only, skills MaisieWeapon RechargeTime = 1500] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: fandom + table] |
 | projectiles per shot | 1 | 1 | yes | [confirmed: fandom + table] |
 | projectile speed | 3200 (3000 -> 3200 on 1 Sep 2026) | 3000 | NO | [confirmed: seemeta + timesaver] |
 | speed profile | starts slow, speeds up with distance | TravelType 2 | yes | [confirmed: fandom + table] |
-| width | n/a | Radius 101 | ? | [unconfirmed: table only] |
-| hits to charge super | 2 super hits + 1 attack hit (since 25 Jun 2024) | UltiChargeMul 70, UltiChargeUltiMul 125 | ? | [wiki-only: fandom] |
+| width | n/a | Radius 101 | ? | [unconfirmed: table only] [v68 table: table only, projectiles_logic MaisieProjectile Radius = 101] |
+| hits to charge super | 2 super hits + 1 attack hit (since 25 Jun 2024) | UltiChargeMul 70, UltiChargeUltiMul 125 | ? | [wiki-only: fandom] [v68 table: not in tables; hits-to-super is a formula result; UltiChargeMul 70 and UltiChargeUltiMul 125 match notes] |
 
 **How it works**
 - One straight rocket that accelerates as it flies: slow and dodgeable up close, fast at long range [confirmed: fandom + table TravelType 2]. Sim: native (libg travel type).
@@ -32,12 +32,12 @@
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
 |---|---|---|---|---|
 | damage | 1240 / 2480 | 1240 (MaisieUltiShockwave) | yes | [confirmed: gamewith + table] |
-| radius | "large", centred on Maisie | 1500 u = 5 tiles | ? | [unconfirmed: tried fandom, gamewith (no number)] |
+| radius | "large", centred on Maisie | 1500 u = 5 tiles | ? | [unconfirmed: tried fandom, gamewith (no number)] [v68 table: table only, area_effects_logic MaisieUltiShockwave Radius = 1500 (5 tiles)] |
 | windup | 0.5 s | CastingTime 500 ms | yes | [confirmed: fandom + table] |
-| knockback | about 3 tiles | PushbackStrength 150 | ? (unit unclear) | [wiki-only: fandom] |
-| aim range | none (self-centred, aim only previews) | CastingRange 10 -> 3.33 tiles | n/a | [wiki-only: fandom] |
-| area lifetime | instant | TimeMs 300 | ? | [unconfirmed: table only] |
-| hypercharge Aftermath | + 6 attack clouds at 60 degrees, half damage, +20 % speed, +5 % dmg / shield | not checked | ? | [wiki-only: fandom (28 Oct 2025 changes)] |
+| knockback | about 3 tiles | PushbackStrength 150 | ? (unit unclear) | [wiki-only: fandom] [v68 table: not in tables; knockback distance is host logic from PushbackStrength 150 (matches notes); no distance field found] |
+| aim range | none (self-centred, aim only previews) | CastingRange 10 -> 3.33 tiles | n/a | [wiki-only: fandom] [v68 table: table only, skills MaisieUlti CastingRange = 10 (3.33 tiles)] |
+| area lifetime | instant | TimeMs 300 | ? | [unconfirmed: table only] [v68 table: table only, area_effects_logic MaisieUltiShockwave TimeMs = 300] |
+| hypercharge Aftermath | + 6 attack clouds at 60 degrees, half damage, +20 % speed, +5 % dmg / shield | not checked | ? | [wiki-only: fandom (28 Oct 2025 changes)] [v68 table: confirmed, area_effects_logic MaisieOverchargedUltiBulletExplosion CustomValue = 6] |
 
 **How it works**
 - After a 0.5 s windup a ring blast around Maisie damages every enemy inside and pushes them away from her [confirmed: fandom + table area at the brawler with pushback]. Sim: superfix rebuilds the area at the brawler (spawnAreaEffect is compiled out of libg; superfix.c header lists Maisie); damage and push come from libg's apply -> has it.

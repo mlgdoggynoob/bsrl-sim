@@ -15,10 +15,10 @@
 | reload per ammo | 2.1 s | RechargeTime 2100 | yes | [confirmed: S1 + table] |
 | ammo | 3 | MaxCharge 3 | yes | [confirmed: S1 + table] |
 | projectiles per shot | 1 blob | NumBulletsInOneAttack 1 | yes | [confirmed: S4 text + table] |
-| blob speed / width | n/a | Speed 4000, Radius 50 | n/a | [unconfirmed: tried S1, S2] |
+| blob speed / width | n/a | Speed 4000, Radius 50 | n/a | [unconfirmed: tried S1, S2] [v68 table: table only, projectiles_logic StickyBombProjectile Speed = 4000] |
 | fuse (delay) | 1.15 s | StickyBomb item Value2 1150 ms (host fuse) | yes | [confirmed: S2 + table] |
 | blast radius | 2.67 tiles | StickyBombExplosion Radius 800 = 2.67 | yes | [confirmed: S2 + table] |
-| hits to charge super | n/a | UltiChargeMul 88 | unknown | [unconfirmed: tried S1, S2] |
+| hits to charge super | n/a | UltiChargeMul 88 | unknown | [unconfirmed: tried S1, S2] [v68 table: table only, characters StickyBomb UltiChargeMul = 88] |
 
 **How it works**
 - A fast straight blob that sticks to the first thing it reaches: an enemy, a wall, or the ground at the end of its range
@@ -43,7 +43,7 @@
 | blomb travel | 6.67 tiles, hexagon pattern | BulletExplosionBulletDistance 20 = 6.67, BulletAngleOffset 45 | yes | [confirmed: S2 + table] |
 | damage per blomb | 1000 / 2000 | skill Damage 1000 | yes | [confirmed: S1 + table] |
 | blomb blast radius | 1.33 tiles | StickyBombUltiExplosion Radius 400 = 1.33 | yes | [confirmed: S2 + table] |
-| blomb fuse | as main attack | StickyBombUlti item Value2 1150 ms | likely | [wiki-only: S2] |
+| blomb fuse | as main attack | StickyBombUlti item Value2 1150 ms | likely | [wiki-only: S2] [v68 table: confirmed, items StickyBombUlti Value2 = 1150 (1.15 s)] |
 | hypercharge Bouncy Blob | blombs bounce and split once more | OverchargedUltiProjectile ChainBullets 1 + Bounce rows | yes | [confirmed: S1 + S4 text + table] |
 
 **How it works**
