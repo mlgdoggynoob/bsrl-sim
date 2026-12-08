@@ -707,10 +707,16 @@ static void sf_spawn_box(void *sim, void *itemData, int x, int y, int owner) {
 int g_native_charge = 1; static long g_native_charges;
 /* env charge contact (RE-IMPLEMENTED, not the game's code): the native start state for the charge's own hit processing is not
  * known, so env applies the charge skill's Damage once to every living enemy character (brawlers, summons, boxes) the charger
- * passes within CHARGE_HIT_R, through the damage root like the leap bombs (x2 power level, +10 % per cube), then the skill's
+ * passes within CHARGE_HIT_R, through the damage root like the leap bombs (x2 power level, +10 % per cube; a skill with a
+ * PercentDamage, Colette's PercenterUlti 22: that % of the enemy's max HP with this Damage as the minimum, and this Damage
+ * flat on a special target such as a box, by libg's own percent rule 0xc70898, as her shot's projectile hit 0xb75744 uses
+ * it on current HP), then the skill's
  * ChargePushback with the game's knockback (a negative one pulls the hit enemies to the landing point, charge_end) and its
  * OnChargeHitStatusEffect (hypercharged Trunk's ants, DomainOverchargedUltiDamage); Berry (type 21) heals a teammate he passes by the same amount instead. The
  * charge's areas and Bull's wall breaking are env's too (charge_end, below).
+ * Colette's dash (ChargeType 10, a super): the native mover only takes her out (to max range or the first wall); the way back
+ * to her start point is server code, so env lays it (charge_back: the same mover and speed, back to where she started) and
+ * clears the hit list, so every enemy she passes is hit once on the way out and once on the way back (#113).
  * --native-charge 2 = movement only (no env contact damage, pushback, areas or wall breaking). */
 #define CHARGE_HIT_R 250
 #define CHARGE_WALL_R 200    /* Bull: tiles within 200 u of his centre break (1 tile wide lane; [?] the server's radius is unknown:
@@ -719,7 +725,10 @@ int g_native_charge = 1; static long g_native_charges;
                                   * wiki only says "in a radius around him"; one tile ring) */
 #define CHARGE_LAND_R 200        /* Bonnie (type 16): her landing hit, CannonGirlExplosion's Radius ([?] the server's rule is compiled out) */
 typedef struct { int id, owner, dmg, start_tick, nhit, ulti, type, push, tx, ty; void *area1, *area_end, *old550, *area2; int hit[32]; void *hit_st; int dx, dy;
-                 int gad; } ChargeJob;   /* gad: a gadget's charge (env_charge_start) */
+                 int gad, pct, x0, y0, speed, back; } ChargeJob;   /* gad: a gadget's charge (env_charge_start); pct: the skill's
+                                                                   * PercentDamage (0: flat Damage); x0, y0, speed: the start
+                                                                   * point and speed (charge_back); back: 1 = on the way back */
+#define CHARGE_RETURN 10   /* ChargeType of a dash that comes back to its start (PercenterUlti, MegaBossPercenterUlti) */
 static ChargeJob g_cj[NBE_MAXP]; static int g_ncj; static long g_charge_hits, g_charge_pushes, g_charge_areas, g_charge_walls, g_charge_heals;
 /* knockback 0xb49834(victim, srcX, srcY, strength, a4..a7, 10 stack slots, the last = pusher's owner index): pushes the victim
  * 6 * strength u away from (srcX, srcY) over 10 ticks (half for CollisionRadius >= 150), the call the game's own charge sweep
@@ -950,16 +959,17 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
           if (d && I32(d, 0x1a8) == 2) { I32(ch, 0x6d8) = k + 1; break; } } }
     /* OnChargeHitStatusEffect (SkillData +0x1f0, the resolved StatusEffectData: loader 0xb0b410; no libg reader in this build):
      * the active skill's data as the skill code sees it (+49 = overcharged: Trunk's DomainOverchargedUlti, DomainOverchargedUltiDamage) */
-    void *hit_st = NULL;
+    void *hit_st = NULL; int pct = 0;
     { uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464), k = I32(ch, 0x6d8) - 1;
       if (sk && k >= 0 && k < n && sk[k]) { uint8_t *d = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[k], U8(sk[k], 49) & 1);
-          if (d) hit_st = PTR(d, 0x1f0); } }
+          if (d) { hit_st = PTR(d, 0x1f0); pct = ((int (*)(void *))B(0xb0dc24))(d); } } }   /* 0xb0dc24: SkillData PercentDamage */
     if (full && g_ncj < NBE_MAXP) {
         int id = I32(ch, 8), k; for (k = 0; k < g_ncj && g_cj[k].id != id; k++) {}
         if (k == g_ncj) g_ncj++; else if (g_cj[k].type) PTR(ch, 0x550) = g_cj[k].old550;   /* a charge restarted mid-charge */
         /* Bonnie's launch (type 16) changes her into CannonGirlSmall before the start (0xb7bb58): no Charge skill, +0x6d8 stays 0 */
         g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(sim, 0x10), 0, I32(ch, 0x6d8) == 2 || type == 16, type, push, -1000000, -1000000,
-                              area1, area_end, PTR(ch, 0x550), area2, {0}, hit_st, tx - x0, ty - y0};
+                              area1, area_end, PTR(ch, 0x550), area2, {0}, hit_st, tx - x0, ty - y0, 0, pct > 0 ? pct : 0, x0, y0,
+                              speed, 0};
         /* trail (Stu's fire, Berry's paint, Trunk's ants): while +0x490 is set and +0x550 holds area data, the character tick
          * spawns it through 0xb47360 each time the charger is farther than the area's Radius (+0x12c) from the last spawn point
          * (+0xc98/+0xc9c); the far point makes the first one land at the start. Only the client constructor writes +0x550. */
@@ -1059,11 +1069,29 @@ static void painter_scoops(void *sim, ChargeJob *j, uint8_t *ch) {
         charge_area(sim, ch, j->area1, jround(j->tx + off * (ux * cos(a) - uy * sin(a))), jround(j->ty + off * (ux * sin(a) + uy * cos(a))));
     }
 }
+/* Colette's way back (ChargeType 10, not a gadget's charge): when the way out ends with her alive, the same mover takes her back
+ * to her start point at the same speed, with her charge flag, type and super slot set again and an empty hit list (each enemy
+ * is hit again on the way back); charge_end runs when she is back. -> 1 = the way back started */
+static long g_charge_backs;
+static int charge_back(void *sim, ChargeJob *j, uint8_t *ch) {
+    if (j->type != CHARGE_RETURN || j->gad || j->back || g_native_charge != 1 || I32(ch, 0x3c4) <= 0) return 0;
+    j->back = 1;
+    int x = I32(ch, 0x38), y = I32(ch, 0x3c), slot = I32(ch, 0x6d8);
+    if (hypot(x - j->x0, y - j->y0) < 50 || j->speed <= 0) return 0;   /* she never left (a wall in front of her) */
+    ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, j->x0, j->y0, 1, (unsigned)j->speed, 0, 0);
+    if (I32(ch, 0x41c) <= 0) return 0;
+    U8(ch, 0x490) = 1; I32(ch, 0x508) = j->type; if (j->ulti) I32(ch, 0x6d8) = 2;
+    j->nhit = 0; j->start_tick = I32(sim, 0x10); g_charge_backs++;
+    if (g_charge_backs <= 20) LOG("[env] charge back: character %d from %d,%d to her start %d,%d: path %d u, ticks %d..%d (slot was %d)\n",
+        j->id, x, y, j->x0, j->y0, I32(ch, 0x41c), I32(ch, 0x28), I32(ch, 0x2c), slot);
+    return 1;
+}
 static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
     for (int k = 0; k < g_ncj; k++) {
         ChargeJob *j = &g_cj[k]; uint8_t *ch = obj_by_id(sim, j->id);
         if (!ch) { g_cj[k--] = g_cj[--g_ncj]; continue; }
-        if (I32(ch, 0x3c4) <= 0 || !U8(ch, 0x490) || I32(sim, 0x10) - j->start_tick > 200) { charge_end(sim, j, ch); g_cj[k--] = g_cj[--g_ncj]; continue; }
+        if (!U8(ch, 0x490) && charge_back(sim, j, ch)) {}   /* Colette turns at the end of her way out */
+        else if (I32(ch, 0x3c4) <= 0 || !U8(ch, 0x490) || I32(sim, 0x10) - j->start_tick > 200) { charge_end(sim, j, ch); g_cj[k--] = g_cj[--g_ncj]; continue; }
         int x = I32(ch, 0x38), y = I32(ch, 0x3c), n; void **v = objvec(sim, &n);
         if (j->type == 1) charge_break(sim, ch, x, y, CHARGE_WALL_R);   /* Bull breaks the walls and bushes of his lane */
         if (j->area1 && PTR(ch, 0x550) == j->area1 && (I32(ch, 0xc98) != j->tx || I32(ch, 0xc9c) != j->ty) && I32(ch, 0xc98) > -1000000) {
@@ -1087,6 +1115,9 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
                 continue;
             }
             int d = jround(j->dmg * 2.0 * (1 + 0.10 * cubes_of(j->id)));
+            /* a PercentDamage skill (Colette): libg's percent rule 0xc70898(pct, special-target damage, 1 = of max HP, boost 0,
+             * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
+            if (j->pct > 0 && j->dmg > 0) d = ((int (*)(int, int, int, int, int, int, void *))B(0xc70898))(j->pct, d, 1, 0, d, -1, c);
             if (just_popped(c)) continue;
             int hp0 = I32(c, 0x3c4); E.in_own_call = 3;
             /* a super's hits do not recharge that super (as the leap bombs: sf_explode restores the owner's charge) */
@@ -1261,74 +1292,14 @@ static uint64_t dig_change(uint8_t *old, void *nd, uint64_t a2, uint64_t a3) {
     if (g_dig_changes <= 5) LOG("[env] dig: Moe surfaced at %d,%d as %p (drill timer %d, hypercharged %ld), surface area %p extra %d\n", x, y, nc, v, g_dig_oc, surf, dmg);
     return (uint64_t)nc;
 }
-/* Chuck's dash (RE-IMPLEMENTED, not the game's code; bsrl-sim #113). His super (ConductorUltiSpawn) throws a post
- * (ConductorSign, item type 53, at most MaxSpawns 3); with one of his posts in line of sight it instead dashes him to the
- * nearest one ("Dash to the nearest Post in line of sight, damaging enemies on the way", TID_CONDUCTOR_ULTI_DESC) with a
- * damage shield. In libg that dash is the super's SecondarySkill (SkillData +0x158: ConductorUltiCharge, Charge, ChargeType
- * 17), taken by the super use 0xb487c4 only with the input flag (ClientInput +0x18 -> w4) while the post finder 0xb6e3ec
- * (a `mov x0, xzr` stub here, called each tick at 0xb40dd4) holds a post in char +0xd98 / +0x872; but no skill slot holds the
- * secondary (the setup 0xb34440 makes weapon / super / hypercharged super / gadget slots: the use faults on the null slot at
- * 0xb48ab4), and with a slot appended (ctor 0xb7aa98) the charge start 0xb475cc was never reached. So the host does it at
- * the super input (fire_input_now), without libg's slot and finder: when the super is full and one of his landed posts
- * (owner +0x80 = his player, not destroyed, its start tick +0xd4 reached) is in line of sight (the tile map's line test,
- * water does not block) within the secondary's CastingRange (20 -> 2000 u; any range while hypercharged: overcharge_conductor
- * 308, "unlimited range on his next dash"), the native charge runs to the nearest such post along a straight lane
- * (ChargeSpeed 3700, ChargeType 17) with env's charge contact (the secondary's Damage 1750, x2 power level, once per enemy
- * passed; ChargePushback 0; a super's hits do not recharge it), the super charge is spent (player +0x54 = 0) and he holds a
- * shield of the brawler's UniquePropertyValue2 (50 %) until the charge's end tick (superfix_status_shield). Else the input
- * goes to libg and the post is thrown. Not modelled: the post he stands at stays (RAIL_SKIP_R), the hypercharged steam trail
- * (OverchargedAreaEffectObject ConductorOverchargedArea), Ghost Train (through walls) and the star powers. NB_RAIL=0: off. */
-#define SIGN_TYPE 53          /* ConductorSign's ItemData +0x54 (superfix_items.c) */
-#define CT_RAIL 17            /* ConductorUltiCharge's ChargeType */
-#define OC_CONDUCTOR 308      /* overcharge_conductor (hyper.c card types) */
-#define RAIL_SKIP_R 300       /* [?] a post closer than one tile is the one he stands at, not a target: the texts do not say
-                               * whether a reached post goes; without this rule every super after a dash would dash 0 u */
-#define SDGET(sd, g) ((int (*)(void *))B(g))(sd)
-void superfix_status_shield(uint8_t *ch, int pct, int ticks) __attribute__((weak));
-static int g_rail = -1; static long g_rail_dashes, g_rail_posts;
-static uint8_t *rail_post(void *sim, uint8_t *ch, int range, double *dist_out) {   /* his nearest post in sight, NULL: none */
-    void *map = PTR(sim, 0x68); int n, now = I32(sim, 0x10), X = I32(ch, 0x38), Y = I32(ch, 0x3c), own = I32(ch, 0x80);
-    void **v = objvec(sim, &n); uint8_t *best = NULL; double bd = 1e18;
-    for (int i = 0; i < n; i++) {
-        uint8_t *o = v[i]; if (!o || VTOF(o) != VT_ITEM || U8(o, 144)) continue;   /* +144: destroyed (0xb6e0b0) */
-        uint8_t *d = PTR(o, 0x10); if (!d || I32(d, 0x54) != SIGN_TYPE || I32(o, 0x80) != own || I32(o, 0xd4) > now) continue;
-        int ox = I32(o, 0x38), oy = I32(o, 0x3c); double dd = hypot(ox - X, oy - Y);
-        if (dd < RAIL_SKIP_R || (range > 0 && dd > range) || dd >= bd) continue;
-        int out[2] = {-1, -1}; if (map && RAYCAST(X, Y, ox, oy, map, out, 0)) continue;   /* flag 0: past water (joy_target_at) */
-        best = o; bd = dd;
-    }
-    if (dist_out) *dist_out = bd;
-    return best;
-}
-/* -> 1: the super became the dash (the caller sends no super input) */
-static int rail_dash(void *sim, int pidx, uint8_t *ch, uint8_t *sd) {
-    if (g_rail < 0) { const char *e = getenv("NB_RAIL"); g_rail = !e || atoi(e) != 0; }
-    uint8_t *cs = sd ? PTR(sd, 0x158) : NULL;   /* SecondarySkill */
-    if (!g_rail || g_native_charge != 1 || !cs || I32(cs, 0x1a8) != 2 || SDGET(cs, 0xb0dc34) != CT_RAIL) return 0;
-    int np; void **ps = players(sim, &np); uint8_t *pl = pidx >= 0 && pidx < np ? ps[pidx] : NULL;
-    if (!pl || I32(pl, 0x58) <= 0 || I32(pl, 0x54) < I32(pl, 0x58) || I32(ch, 0x3c4) <= 0 || U8(ch, 0x490)) return 0;
-    int oc = hyper_card_live(ch, OC_CONDUCTOR, 1) >= 0, range = oc ? 0 : SDGET(cs, 0xb0d948) * 100;   /* CastingRange, tiles x 100 */
-    double dist; uint8_t *post = rail_post(sim, ch, range, &dist);
-    if (!post) { if (g_rail_posts++ < 10) LOG("[env] rail: player %d has no post in sight (range %d): throws one\n", pidx, range); return 0; }
-    int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), tx = I32(post, 0x38), ty = I32(post, 0x3c);
-    double L = hypot(tx - x0, ty - y0);   /* the end on walkable ground (a post on water: the last walkable point before it) */
-    for (double t = L; t > 0; t -= 50) { int px = jround(x0 + (tx - x0) * t / L), py = jround(y0 + (ty - y0) * t / L);
-        if (charge_walkable(sim, px, py)) { tx = px; ty = py; break; } }
-    int dmg = SDGET(cs, 0xb0dc14), speed = SDGET(cs, 0xb0d848), push = SDGET(cs, 0xb0dd3c);   /* Damage, ChargeSpeed, ChargePushback */
-    uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e); U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1;   /* a straight lane (the rail) */
-    I32(ch, 0x6d8) = 0;   /* no Charge skill slot: no libg hit processing, env's contact job hits */
-    native_charge_start(ch, tx, ty, speed, CT_RAIL, dmg, push, NULL, NULL, NULL);
-    U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
-    if (!U8(ch, 0x490) || I32(ch, 0x41c) <= 0) { LOG("[env] rail: player %d: the mover laid no path to %d,%d\n", pidx, tx, ty); return 0; }
-    for (int k = 0; k < g_ncj; k++) if (g_cj[k].id == I32(ch, 8)) g_cj[k].ulti = 1;   /* a super's hits keep the charge spent */
-    I32(pl, 0x54) = 0;
-    uint8_t *cd = ((void *(*)(void *))B(0xb6a384))(ch);
-    int sh = cd ? ((int (*)(void *))B(0xab436c))(cd) : 0, ticks = I32(ch, 0x2c) - I32(sim, 0x10) + 1;   /* UniquePropertyValue2 */
-    if (sh > 0 && ticks > 0 && superfix_status_shield) superfix_status_shield(ch, sh, ticks);
-    if (g_rail_dashes++ < 20) LOG("[env] rail: player %d dashes %d u to post %d at %d,%d (%.0f u away%s), ticks %d..%d, damage %d, speed %d, shield %d %%\n",
-        pidx, I32(ch, 0x41c), I32(post, 8), tx, ty, dist, oc ? ", hypercharged: any range" : "", I32(ch, 0x28), I32(ch, 0x2c), dmg, speed, sh);
-    return 1;
-}
+/* Chuck's dash (not in this host): the super's dash to a post is its SecondarySkill (ConductorUltiSpawn -> ConductorUltiCharge,
+ * type 17), taken by the super use 0xb487c4 only with the input flag (ClientInput +0x18 -> w4) while the post finder
+ * 0xb6e3ec (a `mov x0, xzr` stub here, called each tick at 0xb40dd4) holds a post in char +0xd98 / +0x872. A finder plus that
+ * flag reached the swap, but no skill slot holds the secondary (the setup 0xb34440 makes weapon / super / hypercharged super /
+ * gadget slots; the use then faults on the null slot at 0xb48ab4), and even with a slot appended (slot ctor 0xb7aa98) the use
+ * consumed the super and set the slot's cooldown but never its active time (+0x10), so the charge start 0xb475cc was never
+ * reached. So Chuck's super always places a post, and the hypercharge (overcharge_conductor 308: unlimited dash range, the
+ * dash's OverchargedAreaEffectObject ConductorOverchargedArea) has nothing to act on. */
 static void sf_start_hook(uint64_t *ctx) {   /* 0xb475cc (the one-instruction ret stub = charge start) onEnter */
     if (I32(g_libg->base, 0x12eefb4) != 3 || !E.sim) return;
     uint8_t *ch = (uint8_t *)ctx[0]; int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[3], speed = (int)ctx[6];
@@ -1905,7 +1876,6 @@ int g_fire_delay = 1;
 static void fire_input_now(void *sim, int pidx, uint8_t *ch, int super, double deg, double dist, int X, int Y) {
     uint8_t *sd = super ? SKILL_SUPER(ch) : SKILL_ATTACK(ch); if (!sd) return;   /* 0xb35c00 / 0xb38fe8 return the SkillData */
     if (super) sd = hyper_super_data(pidx, ch, sd);   /* hypercharge round: counts the hypercharged supers (hyper.c) */
-    if (super && rail_dash(sim, pidx, ch, sd)) return;   /* Chuck: a post in sight makes the super his dash */
     int type = I32(sd, 0x1ac), kind = (type - 2u < 4u) ? KIND_BY_TYPE[(type - 2) * 4] : 0;
     /* diversity round: the aim point at the skill's own range (SkillData CastingRange 0xb0d948, tiles x 100): Piper's 30 / 26
      * give exactly the former constants 3000 / 2600; other brawlers' lobs / placed summons land at their range */
