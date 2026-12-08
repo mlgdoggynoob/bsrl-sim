@@ -88,10 +88,16 @@ for a dash super), cap 12.
                    range -> hide on my tile, mode quiet (a main attack = invalid; achieved: still hidden when it comes
                    within 3 tiles, leaves my sight or the time runs out)
                                                                        "Enrager 6 tiles E, in a bush: holding fire"
-  R3 ambush        profile ambush, in a bush, hp >= 0.5, ammo >= 2/3, the nearest enemy I out-duel (R < 1.2 known, 0.9
-                   unknown) within the spring distance + 5 (spring = trigger, or my super range with an engage_dash super
-                   ready) -> beyond the spring distance: hide quiet until it comes within it; within: engage it (super it
-                   with the dash)                                      "Sniper 6 tiles E, in a bush: waiting for 3 tiles"
+  R3 ambush        profile ambush, in a bush, hp >= 0.5, ammo >= 2/3, the nearest enemy I out-duel within the spring
+                   distance + 5 (spring = trigger, or my super range with an engage_dash super ready) -> beyond the spring
+                   distance: hide quiet until it comes within it; within: engage it (super it with the dash)
+                   Duel check (close range, first strike; duel()): at my trigger distance, each side's time to kill the
+                   other with its main attack (roles.weapon: Damage x bullets x volleys, Piper's damage over distance, x
+                   POWER x (1 + 0.1 cubes)), the k-th attack at max((k - 1) x gap, (k - ammo bars) x reload), against the
+                   other's hit points now (cubes included); mine starts at once (my opening attack from the bush), the
+                   target's DUEL_REACT later. Out-duel = mine < DUEL_M x its; an unknown enemy takes my own brawler as
+                   the prior (full ammo) and the stricter DUEL_M_UNK
+                                                                       "Sniper 6 tiles E, in a bush: waiting for 3 tiles"
                                                                        "Sniper 3 tiles E: springing the ambush"
   R4 super_engage  role engage_dash, my super ready, an enemy beyond my range within my super range that is below 25 %
                    or passes the engage test (weak) -> super it        "Sniper 7 tiles E at 40 %: jumping in (super)"
@@ -210,8 +216,10 @@ SUPER_HP = 0.5            # super on an enemy in my super range below this (no s
 ESC_HP, ESC_CLOSE = 0.6, 3.0   # super_escape: jump below 60 % hp, or with the threat within 3 tiles (research: Piper jumps
                           # before the dive lands, notes/super_research/piper.md)
 LURK_EXIT, LURK_MAX = 3.0, 10.0   # lurk: a diver 3-10 tiles off (closer: about the bush reveal distance, the usual rules)
-AMB_R, AMB_R_UNK, AMB_HP, AMB_WAIT = 1.2, 0.9, 0.5, 5.0   # ambush: R below 1.2 (first strike from hiding ~ one attack; an
-                          # unknown enemy: stricter), hp >= 50 %, wait while it is within the spring distance + 5 tiles
+AMB_HP, AMB_WAIT = 0.5, 5.0   # ambush: hp >= 50 %, wait while the target is within the spring distance + 5 tiles
+DUEL_M, DUEL_M_UNK, DUEL_REACT = 0.8, 0.6, 0.3   # ambush duel check: my kill time below 0.8 x the target's (a margin for
+                          # what the model leaves out: supers, heals, misses); an unknown enemy (my stats as the prior):
+                          # below 0.6 x; the target fires its first attack 0.3 s after mine (it has to see me and turn)
 PB_HP, PB_R = 0.6, 1.2   # point_blank: super a target below 60 % or one I out-duel within the full-damage range (shelly.md)
 COVER_HP = 0.8            # charge_cover: below this, no charge across open ground at a longer-range enemy (bull.md)
 BRAWL_RNG, BRAWL_R = 8.0, 0.9   # avoid_brawl: a shotgun's range <= 8 tiles (Shelly 7.67) and from R 0.9 (a
@@ -256,6 +264,25 @@ def _solid(m):
 def strength(hpf, base, cubes):
     """effective HP x damage factor (module doc): hp fraction x (POWER base + 400 c) x (1 + 0.1 c)"""
     return hpf * (POWER * base + CUBE_HP * cubes) * (1.0 + CUBE_DMG * cubes)
+
+
+def kill_time(dmg, hp, ammo, wp):
+    """s until attacks of dmg each (the first at t = 0, ammo bars in hand, roles.weapon wp's gap / reload) deal hp: the
+    k-th attack at max((k - 1) x gap, (k - ammo) x reload); inf with no damage"""
+    if hp <= 0: return 0.0
+    if dmg <= 0: return np.inf
+    k = int(np.ceil(hp / dmg - 1e-4))                   # float32 hp fractions: 6000.0001 is 2 hits of 3000
+    return max((k - 1) * wp["gap"], (k - ammo) * wp["reload"], 0.0)
+
+
+def duel(me, foe, hp_me, hp_foe, c_me, c_foe, d, ammo):
+    """the ambush's close-range duel with first strike (module doc R3) at d tiles: (my kill time, the target's) in s.
+    me / foe = brawler names (foe None: my own as the prior), hp_* = hit points now, c_* = cubes held, ammo = my bars"""
+    import roles as RO
+    wm = RO.weapon(me); wf = RO.weapon(foe or me)
+    t_me = kill_time(POWER * RO.attack_at(wm, d) * (1.0 + CUBE_DMG * c_me), hp_foe, ammo, wm)
+    t_foe = DUEL_REACT + kill_time(POWER * RO.attack_at(wf, d) * (1.0 + CUBE_DMG * c_foe), hp_me, wf["ammo"], wf)
+    return t_me, t_foe
 
 
 def steps(pas, a):
@@ -339,7 +366,7 @@ class View:
         self.thrown, self.melee, self.emax = e[:, O.ID0 + 6] > 0.5, e[:, O.ID0 + 7] > 0.5, e[:, O.ID0 + 8] * 10000.0
         self.edash = e[:, O.ID0 + 10] > 0.5              # a dash / jump super (BehaviorType Charge)
         cl = e[:, O.CLS:O.F_ENT]; self.ecls = np.where(cl.max(1) > 0.5, cl.argmax(1), -1)   # O.CLASSES index, -1 unknown (v5.11)
-        self.prof = None                                 # my roles.profile (RulePlanner(roles=True))
+        self.prof = self.me = None                       # my roles.profile and brawler name (RulePlanner(roles=True))
         self.wall = e[:, O.LOS] > 0.5
         self.reach = np.where(self.known, np.minimum(np.maximum(self.erng, self.esup), 12.0), self.rng)   # known: range / super
         # strength (module doc); enemy cubes: the row's count when read (OBS v5.10), else the prior = my own count
@@ -439,7 +466,7 @@ class RulePlanner:
         v = View(self8, ent, grid, cond, sub, self.noisy, ecubes, since_cb)
         if self.roles:
             import roles as RO
-            v.prof = RO.profile(_me_name(np.asarray(cond, np.float32)[:13].tobytes()))
+            v.me = _me_name(np.asarray(cond, np.float32)[:13].tobytes()); v.prof = RO.profile(v.me)
             v.srng = max(v.srng, float(v.prof.get("sreach") or 0.0))   # Mico's steered flight: no table super range
         for r in RULES[:-1]:
             out = getattr(self, "_" + r)(v)
@@ -749,7 +776,7 @@ class RulePlanner:
         if v.hp < AMB_HP or v.ammo < AMMO_MIN: return None
         dash = self._role(v, "engage_dash") and v.sup and v.srng > 0
         spring = max(v.prof["trigger"], v.srng if dash else 0.0)
-        ok = [k for k in v.foes if v.R[k] < (AMB_R if v.known[k] else AMB_R_UNK) and v.d[k] <= spring + AMB_WAIT and not self._grouped(v, k)]
+        ok = [k for k in v.foes if v.d[k] <= spring + AMB_WAIT and self._outduel(v, k) and not self._grouped(v, k)]
         if not ok: return None
         k = min(ok, key=lambda j: v.d[j]); ex, ey = v.xy[k]
         if v.d[k] > spring:
@@ -757,6 +784,14 @@ class RulePlanner:
                         reason="%s, in a bush: waiting for %s (ambush)" % (self._who(v, k), tiles(spring)))
         if dash: return pick("ambush", "super", ex, ey, slot=k, reason="%s: springing the ambush (super)" % self._who(v, k))
         return pick("ambush", "engage", ex, ey, slot=k, reason="%s: springing the ambush" % self._who(v, k))
+
+    def _outduel(self, v, k):
+        """the ambush's duel check (module doc R3) of enemy row k at my trigger distance"""
+        import roles as RO
+        bars = max(int(v.ammo * RO.weapon(v.me)["ammo"] + 1e-3), 1)   # self 1 = ammo / max ammo
+        t_me, t_foe = duel(v.me, _name(v.e[k]) if v.known[k] else None, v.hp * (POWER * v.maxhp + CUBE_HP * v.cubes),
+                           v.hit_points(k), v.cubes, v.ecubes[k], v.prof["trigger"], bars)
+        return t_me < (DUEL_M if v.known[k] else DUEL_M_UNK) * t_foe
 
     def _super_engage(self, v):
         if not (self._role(v, "engage_dash") and v.sup and v.srng > v.rng): return None
@@ -1201,8 +1236,9 @@ def _check():
     import roles as RO
     PR = RulePlanner(roles=True)
     def rrun(**kw):
-        cb = kw.pop("since_cb", 0.0)
-        return PR.decide(*synth(**kw), since_cb=cb)
+        cb, ec = kw.pop("since_cb", 0.0), kw.pop("ecubes", None)
+        if ec is not None: ec = np.r_[ec, np.zeros(O.N_ENT - len(ec))]
+        return PR.decide(*synth(**kw), since_cb=cb, ecubes=ec)
     ED = lambda xy, hp=1.0: (xy, hp, "Enrager", False)
     # super_escape: Piper, jump ready, Edgar 3 tiles E at hp 40 % -> jump W, 0.6-1 x 8.67 tiles; not at full hp with it 6
     # tiles off (keep_away walks), not without the super, not with roles off
@@ -1223,13 +1259,28 @@ def _check():
     assert rrun(inbush=True, foes=[ED((6, 0)), ((8, 0), 0.2, None, False)])["rule"] != "lurk"
     assert rrun(inbush=True, hp=0.3, foes=[ED((5, 0))])["rule"] == "lurk"                         # before low_hp: stay hidden
     # ambush: Shelly in a bush vs Piper 6 tiles E -> wait quietly for 3 tiles; at 2.5 tiles spring (engage); not vs Bull
-    # (R 1.3), not at low hp; Edgar with the jump ready springs at 6.67 tiles with the super
+    # (his 2 shells kill her first), not at low hp; Edgar with the jump ready springs at 6.67 tiles with the super
     SN = lambda xy, hp=1.0: (xy, hp, "Sniper", False)
     pk = want(rrun(me="ShotgunGirl", inbush=True, foes=[SN((6, 0))]), "ambush", "hide", "Sniper 6 tiles E, in a bush: waiting for 3 tiles")
     assert pk["mode"] == "quiet" and pk["near"] == 3.0 and np.allclose(pk["threat"], (6, 0))
     want(rrun(me="ShotgunGirl", inbush=True, foes=[SN((2.5, 0))]), "ambush", "engage", "springing the ambush", sx=1)
     assert rrun(me="ShotgunGirl", inbush=True, foes=[((6, 0), 1.0, "BullDude", False)])["rule"] != "ambush"
     assert rrun(me="ShotgunGirl", inbush=True, hp=0.4, foes=[SN((6, 0))])["rule"] != "ambush"
+    # the duel check decides where the strength ratio R would not: Bull at 80 % (R 1.03) needs 2 shells (0.4 s + 0.3 s to
+    # react), Shelly 3 (0.8 s): no ambush; Shelly at 55 % vs a full Piper (R 1.31) kills in 2 shells (0.4 s) before
+    # Piper's 3 close-range shots (1.6 s): ambush. An unknown enemy (Shelly as the prior, margin 0.6): not at full hp, at 50 %
+    BU = lambda hp: [((6, 0), hp, "BullDude", False)]
+    v = View(*synth(me="ShotgunGirl", inbush=True, foes=BU(0.8))); assert 1.0 < v.R[0] < 1.2, v.R[0]
+    assert duel("ShotgunGirl", "BullDude", 7800, 8000, 0, 0, 3.0, 3) == (0.8, 0.7)
+    assert rrun(me="ShotgunGirl", inbush=True, foes=BU(0.8))["rule"] != "ambush"
+    assert rrun(me="ShotgunGirl", inbush=True, foes=BU(0.6))["rule"] == "ambush"                    # 2 shells: 0.4 s
+    v = View(*synth(me="ShotgunGirl", inbush=True, hp=0.55, foes=[SN((6, 0))])); assert v.R[0] > 1.3, v.R[0]
+    assert rrun(me="ShotgunGirl", inbush=True, hp=0.55, foes=[SN((6, 0))])["rule"] == "ambush"
+    t_me, t_foe = duel("ShotgunGirl", "Sniper", 0.55 * 7800, 5600, 0, 0, 3.0, 3); assert t_me == 0.4 and np.isclose(t_foe, 1.6), (t_me, t_foe)
+    assert rrun(me="ShotgunGirl", inbush=True, foes=[((6, 0), 1.0, None, False)])["rule"] != "ambush"
+    assert rrun(me="ShotgunGirl", inbush=True, foes=[((6, 0), 0.5, None, False)])["rule"] == "ambush"
+    assert rrun(me="ShotgunGirl", inbush=True, ecubes=[4], foes=[((6, 0), 1.0, "Sniper", False)])["rule"] == "ambush"   # cubes in its hp
+    assert rrun(me="ShotgunGirl", inbush=True, ecubes=[6], foes=BU(0.6))["rule"] != "ambush"     # 6 cubes: 8400 hp, +60 % damage
     pk = rrun(me="Enrager", inbush=True, sup=True, foes=[SN((6, 0))]); assert (pk["rule"], pk["kind"]) == ("ambush", "super"), pk
     assert rrun(me="Enrager", inbush=True, foes=[SN((6, 0))])["kind"] == "hide"                    # no jump: wait for 3 tiles
     # super_engage: Bull, charge ready, Piper 8 tiles E at 40 % (beyond his 5.3 range, within the 11-tile charge)

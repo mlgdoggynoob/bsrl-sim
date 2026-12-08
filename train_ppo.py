@@ -317,19 +317,23 @@ def intent_flags(ap):
                     "it; 0 = off (one stream of the total reward, as before; start 0.5)")
     ap.add_argument("--int-gas", type=int, default=0, help="1 = an intent ends (invalid) when I stand in the gas or its point / tile target is in the gas (env_v5 doc; 0 = off)")
     ap.add_argument("--int-quiet", type=int, default=0, help="1 = no intent reward for move_to / hold / farm / regroup / plain hide while an enemy I see is in my main attack range (0 = off)")
+    ap.add_argument("--shot-reveal", type=int, default=0, help="1 = the env's visibility rules on true positions (intents' hide / quiet, bush "
+                    "slider terms, aux bush labels) reveal a brawler attacking from a bush for its attack's ActiveTime, as the host's "
+                    "observation does (env_v5 doc, issue #92; 0 = off: hidden while it shoots)")
     ap.add_argument("--int-gamma", type=float, default=0.95, help="--int-adv: discount of the intent stream (0.95 = ~2 s: an intent lasts <= 5 s)")
     ap.add_argument("--kl-free", type=int, default=0, help="1 = the KL anchor only on rows without an intent (the anchor never saw intents, so "
                     "on steered rows it pulls toward ignoring them); 0 = every row (as before)")
 
 
 def set_intents(a):
-    """the intent flags -> env_v5.Env (class attributes: train_fast's workers inherit them); the rule planner exists only
+    """the intent flags (and --shot-reveal) -> env_v5.Env (class attributes: train_fast's workers inherit them); the rule planner exists only
     with --p-plan > 0 or --eval-plan (else Env.planner None: the step-D behaviour)"""
     if (a.p_plan > 0 or a.eval_plan) and not a.intent_scale: raise SystemExit("--p-plan / --eval-plan need --intent-scale > 0")
     if getattr(a, "int_adv", 0) and not a.intent_scale: raise SystemExit("--int-adv needs --intent-scale > 0")
     E.Env.intent_scale, E.Env.p_steer, E.Env.p_rand_intent, E.Env.p_plan = a.intent_scale, a.p_steer, a.p_rand_intent, a.p_plan
     E.Env.intent_jitter = O.NOISE["jitter"] if a.noise else (0.0, 0.0)
     E.Env.int_gas, E.Env.int_quiet = int(getattr(a, "int_gas", 0)), int(getattr(a, "int_quiet", 0))
+    E.Env.shot_reveal = int(getattr(a, "shot_reveal", 0))
     if a.p_plan > 0 or a.eval_plan:
         import planner as PL
         E.Env.planner = PL.RulePlanner(noisy=bool(a.noise), roles=bool(getattr(a, "plan_roles", 0)))   # clean obs: no false detections to confirm
