@@ -375,6 +375,12 @@ result with `engine/`:
   it at his knock-out, scales his wave by the level as his KnightProjectile2 / 3 rows (150 / 200 %) and adds speed per level.
   Guessed from one source [?]: 145 a hit, 150 a rat hit, 125 % of max HP taken for a full bar, +50 u/s a level.
   `NB_SUPERFIX_STATUS=0` off (with the statuses). `python -m ash_check`.
+- `clancy_super.patch` (issue #113, a diff on top of `damian_super.patch`): Clancy's token stages (`superfix_cc.c` `crab_*`).
+  libg's token counter is server code, compiled out: every projectile of his (attack or super) that takes HP off an enemy
+  brawler is a token (`env.c`'s damage root), and at characters.csv UniquePropertyValue1 / 2 (6 / 21) tokens his weapon and
+  super slots get their rows' stage 2 / 3 (CrabWeapon2-3, CrabUlti2-3: two then four bullets, a longer then stronger super).
+  Tokens are per battle (kept on a respawn). `starfx.c`: Recon (Crab_unique) starts him with its Value1 tokens, Pumping Up
+  (Crab_unique_2) refills his ammo on a takedown. `NB_SUPERFIX_CC=0` off (with the stuns). `python -m clancy_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

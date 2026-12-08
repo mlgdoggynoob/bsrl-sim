@@ -13,6 +13,7 @@ damage every time at the same distance) is the attacker for the cards that chang
   steal_souls2          HammerDude_unique         after defeating a brawler its hits do (1 + V1 %) x for V2 s, then the same again
   speed below hp        TrickshotDude_unique_2    below 40 % hp (its component's Values 40 / 35) the walk is 1 + 35 % faster
   reload_on_hit         Sniper_unique_2           a main attack hit on a brawler gives V1 % of an ammo bar back at once; a miss nothing
+  (Clancy's start_power_tokens Crab_unique and takedown_reload Crab_unique_2 are in CARDS and LIVE; clancy_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
 super full at spawn, trait InstantChargeSuperPercentAtStart 100).
@@ -36,7 +37,8 @@ HITS_MAX = 14         # Piper bullets spent walking a victim down
 LIVE = frozenset({
     "Driller_unique_2", "BullDude_unique_2", "DoorMan_unique", "Crow_unique_2", "BullDude_unique", "AssaultShotgun_unique_2",
     "Undertaker_unique", "HammerDude_unique", "TrickshotDude_unique_2", "Gunslinger_unique", "PowerLeveler_unique_2",
-    "Sniper_unique_2"})   # Snappy Sniping: 2026-11-28, starfx.c reload_on_hit
+    "Sniper_unique_2",    # Snappy Sniping: 2026-11-28, starfx.c reload_on_hit
+    "Crab_unique", "Crab_unique_2"})   # Clancy's Recon / Pumping Up: 2026-12-08, starfx.c, confirmed by clancy_check (not here)
 
 # name -> (effect, [Value1..Value3] from cards.csv, brawler). The values are READ from cards.csv at run time and compared
 # with this table by the self-check: a change of the game data shows up there.
@@ -50,6 +52,8 @@ CARDS = {
     "Undertaker_unique": ("steal_souls", (20, 0, 0), "Undertaker"),
     "HammerDude_unique": ("steal_souls2", (15, 12, 0), "HammerDude"),
     "Sniper_unique_2": ("reload_on_hit", (40, 0, 0), "Sniper"),
+    "Crab_unique": ("start_power_tokens", (2, 0, 0), "Crab"),     # scenes in clancy_check (they need his token stages)
+    "Crab_unique_2": ("takedown_reload", (300, 0, 0), "Crab"),
 }
 GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("PowerLeveler", 100),   # trait effect: % speed / % super at spawn
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])

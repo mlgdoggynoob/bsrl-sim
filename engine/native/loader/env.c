@@ -225,6 +225,7 @@ static int taunt_target(uint8_t *ch, int *tx, int *ty) {
     return 2;
 }
 void superfix_cc_hit(uint8_t *victim, void *attacker, void *src, uint64_t lr) __attribute__((weak));   /* superfix_cc.c: projectile stuns */
+void superfix_cc_crab_hit(uint8_t *ach, uint8_t *vch, void *src) __attribute__((weak));   /* superfix_cc.c: Clancy's tokens (#113) */
 void spawnfix_proj_hit(void *src, void *victim) __attribute__((weak));   /* spawnfix.c: chain of a reason-3 hit */
 void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int removed) __attribute__((weak));   /* gadget.c: next-attack hit fields */
 int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) __attribute__((weak));   /* gadget_self.c: last stand, inversion */
@@ -572,6 +573,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
     if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
+    if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
+        superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
@@ -2441,6 +2444,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
     if (superfix_summon_area_clear) superfix_summon_area_clear();   /* issue #64: character ids restart in the new battle */
     g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
     { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
+    { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
     int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
     int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
     NbeCmd cur = E.cur;

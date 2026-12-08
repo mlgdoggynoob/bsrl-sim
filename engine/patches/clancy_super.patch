@@ -1,0 +1,216 @@
+# Clancy's token stages and his two star powers (bsrl-sim #113), a diff on top of the other patches (after the last one in
+# series). Paths relative to engine/. libg's token counter is server code, compiled out of the client: superfix_cc.c crab_*
+# counts every projectile of his (attack or super) that takes HP off an enemy brawler (env.c's damage root calls
+# superfix_cc_crab_hit after the hit) and, at characters.csv UniquePropertyValue1 / 2 tokens, puts his weapon and super rows'
+# stage 2 / 3 (SkillData SecondarySkill2 / 3) into slot 0 / 1 once each is idle; tokens are per player and battle (cleared in
+# env.c env_on_build). starfx.c: Recon (Crab_unique) starts him with its Value1 tokens, Pumping Up (Crab_unique_2) fills
+# his ammo on every takedown. gadget.c: a comment (Snappy Shooting still not done). No guessed numbers.
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -225,6 +225,7 @@
+     return 2;
+ }
+ void superfix_cc_hit(uint8_t *victim, void *attacker, void *src, uint64_t lr) __attribute__((weak));   /* superfix_cc.c: projectile stuns */
++void superfix_cc_crab_hit(uint8_t *ach, uint8_t *vch, void *src) __attribute__((weak));   /* superfix_cc.c: Clancy's tokens (#113) */
+ void spawnfix_proj_hit(void *src, void *victim) __attribute__((weak));   /* spawnfix.c: chain of a reason-3 hit */
+ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int removed) __attribute__((weak));   /* gadget.c: next-attack hit fields */
+ int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) __attribute__((weak));   /* gadget_self.c: last stand, inversion */
+@@ -572,6 +573,8 @@
+     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
+     if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
+         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
++    if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
++        superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
+     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
+     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
+     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
+@@ -2441,6 +2444,7 @@
+     if (superfix_summon_area_clear) superfix_summon_area_clear();   /* issue #64: character ids restart in the new battle */
+     g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
+     { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
++    { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
+     int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
+     int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
+     NbeCmd cur = E.cur;
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -127,7 +127,7 @@
+  * freed with the old battle) and set up again at the RESET response (gadget_reset_player).
+  * Not doable for now (state or code this host does not have; kind NONE): Ash Chill Pill and Rotten Banana (not wired to
+  * superfix_status.c's Rage meter), Gus Soul Switcher (spirit storage not found), Nori Sushi Snack (fish count not in the host), Clancy Snappy
+- * Shooting (token counter), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
++ * Shooting (double tokens: superfix_cc.c counts them, nothing doubles them yet), Kenji Dashi Dash (server attack chain), Alli Cold-Blooded (bloodhunt component state), Glowy
+  * More Lumens (tether model), Melodie Perfect Pitch and Interlude (orbiting-note fields), Stu Breakthrough (wall-breaking
+  * charge plus debris; CustomValues unknown), Chuck Ghost Train (env.c rail_dash, his dash to a post, has no wall pass and takes walls as blocking its sight), Lou Cryo Syrup
+  * (no freeze meter when batch 2 was done; superfix_cc.c has one now: for a later batch), Sirius Master of Shadows (shadows
+--- a/native/loader/starfx.c
++++ b/native/loader/starfx.c
+@@ -18,6 +18,10 @@
+  *   reload_on_hit 40 (Sniper_unique_2)              a main attack projectile (kind word +0x418 = 1) of the carrier that hits an
+  *                                                   enemy brawler gives V1 % of one ammo bar back at once (40 = 0.4 bar; weapon
+  *                                                   skill +0x18, 1000 a bar, capped at full; boxes do not count)
++ *   start_power_tokens 2 (Crab_unique, Recon)       Clancy starts the match with V1 tokens: starfx_start_tokens, added to the
++ *                                                   hit count of superfix_cc.c's token stages (picked by its data id)
++ *   takedown_reload 300 (Crab_unique_2, Pumping Up) a brawler this one defeats: all of its ammo back (weapon skill +0x18 to
++ *                                                   full; the text says "all of his ammo", V1 300 = his 3 bars; by data id)
+  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
+  * these off. State per player: NbeResp star_*. */
+ #include "nbhost.h"
+@@ -29,7 +33,7 @@
+ #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+ 
+ /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
+-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT };
++enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL };
+ #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
+ #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
+ #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
+@@ -44,6 +48,9 @@
+ #define CARD_SPEED_LOWHP 23000156
+ /* Sniper_unique_2 (Snappy Sniping, row 23000152, Type reload_on_hit): picked by its data id like the trait card above */
+ #define CARD_RELOAD_HIT 23000152
++/* Clancy's Recon (Crab_unique, row 23000772, Type start_power_tokens) and Pumping Up (Crab_unique_2, 23000773, takedown_reload) */
++#define CARD_START_TOKENS 23000772
++#define CARD_RELOAD_KILL 23000773
+ #define SPEED_LOWHP_BELOW_PCT 40
+ #define SPEED_LOWHP_PCT 35
+ #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
+@@ -61,6 +68,8 @@
+ static int kind_of(int etype, int card) {
+     if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
+     if (card == CARD_RELOAD_HIT) return K_RELOAD_HIT;
++    if (card == CARD_START_TOKENS) return K_START_TOKENS;
++    if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
+     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
+         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
+         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
+@@ -109,6 +118,9 @@
+     return 0;
+ }
+ 
++#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
++#define B(off) ((uint8_t *)g_libg->base + (off))
++extern Module *g_libg;
+ /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
+ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
+@@ -118,12 +130,15 @@
+         int mx = I32(ach, 0x3c8), hp = I32(ach, 0x3c4);
+         if (hp > 0 && mx > 0) { hp += mx * A->v[0] / 100; I32(ach, 0x3c4) = hp < mx ? hp : mx; A->st[3]++; }
+     } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
++    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (gadget.c max_ammo) */
++        uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464); uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL;
++        if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
++    }
+ }
++/* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
++int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
+ 
+ /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-extern Module *g_libg;
+ enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
+ void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
+     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
+--- a/native/loader/superfix_cc.c
++++ b/native/loader/superfix_cc.c
+@@ -42,8 +42,18 @@
+  *     slot 1 becomes char +0x800 and a new next is rolled (any 0). Only characters libg's spawn rolls for (CharacterData
+  *     +0x294 == 11, its gate at 0xc28b0c). A hypercharged super (OverchargedUltimateSkill, hyper.c's swap) does not roll.
+  *     Strong Mint's heal (BehaviorType Heal, no code for it in this libg) is RE-IMPLEMENTED: over MINT_TICKS [?] after it.
++ *   - Clancy (Crab, bsrl-sim #113): token stages (crab_*). His weapon and super rows carry SkillChangeType 1 and their stages
++ *     as SecondarySkill / 2 / 3 (SkillData +0x158 / +0x160 / +0x168: CrabWeapon1-3, CrabUlti1-3); the token counter that moves
++ *     him through them is server code, compiled out. Here every projectile of his (attack or super) that takes HP off an enemy
++ *     brawler is a token (env.c's damage root, after the hit: superfix_cc_crab_hit); at CharacterData UniquePropertyValue1
++ *     (getter 0xab404c: 6) tokens he is on stage 2, at UniquePropertyValue2 (0xab436c: 21) on stage 3. Each character tick
++ *     puts the stage's rows into his slot 0 and 1 instances once they are idle, by their data pointer (+0): the instance's
++ *     ammo (+0x18) and timers stay, as every stage row has the same MaxCharge, RechargeTime and type (+0x44, ctor 0xb7aa98).
++ *     Tokens are per player and battle (he keeps his stage when he respawns), cleared at a new battle (env.c env_on_build).
++ *     The Recon star power's start tokens (starfx.c starfx_start_tokens) count with them.
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
+ #include "nbhost.h"
++#include "nbenv_proto.h"
+ #include <stdlib.h>
+ #include <string.h>
+ extern Module *g_libg;
+@@ -354,6 +364,52 @@
+     jester_set(ch, next, "roll");
+ }
+ 
++/* Clancy's token stages (see the header) */
++#define SD_STAGE1 0x158             /* SkillData SecondarySkill: stage 1's row; SecondarySkill2 / 3 (+0x160 / +0x168) the next */
++static int g_crab_tok[NBE_MAXP]; static long g_ncrab_tok, g_ncrab_stage;
++void superfix_cc_crab_clear(void) { memset(g_crab_tok, 0, sizeof g_crab_tok); }   /* env.c env_on_build: a new battle */
++int starfx_start_tokens(int i) __attribute__((weak));   /* starfx.c: Recon */
++static int crab_tok(int pid) { return g_crab_tok[pid] + (starfx_start_tokens ? starfx_start_tokens(pid) : 0); }
++static int crab_rows(uint8_t *d) {   /* a row of a stage set: its own stage 1 is one of the three, all three set */
++    return d && PTR(d, SD_STAGE1) && PTR(d, SD_STAGE1 + 8) && PTR(d, SD_STAGE1 + 16) &&
++           (PTR(d, SD_STAGE1) == d || PTR(d, SD_STAGE1 + 8) == d || PTR(d, SD_STAGE1 + 16) == d);
++}
++static uint8_t *crab_weapon(uint8_t *ch) {   /* the brawler's own weapon row (CharacterData +0x260) when it has stages */
++    uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch), *w = cd ? PTR(cd, 0x260) : NULL;
++    return crab_rows(w) && PTR(w, SD_STAGE1) == w ? w : NULL;
++}
++static int crab_stage(uint8_t *ch, int tok) {   /* 0, 1, 2 = stage 1, 2, 3 at tok tokens */
++    uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch);
++    int t2 = ((int (*)(void *))B(0xab404c))(cd), t3 = ((int (*)(void *))B(0xab436c))(cd);   /* UniquePropertyValue1 / 2 */
++    return t3 > 0 && tok >= t3 ? 2 : t2 > 0 && tok >= t2 ? 1 : 0;
++}
++/* env.c my_root after the hit: attacker ach took HP off victim vch through src */
++void superfix_cc_crab_hit(uint8_t *ach, uint8_t *vch, void *src) {
++    if (!on() || !is_char(ach) || !is_char(vch) || !src || (int)((uint8_t *)PTR(src, 0) - g_libg->base) != VT_PROJ) return;
++    int ai = env_char_owner ? env_char_owner(ach) : -1, vi = env_char_owner ? env_char_owner(vch) : -1;
++    if (ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai || I32(vch, 0x84) == I32(ach, 0x84) || !crab_weapon(ach)) return;   /* an enemy brawler */
++    int before = crab_stage(ach, crab_tok(ai));
++    if (g_crab_tok[ai] < 1000) g_crab_tok[ai]++;
++    g_ncrab_tok++;
++    if (g_superfix_dbg || crab_stage(ach, crab_tok(ai)) != before)
++        LOG("[superfix] cc: crab player %d token %d (stage %d), tick %d\n", ai, crab_tok(ai), crab_stage(ach, crab_tok(ai)) + 1, now_tick(ach));
++}
++/* every character update: slot 0 / 1 on the rows of his stage, each once its instance is idle (+0x8 ActiveTime left, +0x30
++ * running; char +0x6d8 2: a charge of instance 1 in progress, as hyper.c's swap waits) */
++static void crab_tick(uint8_t *ch) {
++    uint8_t *w = crab_weapon(ch), **sk = PTR(ch, 0x458); int n = I32(ch, 0x464), pid = w && env_char_owner ? env_char_owner(ch) : -1;
++    if (pid < 0 || pid >= NBE_MAXP || !sk || n < 1 || n > 16) return;
++    int st = crab_stage(ch, crab_tok(pid));
++    for (int s = 0; s < 2 && s < n; s++) {
++        uint8_t *in = sk[s], *d = in ? PTR(in, 0) : NULL;
++        if (!crab_rows(d)) continue;   /* another swap owns the slot */
++        void *want = PTR(d, SD_STAGE1 + 8 * st);
++        if (!want || want == d || I32(in, 8) > 0 || U8(in, 0x30) || (s == 1 && I32(ch, 0x6d8) == 2)) continue;
++        PTR(in, 0) = want; g_ncrab_stage++;
++        if (g_superfix_dbg) LOG("[superfix] cc: crab ch %d slot %d -> skill %d (stage %d), tick %d\n", I32(ch, 8), s, I32(want, 0x20), st + 1, now_tick(ch));
++    }
++}
++
+ /* 0xb35c3c(ch, slot, SkillData, w3, w4, w5) */
+ static void my_change_skill(uint8_t *ch, int slot, void *data) {
+     void *ret = __builtin_return_address(0);
+@@ -426,7 +482,7 @@
+ void superfix_cc_tick(uint8_t *ch) {
+     if (!on() || !is_char(ch)) return;
+     for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
+-    if (I32(ch, 0x3c4) > 0) jester_tick(ch);
++    if (I32(ch, 0x3c4) > 0) { jester_tick(ch); crab_tick(ch); }
+     int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
+     for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
+     if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
+@@ -449,7 +505,7 @@
+     hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
+     hook_enter(g_libg, 0xb73eb8, on_proj_hit);
+     g_cc_on = 1;
+-    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T) and Chester's super roll installed\n");
++    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T), Chester's super roll and Clancy's stages installed\n");
+ }
+ void env_status_counts(long o[7]) __attribute__((weak));
+ void superfix_cc_status(void) {
+@@ -457,6 +513,6 @@
+         LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
+             "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
+     LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
+-        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld\n", g_nstun_trap, g_nstun_proj,
+-        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint);
++        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld; Clancy tokens %ld, stage swaps %ld\n", g_nstun_trap, g_nstun_proj,
++        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint, g_ncrab_tok, g_ncrab_stage);
+ }
