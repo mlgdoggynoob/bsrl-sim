@@ -112,7 +112,7 @@ def main():
     x0, y0, dx, dy = lane; md = DIRS[(dx, dy)]
     at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)   # lane tile k's centre (k may be fractional)
     along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
-    inst = CK.boot("bolt_check", "bolt", a.host_args, ", lane %s" % lane)
+    inst = CK.boot("bolt_check", "bolt", a.host_args, ", lane %s" % (lane,))
     fails, dt = {}, 0.1   # a step is 2 ticks of 50 ms
     try:
         inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))

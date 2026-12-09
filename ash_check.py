@@ -128,7 +128,7 @@ def main():
     at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)
     along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
     park = {i: spots[i][:2] for i in range(1, 10)}
-    inst = CK.boot("ash_check", "ash", a.host_args, ", lane %s" % lane)
+    inst = CK.boot("ash_check", "ash", a.host_args, ", lane %s" % (lane,))
     fails = {}
     try:
         inst.reset(93800000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
