@@ -11,9 +11,11 @@ targets, his teammate player 5:
      that speaker broken, it walks in.
 Damage expectations are x2 (power level 11) from the tables.
 python -m damian_check            python -m damian_check --check   (no host: the judging rules)"""
-import argparse, math, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import dir_of, lane
 
 TILE = SA.TILE
 TOL = 3              # HP slack for integer rounding
@@ -29,19 +31,6 @@ WALK_IN = 25         # 6: steps walking in: bounced ~400 u out, then across the 
 ARENA_R = 1500       # GladiatorUltiArenaAreaEffect Radius
 ARENA_T = 100        # its TimeMs 5000 = 100 ticks
 NAMES = ["Gladiator"] + [SA.FILLER] * 9
-
-
-def dir_of(dx, dy):
-    """move_dir 0..15 (22.5 degree steps, x right, y down) of a unit vector"""
-    return int(round(math.degrees(math.atan2(dy, dx)) / 22.5)) % 16
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
 
 
 def table():
@@ -77,16 +66,7 @@ def judge_cross(loss, d_end, outward=True):
 
 
 # ------------------------------------------------------------------ live
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
+class Run(CK.Run):
     def place(self, pos):
         """teleport (and heal) players; -> (last response, {player: lowest HP during the placement steps})"""
         self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
@@ -112,18 +92,12 @@ def dist(r, i, c):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     ex = table(); spots = SA.find_spots(SA.MAP); srange = SA.expected("Gladiator")["range"]
     print("damian_check: expected (x2 power level): %s" % ex, flush=True)
-    inst = Instance(0, tag="damian", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("damian_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("damian_check", "damian", a.host_args)
     fails = {}
     try:
         div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -189,11 +163,7 @@ def main():
         fails["... then walks in at the broken speaker"] = judge_cross(0, ds[-1], outward=False)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("damian_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("damian_check", fails))
 
 
 def _check():

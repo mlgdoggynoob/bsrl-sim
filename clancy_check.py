@@ -23,9 +23,10 @@ battles 3 and 4 (star powers, starfx.c; Clancy against Franks and one Piper, pla
      attack still fires one bullet, the attack after it (that hit's token makes UniquePropertyValue1) two;
  10. without Pumping Up (battle 4) his ammo at the tick his bullet defeats the Piper is below AMMO_FULL bars.
 python -m clancy_check            python -m clancy_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 import charge_check as CC
 import star_check as SC
 from gear_check import card_id as CC_card
@@ -157,17 +158,11 @@ def off_axis(out, x0, y0, aim):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     T = table(); spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="clancy", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("clancy_check: host ready in %.0f s; stages at %d / %d tokens" % (time.time() - t0, T["t2"], T["t3"]), flush=True)
+    inst = CK.boot("clancy_check", "clancy", a.host_args, "; stages at %d / %d tokens" % (T["t2"], T["t3"]))
     fails = {}
 
     def say(*x): print("clancy_check:", *x, flush=True)
@@ -259,11 +254,7 @@ def main():
         fails["no Pumping Up: no reload on a takedown"] = judge_ammo(am, False)
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("clancy_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("clancy_check", fails))
 
 
 def _check():

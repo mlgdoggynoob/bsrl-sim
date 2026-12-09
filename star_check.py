@@ -24,6 +24,8 @@ number; issue #55), minus DESC_OPEN.
 python -m star_check            python -m star_check --check   (no game: the judging rules and the card table)
 python -m star_check --only Driller_unique_2,DoorMan_unique    (a few cards)"""
 import argparse, sys, time, numpy as np
+import check_kit as CK
+from check_kit import ratio_ok
 
 MAP = "Survival642"
 TICKS = 2             # ticks per step
@@ -72,18 +74,7 @@ DESC_OPEN = {"Crow_unique_2": 55}   # flagged star powers with an open fix (card
 def desc_mismatches():
     """LIVE cards whose host effect or numbers disagree with the game's own description (desc_audit's star flags, issue #55),
     minus DESC_OPEN. None: no game data. A new mismatch fails the check: fix the card's effect or take it out of LIVE."""
-    try:
-        import desc_audit
-        rows = desc_audit.flagged(type="star")
-    except (OSError, KeyError, StopIteration):
-        return None
-    return ["%s %s (%s): %s" % (r["brawler"], r["card"], r["kind"], ", ".join(r["flags"])) for r in rows if r["card"] not in DESC_OPEN]
-
-
-def ratio_ok(got, base, want, tol):
-    """got / base within tol (relative) of want -> (ok, text)"""
-    q = got / base if base else float("nan")
-    return bool(base > 0 and abs(q - want) <= tol * want), "%.0f / %.0f = %.3f (want %.3f)" % (got, base, q, want)
+    return CK.desc_mismatches("star", DESC_OPEN)
 
 
 def hit_expect(effect, v, hp_before, max_hp, first):

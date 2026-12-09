@@ -13,9 +13,10 @@ some spots stop every projectile at its spawn):
   6. mount time: he dismounts (the lance's ammo back) CastingTime + CustomValue ticks after the cast, and a recast while
      mounted restarts that time.
 python -m draco_check            python -m draco_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 
 NAMES = ["DragonRider"] + [SA.FILLER] * 9
 LVL = 2              # power 11: damage and HP x2 (env.c my_root, the characters' HP)
@@ -79,21 +80,7 @@ def judge_mount(end1, end2, recast, mount_ticks):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CK.Run):
     def shot(self, s, aim, victim, watch=7):
         """player s attacks (aim degrees) -> (victim's HP loss, Draco's super gain), read at once from each response"""
         r = self.step(); h0, c0 = r.pl[victim].hp, r.pl[0].super_charge
@@ -116,18 +103,12 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); T = tables()
     print("draco_check: tables %s" % T, flush=True)
-    inst = Instance(0, tag="draco", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("draco_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("draco_check", "draco", a.host_args)
     fails = {}
     try:
         inst.reset(93600000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
@@ -194,11 +175,7 @@ def main():
         fails["mount time and recast"] = judge_mount(end1, end2, recast, T["mount_ticks"])
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("draco_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("draco_check", fails))
 
 
 def _check():

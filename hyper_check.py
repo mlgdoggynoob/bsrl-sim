@@ -17,6 +17,7 @@ with their hypercharge card (div "hyper"), 2 and 4 without; 1 / 2 shoot at 5 / 6
      Aim and super_dist as super_audit's (`super_dist`); a super steered while it runs (FlyJump, Ww) is not walked here.
 python -m hyper_check [--brawler Piper]            python -m hyper_check --check   (no game: the judging rules)"""
 import argparse, sys, time
+from check_kit import ratio_ok
 P = None   # nbpc.proto, imported in main / _check (the self-check needs no host)
 
 SPEED_TOL = 0.06   # relative: the walked distance quantises to the move re-sends (env.c 225-unit rule) and tick ends
@@ -37,12 +38,6 @@ def snap(r, p):
 def ready(s):
     """the rule env_v5.hyper_ready applies to the response"""
     return bool(s["valid"] and s["card"] and s["left"] <= 0 and s["max"] > 0 and s["charge"] >= s["max"] and s["alive"] and not s["out"])
-
-
-def ratio_ok(got, base, want, tol):
-    """got / base within tol (relative) of want -> (ok, text)"""
-    q = got / base if base else float("nan")
-    return bool(base > 0 and abs(q - want) <= tol * want), "%.0f / %.0f = %.3f (want %.3f)" % (got, base, q, want)
 
 
 def end_ok(active_ticks, mx, drain=40):

@@ -8,9 +8,10 @@ Glowy (player 0), Shelly targets, Glowy at a spot whose lane is clear of walls a
   5. the beam on a hurt teammate: no damage, the ally tether heals TETHER_HEAL every EVERY ticks and charges Glowy's super
      (characters.csv ChargeUltiFromHealing 100).
 python -m glowy_check            python -m glowy_check --check   (no host: the judging rules, the wall-pair finder)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 from doug_check import Run
 
 TILE = SA.TILE
@@ -101,17 +102,11 @@ def _wall_pair(wall, solid, gap):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); (gw, ew) = wall_pair()
-    inst = Instance(0, tag="glowy", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("glowy_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("glowy_check", "glowy", a.host_args)
     fails = {}
     try:
         div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -178,11 +173,7 @@ def main():
         fails["beam on a teammate: no damage, the tether heals and charges"] = judge_heal(ch, WATCH, dc)
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("glowy_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("glowy_check", fails))
 
 
 def _check():

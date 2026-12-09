@@ -14,6 +14,7 @@ Survival642 where each gear in LIVE has a carrier and a control of the same braw
 LIVE (the gears env_v5.with_gears hands out, trainer --gears 1) is the list this check confirmed (2026-11-25, notes/issue51.md).
 python -m gear_check            python -m gear_check --check   (no game: the judging rules, the layout helpers)"""
 import argparse, sys, time, numpy as np
+from check_kit import ratio_ok
 P = None   # nbpc.proto, imported in main (the self-check needs no host)
 
 # gear_boosts.csv names whose effect this check confirmed in the live battle (2026-11-25): what --gears 1 hands out
@@ -38,12 +39,6 @@ def snap(r, p):
                 shield=int(r.gear_shield[p]), stat=[int(x) for x in r.gear_stat[p]], hp=int(pl.hp), max_hp=int(pl.max_hp),
                 x=float(pl.x), y=float(pl.y), ammo=int(pl.ammo), sc=int(pl.super_charge), tick=int(r.tick),
                 cd=int(r.gad_cd[p]), kind=int(r.gad_kind[p]), used=int(r.gad_used[p]), alive=int(pl.alive))
-
-
-def ratio_ok(got, base, want, tol):
-    """got / base within tol (relative) of want -> (ok, text)"""
-    q = got / base if base else float("nan")
-    return bool(base > 0 and abs(q - want) <= tol * want), "%.0f / %.0f = %.3f (want %.3f)" % (got, base, q, want)
 
 
 def shield_hit_ok(taken_gear, taken_ctl, shield_before, shield_after, tol=DMG_TOL):

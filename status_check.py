@@ -100,9 +100,11 @@ python -m status_check            python -m status_check --check   (no host: the
 (scenes 2-5 then fail, and the scenes of gadget_self.c's status kinds, which need superfix's status store: 21-25, 27-29,
 33, 34, 36, 38, 39), NB_SUPERFIX_CC=0 the stuns and Draco's swap (scenes 4, 5), NB_GAD_SELF=0 every gadget_self.c kind
 (scenes 21-30, 33, 34, 36, 38, 39)."""
-import argparse, math, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import dir_of
 
 TILE = SA.TILE
 WALK = 8                  # env steps of 2 ticks per walk measurement (0.8 s)
@@ -157,11 +159,6 @@ DOME_R = 2000             # area_effects_logic FutureGirlTurretArea Radius
 DOME_TOL = 0.05           # generator's share of a hit vs DOME_PCT % (per-pellet rounding)
 TARGET = SA.FILLER
 SPEED = {"Speedy": 820, "DragonRider": 720, "ShotgunGirl": 770}   # characters.csv Speed (u/s)
-
-
-def dir_of(dx, dy):
-    """move_dir 0..15 (22.5 degree steps, x right, y down) of a unit corridor vector"""
-    return int(round(math.degrees(math.atan2(dy, dx)) / 22.5)) % 16
 
 
 # ------------------------------------------------------------------ judging
@@ -423,21 +420,11 @@ def judge_mount(v, v0, proj0, proj1):
 
 
 # ------------------------------------------------------------------ live
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
+class Run(CK.Run):
     def step(self, acts=None, ticks=2, obs_mask=0):
         a = dict(self.idle); a.update(acts or {})
         return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE | (self.P.F_OBS if obs_mask else 0), native_mask=0,
                               obs_mask=obs_mask)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
 
     def walk(self, i, d, steps=WALK, fire=0, aim=0.0):
         """-> (speed u/s over the steps, distance, projectiles fired by i)"""
@@ -471,19 +458,14 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
+    ap = CK.args(__doc__)
     ap.add_argument("--verbose", action="count", default=0, help="print raw values of the leftover scenes (twice: per step)")
     ap.add_argument("--tag", default="sc", help="instance tag (two checks at once need two tags)")
     ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9,10", help="which battles to run (1-10)")
     a = ap.parse_args()
     if a.check: return _check()
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); info = {n: SA.expected(n) for n in NAMES}
-    inst = Instance(0, tag=a.tag, extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("status_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("status_check", a.tag, a.host_args)
     fails = {}; B = {int(x) for x in a.battles.split(",") if x}
     try:
         battles(inst, a, spots, info, fails, B)

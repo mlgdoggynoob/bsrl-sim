@@ -11,9 +11,11 @@ ways (the puddle point P, Berry LOB_D behind it: a lobbed attack lands at full r
      trail's share one owner limit, SameAreaEffectCanNotDamageMs 1000), and those hits do not charge her super (a super's
      area is not taken for an attack's puddle).
 python -m berry_check            python -m berry_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import lane
 
 TILE = SA.TILE
 LOB_D = 1900          # PainterWeapon CastingRange 19 x 100: the lob lands here
@@ -29,14 +31,6 @@ DASH_D = 2500         # PainterUlti CastingRange 25 (AlwaysCastAtMaxRange)
 NAMES = ["Painter"] + [SA.FILLER] * 9
 MATE, ENEMY, SHOOTER = 5, 9, 6   # teams of two: 5 is Berry's teammate; 9 and 6 are enemies
 SHOOT_D = 300         # scene 3: the shooter this far past P (a filler Shelly's shot at 700 u hurt nobody, at 300 u 3000)
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
 
 
 def changes(track):
@@ -93,21 +87,7 @@ def judge_trail(ch, contact):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CK.Run):
     def watch(self, i, n, acts=None, r=None):
         """n ticks of steps -> (last response, [(tick, player i's hp, Berry's super charge)]); each read at once (a response is a
         view of the host's buffer)"""
@@ -119,17 +99,11 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="berry", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("berry_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("berry_check", "berry", a.host_args)
     fails = {}
     try:
         div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -184,11 +158,7 @@ def main():
         fails["trail hurts at most once a second"] = judge_trail(ch, contact)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("berry_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("berry_check", fails))
 
 
 def _check():
