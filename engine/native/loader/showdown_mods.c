@@ -16,13 +16,10 @@
  * obstacles, one meteor at a time, 1000 heal per second, both more frequent as the match goes on).
  * [?] guessed (no source found): every first-spawn tick, interval and its shrink, and the spot offset. Event damage is a
  * flat 2000 (the data's value, not level-scaled: env's x2 applies to character attackers only). */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-extern Module *g_libg;
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
 
 int env_sd_chars(void *sim, uint8_t **out, int *pidx, int max);
 int env_sd_in_gas_xy(void *sim, int x, int y);
@@ -61,7 +58,6 @@ static struct { int start, x, y; } g_mush[MUSH_MAX]; static int g_mush_next, g_m
 long g_sd_meteors, g_sd_met_hits, g_sd_mush, g_sd_mush_heal;
 
 static uint32_t rnd(void) { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 8; }
-static long d2(uint8_t *c, int x, int y) { long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; return dx * dx + dy * dy; }
 
 typedef uint64_t (*root_t)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int);
 static void event_hit(uint8_t *v, int dmg) {   /* no attacker: no damage model, no kill credit (as the storm's gas_hit) */
@@ -82,7 +78,7 @@ static void meteors(void *sim, int tick, uint8_t **ch, int n) {
         if (tick < start || n < 1) return;
         int best = -1, bk = -1;
         for (int i = 0; i < n; i++) {
-            int k = 0; for (int j = 0; j < n; j++) k += j != i && d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)) <= (long)MET_R * MET_R;
+            int k = 0; for (int j = 0; j < n; j++) k += j != i && pos_d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)) <= (long)MET_R * MET_R;
             if (k > bk || (k == bk && (rnd() & 1))) { bk = k; best = i; }
         }
         g_met.x = I32(ch[best], 0x38); g_met.y = I32(ch[best], 0x3c); g_met.at = tick + MET_WARN;
@@ -92,7 +88,7 @@ static void meteors(void *sim, int tick, uint8_t **ch, int n) {
     if (tick < g_met.at) return;
     int hits = 0;
     for (int i = 0; i < n; i++) {
-        if (d2(ch[i], g_met.x, g_met.y) > (long)MET_R * MET_R) continue;
+        if (pos_d2(ch[i], g_met.x, g_met.y) > (long)MET_R * MET_R) continue;
         int hp0 = I32(ch[i], 0x3c4); event_hit(ch[i], MET_DMG);
         if (I32(ch[i], 0x3c4) > 0) env_sd_knockback(ch[i], g_met.x, g_met.y, MET_PUSH);
         hits++; if (g_sd_dbg) LOG("[sdmod] meteor hit ch %d hp %d -> %d\n", I32(ch[i], 8), hp0, I32(ch[i], 0x3c4));
@@ -108,7 +104,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
     if (tick >= g_mush_next && n > 0) {
         int best = -1; long bd = -1;
         for (int i = 0; i < n; i++) {
-            long m = 1L << 40; for (int j = 0; j < n; j++) if (j != i) { long d = d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)); if (d < m) m = d; }
+            long m = 1L << 40; for (int j = 0; j < n; j++) if (j != i) { long d = pos_d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)); if (d < m) m = d; }
             if (m > bd) { bd = m; best = i; }
         }
         int k; for (k = 0; k < MUSH_MAX && g_mush[k].start; k++) {}
@@ -127,7 +123,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
         if (age >= MUSH_TICKS) { g_mush[k].start = 0; continue; }
         if (age % 20) continue;                       /* one heal per second */
         for (int i = 0; i < n; i++) {
-            if (d2(ch[i], g_mush[k].x, g_mush[k].y) > (long)MUSH_R * MUSH_R) continue;
+            if (pos_d2(ch[i], g_mush[k].x, g_mush[k].y) > (long)MUSH_R * MUSH_R) continue;
             int hp = I32(ch[i], 0x3c4), mx = I32(ch[i], 0x3c8), nh = hp + MUSH_HEAL > mx ? mx : hp + MUSH_HEAL;
             if (nh > hp) { I32(ch[i], 0x3c4) = nh; g_sd_mush_heal += nh - hp; }
             if (g_sd_dbg) LOG("[sdmod] mushroom heal ch %d hp %d -> %d\n", I32(ch[i], 8), hp, nh);
@@ -136,7 +132,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
 }
 
 void sd_mods_tick(void *sim) {
-    if (!g_sd_mods || !sim || I32(g_libg->base, 0x12eefb4) != 3) return;   /* battle running */
+    if (!g_sd_mods || !sim || !battle_on()) return;   /* battle running */
     int tick = I32(sim, 0x10);
     if (sim != g_last_sim || tick < g_last_tick) battle_reset(tick);
     g_last_sim = sim; g_last_tick = tick;

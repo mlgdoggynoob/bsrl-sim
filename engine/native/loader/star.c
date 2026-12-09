@@ -19,15 +19,10 @@
  * again with the same config and type, a plain read) and the player slot whose config it was (-1: not a player's config, or
  * a lookup while the battle is being built, before star_built). Counted per (card, slot) with the first caller, logged
  * with the per-type counts. star_audit counts a card as read only when it answered itself. */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
 #include <string.h>
 
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-extern Module *g_libg;
-#define B(off) ((uint8_t *)g_libg->base + (off))
 void *hook_replace(Module *m, uint64_t off, void *repl);
 
 #define NT 4096   /* Type enum values seen so far are < 1000 (the enum map 0xaa3000-0xaa8860); larger ones share the last slot */

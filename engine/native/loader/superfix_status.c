@@ -53,19 +53,13 @@
  * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
  *   superfix_status_speed (superfix_rage_*, below).
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
 typedef void *(*getp_t)(void *);
 typedef int (*geti_t)(void *);
 
@@ -102,7 +96,6 @@ enum { CH_SHIELD = 0x954, CH_INVIS = 0x97c, CH_CCIMM = 0x982, CH_LOSECTL = 0x984
  * levitation bit; an enemy sees only the device): adding one is an OBS_VERSION change. */
 /* taunt / fear (+0x985 / +0x986, the client aggregator 0xba7060's bytes): nothing in libg reads them (no AI or mover code);
  * written for the record, the effect is env.c's (superfix_status_taunt) */
-#define VT_CHAR 0x1209020
 
 typedef struct {   /* lev: a Levitation status an area added (lev_from_area, decided at the add: src_obj is only compared
                    * afterwards, the area may be gone while its status lives) */
@@ -114,9 +107,7 @@ static St g_st[ST_MAX]; static int g_nst;
 static long g_ntrail, g_nmech;
 static long g_nstun, g_nmount, g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_ndmg, g_nheal, g_narea_hits, g_narea_apply;
 
-static int now_tick(void *obj) { uint8_t *sim = ((getp_t)B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
 static int data_id(void *d) { return d ? I32(d, 0x20) : -1; }            /* LogicData global id (table * 1e6 + row) */
-static int is_char(void *o) { return o && (int)((uint8_t *)PTR(o, 0) - g_libg->base) == VT_CHAR; }
 static void **objects(uint8_t *ch, int *n) {                            /* the object manager's list (spawnfix.c) */
     uint8_t *mgr = ch ? PTR(ch, 0x20) : NULL; *n = 0;
     if (!mgr) return NULL;
@@ -155,7 +146,7 @@ static void zone_mark(uint8_t *ch, int kind, int val, int t) { zone_hold(ch, kin
 /* issue #55: a damage shield of pct percent for `ticks` ticks from now (gadget.c: an accessory's ShieldPercent /
  * ShieldTicks, Tick's ClusterBombDude_Explosion), folded into char +0x954 with the status effects' shields */
 void superfix_status_shield(uint8_t *ch, int pct, int ticks) {
-    int t = ch ? now_tick(ch) : -1;
+    int t = ch ? sim_tick(ch) : -1;
     if (g_superfix && t >= 0 && pct > 0 && ticks > 0) zone_hold(ch, ZN_SHIELD, pct > 100 ? 100 : pct, t, t + ticks - 1);
 }
 static int zone_get(uint8_t *ch, int kind, int t) {
@@ -174,8 +165,8 @@ static int lev_from_area(void *data, void *src_obj) {   /* issue #64: a Levitati
 }
 static void *my_status_add(void *cont, uint8_t *ch, void *data, int src_player, int team, void *src_obj, uint8_t *src_ch) {
     (void)cont; (void)team;
-    if (!g_superfix || !mode() || !ch || !data) return NULL;
-    int dur = I32(data, SE_DUR), t = now_tick(ch);
+    if (!g_superfix || !battle_on() || !ch || !data) return NULL;
+    int dur = I32(data, SE_DUR), t = sim_tick(ch);
     if (dur <= 0 || t < 0) return NULL;
     int lev = lev_from_area(data, src_obj);
     if (env_status_added) env_status_added(ch, data, t + dur);   /* env.c: hypercharged Bolt's wall pass (RockUltiDamageReduction) */
@@ -359,11 +350,11 @@ static void rock_contact(uint8_t *ch, Rock *r, int t, int moving, int vent) {
     for (int i = 0; i < n; i++) {
         uint8_t *c = v[i];
         if (!is_char(c) || c == ch || I32(c, 0x3c4) <= 0 || I32(c, 0x84) == team) continue;
-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)ROCK_HIT_R * ROCK_HIT_R) continue;
+        if (pos_d2(c, x, y) > (long)ROCK_HIT_R * ROCK_HIT_R) continue;
         int cid = I32(c, 8), seen = 0; for (int h = 0; h < r->nhit; h++) seen |= r->hit[h] == cid;
         if (seen && !vent) continue;
         if (!seen && r->nhit < ROCK_NHIT) r->hit[r->nhit++] = cid;
-        void *sim = ((getp_t)B(0xb6a378))(ch); int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
+        void *sim = sim_of(ch); int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
         uint8_t *pl = sim && owner >= 0 && owner < np && np <= 64 ? ((uint8_t **)PTR(sim, 0x70))[owner] : NULL;
         int c0 = pl ? I32(pl, 0x54) : 0, hp0 = I32(c, 0x3c4);
         ((rock_root_t)B(0xb422d0))(c, owner, dmg, dmg, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);   /* superfix_moves.c hit() */
@@ -488,11 +479,11 @@ static void mender_drop(Mender *m, MTether *tt, const char *why, int t) {
 }
 /* from env.c's damage root (before libg's): src is his beam (his weapon's Projectiles[0]) -> the tether; 1 = drop the hit */
 int superfix_mender_hit(void *victim, void *attacker, void *src) {
-    if (!g_superfix || !g_st_on || !mode() || !src || !is_char(victim) || !is_char(attacker) || victim == attacker) return 0;
+    if (!g_superfix || !g_st_on || !battle_on() || !src || !is_char(victim) || !is_char(attacker) || victim == attacker) return 0;
     if ((int)((uint8_t *)PTR(src, 0) - g_libg->base) != VT_PROJ || PTR(src, 0xe0) != attacker || !mender_comp(attacker)) return 0;
     uint8_t *sd = ((getp_t)B(0xb35c00))(attacker), *pd = sd ? ((void *(*)(void *, int))B(0xb0dbb0))(sd, 0) : NULL;
     if (!pd || ((getp_t)B(0xb6a384))(src) != pd) return 0;
-    int t = now_tick(attacker), mate = I32(victim, 0x84) == I32(attacker, 0x84);
+    int t = sim_tick(attacker), mate = I32(victim, 0x84) == I32(attacker, 0x84);
     if (I32(victim, 0x3c4) > 0 && ((geti_t)B(0xb34de4))(victim) & 1) {   /* a living brawler: the tether */
         Mender *m = mender_of(attacker, t); MTether *tt = mate ? &m->ally : &m->enemy;
         if (tt->id >= 0 && tt->id != I32(victim, 8)) mender_drop(m, tt, "replaced", t);
@@ -505,7 +496,7 @@ int superfix_mender_hit(void *victim, void *attacker, void *src) {
 }
 static int mender_sight(uint8_t *ch, uint8_t *c) {   /* 0xb9739c without the cards: 1 = in sight */
     if (((geti_t)B(0xb6a638))(ch) > MENDER_HIT_Z || ((geti_t)B(0xb6a638))(c) > MENDER_HIT_Z) return 1;
-    void *sim = ((getp_t)B(0xb6a378))(ch), *tm = sim ? ((getp_t)B(0xc2a588))(sim) : NULL;
+    void *sim = sim_of(ch), *tm = sim ? ((getp_t)B(0xc2a588))(sim) : NULL;
     int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), x1 = I32(c, 0x38), y1 = I32(c, 0x3c);
     if (tm && !(((int (*)(void *, int, int, int, int))B(0xa56398))(tm, x0, y0, x1, y1) & 1)) return 0;
     return !(((int (*)(void *, int, int, int, int))B(0xb937ec))(sim, x0, y0, x1, y1) & 1);
@@ -592,13 +583,13 @@ static uint8_t *rage_owner(uint8_t *c) {   /* the Ash that owns summon c (same p
 }
 static void rage_add(uint8_t *ch, int add, const char *why) {
     int mx = I32(ch, 0xc0c), v0 = I32(ch, 0xbf8), v = v0 + add; if (add <= 0 || I32(ch, 0x3c4) <= 0) return;
-    I32(ch, 0xbf8) = v < mx ? v : mx; I32(ch, 0xbfc) = now_tick(ch); g_nrage_gain++;
+    I32(ch, 0xbf8) = v < mx ? v : mx; I32(ch, 0xbfc) = sim_tick(ch); g_nrage_gain++;
     if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
                             I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
 }
 /* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
-    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
+    if (!g_superfix || !g_st_on || !battle_on() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
     if (!rage_wave(src)) return dmg;
     int l = rage_level(attacker); if (!l) return dmg;
     g_nrage_dmg++;
@@ -606,7 +597,7 @@ int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
 }
 /* after a hit that removed `removed` HP of victim: Rage for the Ash who dealt it (or whose rat did) and the Ash who took it */
 void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) {
-    if (!g_superfix || !g_st_on || !mode() || !is_char(victim)) return;
+    if (!g_superfix || !g_st_on || !battle_on() || !is_char(victim)) return;
     if (rage_is(victim) && I32(victim, 0x3c4) <= 0 && I32(victim, 0xbf8)) { I32(victim, 0xbf8) = 0; g_nrage_reset++; return; }
     if (removed <= 0 || storm || !is_char(attacker) || I32(attacker, 0x84) == I32(victim, 0x84)) return;
     if (rage_is(victim)) {
@@ -622,8 +613,8 @@ static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (b
 static int g_last_tick = -1;
 static void on_char_update(uint64_t *ctx) {
     uint8_t *ch = (uint8_t *)ctx[0];
-    if (!g_superfix || !mode() || !is_char(ch)) return;
-    int t = now_tick(ch); if (t < 0) return;
+    if (!g_superfix || !battle_on() || !is_char(ch)) return;
+    int t = sim_tick(ch); if (t < 0) return;
     if (t != g_last_tick) {   /* once per tick: drop the records of characters that left the object list */
         g_last_tick = t;
         int n; void **v = objects(ch, &n);
@@ -747,7 +738,7 @@ static void on_char_update(uint64_t *ctx) {
  * CancelOnCharge ends when the slash goes off: superfix_moves.c); the aggregates drop at its next update */
 void superfix_status_cancel(uint8_t *ch, int within) {
     if (!ch) return;
-    int t = now_tick(ch), id = I32(ch, 8);
+    int t = sim_tick(ch), id = I32(ch, 8);
     for (int i = 0; i < g_nst; i++) { St *s = &g_st[i];
         if (s->ch == ch && s->ch_id == id && s->src_ch == ch && t < s->until && t - s->start <= within) s->until = t; }
 }
@@ -767,8 +758,8 @@ int superfix_status_hp_boost(uint8_t *ch) { return st_field(ch, SE_HPBOOST, NULL
  * stands, and that source in *src; 0 when none: the dome ends with its generator, though the 10-tick status outlives it. */
 int superfix_status_redirect(uint8_t *ch, uint8_t **src) {
     *src = NULL;
-    if (!g_superfix || !mode() || !g_nst || !ch) return 0;
-    int t = now_tick(ch), id = I32(ch, 8), best = 0; if (t < 0) return 0;
+    if (!g_superfix || !battle_on() || !g_nst || !ch) return 0;
+    int t = sim_tick(ch), id = I32(ch, 8), best = 0; if (t < 0) return 0;
     for (int i = 0; i < g_nst; i++) {
         const St *s = &g_st[i];
         if (s->ch != ch || s->ch_id != id || t >= s->until || !pulse_on(s, t) || s->src_id < 0) continue;
@@ -785,7 +776,7 @@ static long g_ncharge_end;
  * second call in the same tick leaves the statuses as the first one set them. */
 void superfix_status_charge_end(uint8_t *ch) {
     if (!g_superfix || !ch) return;
-    int t = now_tick(ch), id = I32(ch, 8);
+    int t = sim_tick(ch), id = I32(ch, 8);
     for (int i = 0; i < g_nst; i++) { St *s = &g_st[i];
         if (s->ch == ch && s->ch_id == id && t < s->until && U8(s->data, SE_CANCEL_CHARGE_END)) {
             s->until = t + 1; g_ncharge_end++;   /* through this tick: the charge's last hit comes after this call */
@@ -798,8 +789,8 @@ static void my_charge_end(void *cont) {
 }
 int superfix_status_mods(uint8_t *ch, StMods *m) {
     memset(m, 0, sizeof *m);
-    if (!g_superfix || !mode() || !ch || (!g_nst && !g_nzn)) return 0;
-    int t = now_tick(ch); if (t < 0) return 0;
+    if (!g_superfix || !battle_on() || !ch || (!g_nst && !g_nzn)) return 0;
+    int t = sim_tick(ch); if (t < 0) return 0;
     static const int off[8] = {SE_SPD_BP, SE_SPD_BA, SE_SPD_RP, SE_SPD_RA, SE_DMG_BP, SE_DMG_RP, SE_RECV_BP, SE_RECV_BA};
     int sum[8] = {0}, mx[8] = {0}, any = 0, id = I32(ch, 8);
     for (int i = 0; i < g_nst; i++) {
@@ -830,9 +821,9 @@ int superfix_split_speed(uint8_t *ch) __attribute__((weak));   /* superfix_moves
 int hyper_slow_pct(uint8_t *ch) __attribute__((weak));         /* hyper.c: Cordelius's hypercharged realm slow (percent) */
 int superfix_status_speed(uint8_t *ch, int base) {
     StMods m; if (base <= 0) return -1;
-    int rq = g_superfix && mode() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
+    int rq = g_superfix && battle_on() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
     if (rq > 1000) base = (int)((long)base * rq / 1000);
-    int rl = g_superfix && g_st_on && mode() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
+    int rl = g_superfix && g_st_on && battle_on() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
     if (rl) base += RAGE_SPEED * rl;
     int own = rq > 1000 || rl;
     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
@@ -857,7 +848,7 @@ int superfix_status_cc_immune(uint8_t *ch) { return ch && U8(ch, CH_CCIMM); }
  * only the statuses that character gave. */
 static int st_field(uint8_t *ch, int off, uint8_t *src) {
     if (!g_nst || !ch) return 0;
-    int t = now_tick(ch); if (t < 0) return 0;
+    int t = sim_tick(ch); if (t < 0) return 0;
     int sum = 0, mx = 0, id = I32(ch, 8), sid = src ? I32(src, 8) : -1;
     for (int i = 0; i < g_nst; i++) {
         const St *s = &g_st[i];
@@ -880,9 +871,9 @@ static int st_field(uint8_t *ch, int off, uint8_t *src) {
 static long g_nreload, g_nsteal;
 int gear_reload_pct(int i); int starfx_reload_pct(int i, uint8_t *ch); int env_char_owner(void *ch);   /* gear.c (bsrl-sim #51): ReloadSpeed's r; env.c: the brawler's player */
 static int my_reload_pct(uint8_t *ch) {
-    if (!g_superfix || !mode() || !is_char(ch)) return 0;
+    if (!g_superfix || !battle_on() || !is_char(ch)) return 0;
     int g = gear_reload_pct(env_char_owner(ch)) + starfx_reload_pct(env_char_owner(ch), ch);   /* gear round: ReloadSpeed adds its percent to the aggregate; star power round (#47): Berserker */
-    int p = st_field(ch, SE_RELOAD, NULL), z = zone_get(ch, ZN_RELOAD, now_tick(ch));   /* z: Edgar's area, already r */
+    int p = st_field(ch, SE_RELOAD, NULL), z = zone_get(ch, ZN_RELOAD, sim_tick(ch));   /* z: Edgar's area, already r */
     if (p <= 0 && z <= 0) return g;
     if (p > 95) p = 95;
     g_nreload++;
@@ -895,7 +886,7 @@ static int my_reload_pct(uint8_t *ch) {
  * Bull's first gadget 25) and, added here, the attacker's own LifeSteal (+0x10c: Starr Nova's super 30). The damage it
  * scales is the root's w21, the amount env.c's my_root passed in. */
 static int my_lifesteal_pct(void *cont, uint8_t *att) {
-    if (!g_superfix || !mode() || !cont || !is_char(att)) return 0;
+    if (!g_superfix || !battle_on() || !cont || !is_char(att)) return 0;
     uint8_t *victim = (uint8_t *)cont - 0x890;
     int p = (is_char(victim) ? st_field(victim, SE_SRC_LIFESTEAL, att) : 0) + st_field(att, SE_LIFESTEAL, NULL);
     if (p > 0) { g_nsteal++; if (g_superfix_dbg) LOG("[superfix] st: lifesteal ch %d -> ch %d: %d %%\n", I32(att, 8), is_char(victim) ? I32(victim, 8) : -1, p); }
@@ -907,8 +898,8 @@ static int my_lifesteal_pct(void *cont, uint8_t *att) {
  * (no reader of char +0x985 / +0x986): env.c applies it to the policy's actions (apply_actions), the native AI's moves
  * (rec_move) and attacks (my_skill_block). Not attacking is this host's reading of the game: the real rule is server code. */
 int superfix_status_taunt(uint8_t *ch, int *x, int *y) {
-    if (!g_superfix || !mode() || !is_char(ch) || !g_nst || U8(ch, CH_CCIMM)) return 0;
-    int t = now_tick(ch), id = I32(ch, 8), kind = 0, best = -1;
+    if (!g_superfix || !battle_on() || !is_char(ch) || !g_nst || U8(ch, CH_CCIMM)) return 0;
+    int t = sim_tick(ch), id = I32(ch, 8), kind = 0, best = -1;
     if (t < 0) return 0;
     for (int i = 0; i < g_nst; i++) {
         const St *s = &g_st[i];
@@ -927,8 +918,8 @@ int superfix_status_taunt(uint8_t *ch, int *x, int *y) {
  * table gives it: Surge's PowerLevelerExtraUltiCharge 30 and Moe's gadget 50, and also two non-gadget rows that were stored
  * with no effect before, RockWeaponDamageBoost 50 and DaredevilSpUltiChargeRate 30 */
 int superfix_status_charge_pct(uint8_t *ch) {
-    if (!g_superfix || !mode() || !is_char(ch)) return 0;
-    int t = now_tick(ch);   /* the kinds add up [?]: Bo's totem with Edgar's hypercharge, a status's UltiChargeBoostPercent */
+    if (!g_superfix || !battle_on() || !is_char(ch)) return 0;
+    int t = sim_tick(ch);   /* the kinds add up [?]: Bo's totem with Edgar's hypercharge, a status's UltiChargeBoostPercent */
     return zone_get(ch, ZN_CHARGE, t) + zone_get(ch, ZN_TOTEM, t) + st_field(ch, SE_CHARGE, NULL);
 }
 static int g_st_on;
@@ -1105,8 +1096,7 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
     if (k == g_noil || I32(ch, 0x3c4) <= 0) return;
     uint8_t *cd = ((getp_t)B(0xb6a384))(ch), *wd = cd ? PTR(cd, 0x260) : NULL;   /* CharacterData WeaponSkill */
     void **wp = wd ? PTR(wd, 0x58) : NULL; int nwp = wd ? I32(wd, 0x64) : 0;      /* its Projectiles */
-    uint8_t *sim = ((getp_t)B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL;   /* the battle's object list (env.c snap2) */
-    void **v = h ? PTR(h, 0) : NULL; int n = h ? I32(h, 12) : 0;
+    int n; void **v = sim_objs(sim_of(ch), &n);   /* the battle's object list (env.c snap2) */
     for (int i = 0; wp && v && i < n; i++) {
         uint8_t *p = v[i];
         if (!p || (int)((uint8_t *)PTR(p, 0) - g_libg->base) != VT_PROJ || PTR(p, 0xe0) != ch) continue;   /* ch's own */
@@ -1122,7 +1112,7 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
 static void area_extra(uint8_t *a, uint8_t *d, int type) {
     uint8_t *owner = PTR(a, 0x108);
     if (!owner) return;
-    int t = now_tick(a); if (t < 0) return;
+    int t = sim_tick(a); if (t < 0) return;
     if (type == 3 && I32(d, 0x154) > 0) return;   /* libg's gate let it through */
     if (type == 19) { AreaRec *r = area_rec(a, d, t, t); if (r->n++ == 0) oil_add(a, d, t); return; }   /* Amber's oil (above) */
     if (type == 32 || type == 33) {   /* issue #19 final: the owner's marks, every tick of the area */
@@ -1141,7 +1131,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
         AreaRec *r = area_rec(a, d, t, t); if (t < r->next) return; r->next = 0x7fffffff;
         uint8_t *bullet = PTR(d, 0x78); int n = I32(d, 0x13c), dist = I32(d, 0x144) * 100, dmg = I32(a, 0xe8) > 0 ? I32(a, 0xe8) : I32(d, 0x134);
         if (!bullet || n < 1 || n > 16) return;
-        void *sim = ((getp_t)B(0xb6a378))(owner); int x = I32(a, 0x38), y = I32(a, 0x3c);
+        void *sim = sim_of(owner); int x = I32(a, 0x38), y = I32(a, 0x3c);
         for (int i = 0; i < n; i++) {
             int ang = (t * SPIN_STEP + 360 * i / n) % 360;
             int vx = ((int (*)(int))B(0xd005e0))(ang + 0x5a), vy = ((int (*)(int))B(0xd005e0))(ang);   /* spawnfix.c's sin table */
@@ -1203,7 +1193,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
 }
 
 void superfix_status_area(uint8_t *a) {
-    if (!g_superfix || !mode() || !a) return;
+    if (!g_superfix || !battle_on() || !a) return;
     uint8_t *d = ((getp_t)B(0xb6a384))(a);
     if (d && (I32(d, 0x118) == 16 || I32(d, 0x118) == 24 || I32(d, 0x118) == 43 || I32(d, 0x160) > 0 || I32(d, 0x118) == 20)) {   /* issue #19: Stun / Silence / HpBasedStun areas
         * and any area with StunTicks (+0x160: Mico's hypercharged landing; libg reads it only when it loads the table); Slippery
@@ -1218,7 +1208,7 @@ void superfix_status_area(uint8_t *a) {
     void *self = PTR(d, 0x88), *ally = PTR(d, 0x90), *enemy = PTR(d, 0x98);
     uint8_t *owner = PTR(a, 0x108);
     if ((!self && !ally && !enemy) || U8(d, 0x1b6) || !owner) return;   /* IgnoreCharacters: it slows projectiles */
-    int t = now_tick(a), interval = I32(d, 0xa0);
+    int t = sim_tick(a), interval = I32(d, 0xa0);
     AreaRec *ar = area_rec(a, d, t, U8(d, 0x17c) && interval > 0 ? t + interval : t);
     if (t < ar->next) return;
     /* an area without TickInterval applies once; one that only a hypercharged super makes (hyper.c) gives its Self / Ally

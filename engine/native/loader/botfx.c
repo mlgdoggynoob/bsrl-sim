@@ -26,14 +26,13 @@
  *   hard:  human + dmg 15, hp 15, charge 25, replan 6
  *   brutal: human + dmg 40, hp 40, charge 50, speed 10, see, replan 3
  * NB_BOT_DBG=1 logs per-battle behaviour counters of every native bot (masked or not) every DBG_EVERY battles. */
-#include "nbhost.h"
+#define LIBG_VOL volatile   /* volatile reads (libg.h) */
+#include "libg.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
 
-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
 #define MAXP 16
 #define TILE 300
 #define VIEW_X 4500        /* the client's view box around a brawler (env.c emulate_client_flags INVIEW) */
@@ -64,7 +63,6 @@ int env_bf_range(uint8_t *ch);
 int env_bf_ammo(uint8_t *ch);
 int env_bf_projs(void *sim, int32_t *out, int max);              /* rows id, owner, x, y */
 void env_bf_lead(uint32_t mask, float frac);
-extern Module *g_libg;
 void patch_u32(Module *m, uint64_t off, uint32_t v);
 
 static int k_gas = -1, k_dodge, k_bush, k_mate, k_retreat, k_focus, k_dmg, k_hp, k_charge, k_speed, k_see, k_replan, k_dbg;

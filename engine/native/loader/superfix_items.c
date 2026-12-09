@@ -42,22 +42,15 @@
  * picks up his own microphone too [?] (the text says "the first teammate").
  *
  * NB_SUPERFIX=0 turns this off with the rest of superfix; NB_SUPERFIX_ITEMS=0 only this part. */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
-extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
 #define U64(p, o) (*(uint64_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
 typedef void *(*getp_t)(void *);
 typedef int (*geti_t)(void *);
 static void *data_of(void *o) { return ((getp_t)B(0xb6a384))(o); }
-static int now_of(void *o) { uint8_t *sim = ((getp_t)B(0xb6a378))(o); return sim ? I32(sim, 0x10) : -1; }   /* 0xc26bd8 = sim +0x10 */
 
 int g_superfix_items = 1;
 static long g_ntrig, g_nsign, g_nchain, g_nchain_item, g_nchain_early;
@@ -113,8 +106,8 @@ static long g_nsticky, g_nsticky_fuse;
  * already stuck to the character a new one hits (b74b18..b74b24); here it spawns the blomb's TriggerAreaEffect */
 static void my_sticky_blow(uint8_t *it) {
     uint8_t *d = it ? data_of(it) : NULL; void *trig = d ? PTR(d, 0x60) : NULL;
-    if (!g_superfix || !g_superfix_items || !trig || busy || !mode() || I32(d, 0x54) != STICKY_TYPE) return;
-    int t = now_of(it);
+    if (!g_superfix || !g_superfix_items || !trig || busy || !battle_on() || I32(d, 0x54) != STICKY_TYPE) return;
+    int t = sim_tick(it);
     if (t < g_sticky_last) { for (int i = 0; i < 64; i++) g_sticky_ring[i] = 0; }   /* a new battle: ids restart */
     g_sticky_last = t;
     if (seen(g_sticky_ring, 64, &g_sticky_pos, I32(it, 8))) return;
@@ -131,19 +124,19 @@ static void my_sticky_blow(uint8_t *it) {
  * tick +0xd4 (the hit sets it at b74dc0), it blows (above) and is destroyed (0xb6e0b0), the hit's own sequence */
 static void sticky_update(uint8_t *it, uint8_t *d, void *trig) {
     (void)d; (void)trig;
-    for (int i = 0; i < 64; i++) if (g_sticky_ring[i] == I32(it, 8) && g_sticky_last <= now_of(it)) return;   /* blown */
+    for (int i = 0; i < 64; i++) if (g_sticky_ring[i] == I32(it, 8) && g_sticky_last <= sim_tick(it)) return;   /* blown */
     uint8_t *ch = PTR(it, 0x138);
     if (ch && *(uint8_t **)ch == B(0x1209020) && I32(ch, 0x3c4) > 0)
         ((void (*)(void *, int, int, int))B(0xb6a61c))(it, ((geti_t)B(0xb6a628))(ch), ((geti_t)B(0xb6a630))(ch), ((geti_t)B(0xb6a638))(it));
     int fuse = ((geti_t)B(0xb6b484))(it);
-    if ((now_of(it) - I32(it, 0xd4)) * 50 < fuse) return;   /* 50 ms a tick */
+    if ((sim_tick(it) - I32(it, 0xd4)) * 50 < fuse) return;   /* 50 ms a tick */
     g_nsticky_fuse++;
     my_sticky_blow(it);
     ((void (*)(void *))B(0xb6e0b0))(it);
 }
 static int g_pick_ring[64], g_pick_pos, g_pick_last = -1; static long g_npick, g_npick_dead;
 static void pickup_update(uint8_t *it, uint8_t *d) {   /* type 72, after the client's update (see the header) */
-    uint8_t *pk = PTR(it, 0xa8); void *se = PTR(d, 0x70); int t = now_of(it);
+    uint8_t *pk = PTR(it, 0xa8); void *se = PTR(d, 0x70); int t = sim_tick(it);
     if (!U8(it, 0x90) || I32(it, 0x9c) > 0 || !pk) return;   /* not picked up, or still flying to the picker */
     if (t < g_pick_last) { for (int i = 0; i < 64; i++) g_pick_ring[i] = 0; }   /* a new battle: ids restart */
     g_pick_last = t;
@@ -160,7 +153,7 @@ static void pickup_update(uint8_t *it, uint8_t *d) {   /* type 72, after the cli
 }
 static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
     uint8_t *d = it ? data_of(it) : NULL;
-    int on = g_superfix && g_superfix_items && d && !busy && mode();
+    int on = g_superfix && g_superfix_items && d && !busy && battle_on();
     int fuse = on && U8(it, 0x90) && I32(it, 0x9c) > 0;   /* triggered, fuse still running */
     o_item_update(it, x1, x2, x3);
     if (!on) return;
@@ -174,12 +167,12 @@ static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
             if (!o || *(uint8_t **)o != B(0x1209020) || o == PTR(it, 0xb0) || I32(o, 0x3c4) <= 0) continue;
             long dx = I32(o, 0x38) - I32(it, 0x38), dy = I32(o, 0x3c) - I32(it, 0x3c), d2 = dx * dx + dy * dy; if (best < 0 || d2 < best) best = d2; }
         LOG("[superfix] trap %d armed at %d,%d tick %d, nearest other character %ld u\n", I32(it, 8), I32(it, 0x38), I32(it, 0x3c),
-            now_of(it), best < 0 ? -1L : (long)__builtin_sqrt((double)best));
+            sim_tick(it), best < 0 ? -1L : (long)__builtin_sqrt((double)best));
     }
     int fire = 0;
     if (type >= 0 && type < 64 && ((FUSE_TYPES >> type) & 1) && fuse && I32(it, 0x9c) <= 0) { fire = 1; g_ntrig++; }
     if (type == 53) {   /* object ids restart in every battle: the ring is cleared when the tick goes back */
-        int t = now_of(it);
+        int t = sim_tick(it);
         if (t < g_sign_last) { for (int i = 0; i < 64; i++) g_sign_ring[i] = 0; }
         g_sign_last = t;
         if (I32(it, 0xd4) <= t && !seen(g_sign_ring, 64, &g_sign_pos, I32(it, 8))) { fire = 2; g_nsign++; }
@@ -190,7 +183,7 @@ static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
     uint8_t *a = spawn_area_at(it, trig, PTR(it, 0xb0), I32(it, 0xb8), 0, U64(it, 0xe0), it + 0x150);
     busy = 0;
     if (g_superfix_dbg) LOG("[superfix] item %d (data %d type %d) %s -> area %p (type %d) at %d,%d dmg %d/%d tick %d, HP taken %ld\n", I32(it, 8), id,
-                            type, fire == 2 ? "landed" : "fuse out", a, I32(trig, 0x118), I32(it, 0x38), I32(it, 0x3c), I32(it, 0xe0), I32(it, 0xe4), now_of(it), g_last_hit);
+                            type, fire == 2 ? "landed" : "fuse out", a, I32(trig, 0x118), I32(it, 0x38), I32(it, 0x3c), I32(it, 0xe0), I32(it, 0xe4), sim_tick(it), g_last_hit);
 }
 
 /* ---- area ChainAreaEffect */
@@ -198,13 +191,13 @@ typedef long (*mkitem_t)(void *, int, int, int, int, int, int, int, int, int, vo
 void *hyper_dead_pet_owner(void *sim, int x, int y, int *wdmg);   /* hyper.c */
 static void on_area_expire(uint64_t *c) {
     uint8_t *a = (uint8_t *)c[0]; uint8_t *d = a ? data_of(a) : NULL;
-    if (!g_superfix || !g_superfix_items || !d || busy || !mode() || U8(a, 0xf4)) return;   /* +0xf4: already expired */
+    if (!g_superfix || !g_superfix_items || !d || busy || !battle_on() || U8(a, 0xf4)) return;   /* +0xf4: already expired */
     uint8_t *chain = ((getp_t)B(0xa97c04))(d);
     if (!chain) return;
-    if (now_of(a) < I32(a, 0xd8)) { g_nchain_early++; return; }   /* removed before its end tick (owner died, ...): no chain */
+    if (sim_tick(a) < I32(a, 0xd8)) { g_nchain_early++; return; }   /* removed before its end tick (owner died, ...): no chain */
     void *owner = PTR(a, 0x108); uint64_t dmg = U64(a, 0xe8); int wd = 0;
     if (!owner) {   /* a dead hypercharged pet's death area (Tick's head): its summoner, his main attack's damage (hyper.c) */
-        owner = hyper_dead_pet_owner(((getp_t)B(0xb6a378))(a), I32(a, 0x38), I32(a, 0x3c), &wd);
+        owner = hyper_dead_pet_owner(sim_of(a), I32(a, 0x38), I32(a, 0x3c), &wd);
         if (owner && wd > 0) dmg = (uint32_t)wd | (uint64_t)(uint32_t)wd << 32;   /* the pair +0xe8 / +0xec */
     }
     busy = 1;
@@ -212,13 +205,13 @@ static void on_area_expire(uint64_t *c) {
     void *idata = PTR(chain, 0x110); long it = 0;
     if (a2 && idata && owner) {   /* the chain's SpawnItem, as spawnfix.c make_item */
         it = ((mkitem_t)B(0xb55684))(idata, I32(a2, 0x38), I32(a2, 0x3c), 1, 99, I32(a2, 0xe8), I32(a2, 0xec), I32(a2, 0x80), I32(a2, 0x84),
-                                     I32(a2, 0x88), owner, a2, ((getp_t)B(0xb6a378))(owner), I32(a2, 0xf8));
+                                     I32(a2, 0x88), owner, a2, sim_of(owner), I32(a2, 0xf8));
         if (it) g_nchain_item++;
     }
     busy = 0;
     if (a2) g_nchain++;
     if (g_superfix_dbg) LOG("[superfix] area %p (data %d type %d) expired at tick %d (end %d) -> chain area %p (type %d) dmg %d at %d,%d item %p, HP taken %ld\n", a,
-                            I32(d, 0x20), I32(d, 0x118), now_of(a), I32(a, 0xd8), a2, I32(chain, 0x118), a2 ? I32(a2, 0xe8) : 0, I32(a, 0x38), I32(a, 0x3c), (void *)it, g_last_hit);
+                            I32(d, 0x20), I32(d, 0x118), sim_tick(a), I32(a, 0xd8), a2, I32(chain, 0x118), a2 ? I32(a2, 0xe8) : 0, I32(a, 0x38), I32(a, 0x3c), (void *)it, g_last_hit);
 }
 
 /* ---- Otis (Silencer) super hit: at b74b2c the projectile hit code sees a character hit by a projectile whose SpawnedItem is
@@ -231,7 +224,7 @@ static long g_nhug;
 typedef uint64_t (*root_t)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int);
 void superfix_hugger(uint8_t *it, uint8_t *ch, uint8_t *pr) {   /* in place of `bl 0xb6e5b4` at 0xb74c00; x2 = x25 = projectile */
     ((void (*)(void *, void *))B(0xb6e5b4))(it, ch);
-    if (!g_superfix || !g_superfix_items || !mode() || !ch || !pr || busy) return;
+    if (!g_superfix || !g_superfix_items || !battle_on() || !ch || !pr || busy) return;
     int dmg = I32(pr, 0xd4), hp0 = I32(ch, 0x3c4);
     if (dmg <= 0 || hp0 <= 0) return;
     busy = 1;
@@ -239,7 +232,7 @@ void superfix_hugger(uint8_t *it, uint8_t *ch, uint8_t *pr) {   /* in place of `
                           I32(pr, 0x418), 0, 1, 0, ((geti_t)B(0xb779a0))(pr) & 1, 0);
     busy = 0;
     g_nhug++;
-    if (g_superfix_dbg) LOG("[superfix] hugger %d on %d: damage %d, hp %d -> %d tick %d\n", I32(it, 8), I32(ch, 8), dmg, hp0, I32(ch, 0x3c4), now_of(ch));
+    if (g_superfix_dbg) LOG("[superfix] hugger %d on %d: damage %d, hp %d -> %d tick %d\n", I32(it, 8), I32(ch, 8), dmg, hp0, I32(ch, 0x3c4), sim_tick(ch));
 }
 void superfix_hugger_thunk(void);
 __asm__(".text\n.global superfix_hugger_thunk\nsuperfix_hugger_thunk:\n\tmov x2, x25\n\tb superfix_hugger\n");

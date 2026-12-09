@@ -52,25 +52,16 @@
  *     Tokens are per player and battle (he keeps his stage when he respawns), cleared at a new battle (env.c env_on_build).
  *     The Recon star power's start tokens (starfx.c starfx_start_tokens) count with them.
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
-#include "nbhost.h"
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <stdlib.h>
 #include <string.h>
-extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-#define VT_CHAR 0x1209020
 enum { CH_CCIMM = 0x982, CH_LOSECTL = 0x984, CH_STASIS = 0x987, CH_STUN_TICKS = 0xe1c };
 static int g_cc_on;
-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
-static int now_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
-static int is_char(void *o) { return o && (int)((uint8_t *)PTR(o, 0) - g_libg->base) == VT_CHAR; }
-static int on(void) { return g_cc_on && g_superfix && mode(); }
+static int on(void) { return g_cc_on && g_superfix && battle_on(); }
 static long g_nstun_trap, g_nstun_proj, g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nstop, g_nswap, g_nswap_wait, g_nlos_block;
 
 /* ------------------------------------------------------------------ stun / silence */
@@ -78,7 +69,7 @@ static void stun(uint8_t *ch, int ticks, const char *why) {
     if (!is_char(ch) || ticks <= 0 || I32(ch, 0x3c4) <= 0) return;
     if (U8(ch, CH_CCIMM)) { g_nimm++; return; }
     if (I32(ch, CH_STUN_TICKS) < ticks) I32(ch, CH_STUN_TICKS) = ticks;   /* the longer stun wins (no stacking) */
-    if (g_superfix_dbg) LOG("[superfix] cc: stun ch %d for %d ticks (%s), tick %d\n", I32(ch, 8), ticks, why, now_tick(ch));
+    if (g_superfix_dbg) LOG("[superfix] cc: stun ch %d for %d ticks (%s), tick %d\n", I32(ch, 8), ticks, why, sim_tick(ch));
 }
 typedef struct { uint8_t *ch; int id, until; } Sil;
 #define SIL_MAX 64
@@ -86,7 +77,7 @@ static Sil g_sil[SIL_MAX]; static int g_nsilrec;
 static void silence(uint8_t *ch, int ticks, const char *why) {
     if (!is_char(ch) || ticks <= 0 || I32(ch, 0x3c4) <= 0) return;
     if (U8(ch, CH_CCIMM)) { g_nimm++; return; }
-    int t = now_tick(ch), k; if (t < 0) return;
+    int t = sim_tick(ch), k; if (t < 0) return;
     for (k = 0; k < g_nsilrec && !(g_sil[k].ch == ch && g_sil[k].id == I32(ch, 8)); k++) {}
     if (k == g_nsilrec) {
         for (int i = g_nsilrec - 1; i >= 0; i--) if (g_sil[i].until <= t) g_sil[i] = g_sil[--g_nsilrec];
@@ -157,7 +148,7 @@ typedef struct { uint8_t *ch; int id, pm, last; } Frz;
 static Frz g_frz[FRZ_MAX]; static int g_nfrz; static long g_nfreeze_add, g_nfreeze;
 static void freeze_add(uint8_t *ch, int pm, const char *why) {
     if (!is_char(ch) || pm <= 0 || I32(ch, 0x3c4) <= 0) return;
-    int t = now_tick(ch), k; if (t < 0) return;
+    int t = sim_tick(ch), k; if (t < 0) return;
     for (k = 0; k < g_nfrz && !(g_frz[k].ch == ch && g_frz[k].id == I32(ch, 8)); k++) {}
     if (k == g_nfrz) {
         for (int i = g_nfrz - 1; i >= 0; i--) if (t - g_frz[i].last > FREEZE_KEEP || t < g_frz[i].last) g_frz[i] = g_frz[--g_nfrz];
@@ -185,7 +176,7 @@ long superfix_area_reach(uint8_t *a, uint8_t *d, uint8_t *o) {
     long inner = I32(d, 0x1b8);
     if (inner > 0 && I32(d, 0x1bc) == 0 && dx * dx + dy * dy < inner * inner) return -1;
     if (U8(d, 0x17d)) {
-        uint8_t *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a); void *map = sim ? PTR(sim, 0x68) : NULL;
+        uint8_t *sim = sim_of(a); void *map = sim ? PTR(sim, 0x68) : NULL;
         if (!map) return -1;
         int clear = ((int (*)(void *, int, int, int, int))B(U8(d, 0x201) ? 0xa56398 : 0xa56dc0))(map, I32(a, 0x38), I32(a, 0x3c),
                                                                                                     I32(o, 0x38), I32(o, 0x3c)) & 1;
@@ -208,9 +199,9 @@ void env_sd_knockback(uint8_t *v, int sx, int sy, int strength) __attribute__((w
 typedef struct { uint8_t *ch; int id, until; } Kb;
 #define KB_MAX 32
 static Kb g_kb[KB_MAX]; static int g_nkb;
-static void kb_mark(uint8_t *ch) { if (g_nkb >= KB_MAX) g_nkb = 0; g_kb[g_nkb++] = (Kb){ch, I32(ch, 8), now_tick(ch) + 10}; }
+static void kb_mark(uint8_t *ch) { if (g_nkb >= KB_MAX) g_nkb = 0; g_kb[g_nkb++] = (Kb){ch, I32(ch, 8), sim_tick(ch) + 10}; }
 static int kb_on(uint8_t *ch) {
-    int t = now_tick(ch);
+    int t = sim_tick(ch);
     for (int i = 0; i < g_nkb; i++) if (g_kb[i].ch == ch && g_kb[i].id == I32(ch, 8) && t <= g_kb[i].until) return 1;
     return 0;
 }
@@ -220,7 +211,7 @@ static CcArea g_ca[CA_MAX]; static int g_nca;
 static struct { void *a; int t; } g_slip[CA_MAX];   /* Slippery areas: the tick each last filled the meters (once a tick) */
 static void slip_freeze(uint8_t *a, uint8_t *d) {
     uint8_t *owner = PTR(a, 0x108), *mgr = owner ? PTR(owner, 0x20) : NULL;
-    int t = now_tick(a), k, fr = -1, pm = I32(d, 0x140);   /* CustomValue2 */
+    int t = sim_tick(a), k, fr = -1, pm = I32(d, 0x140);   /* CustomValue2 */
     if (!mgr || t < 0 || pm <= 0) return;
     for (k = 0; k < CA_MAX && g_slip[k].a != a; k++) if (fr < 0 && (!g_slip[k].a || t - g_slip[k].t > 400 || t < g_slip[k].t)) fr = k;   /* 400: a free or stale record (20 s) */
     if (k == CA_MAX) { if (fr < 0) return; k = fr; g_slip[k].a = a; g_slip[k].t = -1; }
@@ -292,7 +283,7 @@ static void do_swap(uint8_t *ch, Swap *w) {
     }
     w->spare = w->mount ? sk[0] : NULL; sk[0] = inst; g_nswap++;
     if (g_superfix_dbg) LOG("[superfix] cc: weapon %s ch %d -> skill %d, tick %d\n", w->mount ? "mount" : "dismount", I32(ch, 8),
-                            I32(w->want, 0x20), now_tick(ch));
+                            I32(w->want, 0x20), sim_tick(ch));
     w->want = NULL;
 }
 /* Chester's super roll (see the header): slot 1 instances are built once per character and data (libg's constructor, as
@@ -334,7 +325,7 @@ static void jester_set(uint8_t *ch, void *data, const char *why) {
     if (k == JST_ROLL) for (k = 0; k < JST_ROLL; k++) if (!j->data[k]) { j->data[k] = PTR(sk[1], 0); j->inst[k] = sk[1]; break; }
     sk[1] = inst; j->ran = NULL; g_njroll++;
     if (g_superfix_dbg) LOG("[superfix] cc: jester %s ch %d -> super %d, next %d, tick %d\n", why, I32(ch, 8), I32(data, 0x20),
-                            PTR(ch, 0x800) ? I32(PTR(ch, 0x800), 0x20) : -1, now_tick(ch));
+                            PTR(ch, 0x800) ? I32(PTR(ch, 0x800), 0x20) : -1, sim_tick(ch));
 }
 static void *jester_pick(uint8_t *ch, void *data, int any) { return ((void *(*)(void *, void *, int))B(0xb5c588))(ch, data, any); }
 /* every character update: a super of the roll that was cast and is idle again gives way to the next one (char +0x800, set
@@ -392,7 +383,7 @@ void superfix_cc_crab_hit(uint8_t *ach, uint8_t *vch, void *src) {
     if (g_crab_tok[ai] < 1000) g_crab_tok[ai]++;
     g_ncrab_tok++;
     if (g_superfix_dbg || crab_stage(ach, crab_tok(ai)) != before)
-        LOG("[superfix] cc: crab player %d token %d (stage %d), tick %d\n", ai, crab_tok(ai), crab_stage(ach, crab_tok(ai)) + 1, now_tick(ach));
+        LOG("[superfix] cc: crab player %d token %d (stage %d), tick %d\n", ai, crab_tok(ai), crab_stage(ach, crab_tok(ai)) + 1, sim_tick(ach));
 }
 /* every character update: slot 0 / 1 on the rows of his stage, each once its instance is idle (+0x8 ActiveTime left, +0x30
  * running; char +0x6d8 2: a charge of instance 1 in progress, as hyper.c's swap waits) */
@@ -406,7 +397,7 @@ static void crab_tick(uint8_t *ch) {
         void *want = PTR(d, SD_STAGE1 + 8 * st);
         if (!want || want == d || I32(in, 8) > 0 || U8(in, 0x30) || (s == 1 && I32(ch, 0x6d8) == 2)) continue;
         PTR(in, 0) = want; g_ncrab_stage++;
-        if (g_superfix_dbg) LOG("[superfix] cc: crab ch %d slot %d -> skill %d (stage %d), tick %d\n", I32(ch, 8), s, I32(want, 0x20), st + 1, now_tick(ch));
+        if (g_superfix_dbg) LOG("[superfix] cc: crab ch %d slot %d -> skill %d (stage %d), tick %d\n", I32(ch, 8), s, I32(want, 0x20), st + 1, sim_tick(ch));
     }
 }
 

@@ -12,7 +12,8 @@
  *     skill block in the air, client guard, alive guard, bot 'hold'/native control, local_ai.
  *   - soft reset: StartLoading clone re-injected through 0x816ff8 with the seed (+ the B3 determinism patch).
  * Every agent mechanism keeps the agent's numbers; differences are listed in work/NOTES.md. */
-#include "nbhost.h"
+#define LIBG_VOL volatile   /* volatile reads (libg.h) */
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +26,6 @@
 #include <sys/stat.h>
 #include <malloc.h>
 
-extern Module *g_libg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_bl(Module *m, uint64_t off, void *fn);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
@@ -38,13 +38,8 @@ static long g_acc694_calls, g_ax_hits;   /* registry lookups (f_acc694) and the 
 static void bell_ring(void) { if (g_resp_fd >= 0) { char b = 1; if (write(g_resp_fd, &b, 1) < 0) { } } }
 int hook_flag_skip(Module *m, uint64_t off, uint32_t expect, volatile int *flag, uint64_t skip_to);
 void patch_u32(Module *m, uint64_t off, uint32_t v);
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
 #define NIL ((int32_t)0x80000000)
-enum { VT_CHAR = 0x1209020, VT_CHAR2 = 0x1208d58, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+enum { VT_CHAR2 = 0x1208d58, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };
 #define BOX_ID 16000120
 #define CUBE_ITEM 18000009
 #define BOMB_ITEM 18000035      /* PiperdefBomb (items.csv row 35): what BoxOfBombs drops for the default skin */
@@ -302,7 +297,7 @@ void env_char_changed(uint8_t *old, uint8_t *nc) {
     for (int i = 0; i < E.ncube; i++) if (E.cube_id[i] == oid) {
         int k = E.cube_n[i]; E.cube_id[i] = nid;
         I32(nc, 0x3c8) += 400 * k; if (I32(nc, 0x3c4) > 0) I32(nc, 0x3c4) += 400 * k;
-        if (I32(g_libg->base, 0x12eefb4) == 3) sd_mirror_cubes(E.sim, nc);
+        if (battle_on()) sd_mirror_cubes(E.sim, nc);
         break;
     }
 }
@@ -311,19 +306,7 @@ static void sd_mirror_cubes(void *sim, uint8_t *ch) {   /* ch: a player's curren
     if (ow >= 0 && sd_group_size(ow) >= 3 && k > 3) k = 3;
     I32(ch, 0x874) = k;
 }
-static int tile_blocks_move(int id) {  /* SF_BLOCK (tiles.csv BlocksMovement rows) */
-    static const int rows[] = {1,2,3,4,6,9,10,11,12,13,14,15,16,18,20,21,39,40,41,42,43,44,45,46,53,54,55,56,57,58,59,60,61,62,63,65,66,69,70,71,72,73};
-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) if (id == 27000000 + rows[i]) return 1;
-    return 0;
-}
 static int map_wh(void *sim, int *W, int *Hh) { void *m = PTR(sim, 0x68); if (!m) return 0; *W = I32(m, 0xc4); *Hh = I32(m, 0xc8); return 1; }
-static int walkable(void *sim, int x, int y) {
-    void *m = PTR(sim, 0x68); if (!m) return 1;
-    int W = I32(m, 0xc4), Hh = I32(m, 0xc8), tx = (int)floor(x / 300.0), ty = (int)floor(y / 300.0);
-    if (tx < 0 || ty < 0 || tx >= W || ty >= Hh) return 0;
-    void *t = ((void **)PTR(m, 0x20))[tx + W * ty]; if (!t) return 1;
-    void *d = PTR(t, 8); return !d || !tile_blocks_move(I32(d, 0x20));
-}
 
 /* ------------------------------------------------------------------ snap2 (the agent's CModule, verbatim logic) */
 #define S2HDR 8
@@ -507,7 +490,7 @@ int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((
 void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
 static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
-    int mode3 = I32(g_libg->base, 0x12eefb4) == 3;
+    int mode3 = battle_on();
     E.root_calls++;
     if (superfix_cc_hit) superfix_cc_hit(victim, attacker, src, (uint64_t)__builtin_return_address(0));
     if (mode3 && superfix_mender_hit && superfix_mender_hit(victim, attacker, src)) return 0;   /* #113: Glowy's beam on a teammate */
@@ -644,7 +627,7 @@ static fn_mkarea o_mkarea;
 int g_heal_scale = 1; static long g_heal_areas;
 static void *my_mkarea(void *data, void *owner, int x, int y, int z, int kind, int extra) {
     uint8_t *a = o_mkarea(data, owner, x, y, z, kind, extra);
-    if (!g_heal_scale || !a || I32(g_libg->base, 0x12eefb4) != 3 || (I32(a, 0xe8) >= 0 && I32(a, 0xec) >= 0)) return a;
+    if (!g_heal_scale || !a || !battle_on() || (I32(a, 0xe8) >= 0 && I32(a, 0xec) >= 0)) return a;
     uint8_t *d = PTR(a, 0x10);
     if (d && I32(d, 0x138) == 2 && owner && (((int (*)(void *))B(0xb34de4))(owner) & 1)) return a;   /* % of a brawler's max HP */
     if (I32(a, 0xe8) < 0) I32(a, 0xe8) *= P11_SCALE;
@@ -936,7 +919,7 @@ static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
     { int np; void **ps = players(sim, &np); pl = pid >= 0 && pid < np ? ps[pid] : NULL; }
     for (int i = 0; i < n; i++) {
         uint8_t *c = v[i]; if (!c || c == own || VTOF(c) != VT_CHAR || I32(c, 0x84) != team || I32(c, 0x3c4) <= 0) continue;
-        long dx = I32(c, 0x38) - ax, dy = I32(c, 0x3c) - ay; if (dx * dx + dy * dy > (long)r * r) continue;
+        if (pos_d2(c, ax, ay) > (long)r * r) continue;
         int hp0 = I32(c, 0x3c4), ch0 = pl ? I32(pl, 0x54) : 0; E.heal_level = P11_SCALE;
         ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, pid, amt, 1, NULL, 1, 0, 0, 0, 0);
         E.heal_level = 0; E.area_heals++;
@@ -947,7 +930,7 @@ static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
 }
 void env_area_tick(uint8_t *a) {
     if (!a) return;
-    uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
+    uint8_t *d = PTR(a, 0x10), *sim = sim_of(a);
     if (!d || !sim || (I32(d, 0x118) != 35 && I32(d, 0x118) != AREA_HEAL_DMG) || (I32(d, 0x118) == 35 && g_native_charge != 1)) return;
     int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
     for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
@@ -1174,7 +1157,7 @@ static void charge_land(void *sim, ChargeJob *j, uint8_t *ch, int x, int y) {
     for (int i = 0; i < n; i++) {
         uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
         if ((I32(c, 0x80) == j->owner && j->owner >= 0) || I32(c, 0x84) == I32(ch, 0x84)) continue;
-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)r * r) continue;
+        if (pos_d2(c, x, y) > (long)r * r) continue;
         /* through the hooked root (in_own_call 3: already scaled): hypercharge, status modifiers, a respawning brawler's
          * invulnerability and the duo / trio knock-out apply, and it records the event */
         E.in_own_call = 3;
@@ -1277,7 +1260,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
         for (int i = 0; i < n; i++) {
             uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
             if (I32(c, 0x80) == j->owner && j->owner >= 0) continue;
-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)CHARGE_HIT_R * CHARGE_HIT_R) continue;
+            if (pos_d2(c, x, y) > (long)CHARGE_HIT_R * CHARGE_HIT_R) continue;
             int cid = I32(c, 8), seen = 0; for (int h = 0; h < j->nhit; h++) if (j->hit[h] == cid) seen = 1;
             if (seen || j->nhit >= 32) continue;
             j->hit[j->nhit++] = cid;
@@ -1365,7 +1348,7 @@ static int just_popped(uint8_t *c) {
     return 0;
 }
 static int mech_pop(void *sim, uint8_t *c, int before) {
-    if (!sim || !c || before <= 0 || I32(c, 0x3c4) > 0 || VTOF(c) != VT_CHAR || I32(g_libg->base, 0x12eefb4) != 3 || !dig_ok()) return 0;
+    if (!sim || !c || before <= 0 || I32(c, 0x3c4) > 0 || VTOF(c) != VT_CHAR || !battle_on() || !dig_ok()) return 0;
     void *cd = ((void *(*)(void *))B(0xb6a384))(c);
     if (!cd || ((int (*)(void *))B(0xab3d04))(cd) != 2 || !((int (*)(void *))B(0xb34de4))(c)) return 0;   /* the mech, a hero */
     int ow = brawler_owner(sim, c); if (ow < 0) return 0;
@@ -1536,7 +1519,7 @@ static int rail_dash(void *sim, int pidx, uint8_t *ch, uint8_t *sd) {
     return 1;
 }
 static void sf_start_hook(uint64_t *ctx) {   /* 0xb475cc (the one-instruction ret stub = charge start) onEnter */
-    if (I32(g_libg->base, 0x12eefb4) != 3 || !E.sim) return;
+    if (!battle_on() || !E.sim) return;
     uint8_t *ch = (uint8_t *)ctx[0]; int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[3], speed = (int)ctx[6];
     uint64_t *sp = (uint64_t *)((uint8_t *)ctx + 160); int type = (int)sp[0]; void *item = (void *)sp[2];
     if (type != 6) {   /* diversity round: every other charge (Bull, Darryl, El Primo, ...) through the native per-tick charge code */
@@ -1826,7 +1809,7 @@ __asm__(".pushsection .text\n.p2align 2\ncube84_a: mov x3, x20\n mov x4, x9\n mo
         "cube84_b: mov x3, x20\n mov x4, x9\n mov w5, #1\n b cube84_w\n.popsection\n");
 void cube84_a(void), cube84_b(void);
 void cube84_w(void *wr, int v, int tag, uint8_t *ch, uint64_t shift, int which) {
-    if (I32(g_libg->base, 0x12eefb4) == 3 && ch) { int a = I32(ch, 0x874), b = cubes_of(I32(ch, 8)); v = (a > b ? a : b) << (shift & 1); }   /* +0x874 mirrors env's count (showdown round) */
+    if (battle_on() && ch) { int a = I32(ch, 0x874), b = cubes_of(I32(ch, 8)); v = (a > b ? a : b) << (shift & 1); }   /* +0x874 mirrors env's count (showdown round) */
     ((void (*)(void *, int, int))B(which ? 0xc75a98 : 0xc75a0c))(wr, v, tag);
 }
 static void cube_counter_install(void) {
@@ -1965,7 +1948,7 @@ static void pre_snapshot(void *sim) {   /* 0xb63b0c, once per tick: storm hits, 
 }
 static void presnap_hook(uint64_t *ctx) {
     (void)ctx; void *sim = E.sim;
-    if (!sim || I32(g_libg->base, 0x12eefb4) != 3) return;
+    if (!sim || !battle_on()) return;
     int t = I32(sim, 0x10); if (t == E.presnap_tick) return;
     E.presnap_tick = t; pre_snapshot(sim);
 }
@@ -2347,7 +2330,7 @@ static int joytest(void *sim, int x, int y, int32_t *out) {
 /* AI dispatcher 0xb47084(char): env-controlled players and 'hold' bots skip the native AI */
 static fn1 o_dispatch;
 static uint64_t my_dispatch(void *ch) {
-    if (E.sim && ch && I32(g_libg->base, 0x12eefb4) == 3) {
+    if (E.sim && ch && battle_on()) {
         int owner = I32(ch, 0x80);
         if (owner >= 0 && owner < 32) {
             if ((g_hold_mask >> owner) & 1) { if (U8(ch, 0x469) && I32(ch, 0x3c4) > 0) sf_stop(ch); return 0; }
@@ -2380,7 +2363,7 @@ static void my_schedule_play(void *mgr, void *msg) {   /* startGame 0x963488: bl
 static void *g_hold_data, *g_hold_el0; static int g_hold_count, g_hold_on;
 static int inject_reset(int seed) {
     if (!g_sl_len || !g_msgmgr) { LOG("[env] reset: no StartLoading captured\n"); return -1; }
-    if (I32(g_libg->base, 0x12eefb4) != 3) { LOG("[env] reset: offline battle flag not set\n"); return -2; }
+    if (!battle_on()) { LOG("[env] reset: offline battle flag not set\n"); return -2; }
     uint8_t *L = B(0x12eefa0); void *d = PTR(L, 0); int n = I32(L, 0xc);
     if (!d || n < 1) { LOG("[env] reset: no local player setup in 0x12eefa0 (count %d)\n", n); return -3; }
     g_hold_data = d; g_hold_count = n; g_hold_el0 = PTR(d, 0); g_hold_on = 1; I32(L, 0xc) = 0;   /* keep it alive */

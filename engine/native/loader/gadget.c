@@ -141,19 +141,14 @@
  * To add a kind: write classify (accessory -> 1 if this implementation handles it) and fire (the effect at the brawler, with
  * libg's own functions where they exist), add the entry to g_impl, then run `python -m gadget_check` (bsrl-sim) on the built
  * host: it fires each published kind and asserts that a use was spent and that the kind's effect happened. */
-#include "nbhost.h"
+#define LIBG_VOL volatile   /* volatile reads (libg.h) */
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-enum { VT_CHAR = 0x1209020, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };   /* env.c's vtables */
-extern Module *g_libg;
+enum { VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };   /* env.c's vtables */
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
 extern int32_t g_div_gadget[NBE_MAXP];   /* env.c: the RESET's requested gadget cards (offline.c puts them in the configs) */
@@ -236,7 +231,6 @@ static Gad g_gad[NBE_MAXP]; static int g_rep_log;
 static long g_fired[8], g_areas, g_areas_lost;
 
 /* ---- DASH (and CHARGE's ready) */
-static int max_ammo(uint8_t *ch, uint8_t **sk0);
 #define DASH_HIT 1      /* dash SubType 1 (Bonnie's CannonGirl_Dash): contact damage (CustomValue4 % of the Pet's weapon Damage,
                          * value code 65) and knockback CustomValue3 (130 -> 780 u, the strength of Bull's ChargePushback 130;
                          * [?] CustomValue3 read as the knockback strength, as Digger_Dash's) */
@@ -1093,7 +1087,6 @@ static void next_tick(void *sim, Gad *g, int tick) {
     if (next_dbg() && why) LOG("[gadget] next: player %d dropped at tick %d (%s)\n", g->pid, tick, why);
 }
 static Gad *gad_of_acc(uint8_t *acc) { for (int i = 0; i < NBE_MAXP; i++) if (g_gad[i].acc == acc && g_gad[i].im) return &g_gad[i]; return NULL; }
-static int sim_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
 /* hook_replace of 0xb422c8 (`mov x0, xzr; ret`, 5 callers: the skill tick's arming at 0xb7b540 / 0xb81f9c and 0xb7fc10,
  * 0xb82464, 0xb842ac): the character's accessory, player(ch) +0x190. With it the arming at 0xb7b588 / 0xb81fe4 runs (acc
  * +0x3c set, type 0x17, the skill instance's kind +68 == 1 = weapon, char +0x4f4 > 0) and sets +0x54. Only for the
@@ -1102,7 +1095,7 @@ static int sim_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))
  * and 0xb7c1cc's +0x55 arming of ulti_change stay off, as with the stub): else NULL, the stub's answer. */
 static void *acc_of_char(uint8_t *ch) {
     if (!ch || VTOF(ch) != VT_CHAR) return NULL;
-    uint8_t *p = ((uint8_t *(*)(void *))B(0xb6a718))(ch), *sim = ((void *(*)(void *))B(0xb6a378))(ch);
+    uint8_t *p = ((uint8_t *(*)(void *))B(0xb6a718))(ch), *sim = sim_of(ch);
     int pid = I32(ch, 0x80);
     if (!p || !sim || pid < 0 || pid >= NBE_MAXP || player_of(sim, pid) != p || char_of(sim, pid) != ch) return NULL;
     Gad *g = &g_gad[pid];
@@ -1133,7 +1126,7 @@ static void on_hit_struct(uint64_t *ctx) {
     Gad *g = &g_gad[pid]; if (!g->im || g->type != ACC_NEXT || !g->acc) return;
     int sub = ad_get(g->ad, AD_SUBTYPE); void *se = PTR(g->ad, AD_SE_ENEMY);
     if ((sub != 2 && sub != 33) || !se || PTR(st, 0xd0)) return;
-    void *sim = ((void *(*)(void *))B(0xb6a378))(ow);
+    void *sim = sim_of(ow);
     if (!sim || char_of(sim, pid) != ow) return;   /* the brawler's own shot, not a summon's */
     int armed = U8(g->acc, ACC_ACTIVE) && U8(g->acc, ACC_ARMED);
     if (!armed && g->next_hit_tick != I32(sim, 0x10)) return;
@@ -1150,12 +1143,6 @@ static void on_hit_struct(uint64_t *ctx) {
 int superfix_cc_stun(uint8_t *ch, int ticks, const char *why) __attribute__((weak));
 typedef struct { uint8_t *ch; int id, until; void *src; } Sleep;
 static Sleep g_sleep[NBE_MAXP]; static int g_nsleep;
-static int max_ammo(uint8_t *ch, uint8_t **sk0) {
-    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
-    *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!*sk0) return 0;
-    int m = ((int (*)(void *, void *))B(0xb7aea4))(*sk0, ch) * 1000;
-    return m > 1000 ? m : 1000;
-}
 void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int removed) {
     if (!victim || VTOF(victim) != VT_CHAR) return;
     gself_root_post(victim, removed);   /* the SELF kinds: CancelOnDamage, Sandy's sleep */
@@ -1176,7 +1163,7 @@ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int remo
                            enemy ? "enemy" : "ally", I32(src, 0x38), I32(src, 0x3c), removed, t);
         /* Darryl: "recharges his Super by <VALUE2>% if it hits enemies", VALUE2 = CustomValue6 / 40 (code 10): CustomValue6 / 4000
          * of the full super (player +0x58) per hit; a kind-4 shot gets no charge from libg. RE-IMPLEMENTED (server code). */
-        void *sim_ = rs->charge > 0 && enemy && removed > 0 ? ((void *(*)(void *))B(0xb6a378))(attacker) : NULL;
+        void *sim_ = rs->charge > 0 && enemy && removed > 0 ? sim_of(attacker) : NULL;
         uint8_t *pl = sim_ && char_of(sim_, rs->pid) == attacker ? player_of(sim_, rs->pid) : NULL;
         if (pl) {
             int mx = I32(pl, 0x58), sc = I32(pl, 0x54) + (int)((int64_t)mx * rs->charge / 4000);
@@ -1191,7 +1178,7 @@ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int remo
     if (vs == VT_PROJ) hs = src + 0x468;
     else if ((vs == VT_ITEM || vs == VT_ITEM2) && d && I32(d, 0x20) / 1000000 == 17) hs = src + 0x168;   /* an area (data type 17) */
     if (!hs) return;
-    void *sim = ((void *(*)(void *))B(0xb6a378))(attacker);
+    void *sim = sim_of(attacker);
     if (!sim || char_of(sim, pid) != attacker) return;
     if (sub == 3 && I32(hs, 0x10) > 0 && superfix_cc_stun) { superfix_cc_stun(victim, I32(hs, 0x10), "gadget next attack"); g_next_stun++; }
     if (sub == 11 && U8(hs, 0x178) && I32(hs, 0x174) > 0 && superfix_cc_stun && superfix_cc_stun(victim, I32(hs, 0x174), "gadget sleep")) {

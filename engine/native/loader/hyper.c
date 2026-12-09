@@ -51,17 +51,12 @@
  * Also here: the steering of homing projectiles (on_travel), which Belle's and Hank's hypercharged supers need, and the
  * circling of TravelType 8 ones (circle_travel: Melodie's notes, gadget.c's REPEAT flames of Amber on a ring, and Bea's
  * gadget bees, which have no ring and spiral out); both apply to every projectile of that TravelType, hypercharged or not. NBHOST_HYPER_TRACE=1 logs each libg call site of isOvercharged. */
-#include "nbhost.h"
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <string.h>
 #include <stdlib.h>
 #include <unistd.h>
 
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-extern Module *g_libg;
-#define B(off) ((uint8_t *)g_libg->base + (off))
 void *div_data(int id);   /* env.c: data row by global id, NULL unless the table has it */
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
@@ -209,7 +204,7 @@ static long g_ncircle;
 static void circle_travel(uint8_t *pr, uint8_t *d) {
     uint8_t *o = PTR(pr, 0xe0);
     int r = I32(pr, 0x498) > 0 ? I32(pr, 0x498) : I32(d, 0x214);
-    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr));
+    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(sim_of(pr));
     if (o && r < 1 && I32(d, 0x22c) > 0 && gadget_rep_shot && gadget_rep_shot(pr)) {   /* the spiral (see above): Bea's bees */
         /* [?] radius grows by Speed (proj +0x14c, units/s), one full turn over SteerLifeTime (data +0x22c), both from the
          * projectile's own start tick +0x28 (the bees leave one by one), from rep_one's angle +0x454 */
@@ -233,7 +228,7 @@ static void on_travel(uint64_t *c) {
     if (!d) return;
     if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
     int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
-    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr)), start = I32(pr, 0x28);
+    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(sim_of(pr)), start = I32(pr, 0x28);
     int k = 0, fr = -1;
     for (; k < STEER_MAX && !(g_steer[k].pr == pr && g_steer[k].start == start); k++)
         if (fr < 0 && (!g_steer[k].pr || now - g_steer[k].last > 200)) fr = k;   /* free, or stale (the object is long gone) */
@@ -297,8 +292,7 @@ void hyper_proj_site(void); void hyper_summon_bl(void);
  * negated, or where that is not negative by the DamageScaleType 2 amount of the area create 0xb2b124: the owner's max HP
  * +0x3c8 x Damage (+0x134) / 100. */
 static void oc_heal_areas(uint8_t *ch) {
-    void *sim = ((void *(*)(void *))B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL;
-    int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL;
+    int n; void **v = sim_objs(sim_of(ch), &n);
     for (int i = 0; v && i < n && i < 4096; i++) {
         uint8_t *a = v[i], *d = a ? PTR(a, 0x10) : NULL;
         if (!d || I32(d, 0x20) / 1000000 != 17 || I32(d, 0x118) != 3 || PTR(a, 0x108) != ch) continue;
@@ -483,7 +477,7 @@ void hyper_area_mark(uint8_t *a) {
 #define DOT_EVERY 20   /* [?] the row has no interval: 1 s, as the SameAreaEffectCanNotDamageMs 1000 of other lingering areas */
 static long g_oc_dot;
 void hyper_area_tick(uint8_t *a) {
-    uint8_t *d = a ? PTR(a, 0x10) : NULL, *sim = d ? ((void *(*)(void *))B(0xb6a378))(a) : NULL;
+    uint8_t *d = a ? PTR(a, 0x10) : NULL, *sim = d ? sim_of(a) : NULL;
     if (!sim || I32(d, 0x118) != 2) return;
     int now = I32(sim, 0x10), d0 = I32(a, 0xd0), d4 = I32(a, 0xd4), d8 = I32(a, 0xd8), el = now - d0;
     if (el <= 0 || el % DOT_EVERY || now > d8 || !oc_only_area(a)) return;
@@ -606,7 +600,7 @@ void hyper_trail_tick(int i, uint8_t *ch) {
     uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
     if (!sk || n < 2 || !sk[1] || I32(sk[1], 8) < 1 || !(U8(sk[1], 0x31) & 1)) return;
     void **al = PTR(card, 0x78); uint8_t *ad = al && I32(card, 0x84) > 0 ? al[0] : NULL;
-    uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(ch);
+    uint8_t *sim = sim_of(ch);
     if (!ad || !sim || I32(ad, 0x118) != AREA_STATUS) return;
     int x = I32(ch, 0x38), y = I32(ch, 0x3c), now = I32(sim, 0x10);
     long r = I32(ad, 0x12c) * 150 / 100, dx = x - g_trail[i].x, dy = y - g_trail[i].y;   /* 0xba10e4: Radius x 150 % */
@@ -618,8 +612,7 @@ void hyper_trail_tick(int i, uint8_t *ch) {
 static void hyper_pets_clear(void) { memset(g_pet, 0, sizeof g_pet); memset(g_card, 0, sizeof g_card); memset(g_card_ch, 0, sizeof g_card_ch); memset(g_trail, 0, sizeof g_trail); }
 #define SNAP_MAX 1024
 static int snap_chars(uint8_t *pr, void **out) {   /* the sim's character objects now */
-    void *sim = ((void *(*)(void *))B(0xb6a378))(pr), *h = sim ? PTR(sim, 0) : NULL;
-    int n = h ? I32(h, 0xc) : 0, m = 0; void **v = h ? PTR(h, 0) : NULL;
+    int n, m = 0; void **v = sim_objs(sim_of(pr), &n);
     for (int i = 0; v && i < n && i < 4096 && m < SNAP_MAX; i++) if (v[i] && PTR(v[i], 0) == B(0x1209020)) out[m++] = v[i];
     return m;
 }
@@ -832,7 +825,7 @@ void hyper_spirits_tick(void *sim) {   /* after every tick: the spirits' hits */
         for (int j = 0; j < cnt && g_spirit[k].n < 12; j++) {
             uint8_t *c = arr[j];
             if (!c || c == owner || (uint64_t)((uint8_t *)PTR(c, 0) - g_libg->base) != 0x1209020 || I32(c, 0x3c4) <= 0) continue;   /* VT_CHAR */
-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)SPIRIT_HIT_R * SPIRIT_HIT_R) continue;
+            if (pos_d2(c, x, y) > (long)SPIRIT_HIT_R * SPIRIT_HIT_R) continue;
             int id = I32(c, 8), seen = 0; for (int h = 0; h < g_spirit[k].n; h++) seen |= g_spirit[k].hit[h] == id;
             if (seen) continue;
             g_spirit[k].hit[g_spirit[k].n++] = id;
@@ -879,7 +872,7 @@ typedef uint64_t (*heal16_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, u
                              uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 static heal16_t o_heal;
 static void osh_clear(void) { memset(g_osh, 0, sizeof g_osh); }
-static int sim_now(uint8_t *ch) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(ch); return sim ? I32(sim, 0x10) : 0; }
+static int sim_now(uint8_t *ch) { uint8_t *sim = sim_of(ch); return sim ? I32(sim, 0x10) : 0; }
 static int osh_left(int k, int now) {
     if (!g_osh[k].ch || now >= g_osh[k].end) return 0;
     if (g_osh[k].flat) return g_osh[k].hp;

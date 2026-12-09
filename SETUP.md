@@ -421,6 +421,12 @@ result with `engine/`:
   has them); enemies are never moved. `starfx.c`: his star power New Perspective (DoorMan_unique_2, portal_healing) heals a
   character that goes through his doors (him at the cast too) by Value1 % (20) of its max hp (`starfx_portal`).
   `python -m gray_check`.
+- `libg_header.patch` (a diff on top of `gray_super.patch`; a refactor, no change in behaviour): `native/loader/libg.h`, one
+  header for the host's own C files (`env.c`, `spawnfix.c`, `superfix*.c`, `gadget*.c`, `hyper.c`, `gear.c`, `star.c`,
+  `starfx.c`, `botfx.c`, `showdown_mods.c`) in place of each file's B / I32 / U8 / PTR / VTOF accessors (`LIBG_VOL` keeps
+  the volatile reads where a file had them) and of the small reads they each had a copy of: `battle_on` (the offline-battle
+  flag), `sim_of` / `sim_tick`, `is_char`, `sim_objs` (the battle's object list), `pos_d2`, `max_ammo`, `tile_blocks_move` /
+  `walkable`. Same offsets and numbers; the host checks give the same results.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
