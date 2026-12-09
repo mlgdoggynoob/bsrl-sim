@@ -96,26 +96,19 @@
  *
  * The per-tick work runs from the character tick 0xb3ae74 (enter hook, per character; only characters with a job do
  * anything). NB_SUPERFIX=0 turns every part off (superfix_install does not call this file's install). */
-#include "nbhost.h"
+#define LIBG_VOL volatile   /* volatile reads (libg.h) */
+#include "libg.h"
 #include <math.h>
 #include <stdlib.h>
-extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
 void hook_bl(Module *m, uint64_t off, void *fn);
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-#define VT_CHAR 0x1209020                     /* character vtable (env.c VT_CHAR) */
 #define RET_INSN 0xd65f03c0
-static int mode(void) { return g_superfix && I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
+static int mode(void) { return g_superfix && battle_on(); }   /* battle running and superfix on (libg.h battle_on) */
 
 typedef void *(*getp_t)(void *);
 typedef int (*geti_t)(void *);
-static void *sim_of(void *o) { return ((getp_t)B(0xb6a378))(o); }
 static int now_of(void *o) { void *s = sim_of(o); return s ? I32(s, 0x10) : 0; }             /* sim tick (0xc26bd8) */
 static void *ulti_skill(uint8_t *ch) {   /* skill slot 1 = ulti (ctor 0xb34560: +0x458 array, +0x464 count) */
     void **sk = PTR(ch, 0x458); return sk && I32(ch, 0x464) > 1 ? sk[1] : NULL;
@@ -144,7 +137,7 @@ static void hit(uint8_t *ch, uint8_t *v, int dmg) {
 static int enemy(uint8_t *ch, uint8_t *c) {   /* a living enemy character (another owner; env.c's charge contact rule) */
     return c && c != ch && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 && !(I32(c, 0x80) == I32(ch, 0x80) && I32(ch, 0x80) >= 0);
 }
-static void **objs(void *sim, int *n) { void *h = sim ? PTR(sim, 0) : NULL; *n = h ? I32(h, 0xc) : 0; if (*n < 0 || *n > 4096) *n = 0; return h ? (void **)PTR(h, 0) : NULL; }
+static void **objs(void *sim, int *n) { void **v = sim_objs(sim, n); if (*n < 0 || *n > 4096) *n = 0; return v; }
 
 /* ======================= FlyJump */
 #define FJ_H 700           /* [?] peak z, not in the data: the height env.c's leap uses (Piper). Mico's landing hit itself is
@@ -227,7 +220,7 @@ static int ww_tick(WwJob *j) {   /* 0 = job over */
     void **v = objs(sim, &n);
     for (int i = 0; i < n; i++) {
         uint8_t *c = v[i]; if (!enemy(ch, c)) continue;
-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)WW_R * WW_R) continue;
+        if (pos_d2(c, x, y) > (long)WW_R * WW_R) continue;
         int cid = I32(c, 8), h; for (h = 0; h < j->n && j->hid[h] != cid; h++) {}
         if (h < j->n && now - j->ht[h] < j->every) continue;
         if (h == j->n) { if (j->n >= 24) continue; j->n++; j->hid[h] = cid; }
@@ -240,18 +233,6 @@ static int ww_tick(WwJob *j) {   /* 0 = job over */
 }
 
 /* ======================= Blink */
-static int tile_blocks_move(int id) {   /* tiles.csv BlocksMovement rows (env.c SF_BLOCK) */
-    static const int rows[] = {1,2,3,4,6,9,10,11,12,13,14,15,16,18,20,21,39,40,41,42,43,44,45,46,53,54,55,56,57,58,59,60,61,62,63,65,66,69,70,71,72,73};
-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) if (id == 27000000 + rows[i]) return 1;
-    return 0;
-}
-static int walkable(void *sim, int x, int y) {   /* env.c walkable(): 300-unit tiles of the sim's map (+0x68) */
-    void *m = PTR(sim, 0x68); if (!m) return 1;
-    int W = I32(m, 0xc4), Hh = I32(m, 0xc8), tx = (int)floor(x / 300.0), ty = (int)floor(y / 300.0);
-    if (tx < 0 || ty < 0 || tx >= W || ty >= Hh) return 0;
-    void *t = ((void **)PTR(m, 0x20))[tx + W * ty]; if (!t) return 1;
-    void *d = PTR(t, 8); return !d || !tile_blocks_move(I32(d, 0x20));
-}
 static void stop_mover(void *ch) {   /* env.c sf_stop: not charging, can stop, moving -> stop 0xb4103c */
     if (!U8(ch, 0x490) && (((geti_t)B(0xb50ac8))(ch) & 1) && (((geti_t)B(0xb393f0))(ch) & 1)) ((void (*)(void *))B(0xb4103c))(ch);
 }
@@ -424,7 +405,7 @@ static int grapple_tick(GrJob *j) {   /* 0 = job over: the pull ended -> the lan
     void **v = objs(sim, &n);
     for (int i = 0; i < n && !j->nostun; i++) {   /* nostun: the first super after a Reserve Buoy (gadget.c) */
         uint8_t *c = v[i]; if (!enemy(ch, c) || I32(c, 0x84) == I32(ch, 0x84)) continue;
-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)GR_STUN_R * GR_STUN_R) continue;
+        if (pos_d2(c, x, y) > (long)GR_STUN_R * GR_STUN_R) continue;
         superfix_cc_stun(c, ticks, "grapple landing"); hits++;
     }
     g_gr_land++; g_gr_stun += hits;
@@ -586,8 +567,8 @@ static void kit_land(KitJob *j, void *sim, int now) {
     void **v = objs(sim, &n);
     for (int i = 0; i < n; i++) {
         uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || I32(c, 0x80) < 0) continue;
-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy >= bd) continue;
-        bd = dx * dx + dy * dy; best = c;
+        long d2 = pos_d2(c, x, y); if (d2 >= bd) continue;
+        bd = d2; best = c;
     }
     j->on = NULL; if (!best) return;
     uint8_t *cd = ((getp_t)B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL;
@@ -700,7 +681,7 @@ static uint64_t change_site(uint8_t *old, void *nd, uint64_t a2, uint64_t a3) {
         void **v = objs(sim_of(nc), &n);
         for (int i = 0; i < n; i++) {
             uint8_t *c = v[i]; if (!enemy(nc, c) || I32(c, 0x84) == I32(nc, 0x84)) continue;
-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)r * r) continue;
+            if (pos_d2(c, x, y) > (long)r * r) continue;
             hit(nc, c, dmg); hits++; v = objs(sim_of(nc), &n);
         }
     }

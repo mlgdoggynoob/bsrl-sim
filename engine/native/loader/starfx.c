@@ -30,13 +30,11 @@
  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
-#include "nbhost.h"
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <string.h>
 #include <stdlib.h>
 
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
 enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
@@ -131,9 +129,6 @@ int starfx_reload_pct(int i, uint8_t *ch) {
     return 0;
 }
 
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-extern Module *g_libg;
 /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
 void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
@@ -143,9 +138,9 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
         int mx = I32(ach, 0x3c8), hp = I32(ach, 0x3c4);
         if (hp > 0 && mx > 0) { hp += mx * A->v[0] / 100; I32(ach, 0x3c4) = hp < mx ? hp : mx; A->st[3]++; }
     } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
-    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (gadget.c max_ammo) */
-        uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464); uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL;
-        if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
+    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (libg.h max_ammo) */
+        uint8_t *sk0; int mx = max_ammo(ach, &sk0);
+        if (sk0) { I32(sk0, 0x18) = mx; A->st[3]++; }
     }
 }
 /* superfix_moves.c blink_start: player i's brawler ch blinked (her super, after its charge-up) -> the hp healed */
@@ -175,9 +170,7 @@ void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
     SFx *A = &g_s[ai];
     if (A->kind != K_RELOAD_HIT || VTOF(src) != SVT_PROJ || I32(src, 0x418) != 1) return;   /* the main attack's projectile only */
-    uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464);
-    uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!sk0) return;
-    int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; if (mx < 1000) mx = 1000;   /* full ammo (gadget.c max_ammo) */
+    uint8_t *sk0; int mx = max_ammo(ach, &sk0); if (!sk0) return;   /* full ammo (libg.h) */
     int a = I32(sk0, 0x18) + A->v[0] * 10; I32(sk0, 0x18) = a < mx ? a : mx; A->st[2]++;
     static int nlog; if (nlog++ < 12) LOG("[starfx] reload on hit: player %d hit player %d, ammo -> %d of %d\n", ai, vi, I32(sk0, 0x18), mx);
 }
@@ -221,7 +214,6 @@ void starfx_publish(NbeResp *r) {   /* every response */
 }
 /* NB_STAR_VT=1 (a probe for notes/issue47.md): count the calls of 0xb2fe44 (the lazy init that calls the star power helper family at
  * 0xb3020c-0xb30620 with the player in x1) and how many had a player */
-extern Module *g_libg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 static void (*o_init)(void *, void *); static long g_vt_n, g_vt_pl;
 static void my_init(void *obj, void *player) {

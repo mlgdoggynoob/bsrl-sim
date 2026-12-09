@@ -1,0 +1,1525 @@
+# One header for libg's field reads (a refactor, no change in behaviour), a diff on top of the other patches (after
+# gray_super.patch). Paths relative to engine/. The host's own C files (env.c, spawnfix.c, superfix*.c, gadget*.c, hyper.c,
+# gear.c, star.c, starfx.c, botfx.c, showdown_mods.c) each defined the B / I32 / U8 / PTR / VTOF accessors and VT_CHAR and
+# carried copies of the same small reads. They now include native/loader/libg.h, which holds the accessors (a file that read
+# through volatile keeps doing so: `#define LIBG_VOL volatile` before the include) and the copies that were identical:
+# battle_on (the offline-battle flag, the files' mode() and env.c's open-coded tests), sim_of / sim_tick (an object's sim and
+# its tick, -1 without one: now_tick / now_of / gadget.c's sim_tick), is_char, sim_objs (the battle's object list),
+# pos_d2 (squared distance to a character's position: showdown_mods.c's d2 and the open-coded dx / dy pairs), max_ammo
+# (gadget.c, gadget_self.c and starfx.c's two copies) and tile_blocks_move / walkable (env.c and superfix_moves.c).
+# Every offset and number is the one the copies had; the build gives the same warnings.
+--- a/native/loader/botfx.c
++++ b/native/loader/botfx.c
+@@ -26,14 +26,13 @@
+  *   hard:  human + dmg 15, hp 15, charge 25, replan 6
+  *   brutal: human + dmg 40, hp 40, charge 50, speed 10, see, replan 3
+  * NB_BOT_DBG=1 logs per-battle behaviour counters of every native bot (masked or not) every DBG_EVERY battles. */
+-#include "nbhost.h"
++#define LIBG_VOL volatile   /* volatile reads (libg.h) */
++#include "libg.h"
+ #include <string.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <math.h>
+ 
+-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
+ #define MAXP 16
+ #define TILE 300
+ #define VIEW_X 4500        /* the client's view box around a brawler (env.c emulate_client_flags INVIEW) */
+@@ -64,7 +63,6 @@ int env_bf_range(uint8_t *ch);
+ int env_bf_ammo(uint8_t *ch);
+ int env_bf_projs(void *sim, int32_t *out, int max);              /* rows id, owner, x, y */
+ void env_bf_lead(uint32_t mask, float frac);
+-extern Module *g_libg;
+ void patch_u32(Module *m, uint64_t off, uint32_t v);
+ 
+ static int k_gas = -1, k_dodge, k_bush, k_mate, k_retreat, k_focus, k_dmg, k_hp, k_charge, k_speed, k_see, k_replan, k_dbg;
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -12,7 +12,8 @@
+  *     skill block in the air, client guard, alive guard, bot 'hold'/native control, local_ai.
+  *   - soft reset: StartLoading clone re-injected through 0x816ff8 with the seed (+ the B3 determinism patch).
+  * Every agent mechanism keeps the agent's numbers; differences are listed in work/NOTES.md. */
+-#include "nbhost.h"
++#define LIBG_VOL volatile   /* volatile reads (libg.h) */
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <stdlib.h>
+ #include <string.h>
+@@ -25,7 +26,6 @@
+ #include <sys/stat.h>
+ #include <malloc.h>
+ 
+-extern Module *g_libg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_bl(Module *m, uint64_t off, void *fn);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+@@ -38,13 +38,8 @@ static long g_acc694_calls, g_ax_hits;   /* registry lookups (f_acc694) and the
+ static void bell_ring(void) { if (g_resp_fd >= 0) { char b = 1; if (write(g_resp_fd, &b, 1) < 0) { } } }
+ int hook_flag_skip(Module *m, uint64_t off, uint32_t expect, volatile int *flag, uint64_t skip_to);
+ void patch_u32(Module *m, uint64_t off, uint32_t v);
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
+ #define NIL ((int32_t)0x80000000)
+-enum { VT_CHAR = 0x1209020, VT_CHAR2 = 0x1208d58, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
++enum { VT_CHAR2 = 0x1208d58, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };
+ #define BOX_ID 16000120
+ #define CUBE_ITEM 18000009
+ #define BOMB_ITEM 18000035      /* PiperdefBomb (items.csv row 35): what BoxOfBombs drops for the default skin */
+@@ -302,7 +297,7 @@ void env_char_changed(uint8_t *old, uint8_t *nc) {
+     for (int i = 0; i < E.ncube; i++) if (E.cube_id[i] == oid) {
+         int k = E.cube_n[i]; E.cube_id[i] = nid;
+         I32(nc, 0x3c8) += 400 * k; if (I32(nc, 0x3c4) > 0) I32(nc, 0x3c4) += 400 * k;
+-        if (I32(g_libg->base, 0x12eefb4) == 3) sd_mirror_cubes(E.sim, nc);
++        if (battle_on()) sd_mirror_cubes(E.sim, nc);
+         break;
+     }
+ }
+@@ -311,19 +306,7 @@ static void sd_mirror_cubes(void *sim, uint8_t *ch) {   /* ch: a player's curren
+     if (ow >= 0 && sd_group_size(ow) >= 3 && k > 3) k = 3;
+     I32(ch, 0x874) = k;
+ }
+-static int tile_blocks_move(int id) {  /* SF_BLOCK (tiles.csv BlocksMovement rows) */
+-    static const int rows[] = {1,2,3,4,6,9,10,11,12,13,14,15,16,18,20,21,39,40,41,42,43,44,45,46,53,54,55,56,57,58,59,60,61,62,63,65,66,69,70,71,72,73};
+-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) if (id == 27000000 + rows[i]) return 1;
+-    return 0;
+-}
+ static int map_wh(void *sim, int *W, int *Hh) { void *m = PTR(sim, 0x68); if (!m) return 0; *W = I32(m, 0xc4); *Hh = I32(m, 0xc8); return 1; }
+-static int walkable(void *sim, int x, int y) {
+-    void *m = PTR(sim, 0x68); if (!m) return 1;
+-    int W = I32(m, 0xc4), Hh = I32(m, 0xc8), tx = (int)floor(x / 300.0), ty = (int)floor(y / 300.0);
+-    if (tx < 0 || ty < 0 || tx >= W || ty >= Hh) return 0;
+-    void *t = ((void **)PTR(m, 0x20))[tx + W * ty]; if (!t) return 1;
+-    void *d = PTR(t, 8); return !d || !tile_blocks_move(I32(d, 0x20));
+-}
+ 
+ /* ------------------------------------------------------------------ snap2 (the agent's CModule, verbatim logic) */
+ #define S2HDR 8
+@@ -507,7 +490,7 @@ int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((
+ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
+ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
+                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
+-    int mode3 = I32(g_libg->base, 0x12eefb4) == 3;
++    int mode3 = battle_on();
+     E.root_calls++;
+     if (superfix_cc_hit) superfix_cc_hit(victim, attacker, src, (uint64_t)__builtin_return_address(0));
+     if (mode3 && superfix_mender_hit && superfix_mender_hit(victim, attacker, src)) return 0;   /* #113: Glowy's beam on a teammate */
+@@ -644,7 +627,7 @@ static fn_mkarea o_mkarea;
+ int g_heal_scale = 1; static long g_heal_areas;
+ static void *my_mkarea(void *data, void *owner, int x, int y, int z, int kind, int extra) {
+     uint8_t *a = o_mkarea(data, owner, x, y, z, kind, extra);
+-    if (!g_heal_scale || !a || I32(g_libg->base, 0x12eefb4) != 3 || (I32(a, 0xe8) >= 0 && I32(a, 0xec) >= 0)) return a;
++    if (!g_heal_scale || !a || !battle_on() || (I32(a, 0xe8) >= 0 && I32(a, 0xec) >= 0)) return a;
+     uint8_t *d = PTR(a, 0x10);
+     if (d && I32(d, 0x138) == 2 && owner && (((int (*)(void *))B(0xb34de4))(owner) & 1)) return a;   /* % of a brawler's max HP */
+     if (I32(a, 0xe8) < 0) I32(a, 0xe8) *= P11_SCALE;
+@@ -936,7 +919,7 @@ static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
+     { int np; void **ps = players(sim, &np); pl = pid >= 0 && pid < np ? ps[pid] : NULL; }
+     for (int i = 0; i < n; i++) {
+         uint8_t *c = v[i]; if (!c || c == own || VTOF(c) != VT_CHAR || I32(c, 0x84) != team || I32(c, 0x3c4) <= 0) continue;
+-        long dx = I32(c, 0x38) - ax, dy = I32(c, 0x3c) - ay; if (dx * dx + dy * dy > (long)r * r) continue;
++        if (pos_d2(c, ax, ay) > (long)r * r) continue;
+         int hp0 = I32(c, 0x3c4), ch0 = pl ? I32(pl, 0x54) : 0; E.heal_level = P11_SCALE;
+         ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, pid, amt, 1, NULL, 1, 0, 0, 0, 0);
+         E.heal_level = 0; E.area_heals++;
+@@ -947,7 +930,7 @@ static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
+ }
+ void env_area_tick(uint8_t *a) {
+     if (!a) return;
+-    uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
++    uint8_t *d = PTR(a, 0x10), *sim = sim_of(a);
+     if (!d || !sim || (I32(d, 0x118) != 35 && I32(d, 0x118) != AREA_HEAL_DMG) || (I32(d, 0x118) == 35 && g_native_charge != 1)) return;
+     int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
+     for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
+@@ -1174,7 +1157,7 @@ static void charge_land(void *sim, ChargeJob *j, uint8_t *ch, int x, int y) {
+     for (int i = 0; i < n; i++) {
+         uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
+         if ((I32(c, 0x80) == j->owner && j->owner >= 0) || I32(c, 0x84) == I32(ch, 0x84)) continue;
+-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)r * r) continue;
++        if (pos_d2(c, x, y) > (long)r * r) continue;
+         /* through the hooked root (in_own_call 3: already scaled): hypercharge, status modifiers, a respawning brawler's
+          * invulnerability and the duo / trio knock-out apply, and it records the event */
+         E.in_own_call = 3;
+@@ -1277,7 +1260,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
+         for (int i = 0; i < n; i++) {
+             uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
+             if (I32(c, 0x80) == j->owner && j->owner >= 0) continue;
+-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)CHARGE_HIT_R * CHARGE_HIT_R) continue;
++            if (pos_d2(c, x, y) > (long)CHARGE_HIT_R * CHARGE_HIT_R) continue;
+             int cid = I32(c, 8), seen = 0; for (int h = 0; h < j->nhit; h++) if (j->hit[h] == cid) seen = 1;
+             if (seen || j->nhit >= 32) continue;
+             j->hit[j->nhit++] = cid;
+@@ -1365,7 +1348,7 @@ static int just_popped(uint8_t *c) {
+     return 0;
+ }
+ static int mech_pop(void *sim, uint8_t *c, int before) {
+-    if (!sim || !c || before <= 0 || I32(c, 0x3c4) > 0 || VTOF(c) != VT_CHAR || I32(g_libg->base, 0x12eefb4) != 3 || !dig_ok()) return 0;
++    if (!sim || !c || before <= 0 || I32(c, 0x3c4) > 0 || VTOF(c) != VT_CHAR || !battle_on() || !dig_ok()) return 0;
+     void *cd = ((void *(*)(void *))B(0xb6a384))(c);
+     if (!cd || ((int (*)(void *))B(0xab3d04))(cd) != 2 || !((int (*)(void *))B(0xb34de4))(c)) return 0;   /* the mech, a hero */
+     int ow = brawler_owner(sim, c); if (ow < 0) return 0;
+@@ -1536,7 +1519,7 @@ static int rail_dash(void *sim, int pidx, uint8_t *ch, uint8_t *sd) {
+     return 1;
+ }
+ static void sf_start_hook(uint64_t *ctx) {   /* 0xb475cc (the one-instruction ret stub = charge start) onEnter */
+-    if (I32(g_libg->base, 0x12eefb4) != 3 || !E.sim) return;
++    if (!battle_on() || !E.sim) return;
+     uint8_t *ch = (uint8_t *)ctx[0]; int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[3], speed = (int)ctx[6];
+     uint64_t *sp = (uint64_t *)((uint8_t *)ctx + 160); int type = (int)sp[0]; void *item = (void *)sp[2];
+     if (type != 6) {   /* diversity round: every other charge (Bull, Darryl, El Primo, ...) through the native per-tick charge code */
+@@ -1826,7 +1809,7 @@ __asm__(".pushsection .text\n.p2align 2\ncube84_a: mov x3, x20\n mov x4, x9\n mo
+         "cube84_b: mov x3, x20\n mov x4, x9\n mov w5, #1\n b cube84_w\n.popsection\n");
+ void cube84_a(void), cube84_b(void);
+ void cube84_w(void *wr, int v, int tag, uint8_t *ch, uint64_t shift, int which) {
+-    if (I32(g_libg->base, 0x12eefb4) == 3 && ch) { int a = I32(ch, 0x874), b = cubes_of(I32(ch, 8)); v = (a > b ? a : b) << (shift & 1); }   /* +0x874 mirrors env's count (showdown round) */
++    if (battle_on() && ch) { int a = I32(ch, 0x874), b = cubes_of(I32(ch, 8)); v = (a > b ? a : b) << (shift & 1); }   /* +0x874 mirrors env's count (showdown round) */
+     ((void (*)(void *, int, int))B(which ? 0xc75a98 : 0xc75a0c))(wr, v, tag);
+ }
+ static void cube_counter_install(void) {
+@@ -1965,7 +1948,7 @@ static void pre_snapshot(void *sim) {   /* 0xb63b0c, once per tick: storm hits,
+ }
+ static void presnap_hook(uint64_t *ctx) {
+     (void)ctx; void *sim = E.sim;
+-    if (!sim || I32(g_libg->base, 0x12eefb4) != 3) return;
++    if (!sim || !battle_on()) return;
+     int t = I32(sim, 0x10); if (t == E.presnap_tick) return;
+     E.presnap_tick = t; pre_snapshot(sim);
+ }
+@@ -2347,7 +2330,7 @@ static int joytest(void *sim, int x, int y, int32_t *out) {
+ /* AI dispatcher 0xb47084(char): env-controlled players and 'hold' bots skip the native AI */
+ static fn1 o_dispatch;
+ static uint64_t my_dispatch(void *ch) {
+-    if (E.sim && ch && I32(g_libg->base, 0x12eefb4) == 3) {
++    if (E.sim && ch && battle_on()) {
+         int owner = I32(ch, 0x80);
+         if (owner >= 0 && owner < 32) {
+             if ((g_hold_mask >> owner) & 1) { if (U8(ch, 0x469) && I32(ch, 0x3c4) > 0) sf_stop(ch); return 0; }
+@@ -2380,7 +2363,7 @@ static void my_schedule_play(void *mgr, void *msg) {   /* startGame 0x963488: bl
+ static void *g_hold_data, *g_hold_el0; static int g_hold_count, g_hold_on;
+ static int inject_reset(int seed) {
+     if (!g_sl_len || !g_msgmgr) { LOG("[env] reset: no StartLoading captured\n"); return -1; }
+-    if (I32(g_libg->base, 0x12eefb4) != 3) { LOG("[env] reset: offline battle flag not set\n"); return -2; }
++    if (!battle_on()) { LOG("[env] reset: offline battle flag not set\n"); return -2; }
+     uint8_t *L = B(0x12eefa0); void *d = PTR(L, 0); int n = I32(L, 0xc);
+     if (!d || n < 1) { LOG("[env] reset: no local player setup in 0x12eefa0 (count %d)\n", n); return -3; }
+     g_hold_data = d; g_hold_count = n; g_hold_el0 = PTR(d, 0); g_hold_on = 1; I32(L, 0xc) = 0;   /* keep it alive */
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -141,19 +141,14 @@
+  * To add a kind: write classify (accessory -> 1 if this implementation handles it) and fire (the effect at the brawler, with
+  * libg's own functions where they exist), add the entry to g_impl, then run `python -m gadget_check` (bsrl-sim) on the built
+  * host: it fires each published kind and asserts that a use was spent and that the kind's effect happened. */
+-#include "nbhost.h"
++#define LIBG_VOL volatile   /* volatile reads (libg.h) */
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+-enum { VT_CHAR = 0x1209020, VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };   /* env.c's vtables */
+-extern Module *g_libg;
++enum { VT_ITEM = 0x1209240, VT_ITEM2 = 0x1208ca8, VT_PROJ = 0x1209318 };   /* env.c's vtables */
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+ extern int32_t g_div_gadget[NBE_MAXP];   /* env.c: the RESET's requested gadget cards (offline.c puts them in the configs) */
+@@ -236,7 +231,6 @@ static Gad g_gad[NBE_MAXP]; static int g_rep_log;
+ static long g_fired[8], g_areas, g_areas_lost;
+ 
+ /* ---- DASH (and CHARGE's ready) */
+-static int max_ammo(uint8_t *ch, uint8_t **sk0);
+ #define DASH_HIT 1      /* dash SubType 1 (Bonnie's CannonGirl_Dash): contact damage (CustomValue4 % of the Pet's weapon Damage,
+                          * value code 65) and knockback CustomValue3 (130 -> 780 u, the strength of Bull's ChargePushback 130;
+                          * [?] CustomValue3 read as the knockback strength, as Digger_Dash's) */
+@@ -1093,7 +1087,6 @@ static void next_tick(void *sim, Gad *g, int tick) {
+     if (next_dbg() && why) LOG("[gadget] next: player %d dropped at tick %d (%s)\n", g->pid, tick, why);
+ }
+ static Gad *gad_of_acc(uint8_t *acc) { for (int i = 0; i < NBE_MAXP; i++) if (g_gad[i].acc == acc && g_gad[i].im) return &g_gad[i]; return NULL; }
+-static int sim_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
+ /* hook_replace of 0xb422c8 (`mov x0, xzr; ret`, 5 callers: the skill tick's arming at 0xb7b540 / 0xb81f9c and 0xb7fc10,
+  * 0xb82464, 0xb842ac): the character's accessory, player(ch) +0x190. With it the arming at 0xb7b588 / 0xb81fe4 runs (acc
+  * +0x3c set, type 0x17, the skill instance's kind +68 == 1 = weapon, char +0x4f4 > 0) and sets +0x54. Only for the
+@@ -1102,7 +1095,7 @@ static int sim_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))
+  * and 0xb7c1cc's +0x55 arming of ulti_change stay off, as with the stub): else NULL, the stub's answer. */
+ static void *acc_of_char(uint8_t *ch) {
+     if (!ch || VTOF(ch) != VT_CHAR) return NULL;
+-    uint8_t *p = ((uint8_t *(*)(void *))B(0xb6a718))(ch), *sim = ((void *(*)(void *))B(0xb6a378))(ch);
++    uint8_t *p = ((uint8_t *(*)(void *))B(0xb6a718))(ch), *sim = sim_of(ch);
+     int pid = I32(ch, 0x80);
+     if (!p || !sim || pid < 0 || pid >= NBE_MAXP || player_of(sim, pid) != p || char_of(sim, pid) != ch) return NULL;
+     Gad *g = &g_gad[pid];
+@@ -1133,7 +1126,7 @@ static void on_hit_struct(uint64_t *ctx) {
+     Gad *g = &g_gad[pid]; if (!g->im || g->type != ACC_NEXT || !g->acc) return;
+     int sub = ad_get(g->ad, AD_SUBTYPE); void *se = PTR(g->ad, AD_SE_ENEMY);
+     if ((sub != 2 && sub != 33) || !se || PTR(st, 0xd0)) return;
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(ow);
++    void *sim = sim_of(ow);
+     if (!sim || char_of(sim, pid) != ow) return;   /* the brawler's own shot, not a summon's */
+     int armed = U8(g->acc, ACC_ACTIVE) && U8(g->acc, ACC_ARMED);
+     if (!armed && g->next_hit_tick != I32(sim, 0x10)) return;
+@@ -1150,12 +1143,6 @@ static void on_hit_struct(uint64_t *ctx) {
+ int superfix_cc_stun(uint8_t *ch, int ticks, const char *why) __attribute__((weak));
+ typedef struct { uint8_t *ch; int id, until; void *src; } Sleep;
+ static Sleep g_sleep[NBE_MAXP]; static int g_nsleep;
+-static int max_ammo(uint8_t *ch, uint8_t **sk0) {
+-    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+-    *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!*sk0) return 0;
+-    int m = ((int (*)(void *, void *))B(0xb7aea4))(*sk0, ch) * 1000;
+-    return m > 1000 ? m : 1000;
+-}
+ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int removed) {
+     if (!victim || VTOF(victim) != VT_CHAR) return;
+     gself_root_post(victim, removed);   /* the SELF kinds: CancelOnDamage, Sandy's sleep */
+@@ -1176,7 +1163,7 @@ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int remo
+                            enemy ? "enemy" : "ally", I32(src, 0x38), I32(src, 0x3c), removed, t);
+         /* Darryl: "recharges his Super by <VALUE2>% if it hits enemies", VALUE2 = CustomValue6 / 40 (code 10): CustomValue6 / 4000
+          * of the full super (player +0x58) per hit; a kind-4 shot gets no charge from libg. RE-IMPLEMENTED (server code). */
+-        void *sim_ = rs->charge > 0 && enemy && removed > 0 ? ((void *(*)(void *))B(0xb6a378))(attacker) : NULL;
++        void *sim_ = rs->charge > 0 && enemy && removed > 0 ? sim_of(attacker) : NULL;
+         uint8_t *pl = sim_ && char_of(sim_, rs->pid) == attacker ? player_of(sim_, rs->pid) : NULL;
+         if (pl) {
+             int mx = I32(pl, 0x58), sc = I32(pl, 0x54) + (int)((int64_t)mx * rs->charge / 4000);
+@@ -1191,7 +1178,7 @@ void gadget_root_post(uint8_t *victim, uint8_t *attacker, uint8_t *src, int remo
+     if (vs == VT_PROJ) hs = src + 0x468;
+     else if ((vs == VT_ITEM || vs == VT_ITEM2) && d && I32(d, 0x20) / 1000000 == 17) hs = src + 0x168;   /* an area (data type 17) */
+     if (!hs) return;
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(attacker);
++    void *sim = sim_of(attacker);
+     if (!sim || char_of(sim, pid) != attacker) return;
+     if (sub == 3 && I32(hs, 0x10) > 0 && superfix_cc_stun) { superfix_cc_stun(victim, I32(hs, 0x10), "gadget next attack"); g_next_stun++; }
+     if (sub == 11 && U8(hs, 0x178) && I32(hs, 0x174) > 0 && superfix_cc_stun && superfix_cc_stun(victim, I32(hs, 0x174), "gadget sleep")) {
+--- a/native/loader/gadget_self.c
++++ b/native/loader/gadget_self.c
+@@ -45,19 +45,13 @@
+  *          gadget_summon_vision: a living Vision summon of the team, within its area's Radius).
+  * Every status kind needs superfix's status store (superfix_status_live): without it they classify as not usable.
+  * NB_GAD_SELF=0 turns them all off (kind NONE). NB_GAD_DBG=1 logs the fires and their effects. */
+-#include "nbhost.h"
++#define LIBG_VOL volatile   /* volatile reads (libg.h) */
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+-enum { VT_CHAR = 0x1209020 };
+-extern Module *g_libg;
+ void *env_obj_by_id(void *sim, int id);         /* env.c */
+ int env_ground(void *sim, int x, int y);        /* env.c: 1 bush, 2 water, 0 other ground under world (x, y) */
+ int superfix_status_live(void) __attribute__((weak));   /* superfix_status.c: the store is installed and on */
+@@ -85,7 +79,6 @@ enum { SE_ID = 0x20, SE_DUR = 0x98, SE_COD = 0xa4, SE_REFRESH = 0xad, SE_CHARGE
+ static int g_on = -1;
+ static int dbg(void) { static int d = -1; if (d < 0) { const char *e = getenv("NB_GAD_DBG"); d = e && atoi(e) > 0; } return d; }
+ static int ad_get(void *ad, uint64_t getter) { return ((int (*)(void *))B(getter))(ad); }
+-static int now_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
+ 
+ typedef struct {
+     int sk, start_data;                 /* kind; the brawler's CharacterData id at its first tick (form gate) */
+@@ -155,7 +148,7 @@ static int cur_data(uint8_t *ch) { void *cd = ((void *(*)(void *))B(0xb6a384))(c
+ int gself_ready(void *sim, int pid, uint8_t *ch, void *ad, int sk) {
+     (void)sim; (void)ad;
+     if (pid < 0 || pid >= NBE_MAXP || !ch || I32(ch, 0x3c4) <= 0) return 0;
+-    Self *s = &g_self[pid]; int t = now_tick(ch);
++    Self *s = &g_self[pid]; int t = sim_tick(ch);
+     if (!s->start_data) s->start_data = cur_data(ch);
+     if ((sk == SK_SPEED || sk == SK_CHARGE) && cur_data(ch) != s->start_data) return 0;
+     if ((sk == SK_STAND || sk == SK_SLEEP || sk == SK_VISION) && s->until > t) return 0;
+@@ -228,7 +221,7 @@ static Self *running(uint8_t *victim, int sk, int t) {
+ int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) {
+     (void)attacker;
+     if (!victim || VTOF(victim) != VT_CHAR || *dmg <= 0 || I32(victim, 0x3c4) <= 0) return 0;
+-    int t = now_tick(victim); Self *s;
++    int t = sim_tick(victim); Self *s;
+     if ((s = running(victim, SK_ALLY, t)) && s->invert) {
+         int pid = (int)(s - g_self);
+         ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(victim, pid, *dmg, 1, NULL, 0, 0, 0, 0, 0);
+@@ -248,17 +241,11 @@ int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) {
+     }
+     return 0;
+ }
+-static int max_ammo(uint8_t *ch, uint8_t **sk0) {   /* gadget.c's: weapon skill instance +0x18, full = 0xb7aea4 x 1000 */
+-    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+-    *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!*sk0) return 0;
+-    int m = ((int (*)(void *, void *))B(0xb7aea4))(*sk0, ch) * 1000;
+-    return m > 1000 ? m : 1000;
+-}
+ /* gadget.c's gadget_root_post, after libg's root: CancelOnDamage of the gadget statuses (Surge's shield gives its ammo),
+  * Sandy woken by damage */
+ void gself_root_post(uint8_t *victim, int removed) {
+     if (!victim || removed <= 0) return;
+-    int t = now_tick(victim); Self *s;
++    int t = sim_tick(victim); Self *s;
+     if ((s = running(victim, SK_ALLY, t)) && s->cod) {
+         st_end(victim, s->data); s->until = 0; g_cancels++;
+         uint8_t *sk0; int m = max_ammo(victim, &sk0);
+--- a/native/loader/gear.c
++++ b/native/loader/gear.c
+@@ -28,15 +28,11 @@
+  * none); a gear must be in table 62 and allowed for that character (libg's 0xae2aa4), else the slot is rejected
+  * (NbeResp.div_err). State per player in NbeResp gear_* (every response). NB_GEARS=0: no host re-implementation (the
+  * cards still reach the config; libg's own readers still run). */
+-#include "nbhost.h"
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <string.h>
+ #include <stdlib.h>
+ 
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-extern Module *g_libg;
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+ void *div_data(int id); void div_reject(int i);
+ 
+ #define T_GEAR 62             /* gear_boosts.csv data type (libg registers the table with 0x3e at 0xb05020) */
+--- a/native/loader/hyper.c
++++ b/native/loader/hyper.c
+@@ -51,17 +51,12 @@
+  * Also here: the steering of homing projectiles (on_travel), which Belle's and Hank's hypercharged supers need, and the
+  * circling of TravelType 8 ones (circle_travel: Melodie's notes, gadget.c's REPEAT flames of Amber on a ring, and Bea's
+  * gadget bees, which have no ring and spiral out); both apply to every projectile of that TravelType, hypercharged or not. NBHOST_HYPER_TRACE=1 logs each libg call site of isOvercharged. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <string.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+ 
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-extern Module *g_libg;
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+ void *div_data(int id);   /* env.c: data row by global id, NULL unless the table has it */
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+@@ -209,7 +204,7 @@ static long g_ncircle;
+ static void circle_travel(uint8_t *pr, uint8_t *d) {
+     uint8_t *o = PTR(pr, 0xe0);
+     int r = I32(pr, 0x498) > 0 ? I32(pr, 0x498) : I32(d, 0x214);
+-    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr));
++    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(sim_of(pr));
+     if (o && r < 1 && I32(d, 0x22c) > 0 && gadget_rep_shot && gadget_rep_shot(pr)) {   /* the spiral (see above): Bea's bees */
+         /* [?] radius grows by Speed (proj +0x14c, units/s), one full turn over SteerLifeTime (data +0x22c), both from the
+          * projectile's own start tick +0x28 (the bees leave one by one), from rep_one's angle +0x454 */
+@@ -233,7 +228,7 @@ static void on_travel(uint64_t *c) {
+     if (!d) return;
+     if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
+     int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
+-    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr)), start = I32(pr, 0x28);
++    int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(sim_of(pr)), start = I32(pr, 0x28);
+     int k = 0, fr = -1;
+     for (; k < STEER_MAX && !(g_steer[k].pr == pr && g_steer[k].start == start); k++)
+         if (fr < 0 && (!g_steer[k].pr || now - g_steer[k].last > 200)) fr = k;   /* free, or stale (the object is long gone) */
+@@ -297,8 +292,7 @@ void hyper_proj_site(void); void hyper_summon_bl(void);
+  * negated, or where that is not negative by the DamageScaleType 2 amount of the area create 0xb2b124: the owner's max HP
+  * +0x3c8 x Damage (+0x134) / 100. */
+ static void oc_heal_areas(uint8_t *ch) {
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL;
+-    int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL;
++    int n; void **v = sim_objs(sim_of(ch), &n);
+     for (int i = 0; v && i < n && i < 4096; i++) {
+         uint8_t *a = v[i], *d = a ? PTR(a, 0x10) : NULL;
+         if (!d || I32(d, 0x20) / 1000000 != 17 || I32(d, 0x118) != 3 || PTR(a, 0x108) != ch) continue;
+@@ -483,7 +477,7 @@ void hyper_area_mark(uint8_t *a) {
+ #define DOT_EVERY 20   /* [?] the row has no interval: 1 s, as the SameAreaEffectCanNotDamageMs 1000 of other lingering areas */
+ static long g_oc_dot;
+ void hyper_area_tick(uint8_t *a) {
+-    uint8_t *d = a ? PTR(a, 0x10) : NULL, *sim = d ? ((void *(*)(void *))B(0xb6a378))(a) : NULL;
++    uint8_t *d = a ? PTR(a, 0x10) : NULL, *sim = d ? sim_of(a) : NULL;
+     if (!sim || I32(d, 0x118) != 2) return;
+     int now = I32(sim, 0x10), d0 = I32(a, 0xd0), d4 = I32(a, 0xd4), d8 = I32(a, 0xd8), el = now - d0;
+     if (el <= 0 || el % DOT_EVERY || now > d8 || !oc_only_area(a)) return;
+@@ -606,7 +600,7 @@ void hyper_trail_tick(int i, uint8_t *ch) {
+     uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+     if (!sk || n < 2 || !sk[1] || I32(sk[1], 8) < 1 || !(U8(sk[1], 0x31) & 1)) return;
+     void **al = PTR(card, 0x78); uint8_t *ad = al && I32(card, 0x84) > 0 ? al[0] : NULL;
+-    uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(ch);
++    uint8_t *sim = sim_of(ch);
+     if (!ad || !sim || I32(ad, 0x118) != AREA_STATUS) return;
+     int x = I32(ch, 0x38), y = I32(ch, 0x3c), now = I32(sim, 0x10);
+     long r = I32(ad, 0x12c) * 150 / 100, dx = x - g_trail[i].x, dy = y - g_trail[i].y;   /* 0xba10e4: Radius x 150 % */
+@@ -618,8 +612,7 @@ void hyper_trail_tick(int i, uint8_t *ch) {
+ static void hyper_pets_clear(void) { memset(g_pet, 0, sizeof g_pet); memset(g_card, 0, sizeof g_card); memset(g_card_ch, 0, sizeof g_card_ch); memset(g_trail, 0, sizeof g_trail); }
+ #define SNAP_MAX 1024
+ static int snap_chars(uint8_t *pr, void **out) {   /* the sim's character objects now */
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(pr), *h = sim ? PTR(sim, 0) : NULL;
+-    int n = h ? I32(h, 0xc) : 0, m = 0; void **v = h ? PTR(h, 0) : NULL;
++    int n, m = 0; void **v = sim_objs(sim_of(pr), &n);
+     for (int i = 0; v && i < n && i < 4096 && m < SNAP_MAX; i++) if (v[i] && PTR(v[i], 0) == B(0x1209020)) out[m++] = v[i];
+     return m;
+ }
+@@ -832,7 +825,7 @@ void hyper_spirits_tick(void *sim) {   /* after every tick: the spirits' hits */
+         for (int j = 0; j < cnt && g_spirit[k].n < 12; j++) {
+             uint8_t *c = arr[j];
+             if (!c || c == owner || (uint64_t)((uint8_t *)PTR(c, 0) - g_libg->base) != 0x1209020 || I32(c, 0x3c4) <= 0) continue;   /* VT_CHAR */
+-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)SPIRIT_HIT_R * SPIRIT_HIT_R) continue;
++            if (pos_d2(c, x, y) > (long)SPIRIT_HIT_R * SPIRIT_HIT_R) continue;
+             int id = I32(c, 8), seen = 0; for (int h = 0; h < g_spirit[k].n; h++) seen |= g_spirit[k].hit[h] == id;
+             if (seen) continue;
+             g_spirit[k].hit[g_spirit[k].n++] = id;
+@@ -879,7 +872,7 @@ typedef uint64_t (*heal16_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, u
+                              uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+ static heal16_t o_heal;
+ static void osh_clear(void) { memset(g_osh, 0, sizeof g_osh); }
+-static int sim_now(uint8_t *ch) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(ch); return sim ? I32(sim, 0x10) : 0; }
++static int sim_now(uint8_t *ch) { uint8_t *sim = sim_of(ch); return sim ? I32(sim, 0x10) : 0; }
+ static int osh_left(int k, int now) {
+     if (!g_osh[k].ch || now >= g_osh[k].end) return 0;
+     if (g_osh[k].flat) return g_osh[k].hp;
+--- /dev/null
++++ b/native/loader/libg.h
+@@ -0,0 +1,46 @@
++/* libg.h: reading libg's objects from the host's own C files (env.c, spawnfix.c, superfix*.c, gadget*.c, hyper.c, gear.c,
++ * star.c, starfx.c, botfx.c, showdown_mods.c). The field accessors and the small reads each of them had its own copy of.
++ * The accessors read plainly; a file that reads through volatile (env.c, gadget.c, gadget_self.c, superfix_moves.c, botfx.c,
++ * as they always did) puts `#define LIBG_VOL volatile` before the include. Everything here is static: one copy per file. */
++#pragma once
++#include "nbhost.h"
++#include <math.h>
++extern Module *g_libg;
++
++#ifndef LIBG_VOL
++#define LIBG_VOL
++#endif
++#define B(off) ((uint8_t *)g_libg->base + (off))                      /* a libg link address in this process */
++#define I32(p, o) (*(LIBG_VOL int32_t *)((uint8_t *)(p) + (o)))
++#define U8(p, o) (*(LIBG_VOL uint8_t *)((uint8_t *)(p) + (o)))
++#define PTR(p, o) (*(void *LIBG_VOL *)((uint8_t *)(p) + (o)))
++#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))          /* an object's vtable as a libg offset */
++#define VT_CHAR 0x1209020                                              /* the character vtable (env.c's other vtables) */
++
++static inline int battle_on(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* the offline battle is running */
++static inline int is_char(void *o) { return o && VTOF(o) == VT_CHAR; }
++static inline void *sim_of(void *o) { return ((void *(*)(void *))B(0xb6a378))(o); }   /* an object's sim */
++static inline int sim_tick(void *o) { uint8_t *sim = sim_of(o); return sim ? I32(sim, 0x10) : -1; }   /* its tick (0xc26bd8 = sim +0x10), -1 = no sim */
++static inline void **sim_objs(void *sim, int *n) {   /* the battle's object list (sim +0 -> data +0, count +0xc); NULL / 0 if none */
++    void *h = sim ? PTR(sim, 0) : NULL; *n = h ? I32(h, 0xc) : 0; return h ? (void **)PTR(h, 0) : NULL;
++}
++static inline long pos_d2(void *c, int x, int y) { long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; return dx * dx + dy * dy; }   /* squared distance of c's position (+0x38, +0x3c) to (x, y) */
++
++static int max_ammo(uint8_t *ch, uint8_t **sk0) {   /* the weapon skill instance (*sk0, its ammo at +0x18) and its full ammo, 0xb7aea4 x 1000 */
++    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
++    *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!*sk0) return 0;
++    int m = ((int (*)(void *, void *))B(0xb7aea4))(*sk0, ch) * 1000;
++    return m > 1000 ? m : 1000;
++}
++static int tile_blocks_move(int id) {  /* SF_BLOCK (tiles.csv BlocksMovement rows) */
++    static const int rows[] = {1,2,3,4,6,9,10,11,12,13,14,15,16,18,20,21,39,40,41,42,43,44,45,46,53,54,55,56,57,58,59,60,61,62,63,65,66,69,70,71,72,73};
++    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) if (id == 27000000 + rows[i]) return 1;
++    return 0;
++}
++static int walkable(void *sim, int x, int y) {   /* the 300-unit tile at (x, y) of the sim's map (+0x68) does not block movement */
++    void *m = PTR(sim, 0x68); if (!m) return 1;
++    int W = I32(m, 0xc4), Hh = I32(m, 0xc8), tx = (int)floor(x / 300.0), ty = (int)floor(y / 300.0);
++    if (tx < 0 || ty < 0 || tx >= W || ty >= Hh) return 0;
++    void *t = ((void **)PTR(m, 0x20))[tx + W * ty]; if (!t) return 1;
++    void *d = PTR(t, 8); return !d || !tile_blocks_move(I32(d, 0x20));
++}
+--- a/native/loader/showdown_mods.c
++++ b/native/loader/showdown_mods.c
+@@ -16,13 +16,10 @@
+  * obstacles, one meteor at a time, 1000 heal per second, both more frequent as the match goes on).
+  * [?] guessed (no source found): every first-spawn tick, interval and its shrink, and the spot offset. Event damage is a
+  * flat 2000 (the data's value, not level-scaled: env's x2 applies to character attackers only). */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+ #include <string.h>
+ #include <math.h>
+-extern Module *g_libg;
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+ 
+ int env_sd_chars(void *sim, uint8_t **out, int *pidx, int max);
+ int env_sd_in_gas_xy(void *sim, int x, int y);
+@@ -61,7 +58,6 @@ static struct { int start, x, y; } g_mush[MUSH_MAX]; static int g_mush_next, g_m
+ long g_sd_meteors, g_sd_met_hits, g_sd_mush, g_sd_mush_heal;
+ 
+ static uint32_t rnd(void) { g_rng = g_rng * 1664525u + 1013904223u; return g_rng >> 8; }
+-static long d2(uint8_t *c, int x, int y) { long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; return dx * dx + dy * dy; }
+ 
+ typedef uint64_t (*root_t)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int);
+ static void event_hit(uint8_t *v, int dmg) {   /* no attacker: no damage model, no kill credit (as the storm's gas_hit) */
+@@ -82,7 +78,7 @@ static void meteors(void *sim, int tick, uint8_t **ch, int n) {
+         if (tick < start || n < 1) return;
+         int best = -1, bk = -1;
+         for (int i = 0; i < n; i++) {
+-            int k = 0; for (int j = 0; j < n; j++) k += j != i && d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)) <= (long)MET_R * MET_R;
++            int k = 0; for (int j = 0; j < n; j++) k += j != i && pos_d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)) <= (long)MET_R * MET_R;
+             if (k > bk || (k == bk && (rnd() & 1))) { bk = k; best = i; }
+         }
+         g_met.x = I32(ch[best], 0x38); g_met.y = I32(ch[best], 0x3c); g_met.at = tick + MET_WARN;
+@@ -92,7 +88,7 @@ static void meteors(void *sim, int tick, uint8_t **ch, int n) {
+     if (tick < g_met.at) return;
+     int hits = 0;
+     for (int i = 0; i < n; i++) {
+-        if (d2(ch[i], g_met.x, g_met.y) > (long)MET_R * MET_R) continue;
++        if (pos_d2(ch[i], g_met.x, g_met.y) > (long)MET_R * MET_R) continue;
+         int hp0 = I32(ch[i], 0x3c4); event_hit(ch[i], MET_DMG);
+         if (I32(ch[i], 0x3c4) > 0) env_sd_knockback(ch[i], g_met.x, g_met.y, MET_PUSH);
+         hits++; if (g_sd_dbg) LOG("[sdmod] meteor hit ch %d hp %d -> %d\n", I32(ch[i], 8), hp0, I32(ch[i], 0x3c4));
+@@ -108,7 +104,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
+     if (tick >= g_mush_next && n > 0) {
+         int best = -1; long bd = -1;
+         for (int i = 0; i < n; i++) {
+-            long m = 1L << 40; for (int j = 0; j < n; j++) if (j != i) { long d = d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)); if (d < m) m = d; }
++            long m = 1L << 40; for (int j = 0; j < n; j++) if (j != i) { long d = pos_d2(ch[j], I32(ch[i], 0x38), I32(ch[i], 0x3c)); if (d < m) m = d; }
+             if (m > bd) { bd = m; best = i; }
+         }
+         int k; for (k = 0; k < MUSH_MAX && g_mush[k].start; k++) {}
+@@ -127,7 +123,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
+         if (age >= MUSH_TICKS) { g_mush[k].start = 0; continue; }
+         if (age % 20) continue;                       /* one heal per second */
+         for (int i = 0; i < n; i++) {
+-            if (d2(ch[i], g_mush[k].x, g_mush[k].y) > (long)MUSH_R * MUSH_R) continue;
++            if (pos_d2(ch[i], g_mush[k].x, g_mush[k].y) > (long)MUSH_R * MUSH_R) continue;
+             int hp = I32(ch[i], 0x3c4), mx = I32(ch[i], 0x3c8), nh = hp + MUSH_HEAL > mx ? mx : hp + MUSH_HEAL;
+             if (nh > hp) { I32(ch[i], 0x3c4) = nh; g_sd_mush_heal += nh - hp; }
+             if (g_sd_dbg) LOG("[sdmod] mushroom heal ch %d hp %d -> %d\n", I32(ch[i], 8), hp, nh);
+@@ -136,7 +132,7 @@ static void mushrooms(void *sim, int tick, uint8_t **ch, int n) {
+ }
+ 
+ void sd_mods_tick(void *sim) {
+-    if (!g_sd_mods || !sim || I32(g_libg->base, 0x12eefb4) != 3) return;   /* battle running */
++    if (!g_sd_mods || !sim || !battle_on()) return;   /* battle running */
+     int tick = I32(sim, 0x10);
+     if (sim != g_last_sim || tick < g_last_tick) battle_reset(tick);
+     g_last_sim = sim; g_last_tick = tick;
+--- a/native/loader/spawnfix.c
++++ b/native/loader/spawnfix.c
+@@ -15,15 +15,11 @@
+  * on each bullet's own line, so the bullets leave a ring instead of all hitting whoever stands at the centre (issue #6:
+  * Bonnie's 6 teeth all hit an enemy on her landing spot). [?] the server's spawn is compiled out; the column's name and
+  * that it is never an angle (no row above 600) are the evidence. NB_SPAWNFIX_OFFSET=0: all from the centre again. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+ #include <string.h>
+-extern Module *g_libg; extern void *g_sim;
++extern void *g_sim;
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
+ int g_spawn_fix = 1, g_spawn_dbg = 0, g_spawn_offset = 1;
+ static long g_nbe, g_nbe_proj;
+ 
+@@ -131,7 +127,7 @@ static long g_nitem;
+ typedef long (*mkitem_t)(void *, int, int, int, int, int, int, int, int, int, void *, void *, void *, int);
+ static void make_item(uint8_t *a, uint8_t *pr, void *idata, int x, int y) {
+     void *owner = PTR(a, 0x108); if (!owner || !idata) return;
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
++    void *sim = sim_of(owner);
+     int kind = I32(a, 0xf8);
+     long it = ((mkitem_t)B(0xb55684))(idata, x, y, 1, 99, I32(a, 0xe8), I32(a, 0xec), I32(a, 0x80), I32(a, 0x84), I32(a, 0x88), owner, pr ? (void *)pr : (void *)a, sim, kind);
+     if (!it) return;
+@@ -192,12 +188,12 @@ void hyper_proj_end(uint8_t *pr, int reason) __attribute__((weak));   /* hyper.c
+ void superfix_grapple_end(uint8_t *pr, int reason) __attribute__((weak));   /* superfix_moves.c: Buzz's pull */
+ static void on_explode(uint64_t *c) {
+     uint8_t *pr = (uint8_t *)c[0]; int reason = (int)c[1];
+-    if (hyper_proj_end && mode()) hyper_proj_end(pr, reason);
+-    if (superfix_grapple_end && mode()) superfix_grapple_end(pr, reason);
++    if (hyper_proj_end && battle_on()) hyper_proj_end(pr, reason);
++    if (superfix_grapple_end && battle_on()) superfix_grapple_end(pr, reason);
+     int hit3 = reason == 3 && pr && pr == g_hit_proj && g_sim && g_hit_tick == I32(g_sim, 0x10);
+     g_cur_proj = pr; g_cur_tick = g_sim ? I32(g_sim, 0x10) : -1;
+     if (g_spawn_dbg && pr && PTR(PTR(pr, 0x10), 0x180)) LOG("[spawnfix] explode call reason %d%s end90 %d tick %d at %d,%d\n", reason, hit3 ? " (at a hit)" : "", I32(pr, 0x90), g_cur_tick, I32(pr, 0x38), I32(pr, 0x3c));
+-    if (!g_spawn_fix || !g_spawn_chain || !mode() || !pr || rec || I32(pr, 0x90) != 0 || reason == 5 || reason == 0) return;
++    if (!g_spawn_fix || !g_spawn_chain || !battle_on() || !pr || rec || I32(pr, 0x90) != 0 || reason == 5 || reason == 0) return;
+     uint8_t *d = PTR(pr, 0x10); if (!d) return;
+     /* reason 3 (the shipped code's `reason != 3`): a chain only at a recorded hit (hit3, above: Bibi's split, Bea's) or for
+      * ExecuteChainSpecialCase 2, the rows that chain on every contact (Bea's hypercharged split "at max distance (and on
+@@ -210,7 +206,7 @@ static void on_explode(uint64_t *c) {
+     if (!owner) { g_nchain_skip[0]++; return; }
+     int x = I32(pr, 0x38), y = I32(pr, 0x3c), sx = I32(pr, 0xfc), sy = I32(pr, 0x100);
+     int base = angle_of(x - sx, y - sy), dist = cd * 100;
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
++    void *sim = sim_of(owner);
+     int kind = I32(pr, 0x418), dmg = I32(pr, 0xd4), dmg2 = I32(pr, 0xd8);
+     int nspawn = 0, tx[8], ty[8];
+     if (toen) {          /* chain to the nearest other enemy within the travel distance */
+@@ -273,7 +269,7 @@ static int be_base(uint8_t *pr, void *owner, int x, int y) {
+ static int be_offset(uint8_t *d) { int o = g_spawn_angle ? I32(d, 0x188) : 0; return o > -360 && o < 360 ? o : 0; }
+ static void on_area(uint64_t *c) {
+     if (hyper_area_mark && c[0]) hyper_area_mark((uint8_t *)c[0]);
+-    if (!g_spawn_fix || !mode() || rec) return;
++    if (!g_spawn_fix || !battle_on() || rec) return;
+     uint8_t *a = (uint8_t *)c[0]; uint8_t *d = PTR(a, 0x10);
+     if (a && d && (I32(d, 0x118) == 15 || I32(d, 0x118) == 42 || I32(d, 0x118) == 55) && g_spawn_walls && I32(d, 0x13c) >= 0) {
+         static void *last_a; static int last_t = -1; int t = g_sim ? I32(g_sim, 0x10) : -1;
+@@ -283,7 +279,7 @@ static void on_area(uint64_t *c) {
+     if (a && d && I32(d, 0x118) == 15 && g_spawn_dbg && getenv("NB_SPAWNFIX_TILEDIAG")) {
+         uint8_t *cl = (uint8_t *)g_client_obj, *dec = cl ? PTR(cl, 0x38) : NULL, *L = dec ? PTR(dec, 0x10) : NULL;
+         void **vt = L ? *(void ***)L : NULL;
+-        void *ownr = PTR(a, 0x108); void *sm = ownr ? ((void *(*)(void *))B(0xb6a378))(ownr) : NULL;
++        void *ownr = PTR(a, 0x108); void *sm = ownr ? sim_of(ownr) : NULL;
+         LOG("[spawnfix] tile diag: g_sim %p sim(owner) %p client %p; tm(g_sim) %p tm(client) %p tm(sim) %p; dims %d %d %d / %d %d / %d %d\n", g_sim, sm, cl, g_sim ? PTR(g_sim, 0xf8) : NULL, cl ? PTR(cl, 0xf8) : NULL, sm ? PTR(sm, 0xf8) : NULL,
+             g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xc4) : -1, g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xc8) : -1, g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xdc) : -1,
+             cl && PTR(cl, 0xf8) ? I32(PTR(cl, 0xf8), 0xc4) : -1, cl && PTR(cl, 0xf8) ? I32(PTR(cl, 0xf8), 0xc8) : -1, sm && PTR(sm, 0xf8) ? I32(PTR(sm, 0xf8), 0xc4) : -1, sm && PTR(sm, 0xf8) ? I32(PTR(sm, 0xf8), 0xdc) : -1);
+@@ -312,7 +308,7 @@ static void on_area(uint64_t *c) {
+         if (g_spawn_dbg) LOG("[spawnfix] BulletExplosionItem %d items so far %ld\n", n, g_nitem);
+     }
+     if (!bullet || !owner || n < 1 || n > 32) return;
+-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
++    void *sim = sim_of(owner);
+     int x = I32(a, 0x38), y = I32(a, 0x3c), kind = I32(a, 0xf8);
+     int dmg = I32(a, 0xe8), off = g_spawn_offset && I32(d, 0x148) > 0 && I32(d, 0x148) <= 3000 ? I32(d, 0x148) : 0;
+     int base = be_base(g_cur_proj && g_cur_tick == (g_sim ? I32(g_sim, 0x10) : -1) ? (uint8_t *)g_cur_proj : NULL, owner, x, y)
+--- a/native/loader/star.c
++++ b/native/loader/star.c
+@@ -19,15 +19,10 @@
+  * again with the same config and type, a plain read) and the player slot whose config it was (-1: not a player's config, or
+  * a lookup while the battle is being built, before star_built). Counted per (card, slot) with the first caller, logged
+  * with the per-type counts. star_audit counts a card as read only when it answered itself. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-extern Module *g_libg;
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ 
+ #define NT 4096   /* Type enum values seen so far are < 1000 (the enum map 0xaa3000-0xaa8860); larger ones share the last slot */
+--- a/native/loader/starfx.c
++++ b/native/loader/starfx.c
+@@ -30,13 +30,11 @@
+  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
+  * these off. State per player: NbeResp star_*. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <string.h>
+ #include <stdlib.h>
+ 
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+ 
+ /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
+ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
+@@ -131,9 +129,6 @@ int starfx_reload_pct(int i, uint8_t *ch) {
+     return 0;
+ }
+ 
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-extern Module *g_libg;
+ /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
+ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
+@@ -143,9 +138,9 @@ void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
+         int mx = I32(ach, 0x3c8), hp = I32(ach, 0x3c4);
+         if (hp > 0 && mx > 0) { hp += mx * A->v[0] / 100; I32(ach, 0x3c4) = hp < mx ? hp : mx; A->st[3]++; }
+     } else if (A->kind == K_STEAL_DMG) { A->buff_until = tick + A->v[1] * TPS; A->buff_pct = A->v[0]; A->st[3]++; }
+-    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (gadget.c max_ammo) */
+-        uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464); uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL;
+-        if (sk0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; I32(sk0, 0x18) = mx < 1000 ? 1000 : mx; A->st[3]++; }
++    else if (A->kind == K_RELOAD_KILL && I32(ach, 0x3c4) > 0) {   /* all of his ammo: slot 0 to full (libg.h max_ammo) */
++        uint8_t *sk0; int mx = max_ammo(ach, &sk0);
++        if (sk0) { I32(sk0, 0x18) = mx; A->st[3]++; }
+     }
+ }
+ /* superfix_moves.c blink_start: player i's brawler ch blinked (her super, after its charge-up) -> the hp healed */
+@@ -175,9 +170,7 @@ void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
+     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
+     SFx *A = &g_s[ai];
+     if (A->kind != K_RELOAD_HIT || VTOF(src) != SVT_PROJ || I32(src, 0x418) != 1) return;   /* the main attack's projectile only */
+-    uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464);
+-    uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!sk0) return;
+-    int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; if (mx < 1000) mx = 1000;   /* full ammo (gadget.c max_ammo) */
++    uint8_t *sk0; int mx = max_ammo(ach, &sk0); if (!sk0) return;   /* full ammo (libg.h) */
+     int a = I32(sk0, 0x18) + A->v[0] * 10; I32(sk0, 0x18) = a < mx ? a : mx; A->st[2]++;
+     static int nlog; if (nlog++ < 12) LOG("[starfx] reload on hit: player %d hit player %d, ammo -> %d of %d\n", ai, vi, I32(sk0, 0x18), mx);
+ }
+@@ -221,7 +214,6 @@ void starfx_publish(NbeResp *r) {   /* every response */
+ }
+ /* NB_STAR_VT=1 (a probe for notes/issue47.md): count the calls of 0xb2fe44 (the lazy init that calls the star power helper family at
+  * 0xb3020c-0xb30620 with the player in x1) and how many had a player */
+-extern Module *g_libg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ static void (*o_init)(void *, void *); static long g_vt_n, g_vt_pl;
+ static void my_init(void *obj, void *player) {
+--- a/native/loader/superfix.c
++++ b/native/loader/superfix.c
+@@ -27,16 +27,11 @@
+  * A summon gets its own
+  * CharacterData AreaEffect (superfix_summon_area: Pam's turrets' heal, 8-Bit's booster, ...).
+  * NB_SUPERFIX=0 turns every part off. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+-extern Module *g_libg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+ void hook_bl(Module *m, uint64_t off, void *fn);
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
+ 
+ int g_superfix = 1, g_superfix_dbg;
+ static long g_narea, g_narea_skip;
+@@ -46,7 +41,7 @@ typedef int (*geti_t)(void *);
+ static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind, int w5, int w6, int follow,
+                            void *s0, void *s1, void *mods, long start) {
+     (void)w2; (void)w5; (void)w6; (void)s0; (void)s1;
+-    if (!g_superfix || !mode() || !ch || !data || !PTR(ch, 0x20)) { g_narea_skip++; return NULL; }   /* the stub's result */
++    if (!g_superfix || !battle_on() || !ch || !data || !PTR(ch, 0x20)) { g_narea_skip++; return NULL; }   /* the stub's result */
+     int x = ((geti_t)B(0xb6a628))(ch), y = ((geti_t)B(0xb6a630))(ch);
+     void *a = ((mkarea_t)B(0xb2aefc))(data, ch, x, y, 0, kind, extra);
+     if (!a) { g_narea_skip++; return NULL; }
+@@ -83,8 +78,8 @@ static SumArea g_sa[SA_MAX]; static int g_nsa; static long g_nsum_area, g_nsum_e
+ static void *g_sa_sim; static int g_sa_tick;
+ void superfix_summon_area_clear(void) { g_nsa = 0; g_sa_sim = NULL; g_sa_tick = 0; }
+ void superfix_summon_area(uint8_t *ch) {
+-    if (!g_superfix || !mode() || !ch || !PTR(ch, 0x20) || I32(ch, 0x3c4) <= 0) return;
+-    {   void *sim = ((void *(*)(void *))B(0xb6a378))(ch); int t = sim ? I32(sim, 0x10) : 0;   /* the character's sim and tick */
++    if (!g_superfix || !battle_on() || !ch || !PTR(ch, 0x20) || I32(ch, 0x3c4) <= 0) return;
++    {   void *sim = sim_of(ch); int t = sim ? I32(sim, 0x10) : 0;   /* the character's sim and tick */
+         if (sim != g_sa_sim || t < g_sa_tick) g_nsa = 0;
+         g_sa_sim = sim; g_sa_tick = t; }
+     uint8_t *cd = ((void *(*)(void *))B(0xb6a384))(ch), *ad = cd ? PTR(cd, 0xb8) : NULL;
+@@ -110,11 +105,10 @@ void superfix_summon_area(uint8_t *ch) {
+     int scaled = noskill && dst == 1 && (I32(ad, 0x118) == 0 || I32(ad, 0x118) == 2) && I32(ad, 0x134) > 0;   /* Damage 0 / Dot 2 (env.c) */
+     uint8_t *boss = NULL; int dmg = 0, raw = I32(ad, 0x134);
+     if (scaled) {
+-        void *sim = ((void *(*)(void *))B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL; int nn = h ? I32(h, 0xc) : 0;
+-        void **vv = h ? PTR(h, 0) : NULL;
++        int nn; void **vv = sim_objs(sim_of(ch), &nn);
+         for (int k = 0; vv && k < nn && k < 4096 && !boss; k++) {
+             uint8_t *c = vv[k];
+-            if (c && c != ch && (int)((uint8_t *)PTR(c, 0) - g_libg->base) == 0x1209020 && I32(c, 0x80) == I32(ch, 0x80) &&
++            if (c && c != ch && VTOF(c) == VT_CHAR && I32(c, 0x80) == I32(ch, 0x80) &&
+                 I32(c, 0x3c4) > 0 && (((geti_t)B(0xb34de4))(c) & 1)) boss = c;
+         }
+         uint8_t *bcd = boss ? ((void *(*)(void *))B(0xb34da4))(boss) : NULL; void *ws = bcd ? PTR(bcd, 0x260) : NULL;
+@@ -151,11 +145,11 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
+         uint8_t *d = PTR(a, 0x10), *own = PTR(a, 0x108); int now = I32(sim, 0x10);
+         if (d && own && I32(d, 0x118) == 4 && now >= g_sa[i].next && I32(own, 0x3c4) > 0) {
+             g_sa[i].next = now + HOT_EVERY;
+-            void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL; int team = ((geti_t)B(0xb6a820))(a);
++            int n; void **v = sim_objs(sim, &n); int team = ((geti_t)B(0xb6a820))(a);
+             uint8_t *boss = NULL;   /* the summoner: the living brawler of the summon's player */
+             for (int k = 0; v && k < n && k < 4096 && !boss; k++) {
+                 uint8_t *c = v[k];
+-                if (c && c != own && (int)((uint8_t *)PTR(c, 0) - g_libg->base) == 0x1209020 && I32(c, 0x80) == I32(own, 0x80) &&
++                if (c && c != own && VTOF(c) == VT_CHAR && I32(c, 0x80) == I32(own, 0x80) &&
+                     I32(c, 0x3c4) > 0 && (((geti_t)B(0xb34de4))(c) & 1)) boss = c;
+             }
+             int amt = I32(d, 0x138) == 2 && boss ? I32(boss, 0x3c8) * TURRET_HEAL_PCT / 100
+@@ -163,7 +157,7 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
+             int over = I32(d, 0x1a4) > 0 && hyper_overheal;   /* OverHealTicks: the hypercharged turret's heal (HotAndOverheals) */
+             for (int k = 0; amt > 0 && v && k < n && k < 4096; k++) {
+                 uint8_t *c = v[k];
+-                if (!c || (int)((uint8_t *)PTR(c, 0) - g_libg->base) != 0x1209020 || I32(c, 0x3c4) <= 0 || c == own) continue;
++                if (!c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || c == own) continue;
+                 int hp = I32(c, 0x3c4), mx = I32(c, 0x3c8);
+                 if (((geti_t)B(0xb6a820))(c) != team || (hp >= mx && !over)) continue;
+                 if (!superfix_area_reach || superfix_area_reach(a, d, c) < 0) continue;
+@@ -182,7 +176,7 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
+             }
+         }
+         uint8_t *owner = NULL;
+-        void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL;
++        int n; void **v = sim_objs(sim, &n);
+         for (int k = 0; v && k < n && k < 4096 && !owner; k++) if (v[k] && I32(v[k], 8) == g_sa[i].ch_id) owner = v[k];
+         if (!owner || I32(owner, 0x3c4) <= 0) { I32(a, 0xd8) = I32(sim, 0x10); g_sa[i] = g_sa[--g_nsa]; g_nsum_end++; }
+         return;
+@@ -209,12 +203,12 @@ static void slippery_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {
+ }
+ static void on_area_tick(uint64_t *ctx) {   /* enter hook on 0xb28c0c, ctx[0] = area */
+     uint8_t *a = (uint8_t *)ctx[0];
+-    if (!g_superfix || !mode() || !a) return;
++    if (!g_superfix || !battle_on() || !a) return;
+     extern void superfix_status_area(uint8_t *) __attribute__((weak)); if (superfix_status_area) superfix_status_area(a);   /* type 36 */
+     extern void superfix_moves_area(uint8_t *) __attribute__((weak)); if (superfix_moves_area) superfix_moves_area(a);     /* type 38 */
+     extern void hyper_area_tick(uint8_t *) __attribute__((weak)); if (hyper_area_tick) hyper_area_tick(a);   /* hypercharged Dot */
+     extern void env_area_tick(uint8_t *) __attribute__((weak)); if (env_area_tick) env_area_tick(a);   /* HotAndDot: Berry's attack puddle; HealAndDamage heals */
+-    uint8_t *d = ((getp_t)B(0xb6a384))(a), *sim = ((getp_t)B(0xb6a378))(a);
++    uint8_t *d = ((getp_t)B(0xb6a384))(a), *sim = sim_of(a);
+     if (sim && g_nsa) summon_area_end(a, sim);
+     if (d && sim && I32(d, 0x118) == 20) { slippery_tick(a, d, sim); return; }
+     if (!d || !sim || I32(d, 0x118) != 8 || a[0xfc]) return;
+@@ -232,12 +226,12 @@ static void on_area_tick(uint64_t *ctx) {   /* enter hook on 0xb28c0c, ctx[0] =
+ static long g_nheal, g_nheal_self;
+ int superfix_heal_own(void *pdata, uint8_t *p, uint8_t *owner, int slot) {   /* in place of `bl 0xafaa10` at 0xb4de50 */
+     int pct = ((geti_t)B(0xafaa10))(pdata);
+-    if (!g_superfix || !mode() || pct <= 0 || !p || slot != 2) return pct;
++    if (!g_superfix || !battle_on() || pct <= 0 || !p || slot != 2) return pct;
+     int amount = (int)((long)I32(p, 0xd4) * pct / 100) * P11_SCALE;   /* issue #22: power 11 */
+     if (amount < 1) return pct;
+     if (I32(p, 0x10c) == 0) { I32(p, 0x10c) = amount; g_nheal++; }
+     static void *last_owner; static int last_tick = -1;
+-    uint8_t *sim = owner ? ((getp_t)B(0xb6a378))(owner) : NULL; int t = sim ? I32(sim, 0x10) : -1;
++    uint8_t *sim = owner ? sim_of(owner) : NULL; int t = sim ? I32(sim, 0x10) : -1;
+     if (owner && (!((geti_t)B(0xafaa08))(pdata) || owner != last_owner || t != last_tick)) {
+         last_owner = owner; last_tick = t;
+         int hp_a = I32(owner, 0x3c4);
+--- a/native/loader/superfix_cc.c
++++ b/native/loader/superfix_cc.c
+@@ -52,25 +52,16 @@
+  *     Tokens are per player and battle (he keeps his stage when he respawns), cleared at a new battle (env.c env_on_build).
+  *     The Recon star power's start tokens (starfx.c starfx_start_tokens) count with them.
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include "nbenv_proto.h"
+ #include <stdlib.h>
+ #include <string.h>
+-extern Module *g_libg;
+ extern int g_superfix, g_superfix_dbg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-#define VT_CHAR 0x1209020
+ enum { CH_CCIMM = 0x982, CH_LOSECTL = 0x984, CH_STASIS = 0x987, CH_STUN_TICKS = 0xe1c };
+ static int g_cc_on;
+-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
+-static int now_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
+-static int is_char(void *o) { return o && (int)((uint8_t *)PTR(o, 0) - g_libg->base) == VT_CHAR; }
+-static int on(void) { return g_cc_on && g_superfix && mode(); }
++static int on(void) { return g_cc_on && g_superfix && battle_on(); }
+ static long g_nstun_trap, g_nstun_proj, g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nstop, g_nswap, g_nswap_wait, g_nlos_block;
+ 
+ /* ------------------------------------------------------------------ stun / silence */
+@@ -78,7 +69,7 @@ static void stun(uint8_t *ch, int ticks, const char *why) {
+     if (!is_char(ch) || ticks <= 0 || I32(ch, 0x3c4) <= 0) return;
+     if (U8(ch, CH_CCIMM)) { g_nimm++; return; }
+     if (I32(ch, CH_STUN_TICKS) < ticks) I32(ch, CH_STUN_TICKS) = ticks;   /* the longer stun wins (no stacking) */
+-    if (g_superfix_dbg) LOG("[superfix] cc: stun ch %d for %d ticks (%s), tick %d\n", I32(ch, 8), ticks, why, now_tick(ch));
++    if (g_superfix_dbg) LOG("[superfix] cc: stun ch %d for %d ticks (%s), tick %d\n", I32(ch, 8), ticks, why, sim_tick(ch));
+ }
+ typedef struct { uint8_t *ch; int id, until; } Sil;
+ #define SIL_MAX 64
+@@ -86,7 +77,7 @@ static Sil g_sil[SIL_MAX]; static int g_nsilrec;
+ static void silence(uint8_t *ch, int ticks, const char *why) {
+     if (!is_char(ch) || ticks <= 0 || I32(ch, 0x3c4) <= 0) return;
+     if (U8(ch, CH_CCIMM)) { g_nimm++; return; }
+-    int t = now_tick(ch), k; if (t < 0) return;
++    int t = sim_tick(ch), k; if (t < 0) return;
+     for (k = 0; k < g_nsilrec && !(g_sil[k].ch == ch && g_sil[k].id == I32(ch, 8)); k++) {}
+     if (k == g_nsilrec) {
+         for (int i = g_nsilrec - 1; i >= 0; i--) if (g_sil[i].until <= t) g_sil[i] = g_sil[--g_nsilrec];
+@@ -157,7 +148,7 @@ typedef struct { uint8_t *ch; int id, pm, last; } Frz;
+ static Frz g_frz[FRZ_MAX]; static int g_nfrz; static long g_nfreeze_add, g_nfreeze;
+ static void freeze_add(uint8_t *ch, int pm, const char *why) {
+     if (!is_char(ch) || pm <= 0 || I32(ch, 0x3c4) <= 0) return;
+-    int t = now_tick(ch), k; if (t < 0) return;
++    int t = sim_tick(ch), k; if (t < 0) return;
+     for (k = 0; k < g_nfrz && !(g_frz[k].ch == ch && g_frz[k].id == I32(ch, 8)); k++) {}
+     if (k == g_nfrz) {
+         for (int i = g_nfrz - 1; i >= 0; i--) if (t - g_frz[i].last > FREEZE_KEEP || t < g_frz[i].last) g_frz[i] = g_frz[--g_nfrz];
+@@ -185,7 +176,7 @@ long superfix_area_reach(uint8_t *a, uint8_t *d, uint8_t *o) {
+     long inner = I32(d, 0x1b8);
+     if (inner > 0 && I32(d, 0x1bc) == 0 && dx * dx + dy * dy < inner * inner) return -1;
+     if (U8(d, 0x17d)) {
+-        uint8_t *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a); void *map = sim ? PTR(sim, 0x68) : NULL;
++        uint8_t *sim = sim_of(a); void *map = sim ? PTR(sim, 0x68) : NULL;
+         if (!map) return -1;
+         int clear = ((int (*)(void *, int, int, int, int))B(U8(d, 0x201) ? 0xa56398 : 0xa56dc0))(map, I32(a, 0x38), I32(a, 0x3c),
+                                                                                                     I32(o, 0x38), I32(o, 0x3c)) & 1;
+@@ -208,9 +199,9 @@ void env_sd_knockback(uint8_t *v, int sx, int sy, int strength) __attribute__((w
+ typedef struct { uint8_t *ch; int id, until; } Kb;
+ #define KB_MAX 32
+ static Kb g_kb[KB_MAX]; static int g_nkb;
+-static void kb_mark(uint8_t *ch) { if (g_nkb >= KB_MAX) g_nkb = 0; g_kb[g_nkb++] = (Kb){ch, I32(ch, 8), now_tick(ch) + 10}; }
++static void kb_mark(uint8_t *ch) { if (g_nkb >= KB_MAX) g_nkb = 0; g_kb[g_nkb++] = (Kb){ch, I32(ch, 8), sim_tick(ch) + 10}; }
+ static int kb_on(uint8_t *ch) {
+-    int t = now_tick(ch);
++    int t = sim_tick(ch);
+     for (int i = 0; i < g_nkb; i++) if (g_kb[i].ch == ch && g_kb[i].id == I32(ch, 8) && t <= g_kb[i].until) return 1;
+     return 0;
+ }
+@@ -220,7 +211,7 @@ static CcArea g_ca[CA_MAX]; static int g_nca;
+ static struct { void *a; int t; } g_slip[CA_MAX];   /* Slippery areas: the tick each last filled the meters (once a tick) */
+ static void slip_freeze(uint8_t *a, uint8_t *d) {
+     uint8_t *owner = PTR(a, 0x108), *mgr = owner ? PTR(owner, 0x20) : NULL;
+-    int t = now_tick(a), k, fr = -1, pm = I32(d, 0x140);   /* CustomValue2 */
++    int t = sim_tick(a), k, fr = -1, pm = I32(d, 0x140);   /* CustomValue2 */
+     if (!mgr || t < 0 || pm <= 0) return;
+     for (k = 0; k < CA_MAX && g_slip[k].a != a; k++) if (fr < 0 && (!g_slip[k].a || t - g_slip[k].t > 400 || t < g_slip[k].t)) fr = k;   /* 400: a free or stale record (20 s) */
+     if (k == CA_MAX) { if (fr < 0) return; k = fr; g_slip[k].a = a; g_slip[k].t = -1; }
+@@ -292,7 +283,7 @@ static void do_swap(uint8_t *ch, Swap *w) {
+     }
+     w->spare = w->mount ? sk[0] : NULL; sk[0] = inst; g_nswap++;
+     if (g_superfix_dbg) LOG("[superfix] cc: weapon %s ch %d -> skill %d, tick %d\n", w->mount ? "mount" : "dismount", I32(ch, 8),
+-                            I32(w->want, 0x20), now_tick(ch));
++                            I32(w->want, 0x20), sim_tick(ch));
+     w->want = NULL;
+ }
+ /* Chester's super roll (see the header): slot 1 instances are built once per character and data (libg's constructor, as
+@@ -334,7 +325,7 @@ static void jester_set(uint8_t *ch, void *data, const char *why) {
+     if (k == JST_ROLL) for (k = 0; k < JST_ROLL; k++) if (!j->data[k]) { j->data[k] = PTR(sk[1], 0); j->inst[k] = sk[1]; break; }
+     sk[1] = inst; j->ran = NULL; g_njroll++;
+     if (g_superfix_dbg) LOG("[superfix] cc: jester %s ch %d -> super %d, next %d, tick %d\n", why, I32(ch, 8), I32(data, 0x20),
+-                            PTR(ch, 0x800) ? I32(PTR(ch, 0x800), 0x20) : -1, now_tick(ch));
++                            PTR(ch, 0x800) ? I32(PTR(ch, 0x800), 0x20) : -1, sim_tick(ch));
+ }
+ static void *jester_pick(uint8_t *ch, void *data, int any) { return ((void *(*)(void *, void *, int))B(0xb5c588))(ch, data, any); }
+ /* every character update: a super of the roll that was cast and is idle again gives way to the next one (char +0x800, set
+@@ -392,7 +383,7 @@ void superfix_cc_crab_hit(uint8_t *ach, uint8_t *vch, void *src) {
+     if (g_crab_tok[ai] < 1000) g_crab_tok[ai]++;
+     g_ncrab_tok++;
+     if (g_superfix_dbg || crab_stage(ach, crab_tok(ai)) != before)
+-        LOG("[superfix] cc: crab player %d token %d (stage %d), tick %d\n", ai, crab_tok(ai), crab_stage(ach, crab_tok(ai)) + 1, now_tick(ach));
++        LOG("[superfix] cc: crab player %d token %d (stage %d), tick %d\n", ai, crab_tok(ai), crab_stage(ach, crab_tok(ai)) + 1, sim_tick(ach));
+ }
+ /* every character update: slot 0 / 1 on the rows of his stage, each once its instance is idle (+0x8 ActiveTime left, +0x30
+  * running; char +0x6d8 2: a charge of instance 1 in progress, as hyper.c's swap waits) */
+@@ -406,7 +397,7 @@ static void crab_tick(uint8_t *ch) {
+         void *want = PTR(d, SD_STAGE1 + 8 * st);
+         if (!want || want == d || I32(in, 8) > 0 || U8(in, 0x30) || (s == 1 && I32(ch, 0x6d8) == 2)) continue;
+         PTR(in, 0) = want; g_ncrab_stage++;
+-        if (g_superfix_dbg) LOG("[superfix] cc: crab ch %d slot %d -> skill %d (stage %d), tick %d\n", I32(ch, 8), s, I32(want, 0x20), st + 1, now_tick(ch));
++        if (g_superfix_dbg) LOG("[superfix] cc: crab ch %d slot %d -> skill %d (stage %d), tick %d\n", I32(ch, 8), s, I32(want, 0x20), st + 1, sim_tick(ch));
+     }
+ }
+ 
+--- a/native/loader/superfix_items.c
++++ b/native/loader/superfix_items.c
+@@ -42,22 +42,15 @@
+  * picks up his own microphone too [?] (the text says "the first teammate").
+  *
+  * NB_SUPERFIX=0 turns this off with the rest of superfix; NB_SUPERFIX_ITEMS=0 only this part. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+-extern Module *g_libg;
+ extern int g_superfix, g_superfix_dbg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
+ #define U64(p, o) (*(uint64_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
+ typedef void *(*getp_t)(void *);
+ typedef int (*geti_t)(void *);
+ static void *data_of(void *o) { return ((getp_t)B(0xb6a384))(o); }
+-static int now_of(void *o) { uint8_t *sim = ((getp_t)B(0xb6a378))(o); return sim ? I32(sim, 0x10) : -1; }   /* 0xc26bd8 = sim +0x10 */
+ 
+ int g_superfix_items = 1;
+ static long g_ntrig, g_nsign, g_nchain, g_nchain_item, g_nchain_early;
+@@ -113,8 +106,8 @@ static long g_nsticky, g_nsticky_fuse;
+  * already stuck to the character a new one hits (b74b18..b74b24); here it spawns the blomb's TriggerAreaEffect */
+ static void my_sticky_blow(uint8_t *it) {
+     uint8_t *d = it ? data_of(it) : NULL; void *trig = d ? PTR(d, 0x60) : NULL;
+-    if (!g_superfix || !g_superfix_items || !trig || busy || !mode() || I32(d, 0x54) != STICKY_TYPE) return;
+-    int t = now_of(it);
++    if (!g_superfix || !g_superfix_items || !trig || busy || !battle_on() || I32(d, 0x54) != STICKY_TYPE) return;
++    int t = sim_tick(it);
+     if (t < g_sticky_last) { for (int i = 0; i < 64; i++) g_sticky_ring[i] = 0; }   /* a new battle: ids restart */
+     g_sticky_last = t;
+     if (seen(g_sticky_ring, 64, &g_sticky_pos, I32(it, 8))) return;
+@@ -131,19 +124,19 @@ static void my_sticky_blow(uint8_t *it) {
+  * tick +0xd4 (the hit sets it at b74dc0), it blows (above) and is destroyed (0xb6e0b0), the hit's own sequence */
+ static void sticky_update(uint8_t *it, uint8_t *d, void *trig) {
+     (void)d; (void)trig;
+-    for (int i = 0; i < 64; i++) if (g_sticky_ring[i] == I32(it, 8) && g_sticky_last <= now_of(it)) return;   /* blown */
++    for (int i = 0; i < 64; i++) if (g_sticky_ring[i] == I32(it, 8) && g_sticky_last <= sim_tick(it)) return;   /* blown */
+     uint8_t *ch = PTR(it, 0x138);
+     if (ch && *(uint8_t **)ch == B(0x1209020) && I32(ch, 0x3c4) > 0)
+         ((void (*)(void *, int, int, int))B(0xb6a61c))(it, ((geti_t)B(0xb6a628))(ch), ((geti_t)B(0xb6a630))(ch), ((geti_t)B(0xb6a638))(it));
+     int fuse = ((geti_t)B(0xb6b484))(it);
+-    if ((now_of(it) - I32(it, 0xd4)) * 50 < fuse) return;   /* 50 ms a tick */
++    if ((sim_tick(it) - I32(it, 0xd4)) * 50 < fuse) return;   /* 50 ms a tick */
+     g_nsticky_fuse++;
+     my_sticky_blow(it);
+     ((void (*)(void *))B(0xb6e0b0))(it);
+ }
+ static int g_pick_ring[64], g_pick_pos, g_pick_last = -1; static long g_npick, g_npick_dead;
+ static void pickup_update(uint8_t *it, uint8_t *d) {   /* type 72, after the client's update (see the header) */
+-    uint8_t *pk = PTR(it, 0xa8); void *se = PTR(d, 0x70); int t = now_of(it);
++    uint8_t *pk = PTR(it, 0xa8); void *se = PTR(d, 0x70); int t = sim_tick(it);
+     if (!U8(it, 0x90) || I32(it, 0x9c) > 0 || !pk) return;   /* not picked up, or still flying to the picker */
+     if (t < g_pick_last) { for (int i = 0; i < 64; i++) g_pick_ring[i] = 0; }   /* a new battle: ids restart */
+     g_pick_last = t;
+@@ -160,7 +153,7 @@ static void pickup_update(uint8_t *it, uint8_t *d) {   /* type 72, after the cli
+ }
+ static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
+     uint8_t *d = it ? data_of(it) : NULL;
+-    int on = g_superfix && g_superfix_items && d && !busy && mode();
++    int on = g_superfix && g_superfix_items && d && !busy && battle_on();
+     int fuse = on && U8(it, 0x90) && I32(it, 0x9c) > 0;   /* triggered, fuse still running */
+     o_item_update(it, x1, x2, x3);
+     if (!on) return;
+@@ -174,12 +167,12 @@ static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
+             if (!o || *(uint8_t **)o != B(0x1209020) || o == PTR(it, 0xb0) || I32(o, 0x3c4) <= 0) continue;
+             long dx = I32(o, 0x38) - I32(it, 0x38), dy = I32(o, 0x3c) - I32(it, 0x3c), d2 = dx * dx + dy * dy; if (best < 0 || d2 < best) best = d2; }
+         LOG("[superfix] trap %d armed at %d,%d tick %d, nearest other character %ld u\n", I32(it, 8), I32(it, 0x38), I32(it, 0x3c),
+-            now_of(it), best < 0 ? -1L : (long)__builtin_sqrt((double)best));
++            sim_tick(it), best < 0 ? -1L : (long)__builtin_sqrt((double)best));
+     }
+     int fire = 0;
+     if (type >= 0 && type < 64 && ((FUSE_TYPES >> type) & 1) && fuse && I32(it, 0x9c) <= 0) { fire = 1; g_ntrig++; }
+     if (type == 53) {   /* object ids restart in every battle: the ring is cleared when the tick goes back */
+-        int t = now_of(it);
++        int t = sim_tick(it);
+         if (t < g_sign_last) { for (int i = 0; i < 64; i++) g_sign_ring[i] = 0; }
+         g_sign_last = t;
+         if (I32(it, 0xd4) <= t && !seen(g_sign_ring, 64, &g_sign_pos, I32(it, 8))) { fire = 2; g_nsign++; }
+@@ -190,7 +183,7 @@ static void my_item_update(uint8_t *it, void *x1, void *x2, void *x3) {
+     uint8_t *a = spawn_area_at(it, trig, PTR(it, 0xb0), I32(it, 0xb8), 0, U64(it, 0xe0), it + 0x150);
+     busy = 0;
+     if (g_superfix_dbg) LOG("[superfix] item %d (data %d type %d) %s -> area %p (type %d) at %d,%d dmg %d/%d tick %d, HP taken %ld\n", I32(it, 8), id,
+-                            type, fire == 2 ? "landed" : "fuse out", a, I32(trig, 0x118), I32(it, 0x38), I32(it, 0x3c), I32(it, 0xe0), I32(it, 0xe4), now_of(it), g_last_hit);
++                            type, fire == 2 ? "landed" : "fuse out", a, I32(trig, 0x118), I32(it, 0x38), I32(it, 0x3c), I32(it, 0xe0), I32(it, 0xe4), sim_tick(it), g_last_hit);
+ }
+ 
+ /* ---- area ChainAreaEffect */
+@@ -198,13 +191,13 @@ typedef long (*mkitem_t)(void *, int, int, int, int, int, int, int, int, int, vo
+ void *hyper_dead_pet_owner(void *sim, int x, int y, int *wdmg);   /* hyper.c */
+ static void on_area_expire(uint64_t *c) {
+     uint8_t *a = (uint8_t *)c[0]; uint8_t *d = a ? data_of(a) : NULL;
+-    if (!g_superfix || !g_superfix_items || !d || busy || !mode() || U8(a, 0xf4)) return;   /* +0xf4: already expired */
++    if (!g_superfix || !g_superfix_items || !d || busy || !battle_on() || U8(a, 0xf4)) return;   /* +0xf4: already expired */
+     uint8_t *chain = ((getp_t)B(0xa97c04))(d);
+     if (!chain) return;
+-    if (now_of(a) < I32(a, 0xd8)) { g_nchain_early++; return; }   /* removed before its end tick (owner died, ...): no chain */
++    if (sim_tick(a) < I32(a, 0xd8)) { g_nchain_early++; return; }   /* removed before its end tick (owner died, ...): no chain */
+     void *owner = PTR(a, 0x108); uint64_t dmg = U64(a, 0xe8); int wd = 0;
+     if (!owner) {   /* a dead hypercharged pet's death area (Tick's head): its summoner, his main attack's damage (hyper.c) */
+-        owner = hyper_dead_pet_owner(((getp_t)B(0xb6a378))(a), I32(a, 0x38), I32(a, 0x3c), &wd);
++        owner = hyper_dead_pet_owner(sim_of(a), I32(a, 0x38), I32(a, 0x3c), &wd);
+         if (owner && wd > 0) dmg = (uint32_t)wd | (uint64_t)(uint32_t)wd << 32;   /* the pair +0xe8 / +0xec */
+     }
+     busy = 1;
+@@ -212,13 +205,13 @@ static void on_area_expire(uint64_t *c) {
+     void *idata = PTR(chain, 0x110); long it = 0;
+     if (a2 && idata && owner) {   /* the chain's SpawnItem, as spawnfix.c make_item */
+         it = ((mkitem_t)B(0xb55684))(idata, I32(a2, 0x38), I32(a2, 0x3c), 1, 99, I32(a2, 0xe8), I32(a2, 0xec), I32(a2, 0x80), I32(a2, 0x84),
+-                                     I32(a2, 0x88), owner, a2, ((getp_t)B(0xb6a378))(owner), I32(a2, 0xf8));
++                                     I32(a2, 0x88), owner, a2, sim_of(owner), I32(a2, 0xf8));
+         if (it) g_nchain_item++;
+     }
+     busy = 0;
+     if (a2) g_nchain++;
+     if (g_superfix_dbg) LOG("[superfix] area %p (data %d type %d) expired at tick %d (end %d) -> chain area %p (type %d) dmg %d at %d,%d item %p, HP taken %ld\n", a,
+-                            I32(d, 0x20), I32(d, 0x118), now_of(a), I32(a, 0xd8), a2, I32(chain, 0x118), a2 ? I32(a2, 0xe8) : 0, I32(a, 0x38), I32(a, 0x3c), (void *)it, g_last_hit);
++                            I32(d, 0x20), I32(d, 0x118), sim_tick(a), I32(a, 0xd8), a2, I32(chain, 0x118), a2 ? I32(a2, 0xe8) : 0, I32(a, 0x38), I32(a, 0x3c), (void *)it, g_last_hit);
+ }
+ 
+ /* ---- Otis (Silencer) super hit: at b74b2c the projectile hit code sees a character hit by a projectile whose SpawnedItem is
+@@ -231,7 +224,7 @@ static long g_nhug;
+ typedef uint64_t (*root_t)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int);
+ void superfix_hugger(uint8_t *it, uint8_t *ch, uint8_t *pr) {   /* in place of `bl 0xb6e5b4` at 0xb74c00; x2 = x25 = projectile */
+     ((void (*)(void *, void *))B(0xb6e5b4))(it, ch);
+-    if (!g_superfix || !g_superfix_items || !mode() || !ch || !pr || busy) return;
++    if (!g_superfix || !g_superfix_items || !battle_on() || !ch || !pr || busy) return;
+     int dmg = I32(pr, 0xd4), hp0 = I32(ch, 0x3c4);
+     if (dmg <= 0 || hp0 <= 0) return;
+     busy = 1;
+@@ -239,7 +232,7 @@ void superfix_hugger(uint8_t *it, uint8_t *ch, uint8_t *pr) {   /* in place of `
+                           I32(pr, 0x418), 0, 1, 0, ((geti_t)B(0xb779a0))(pr) & 1, 0);
+     busy = 0;
+     g_nhug++;
+-    if (g_superfix_dbg) LOG("[superfix] hugger %d on %d: damage %d, hp %d -> %d tick %d\n", I32(it, 8), I32(ch, 8), dmg, hp0, I32(ch, 0x3c4), now_of(ch));
++    if (g_superfix_dbg) LOG("[superfix] hugger %d on %d: damage %d, hp %d -> %d tick %d\n", I32(it, 8), I32(ch, 8), dmg, hp0, I32(ch, 0x3c4), sim_tick(ch));
+ }
+ void superfix_hugger_thunk(void);
+ __asm__(".text\n.global superfix_hugger_thunk\nsuperfix_hugger_thunk:\n\tmov x2, x25\n\tb superfix_hugger\n");
+--- a/native/loader/superfix_moves.c
++++ b/native/loader/superfix_moves.c
+@@ -96,26 +96,19 @@
+  *
+  * The per-tick work runs from the character tick 0xb3ae74 (enter hook, per character; only characters with a job do
+  * anything). NB_SUPERFIX=0 turns every part off (superfix_install does not call this file's install). */
+-#include "nbhost.h"
++#define LIBG_VOL volatile   /* volatile reads (libg.h) */
++#include "libg.h"
+ #include <math.h>
+ #include <stdlib.h>
+-extern Module *g_libg;
+ extern int g_superfix, g_superfix_dbg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+ void hook_bl(Module *m, uint64_t off, void *fn);
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
+-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+-#define VT_CHAR 0x1209020                     /* character vtable (env.c VT_CHAR) */
+ #define RET_INSN 0xd65f03c0
+-static int mode(void) { return g_superfix && I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
++static int mode(void) { return g_superfix && battle_on(); }   /* battle running and superfix on (libg.h battle_on) */
+ 
+ typedef void *(*getp_t)(void *);
+ typedef int (*geti_t)(void *);
+-static void *sim_of(void *o) { return ((getp_t)B(0xb6a378))(o); }
+ static int now_of(void *o) { void *s = sim_of(o); return s ? I32(s, 0x10) : 0; }             /* sim tick (0xc26bd8) */
+ static void *ulti_skill(uint8_t *ch) {   /* skill slot 1 = ulti (ctor 0xb34560: +0x458 array, +0x464 count) */
+     void **sk = PTR(ch, 0x458); return sk && I32(ch, 0x464) > 1 ? sk[1] : NULL;
+@@ -144,7 +137,7 @@ static void hit(uint8_t *ch, uint8_t *v, int dmg) {
+ static int enemy(uint8_t *ch, uint8_t *c) {   /* a living enemy character (another owner; env.c's charge contact rule) */
+     return c && c != ch && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 && !(I32(c, 0x80) == I32(ch, 0x80) && I32(ch, 0x80) >= 0);
+ }
+-static void **objs(void *sim, int *n) { void *h = sim ? PTR(sim, 0) : NULL; *n = h ? I32(h, 0xc) : 0; if (*n < 0 || *n > 4096) *n = 0; return h ? (void **)PTR(h, 0) : NULL; }
++static void **objs(void *sim, int *n) { void **v = sim_objs(sim, n); if (*n < 0 || *n > 4096) *n = 0; return v; }
+ 
+ /* ======================= FlyJump */
+ #define FJ_H 700           /* [?] peak z, not in the data: the height env.c's leap uses (Piper). Mico's landing hit itself is
+@@ -227,7 +220,7 @@ static int ww_tick(WwJob *j) {   /* 0 = job over */
+     void **v = objs(sim, &n);
+     for (int i = 0; i < n; i++) {
+         uint8_t *c = v[i]; if (!enemy(ch, c)) continue;
+-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)WW_R * WW_R) continue;
++        if (pos_d2(c, x, y) > (long)WW_R * WW_R) continue;
+         int cid = I32(c, 8), h; for (h = 0; h < j->n && j->hid[h] != cid; h++) {}
+         if (h < j->n && now - j->ht[h] < j->every) continue;
+         if (h == j->n) { if (j->n >= 24) continue; j->n++; j->hid[h] = cid; }
+@@ -240,18 +233,6 @@ static int ww_tick(WwJob *j) {   /* 0 = job over */
+ }
+ 
+ /* ======================= Blink */
+-static int tile_blocks_move(int id) {   /* tiles.csv BlocksMovement rows (env.c SF_BLOCK) */
+-    static const int rows[] = {1,2,3,4,6,9,10,11,12,13,14,15,16,18,20,21,39,40,41,42,43,44,45,46,53,54,55,56,57,58,59,60,61,62,63,65,66,69,70,71,72,73};
+-    for (unsigned i = 0; i < sizeof rows / sizeof *rows; i++) if (id == 27000000 + rows[i]) return 1;
+-    return 0;
+-}
+-static int walkable(void *sim, int x, int y) {   /* env.c walkable(): 300-unit tiles of the sim's map (+0x68) */
+-    void *m = PTR(sim, 0x68); if (!m) return 1;
+-    int W = I32(m, 0xc4), Hh = I32(m, 0xc8), tx = (int)floor(x / 300.0), ty = (int)floor(y / 300.0);
+-    if (tx < 0 || ty < 0 || tx >= W || ty >= Hh) return 0;
+-    void *t = ((void **)PTR(m, 0x20))[tx + W * ty]; if (!t) return 1;
+-    void *d = PTR(t, 8); return !d || !tile_blocks_move(I32(d, 0x20));
+-}
+ static void stop_mover(void *ch) {   /* env.c sf_stop: not charging, can stop, moving -> stop 0xb4103c */
+     if (!U8(ch, 0x490) && (((geti_t)B(0xb50ac8))(ch) & 1) && (((geti_t)B(0xb393f0))(ch) & 1)) ((void (*)(void *))B(0xb4103c))(ch);
+ }
+@@ -424,7 +405,7 @@ static int grapple_tick(GrJob *j) {   /* 0 = job over: the pull ended -> the lan
+     void **v = objs(sim, &n);
+     for (int i = 0; i < n && !j->nostun; i++) {   /* nostun: the first super after a Reserve Buoy (gadget.c) */
+         uint8_t *c = v[i]; if (!enemy(ch, c) || I32(c, 0x84) == I32(ch, 0x84)) continue;
+-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)GR_STUN_R * GR_STUN_R) continue;
++        if (pos_d2(c, x, y) > (long)GR_STUN_R * GR_STUN_R) continue;
+         superfix_cc_stun(c, ticks, "grapple landing"); hits++;
+     }
+     g_gr_land++; g_gr_stun += hits;
+@@ -586,8 +567,8 @@ static void kit_land(KitJob *j, void *sim, int now) {
+     void **v = objs(sim, &n);
+     for (int i = 0; i < n; i++) {
+         uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || I32(c, 0x80) < 0) continue;
+-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy >= bd) continue;
+-        bd = dx * dx + dy * dy; best = c;
++        long d2 = pos_d2(c, x, y); if (d2 >= bd) continue;
++        bd = d2; best = c;
+     }
+     j->on = NULL; if (!best) return;
+     uint8_t *cd = ((getp_t)B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL;
+@@ -700,7 +681,7 @@ static uint64_t change_site(uint8_t *old, void *nd, uint64_t a2, uint64_t a3) {
+         void **v = objs(sim_of(nc), &n);
+         for (int i = 0; i < n; i++) {
+             uint8_t *c = v[i]; if (!enemy(nc, c) || I32(c, 0x84) == I32(nc, 0x84)) continue;
+-            long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)r * r) continue;
++            if (pos_d2(c, x, y) > (long)r * r) continue;
+             hit(nc, c, dmg); hits++; v = objs(sim_of(nc), &n);
+         }
+     }
+--- a/native/loader/superfix_status.c
++++ b/native/loader/superfix_status.c
+@@ -53,19 +53,13 @@
+  * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
+  *   superfix_status_speed (superfix_rage_*, below).
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
+-#include "nbhost.h"
++#include "libg.h"
+ #include <stdlib.h>
+ #include <string.h>
+ #include <math.h>
+-extern Module *g_libg;
+ extern int g_superfix, g_superfix_dbg;
+ void *hook_replace(Module *m, uint64_t off, void *repl);
+ void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+-#define B(off) ((uint8_t *)g_libg->base + (off))
+-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
+-#define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
+-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
+ typedef void *(*getp_t)(void *);
+ typedef int (*geti_t)(void *);
+ 
+@@ -102,7 +96,6 @@ enum { CH_SHIELD = 0x954, CH_INVIS = 0x97c, CH_CCIMM = 0x982, CH_LOSECTL = 0x984
+  * levitation bit; an enemy sees only the device): adding one is an OBS_VERSION change. */
+ /* taunt / fear (+0x985 / +0x986, the client aggregator 0xba7060's bytes): nothing in libg reads them (no AI or mover code);
+  * written for the record, the effect is env.c's (superfix_status_taunt) */
+-#define VT_CHAR 0x1209020
+ 
+ typedef struct {   /* lev: a Levitation status an area added (lev_from_area, decided at the add: src_obj is only compared
+                    * afterwards, the area may be gone while its status lives) */
+@@ -114,9 +107,7 @@ static St g_st[ST_MAX]; static int g_nst;
+ static long g_ntrail, g_nmech;
+ static long g_nstun, g_nmount, g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_ndmg, g_nheal, g_narea_hits, g_narea_apply;
+ 
+-static int now_tick(void *obj) { uint8_t *sim = ((getp_t)B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
+ static int data_id(void *d) { return d ? I32(d, 0x20) : -1; }            /* LogicData global id (table * 1e6 + row) */
+-static int is_char(void *o) { return o && (int)((uint8_t *)PTR(o, 0) - g_libg->base) == VT_CHAR; }
+ static void **objects(uint8_t *ch, int *n) {                            /* the object manager's list (spawnfix.c) */
+     uint8_t *mgr = ch ? PTR(ch, 0x20) : NULL; *n = 0;
+     if (!mgr) return NULL;
+@@ -155,7 +146,7 @@ static void zone_mark(uint8_t *ch, int kind, int val, int t) { zone_hold(ch, kin
+ /* issue #55: a damage shield of pct percent for `ticks` ticks from now (gadget.c: an accessory's ShieldPercent /
+  * ShieldTicks, Tick's ClusterBombDude_Explosion), folded into char +0x954 with the status effects' shields */
+ void superfix_status_shield(uint8_t *ch, int pct, int ticks) {
+-    int t = ch ? now_tick(ch) : -1;
++    int t = ch ? sim_tick(ch) : -1;
+     if (g_superfix && t >= 0 && pct > 0 && ticks > 0) zone_hold(ch, ZN_SHIELD, pct > 100 ? 100 : pct, t, t + ticks - 1);
+ }
+ static int zone_get(uint8_t *ch, int kind, int t) {
+@@ -174,8 +165,8 @@ static int lev_from_area(void *data, void *src_obj) {   /* issue #64: a Levitati
+ }
+ static void *my_status_add(void *cont, uint8_t *ch, void *data, int src_player, int team, void *src_obj, uint8_t *src_ch) {
+     (void)cont; (void)team;
+-    if (!g_superfix || !mode() || !ch || !data) return NULL;
+-    int dur = I32(data, SE_DUR), t = now_tick(ch);
++    if (!g_superfix || !battle_on() || !ch || !data) return NULL;
++    int dur = I32(data, SE_DUR), t = sim_tick(ch);
+     if (dur <= 0 || t < 0) return NULL;
+     int lev = lev_from_area(data, src_obj);
+     if (env_status_added) env_status_added(ch, data, t + dur);   /* env.c: hypercharged Bolt's wall pass (RockUltiDamageReduction) */
+@@ -359,11 +350,11 @@ static void rock_contact(uint8_t *ch, Rock *r, int t, int moving, int vent) {
+     for (int i = 0; i < n; i++) {
+         uint8_t *c = v[i];
+         if (!is_char(c) || c == ch || I32(c, 0x3c4) <= 0 || I32(c, 0x84) == team) continue;
+-        long dx = I32(c, 0x38) - x, dy = I32(c, 0x3c) - y; if (dx * dx + dy * dy > (long)ROCK_HIT_R * ROCK_HIT_R) continue;
++        if (pos_d2(c, x, y) > (long)ROCK_HIT_R * ROCK_HIT_R) continue;
+         int cid = I32(c, 8), seen = 0; for (int h = 0; h < r->nhit; h++) seen |= r->hit[h] == cid;
+         if (seen && !vent) continue;
+         if (!seen && r->nhit < ROCK_NHIT) r->hit[r->nhit++] = cid;
+-        void *sim = ((getp_t)B(0xb6a378))(ch); int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
++        void *sim = sim_of(ch); int owner = I32(ch, 0x80), np = sim ? I32(sim, 0x7c) : 0;
+         uint8_t *pl = sim && owner >= 0 && owner < np && np <= 64 ? ((uint8_t **)PTR(sim, 0x70))[owner] : NULL;
+         int c0 = pl ? I32(pl, 0x54) : 0, hp0 = I32(c, 0x3c4);
+         ((rock_root_t)B(0xb422d0))(c, owner, dmg, dmg, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);   /* superfix_moves.c hit() */
+@@ -488,11 +479,11 @@ static void mender_drop(Mender *m, MTether *tt, const char *why, int t) {
+ }
+ /* from env.c's damage root (before libg's): src is his beam (his weapon's Projectiles[0]) -> the tether; 1 = drop the hit */
+ int superfix_mender_hit(void *victim, void *attacker, void *src) {
+-    if (!g_superfix || !g_st_on || !mode() || !src || !is_char(victim) || !is_char(attacker) || victim == attacker) return 0;
++    if (!g_superfix || !g_st_on || !battle_on() || !src || !is_char(victim) || !is_char(attacker) || victim == attacker) return 0;
+     if ((int)((uint8_t *)PTR(src, 0) - g_libg->base) != VT_PROJ || PTR(src, 0xe0) != attacker || !mender_comp(attacker)) return 0;
+     uint8_t *sd = ((getp_t)B(0xb35c00))(attacker), *pd = sd ? ((void *(*)(void *, int))B(0xb0dbb0))(sd, 0) : NULL;
+     if (!pd || ((getp_t)B(0xb6a384))(src) != pd) return 0;
+-    int t = now_tick(attacker), mate = I32(victim, 0x84) == I32(attacker, 0x84);
++    int t = sim_tick(attacker), mate = I32(victim, 0x84) == I32(attacker, 0x84);
+     if (I32(victim, 0x3c4) > 0 && ((geti_t)B(0xb34de4))(victim) & 1) {   /* a living brawler: the tether */
+         Mender *m = mender_of(attacker, t); MTether *tt = mate ? &m->ally : &m->enemy;
+         if (tt->id >= 0 && tt->id != I32(victim, 8)) mender_drop(m, tt, "replaced", t);
+@@ -505,7 +496,7 @@ int superfix_mender_hit(void *victim, void *attacker, void *src) {
+ }
+ static int mender_sight(uint8_t *ch, uint8_t *c) {   /* 0xb9739c without the cards: 1 = in sight */
+     if (((geti_t)B(0xb6a638))(ch) > MENDER_HIT_Z || ((geti_t)B(0xb6a638))(c) > MENDER_HIT_Z) return 1;
+-    void *sim = ((getp_t)B(0xb6a378))(ch), *tm = sim ? ((getp_t)B(0xc2a588))(sim) : NULL;
++    void *sim = sim_of(ch), *tm = sim ? ((getp_t)B(0xc2a588))(sim) : NULL;
+     int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), x1 = I32(c, 0x38), y1 = I32(c, 0x3c);
+     if (tm && !(((int (*)(void *, int, int, int, int))B(0xa56398))(tm, x0, y0, x1, y1) & 1)) return 0;
+     return !(((int (*)(void *, int, int, int, int))B(0xb937ec))(sim, x0, y0, x1, y1) & 1);
+@@ -592,13 +583,13 @@ static uint8_t *rage_owner(uint8_t *c) {   /* the Ash that owns summon c (same p
+ }
+ static void rage_add(uint8_t *ch, int add, const char *why) {
+     int mx = I32(ch, 0xc0c), v0 = I32(ch, 0xbf8), v = v0 + add; if (add <= 0 || I32(ch, 0x3c4) <= 0) return;
+-    I32(ch, 0xbf8) = v < mx ? v : mx; I32(ch, 0xbfc) = now_tick(ch); g_nrage_gain++;
++    I32(ch, 0xbf8) = v < mx ? v : mx; I32(ch, 0xbfc) = sim_tick(ch); g_nrage_gain++;
+     if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
+                             I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
+ }
+ /* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack */
+ int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
+-    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
++    if (!g_superfix || !g_st_on || !battle_on() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
+     if (!rage_wave(src)) return dmg;
+     int l = rage_level(attacker); if (!l) return dmg;
+     g_nrage_dmg++;
+@@ -606,7 +597,7 @@ int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
+ }
+ /* after a hit that removed `removed` HP of victim: Rage for the Ash who dealt it (or whose rat did) and the Ash who took it */
+ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) {
+-    if (!g_superfix || !g_st_on || !mode() || !is_char(victim)) return;
++    if (!g_superfix || !g_st_on || !battle_on() || !is_char(victim)) return;
+     if (rage_is(victim) && I32(victim, 0x3c4) <= 0 && I32(victim, 0xbf8)) { I32(victim, 0xbf8) = 0; g_nrage_reset++; return; }
+     if (removed <= 0 || storm || !is_char(attacker) || I32(attacker, 0x84) == I32(victim, 0x84)) return;
+     if (rage_is(victim)) {
+@@ -622,8 +613,8 @@ static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (b
+ static int g_last_tick = -1;
+ static void on_char_update(uint64_t *ctx) {
+     uint8_t *ch = (uint8_t *)ctx[0];
+-    if (!g_superfix || !mode() || !is_char(ch)) return;
+-    int t = now_tick(ch); if (t < 0) return;
++    if (!g_superfix || !battle_on() || !is_char(ch)) return;
++    int t = sim_tick(ch); if (t < 0) return;
+     if (t != g_last_tick) {   /* once per tick: drop the records of characters that left the object list */
+         g_last_tick = t;
+         int n; void **v = objects(ch, &n);
+@@ -747,7 +738,7 @@ static void on_char_update(uint64_t *ctx) {
+  * CancelOnCharge ends when the slash goes off: superfix_moves.c); the aggregates drop at its next update */
+ void superfix_status_cancel(uint8_t *ch, int within) {
+     if (!ch) return;
+-    int t = now_tick(ch), id = I32(ch, 8);
++    int t = sim_tick(ch), id = I32(ch, 8);
+     for (int i = 0; i < g_nst; i++) { St *s = &g_st[i];
+         if (s->ch == ch && s->ch_id == id && s->src_ch == ch && t < s->until && t - s->start <= within) s->until = t; }
+ }
+@@ -767,8 +758,8 @@ int superfix_status_hp_boost(uint8_t *ch) { return st_field(ch, SE_HPBOOST, NULL
+  * stands, and that source in *src; 0 when none: the dome ends with its generator, though the 10-tick status outlives it. */
+ int superfix_status_redirect(uint8_t *ch, uint8_t **src) {
+     *src = NULL;
+-    if (!g_superfix || !mode() || !g_nst || !ch) return 0;
+-    int t = now_tick(ch), id = I32(ch, 8), best = 0; if (t < 0) return 0;
++    if (!g_superfix || !battle_on() || !g_nst || !ch) return 0;
++    int t = sim_tick(ch), id = I32(ch, 8), best = 0; if (t < 0) return 0;
+     for (int i = 0; i < g_nst; i++) {
+         const St *s = &g_st[i];
+         if (s->ch != ch || s->ch_id != id || t >= s->until || !pulse_on(s, t) || s->src_id < 0) continue;
+@@ -785,7 +776,7 @@ static long g_ncharge_end;
+  * second call in the same tick leaves the statuses as the first one set them. */
+ void superfix_status_charge_end(uint8_t *ch) {
+     if (!g_superfix || !ch) return;
+-    int t = now_tick(ch), id = I32(ch, 8);
++    int t = sim_tick(ch), id = I32(ch, 8);
+     for (int i = 0; i < g_nst; i++) { St *s = &g_st[i];
+         if (s->ch == ch && s->ch_id == id && t < s->until && U8(s->data, SE_CANCEL_CHARGE_END)) {
+             s->until = t + 1; g_ncharge_end++;   /* through this tick: the charge's last hit comes after this call */
+@@ -798,8 +789,8 @@ static void my_charge_end(void *cont) {
+ }
+ int superfix_status_mods(uint8_t *ch, StMods *m) {
+     memset(m, 0, sizeof *m);
+-    if (!g_superfix || !mode() || !ch || (!g_nst && !g_nzn)) return 0;
+-    int t = now_tick(ch); if (t < 0) return 0;
++    if (!g_superfix || !battle_on() || !ch || (!g_nst && !g_nzn)) return 0;
++    int t = sim_tick(ch); if (t < 0) return 0;
+     static const int off[8] = {SE_SPD_BP, SE_SPD_BA, SE_SPD_RP, SE_SPD_RA, SE_DMG_BP, SE_DMG_RP, SE_RECV_BP, SE_RECV_BA};
+     int sum[8] = {0}, mx[8] = {0}, any = 0, id = I32(ch, 8);
+     for (int i = 0; i < g_nst; i++) {
+@@ -830,9 +821,9 @@ int superfix_split_speed(uint8_t *ch) __attribute__((weak));   /* superfix_moves
+ int hyper_slow_pct(uint8_t *ch) __attribute__((weak));         /* hyper.c: Cordelius's hypercharged realm slow (percent) */
+ int superfix_status_speed(uint8_t *ch, int base) {
+     StMods m; if (base <= 0) return -1;
+-    int rq = g_superfix && mode() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
++    int rq = g_superfix && battle_on() && ch ? rock_speed_q(ch) : 0;   /* Bolt's speed ramp (rock_tick): base x permille */
+     if (rq > 1000) base = (int)((long)base * rq / 1000);
+-    int rl = g_superfix && g_st_on && mode() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
++    int rl = g_superfix && g_st_on && battle_on() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
+     if (rl) base += RAGE_SPEED * rl;
+     int own = rq > 1000 || rl;
+     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
+@@ -857,7 +848,7 @@ int superfix_status_cc_immune(uint8_t *ch) { return ch && U8(ch, CH_CCIMM); }
+  * only the statuses that character gave. */
+ static int st_field(uint8_t *ch, int off, uint8_t *src) {
+     if (!g_nst || !ch) return 0;
+-    int t = now_tick(ch); if (t < 0) return 0;
++    int t = sim_tick(ch); if (t < 0) return 0;
+     int sum = 0, mx = 0, id = I32(ch, 8), sid = src ? I32(src, 8) : -1;
+     for (int i = 0; i < g_nst; i++) {
+         const St *s = &g_st[i];
+@@ -880,9 +871,9 @@ static int st_field(uint8_t *ch, int off, uint8_t *src) {
+ static long g_nreload, g_nsteal;
+ int gear_reload_pct(int i); int starfx_reload_pct(int i, uint8_t *ch); int env_char_owner(void *ch);   /* gear.c (bsrl-sim #51): ReloadSpeed's r; env.c: the brawler's player */
+ static int my_reload_pct(uint8_t *ch) {
+-    if (!g_superfix || !mode() || !is_char(ch)) return 0;
++    if (!g_superfix || !battle_on() || !is_char(ch)) return 0;
+     int g = gear_reload_pct(env_char_owner(ch)) + starfx_reload_pct(env_char_owner(ch), ch);   /* gear round: ReloadSpeed adds its percent to the aggregate; star power round (#47): Berserker */
+-    int p = st_field(ch, SE_RELOAD, NULL), z = zone_get(ch, ZN_RELOAD, now_tick(ch));   /* z: Edgar's area, already r */
++    int p = st_field(ch, SE_RELOAD, NULL), z = zone_get(ch, ZN_RELOAD, sim_tick(ch));   /* z: Edgar's area, already r */
+     if (p <= 0 && z <= 0) return g;
+     if (p > 95) p = 95;
+     g_nreload++;
+@@ -895,7 +886,7 @@ static int my_reload_pct(uint8_t *ch) {
+  * Bull's first gadget 25) and, added here, the attacker's own LifeSteal (+0x10c: Starr Nova's super 30). The damage it
+  * scales is the root's w21, the amount env.c's my_root passed in. */
+ static int my_lifesteal_pct(void *cont, uint8_t *att) {
+-    if (!g_superfix || !mode() || !cont || !is_char(att)) return 0;
++    if (!g_superfix || !battle_on() || !cont || !is_char(att)) return 0;
+     uint8_t *victim = (uint8_t *)cont - 0x890;
+     int p = (is_char(victim) ? st_field(victim, SE_SRC_LIFESTEAL, att) : 0) + st_field(att, SE_LIFESTEAL, NULL);
+     if (p > 0) { g_nsteal++; if (g_superfix_dbg) LOG("[superfix] st: lifesteal ch %d -> ch %d: %d %%\n", I32(att, 8), is_char(victim) ? I32(victim, 8) : -1, p); }
+@@ -907,8 +898,8 @@ static int my_lifesteal_pct(void *cont, uint8_t *att) {
+  * (no reader of char +0x985 / +0x986): env.c applies it to the policy's actions (apply_actions), the native AI's moves
+  * (rec_move) and attacks (my_skill_block). Not attacking is this host's reading of the game: the real rule is server code. */
+ int superfix_status_taunt(uint8_t *ch, int *x, int *y) {
+-    if (!g_superfix || !mode() || !is_char(ch) || !g_nst || U8(ch, CH_CCIMM)) return 0;
+-    int t = now_tick(ch), id = I32(ch, 8), kind = 0, best = -1;
++    if (!g_superfix || !battle_on() || !is_char(ch) || !g_nst || U8(ch, CH_CCIMM)) return 0;
++    int t = sim_tick(ch), id = I32(ch, 8), kind = 0, best = -1;
+     if (t < 0) return 0;
+     for (int i = 0; i < g_nst; i++) {
+         const St *s = &g_st[i];
+@@ -927,8 +918,8 @@ int superfix_status_taunt(uint8_t *ch, int *x, int *y) {
+  * table gives it: Surge's PowerLevelerExtraUltiCharge 30 and Moe's gadget 50, and also two non-gadget rows that were stored
+  * with no effect before, RockWeaponDamageBoost 50 and DaredevilSpUltiChargeRate 30 */
+ int superfix_status_charge_pct(uint8_t *ch) {
+-    if (!g_superfix || !mode() || !is_char(ch)) return 0;
+-    int t = now_tick(ch);   /* the kinds add up [?]: Bo's totem with Edgar's hypercharge, a status's UltiChargeBoostPercent */
++    if (!g_superfix || !battle_on() || !is_char(ch)) return 0;
++    int t = sim_tick(ch);   /* the kinds add up [?]: Bo's totem with Edgar's hypercharge, a status's UltiChargeBoostPercent */
+     return zone_get(ch, ZN_CHARGE, t) + zone_get(ch, ZN_TOTEM, t) + st_field(ch, SE_CHARGE, NULL);
+ }
+ static int g_st_on;
+@@ -1105,8 +1096,7 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
+     if (k == g_noil || I32(ch, 0x3c4) <= 0) return;
+     uint8_t *cd = ((getp_t)B(0xb6a384))(ch), *wd = cd ? PTR(cd, 0x260) : NULL;   /* CharacterData WeaponSkill */
+     void **wp = wd ? PTR(wd, 0x58) : NULL; int nwp = wd ? I32(wd, 0x64) : 0;      /* its Projectiles */
+-    uint8_t *sim = ((getp_t)B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL;   /* the battle's object list (env.c snap2) */
+-    void **v = h ? PTR(h, 0) : NULL; int n = h ? I32(h, 12) : 0;
++    int n; void **v = sim_objs(sim_of(ch), &n);   /* the battle's object list (env.c snap2) */
+     for (int i = 0; wp && v && i < n; i++) {
+         uint8_t *p = v[i];
+         if (!p || (int)((uint8_t *)PTR(p, 0) - g_libg->base) != VT_PROJ || PTR(p, 0xe0) != ch) continue;   /* ch's own */
+@@ -1122,7 +1112,7 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
+ static void area_extra(uint8_t *a, uint8_t *d, int type) {
+     uint8_t *owner = PTR(a, 0x108);
+     if (!owner) return;
+-    int t = now_tick(a); if (t < 0) return;
++    int t = sim_tick(a); if (t < 0) return;
+     if (type == 3 && I32(d, 0x154) > 0) return;   /* libg's gate let it through */
+     if (type == 19) { AreaRec *r = area_rec(a, d, t, t); if (r->n++ == 0) oil_add(a, d, t); return; }   /* Amber's oil (above) */
+     if (type == 32 || type == 33) {   /* issue #19 final: the owner's marks, every tick of the area */
+@@ -1141,7 +1131,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
+         AreaRec *r = area_rec(a, d, t, t); if (t < r->next) return; r->next = 0x7fffffff;
+         uint8_t *bullet = PTR(d, 0x78); int n = I32(d, 0x13c), dist = I32(d, 0x144) * 100, dmg = I32(a, 0xe8) > 0 ? I32(a, 0xe8) : I32(d, 0x134);
+         if (!bullet || n < 1 || n > 16) return;
+-        void *sim = ((getp_t)B(0xb6a378))(owner); int x = I32(a, 0x38), y = I32(a, 0x3c);
++        void *sim = sim_of(owner); int x = I32(a, 0x38), y = I32(a, 0x3c);
+         for (int i = 0; i < n; i++) {
+             int ang = (t * SPIN_STEP + 360 * i / n) % 360;
+             int vx = ((int (*)(int))B(0xd005e0))(ang + 0x5a), vy = ((int (*)(int))B(0xd005e0))(ang);   /* spawnfix.c's sin table */
+@@ -1203,7 +1193,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
+ }
+ 
+ void superfix_status_area(uint8_t *a) {
+-    if (!g_superfix || !mode() || !a) return;
++    if (!g_superfix || !battle_on() || !a) return;
+     uint8_t *d = ((getp_t)B(0xb6a384))(a);
+     if (d && (I32(d, 0x118) == 16 || I32(d, 0x118) == 24 || I32(d, 0x118) == 43 || I32(d, 0x160) > 0 || I32(d, 0x118) == 20)) {   /* issue #19: Stun / Silence / HpBasedStun areas
+         * and any area with StunTicks (+0x160: Mico's hypercharged landing; libg reads it only when it loads the table); Slippery
+@@ -1218,7 +1208,7 @@ void superfix_status_area(uint8_t *a) {
+     void *self = PTR(d, 0x88), *ally = PTR(d, 0x90), *enemy = PTR(d, 0x98);
+     uint8_t *owner = PTR(a, 0x108);
+     if ((!self && !ally && !enemy) || U8(d, 0x1b6) || !owner) return;   /* IgnoreCharacters: it slows projectiles */
+-    int t = now_tick(a), interval = I32(d, 0xa0);
++    int t = sim_tick(a), interval = I32(d, 0xa0);
+     AreaRec *ar = area_rec(a, d, t, U8(d, 0x17c) && interval > 0 ? t + interval : t);
+     if (t < ar->next) return;
+     /* an area without TickInterval applies once; one that only a hypercharged super makes (hyper.c) gives its Self / Ally

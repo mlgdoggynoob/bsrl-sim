@@ -28,15 +28,11 @@
  * none); a gear must be in table 62 and allowed for that character (libg's 0xae2aa4), else the slot is rejected
  * (NbeResp.div_err). State per player in NbeResp gear_* (every response). NB_GEARS=0: no host re-implementation (the
  * cards still reach the config; libg's own readers still run). */
-#include "nbhost.h"
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <string.h>
 #include <stdlib.h>
 
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-extern Module *g_libg;
-#define B(off) ((uint8_t *)g_libg->base + (off))
 void *div_data(int id); void div_reject(int i);
 
 #define T_GEAR 62             /* gear_boosts.csv data type (libg registers the table with 0x3e at 0xb05020) */

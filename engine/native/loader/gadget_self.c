@@ -45,19 +45,13 @@
  *          gadget_summon_vision: a living Vision summon of the team, within its area's Radius).
  * Every status kind needs superfix's status store (superfix_status_live): without it they classify as not usable.
  * NB_GAD_SELF=0 turns them all off (kind NONE). NB_GAD_DBG=1 logs the fires and their effects. */
-#include "nbhost.h"
+#define LIBG_VOL volatile   /* volatile reads (libg.h) */
+#include "libg.h"
 #include "nbenv_proto.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define I32(p, o) (*(volatile int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void *volatile *)((uint8_t *)(p) + (o)))
-#define U8(p, o) (*(volatile uint8_t *)((uint8_t *)(p) + (o)))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-enum { VT_CHAR = 0x1209020 };
-extern Module *g_libg;
 void *env_obj_by_id(void *sim, int id);         /* env.c */
 int env_ground(void *sim, int x, int y);        /* env.c: 1 bush, 2 water, 0 other ground under world (x, y) */
 int superfix_status_live(void) __attribute__((weak));   /* superfix_status.c: the store is installed and on */
@@ -85,7 +79,6 @@ enum { SE_ID = 0x20, SE_DUR = 0x98, SE_COD = 0xa4, SE_REFRESH = 0xad, SE_CHARGE 
 static int g_on = -1;
 static int dbg(void) { static int d = -1; if (d < 0) { const char *e = getenv("NB_GAD_DBG"); d = e && atoi(e) > 0; } return d; }
 static int ad_get(void *ad, uint64_t getter) { return ((int (*)(void *))B(getter))(ad); }
-static int now_tick(void *obj) { uint8_t *sim = ((void *(*)(void *))B(0xb6a378))(obj); return sim ? I32(sim, 0x10) : -1; }
 
 typedef struct {
     int sk, start_data;                 /* kind; the brawler's CharacterData id at its first tick (form gate) */
@@ -155,7 +148,7 @@ static int cur_data(uint8_t *ch) { void *cd = ((void *(*)(void *))B(0xb6a384))(c
 int gself_ready(void *sim, int pid, uint8_t *ch, void *ad, int sk) {
     (void)sim; (void)ad;
     if (pid < 0 || pid >= NBE_MAXP || !ch || I32(ch, 0x3c4) <= 0) return 0;
-    Self *s = &g_self[pid]; int t = now_tick(ch);
+    Self *s = &g_self[pid]; int t = sim_tick(ch);
     if (!s->start_data) s->start_data = cur_data(ch);
     if ((sk == SK_SPEED || sk == SK_CHARGE) && cur_data(ch) != s->start_data) return 0;
     if ((sk == SK_STAND || sk == SK_SLEEP || sk == SK_VISION) && s->until > t) return 0;
@@ -228,7 +221,7 @@ static Self *running(uint8_t *victim, int sk, int t) {
 int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) {
     (void)attacker;
     if (!victim || VTOF(victim) != VT_CHAR || *dmg <= 0 || I32(victim, 0x3c4) <= 0) return 0;
-    int t = now_tick(victim); Self *s;
+    int t = sim_tick(victim); Self *s;
     if ((s = running(victim, SK_ALLY, t)) && s->invert) {
         int pid = (int)(s - g_self);
         ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(victim, pid, *dmg, 1, NULL, 0, 0, 0, 0, 0);
@@ -248,17 +241,11 @@ int gadget_root_pre(uint8_t *victim, uint8_t *attacker, int *dmg, int *a3) {
     }
     return 0;
 }
-static int max_ammo(uint8_t *ch, uint8_t **sk0) {   /* gadget.c's: weapon skill instance +0x18, full = 0xb7aea4 x 1000 */
-    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
-    *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!*sk0) return 0;
-    int m = ((int (*)(void *, void *))B(0xb7aea4))(*sk0, ch) * 1000;
-    return m > 1000 ? m : 1000;
-}
 /* gadget.c's gadget_root_post, after libg's root: CancelOnDamage of the gadget statuses (Surge's shield gives its ammo),
  * Sandy woken by damage */
 void gself_root_post(uint8_t *victim, int removed) {
     if (!victim || removed <= 0) return;
-    int t = now_tick(victim); Self *s;
+    int t = sim_tick(victim); Self *s;
     if ((s = running(victim, SK_ALLY, t)) && s->cod) {
         st_end(victim, s->data); s->until = 0; g_cancels++;
         uint8_t *sk0; int m = max_ammo(victim, &sk0);

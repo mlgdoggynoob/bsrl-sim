@@ -15,15 +15,11 @@
  * on each bullet's own line, so the bullets leave a ring instead of all hitting whoever stands at the centre (issue #6:
  * Bonnie's 6 teeth all hit an enemy on her landing spot). [?] the server's spawn is compiled out; the column's name and
  * that it is never an angle (no row above 600) are the evidence. NB_SPAWNFIX_OFFSET=0: all from the centre again. */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
 #include <string.h>
-extern Module *g_libg; extern void *g_sim;
+extern void *g_sim;
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
 int g_spawn_fix = 1, g_spawn_dbg = 0, g_spawn_offset = 1;
 static long g_nbe, g_nbe_proj;
 
@@ -131,7 +127,7 @@ static long g_nitem;
 typedef long (*mkitem_t)(void *, int, int, int, int, int, int, int, int, int, void *, void *, void *, int);
 static void make_item(uint8_t *a, uint8_t *pr, void *idata, int x, int y) {
     void *owner = PTR(a, 0x108); if (!owner || !idata) return;
-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
+    void *sim = sim_of(owner);
     int kind = I32(a, 0xf8);
     long it = ((mkitem_t)B(0xb55684))(idata, x, y, 1, 99, I32(a, 0xe8), I32(a, 0xec), I32(a, 0x80), I32(a, 0x84), I32(a, 0x88), owner, pr ? (void *)pr : (void *)a, sim, kind);
     if (!it) return;
@@ -192,12 +188,12 @@ void hyper_proj_end(uint8_t *pr, int reason) __attribute__((weak));   /* hyper.c
 void superfix_grapple_end(uint8_t *pr, int reason) __attribute__((weak));   /* superfix_moves.c: Buzz's pull */
 static void on_explode(uint64_t *c) {
     uint8_t *pr = (uint8_t *)c[0]; int reason = (int)c[1];
-    if (hyper_proj_end && mode()) hyper_proj_end(pr, reason);
-    if (superfix_grapple_end && mode()) superfix_grapple_end(pr, reason);
+    if (hyper_proj_end && battle_on()) hyper_proj_end(pr, reason);
+    if (superfix_grapple_end && battle_on()) superfix_grapple_end(pr, reason);
     int hit3 = reason == 3 && pr && pr == g_hit_proj && g_sim && g_hit_tick == I32(g_sim, 0x10);
     g_cur_proj = pr; g_cur_tick = g_sim ? I32(g_sim, 0x10) : -1;
     if (g_spawn_dbg && pr && PTR(PTR(pr, 0x10), 0x180)) LOG("[spawnfix] explode call reason %d%s end90 %d tick %d at %d,%d\n", reason, hit3 ? " (at a hit)" : "", I32(pr, 0x90), g_cur_tick, I32(pr, 0x38), I32(pr, 0x3c));
-    if (!g_spawn_fix || !g_spawn_chain || !mode() || !pr || rec || I32(pr, 0x90) != 0 || reason == 5 || reason == 0) return;
+    if (!g_spawn_fix || !g_spawn_chain || !battle_on() || !pr || rec || I32(pr, 0x90) != 0 || reason == 5 || reason == 0) return;
     uint8_t *d = PTR(pr, 0x10); if (!d) return;
     /* reason 3 (the shipped code's `reason != 3`): a chain only at a recorded hit (hit3, above: Bibi's split, Bea's) or for
      * ExecuteChainSpecialCase 2, the rows that chain on every contact (Bea's hypercharged split "at max distance (and on
@@ -210,7 +206,7 @@ static void on_explode(uint64_t *c) {
     if (!owner) { g_nchain_skip[0]++; return; }
     int x = I32(pr, 0x38), y = I32(pr, 0x3c), sx = I32(pr, 0xfc), sy = I32(pr, 0x100);
     int base = angle_of(x - sx, y - sy), dist = cd * 100;
-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
+    void *sim = sim_of(owner);
     int kind = I32(pr, 0x418), dmg = I32(pr, 0xd4), dmg2 = I32(pr, 0xd8);
     int nspawn = 0, tx[8], ty[8];
     if (toen) {          /* chain to the nearest other enemy within the travel distance */
@@ -273,7 +269,7 @@ static int be_base(uint8_t *pr, void *owner, int x, int y) {
 static int be_offset(uint8_t *d) { int o = g_spawn_angle ? I32(d, 0x188) : 0; return o > -360 && o < 360 ? o : 0; }
 static void on_area(uint64_t *c) {
     if (hyper_area_mark && c[0]) hyper_area_mark((uint8_t *)c[0]);
-    if (!g_spawn_fix || !mode() || rec) return;
+    if (!g_spawn_fix || !battle_on() || rec) return;
     uint8_t *a = (uint8_t *)c[0]; uint8_t *d = PTR(a, 0x10);
     if (a && d && (I32(d, 0x118) == 15 || I32(d, 0x118) == 42 || I32(d, 0x118) == 55) && g_spawn_walls && I32(d, 0x13c) >= 0) {
         static void *last_a; static int last_t = -1; int t = g_sim ? I32(g_sim, 0x10) : -1;
@@ -283,7 +279,7 @@ static void on_area(uint64_t *c) {
     if (a && d && I32(d, 0x118) == 15 && g_spawn_dbg && getenv("NB_SPAWNFIX_TILEDIAG")) {
         uint8_t *cl = (uint8_t *)g_client_obj, *dec = cl ? PTR(cl, 0x38) : NULL, *L = dec ? PTR(dec, 0x10) : NULL;
         void **vt = L ? *(void ***)L : NULL;
-        void *ownr = PTR(a, 0x108); void *sm = ownr ? ((void *(*)(void *))B(0xb6a378))(ownr) : NULL;
+        void *ownr = PTR(a, 0x108); void *sm = ownr ? sim_of(ownr) : NULL;
         LOG("[spawnfix] tile diag: g_sim %p sim(owner) %p client %p; tm(g_sim) %p tm(client) %p tm(sim) %p; dims %d %d %d / %d %d / %d %d\n", g_sim, sm, cl, g_sim ? PTR(g_sim, 0xf8) : NULL, cl ? PTR(cl, 0xf8) : NULL, sm ? PTR(sm, 0xf8) : NULL,
             g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xc4) : -1, g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xc8) : -1, g_sim && PTR(g_sim, 0xf8) ? I32(PTR(g_sim, 0xf8), 0xdc) : -1,
             cl && PTR(cl, 0xf8) ? I32(PTR(cl, 0xf8), 0xc4) : -1, cl && PTR(cl, 0xf8) ? I32(PTR(cl, 0xf8), 0xc8) : -1, sm && PTR(sm, 0xf8) ? I32(PTR(sm, 0xf8), 0xc4) : -1, sm && PTR(sm, 0xf8) ? I32(PTR(sm, 0xf8), 0xdc) : -1);
@@ -312,7 +308,7 @@ static void on_area(uint64_t *c) {
         if (g_spawn_dbg) LOG("[spawnfix] BulletExplosionItem %d items so far %ld\n", n, g_nitem);
     }
     if (!bullet || !owner || n < 1 || n > 32) return;
-    void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
+    void *sim = sim_of(owner);
     int x = I32(a, 0x38), y = I32(a, 0x3c), kind = I32(a, 0xf8);
     int dmg = I32(a, 0xe8), off = g_spawn_offset && I32(d, 0x148) > 0 && I32(d, 0x148) <= 3000 ? I32(d, 0x148) : 0;
     int base = be_base(g_cur_proj && g_cur_tick == (g_sim ? I32(g_sim, 0x10) : -1) ? (uint8_t *)g_cur_proj : NULL, owner, x, y)

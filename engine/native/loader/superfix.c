@@ -27,16 +27,11 @@
  * A summon gets its own
  * CharacterData AreaEffect (superfix_summon_area: Pam's turrets' heal, 8-Bit's booster, ...).
  * NB_SUPERFIX=0 turns every part off. */
-#include "nbhost.h"
+#include "libg.h"
 #include <stdlib.h>
-extern Module *g_libg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
 void hook_bl(Module *m, uint64_t off, void *fn);
-#define B(off) ((uint8_t *)g_libg->base + (off))
-#define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
-#define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
-static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }   /* battle running (spawnfix.c mode()) */
 
 int g_superfix = 1, g_superfix_dbg;
 static long g_narea, g_narea_skip;
@@ -46,7 +41,7 @@ typedef int (*geti_t)(void *);
 static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind, int w5, int w6, int follow,
                            void *s0, void *s1, void *mods, long start) {
     (void)w2; (void)w5; (void)w6; (void)s0; (void)s1;
-    if (!g_superfix || !mode() || !ch || !data || !PTR(ch, 0x20)) { g_narea_skip++; return NULL; }   /* the stub's result */
+    if (!g_superfix || !battle_on() || !ch || !data || !PTR(ch, 0x20)) { g_narea_skip++; return NULL; }   /* the stub's result */
     int x = ((geti_t)B(0xb6a628))(ch), y = ((geti_t)B(0xb6a630))(ch);
     void *a = ((mkarea_t)B(0xb2aefc))(data, ch, x, y, 0, kind, extra);
     if (!a) { g_narea_skip++; return NULL; }
@@ -83,8 +78,8 @@ static SumArea g_sa[SA_MAX]; static int g_nsa; static long g_nsum_area, g_nsum_e
 static void *g_sa_sim; static int g_sa_tick;
 void superfix_summon_area_clear(void) { g_nsa = 0; g_sa_sim = NULL; g_sa_tick = 0; }
 void superfix_summon_area(uint8_t *ch) {
-    if (!g_superfix || !mode() || !ch || !PTR(ch, 0x20) || I32(ch, 0x3c4) <= 0) return;
-    {   void *sim = ((void *(*)(void *))B(0xb6a378))(ch); int t = sim ? I32(sim, 0x10) : 0;   /* the character's sim and tick */
+    if (!g_superfix || !battle_on() || !ch || !PTR(ch, 0x20) || I32(ch, 0x3c4) <= 0) return;
+    {   void *sim = sim_of(ch); int t = sim ? I32(sim, 0x10) : 0;   /* the character's sim and tick */
         if (sim != g_sa_sim || t < g_sa_tick) g_nsa = 0;
         g_sa_sim = sim; g_sa_tick = t; }
     uint8_t *cd = ((void *(*)(void *))B(0xb6a384))(ch), *ad = cd ? PTR(cd, 0xb8) : NULL;
@@ -110,11 +105,10 @@ void superfix_summon_area(uint8_t *ch) {
     int scaled = noskill && dst == 1 && (I32(ad, 0x118) == 0 || I32(ad, 0x118) == 2) && I32(ad, 0x134) > 0;   /* Damage 0 / Dot 2 (env.c) */
     uint8_t *boss = NULL; int dmg = 0, raw = I32(ad, 0x134);
     if (scaled) {
-        void *sim = ((void *(*)(void *))B(0xb6a378))(ch), *h = sim ? PTR(sim, 0) : NULL; int nn = h ? I32(h, 0xc) : 0;
-        void **vv = h ? PTR(h, 0) : NULL;
+        int nn; void **vv = sim_objs(sim_of(ch), &nn);
         for (int k = 0; vv && k < nn && k < 4096 && !boss; k++) {
             uint8_t *c = vv[k];
-            if (c && c != ch && (int)((uint8_t *)PTR(c, 0) - g_libg->base) == 0x1209020 && I32(c, 0x80) == I32(ch, 0x80) &&
+            if (c && c != ch && VTOF(c) == VT_CHAR && I32(c, 0x80) == I32(ch, 0x80) &&
                 I32(c, 0x3c4) > 0 && (((geti_t)B(0xb34de4))(c) & 1)) boss = c;
         }
         uint8_t *bcd = boss ? ((void *(*)(void *))B(0xb34da4))(boss) : NULL; void *ws = bcd ? PTR(bcd, 0x260) : NULL;
@@ -151,11 +145,11 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
         uint8_t *d = PTR(a, 0x10), *own = PTR(a, 0x108); int now = I32(sim, 0x10);
         if (d && own && I32(d, 0x118) == 4 && now >= g_sa[i].next && I32(own, 0x3c4) > 0) {
             g_sa[i].next = now + HOT_EVERY;
-            void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL; int team = ((geti_t)B(0xb6a820))(a);
+            int n; void **v = sim_objs(sim, &n); int team = ((geti_t)B(0xb6a820))(a);
             uint8_t *boss = NULL;   /* the summoner: the living brawler of the summon's player */
             for (int k = 0; v && k < n && k < 4096 && !boss; k++) {
                 uint8_t *c = v[k];
-                if (c && c != own && (int)((uint8_t *)PTR(c, 0) - g_libg->base) == 0x1209020 && I32(c, 0x80) == I32(own, 0x80) &&
+                if (c && c != own && VTOF(c) == VT_CHAR && I32(c, 0x80) == I32(own, 0x80) &&
                     I32(c, 0x3c4) > 0 && (((geti_t)B(0xb34de4))(c) & 1)) boss = c;
             }
             int amt = I32(d, 0x138) == 2 && boss ? I32(boss, 0x3c8) * TURRET_HEAL_PCT / 100
@@ -163,7 +157,7 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
             int over = I32(d, 0x1a4) > 0 && hyper_overheal;   /* OverHealTicks: the hypercharged turret's heal (HotAndOverheals) */
             for (int k = 0; amt > 0 && v && k < n && k < 4096; k++) {
                 uint8_t *c = v[k];
-                if (!c || (int)((uint8_t *)PTR(c, 0) - g_libg->base) != 0x1209020 || I32(c, 0x3c4) <= 0 || c == own) continue;
+                if (!c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || c == own) continue;
                 int hp = I32(c, 0x3c4), mx = I32(c, 0x3c8);
                 if (((geti_t)B(0xb6a820))(c) != team || (hp >= mx && !over)) continue;
                 if (!superfix_area_reach || superfix_area_reach(a, d, c) < 0) continue;
@@ -182,7 +176,7 @@ static void summon_area_end(uint8_t *a, uint8_t *sim) {   /* from the area tick:
             }
         }
         uint8_t *owner = NULL;
-        void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0; void **v = h ? PTR(h, 0) : NULL;
+        int n; void **v = sim_objs(sim, &n);
         for (int k = 0; v && k < n && k < 4096 && !owner; k++) if (v[k] && I32(v[k], 8) == g_sa[i].ch_id) owner = v[k];
         if (!owner || I32(owner, 0x3c4) <= 0) { I32(a, 0xd8) = I32(sim, 0x10); g_sa[i] = g_sa[--g_nsa]; g_nsum_end++; }
         return;
@@ -209,12 +203,12 @@ static void slippery_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {
 }
 static void on_area_tick(uint64_t *ctx) {   /* enter hook on 0xb28c0c, ctx[0] = area */
     uint8_t *a = (uint8_t *)ctx[0];
-    if (!g_superfix || !mode() || !a) return;
+    if (!g_superfix || !battle_on() || !a) return;
     extern void superfix_status_area(uint8_t *) __attribute__((weak)); if (superfix_status_area) superfix_status_area(a);   /* type 36 */
     extern void superfix_moves_area(uint8_t *) __attribute__((weak)); if (superfix_moves_area) superfix_moves_area(a);     /* type 38 */
     extern void hyper_area_tick(uint8_t *) __attribute__((weak)); if (hyper_area_tick) hyper_area_tick(a);   /* hypercharged Dot */
     extern void env_area_tick(uint8_t *) __attribute__((weak)); if (env_area_tick) env_area_tick(a);   /* HotAndDot: Berry's attack puddle; HealAndDamage heals */
-    uint8_t *d = ((getp_t)B(0xb6a384))(a), *sim = ((getp_t)B(0xb6a378))(a);
+    uint8_t *d = ((getp_t)B(0xb6a384))(a), *sim = sim_of(a);
     if (sim && g_nsa) summon_area_end(a, sim);
     if (d && sim && I32(d, 0x118) == 20) { slippery_tick(a, d, sim); return; }
     if (!d || !sim || I32(d, 0x118) != 8 || a[0xfc]) return;
@@ -232,12 +226,12 @@ static void on_area_tick(uint64_t *ctx) {   /* enter hook on 0xb28c0c, ctx[0] = 
 static long g_nheal, g_nheal_self;
 int superfix_heal_own(void *pdata, uint8_t *p, uint8_t *owner, int slot) {   /* in place of `bl 0xafaa10` at 0xb4de50 */
     int pct = ((geti_t)B(0xafaa10))(pdata);
-    if (!g_superfix || !mode() || pct <= 0 || !p || slot != 2) return pct;
+    if (!g_superfix || !battle_on() || pct <= 0 || !p || slot != 2) return pct;
     int amount = (int)((long)I32(p, 0xd4) * pct / 100) * P11_SCALE;   /* issue #22: power 11 */
     if (amount < 1) return pct;
     if (I32(p, 0x10c) == 0) { I32(p, 0x10c) = amount; g_nheal++; }
     static void *last_owner; static int last_tick = -1;
-    uint8_t *sim = owner ? ((getp_t)B(0xb6a378))(owner) : NULL; int t = sim ? I32(sim, 0x10) : -1;
+    uint8_t *sim = owner ? sim_of(owner) : NULL; int t = sim ? I32(sim, 0x10) : -1;
     if (owner && (!((geti_t)B(0xafaa08))(pdata) || owner != last_owner || t != last_tick)) {
         last_owner = owner; last_tick = t;
         int hp_a = I32(owner, 0x3c4);
