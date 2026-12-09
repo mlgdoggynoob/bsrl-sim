@@ -47,6 +47,9 @@ Aim lead (trainer --aim-lead, buffer `aim_lead`, default 0; no obs change): 1 ce
 lead() intercept (lead_deg: asin of the lead column) instead of on its bearing; the learned +-25 deg offset stays on
 top. 0 (older checkpoints load it as 0) = the bearing + offset only, as before. Saved in the checkpoint and exported in
 the ONNX graph.
+CPU speed paths (no parameter or output change beyond float32 rounding; off while export_policy traces, so the ONNX
+graph keeps its ops): the grid convs as F.conv2d on the CPU (grid_conv), the candidate MLP's x part once per row
+(cand_in; cand and aux fut), the aim mixture's logsumexp without MKL's slow underflow exp (lse, bit-equal in tests).
 Heads the actor never runs (NONACT; fast_act / act_stacked skip them, old checkpoints load with strict=False and get
 fresh ones; built on their own RNG stream, so Policy() under a given seed has the acting weights it had without them):
 * live value `vl` (trainer --vlive): MLP on the detached cat[x, h], no priv, so it works live (priv does not exist
@@ -118,6 +121,60 @@ def lead_deg(c, on):
     learned offset only). r51 left the intercept to the learned +-25 deg offset and aimed behind movers (scorecard lead
     slope -0.19, aim_err 11.7 deg)."""
     return torch.rad2deg(torch.asin(c[..., -N_LEAD].clamp(-1.0, 1.0))) * on
+
+
+# CPU speed paths (training speed round 2P). Same parameters and math; off while export_policy traces the graph (its ONNX
+# graph keeps the original ops) and, for the conv, off the CPU (UnfoldConv2d exists for MIOpen on ROCm).
+def _plain():
+    return torch.onnx.is_in_onnx_export() or torch.jit.is_tracing()
+
+
+def grid_conv(seq, g):
+    """Policy.grid (models4.UnfoldConv2d stack) on g (B, 8, G, G): on the CPU each UnfoldConv2d as F.conv2d with its own
+    weights (mkldnn: 3-4x faster than unfold + batched matmul forward and backward; max |d| 2e-7), elsewhere the stack"""
+    if not g.is_cpu or _plain(): return seq(g)
+    for m in seq: g = F.conv2d(g, m.weight, m.bias, m.stride, m.padding) if isinstance(m, UnfoldConv2d) else m(g)
+    return g
+
+
+_EXP_LO = -87.0           # MKL's exp takes a ~50x slower path for inputs below ~-87.3 (results that underflow to a
+                          # denormal or 0); exp(-87) = 1.6e-38 is below half an ulp of the sum it joins (>= 1)
+
+
+class _LSE(torch.autograd.Function):
+    """torch.logsumexp(x, dim) with x - max clamped at _EXP_LO before the exp: the exp sum holds exp(0) = 1, so the clamp
+    moves it by < 3e-37, under float32 rounding (bit-equal on every batch tested); backward = torch's logsumexp_backward,
+    grad * exp(x - result), with 0 where x - result < _EXP_LO (torch: 0 or a denormal < 1.2e-38). No slow underflow
+    path. vmap-able (fast_act / act_stacked)."""
+    generate_vmap_rule = True
+
+    @staticmethod
+    def forward(x, dim):
+        m = x.amax(dim, keepdim=True); m.masked_fill_(m.abs() == float("inf"), 0.0)
+        return (x - m).clamp_min_(_EXP_LO).exp_().sum(dim).log_().add_(m.squeeze(dim))
+
+    @staticmethod
+    def setup_context(ctx, inputs, output):
+        ctx.save_for_backward(inputs[0], output); ctx.dim = inputs[1]
+
+    @staticmethod
+    def backward(ctx, g):
+        x, r = ctx.saved_tensors
+        y = x - r.unsqueeze(ctx.dim)   # 0 below _EXP_LO: a tiny non-zero there made the aim bumps' backward denormal (~5x slower)
+        return g.unsqueeze(ctx.dim) * y.clamp_min(_EXP_LO).exp_().masked_fill_(y < _EXP_LO, 0.0), None
+
+
+def lse(x, dim):
+    """logsumexp over dim: _LSE on the CPU (float32), torch.logsumexp elsewhere and while exporting"""
+    return _LSE.apply(x, dim) if x.is_cpu and x.dtype == torch.float32 and not _plain() else torch.logsumexp(x, dim)
+
+
+def cand_in(lin, x, c):
+    """lin (the first Linear of cand / aux fut, input = cat[x, candidate row]) on x (B, d) and c (B, K, w) -> (B, K, out):
+    the x part once per row instead of once per candidate (15x fewer multiply-adds; same weights, float32 rounding)"""
+    if _plain(): return lin(torch.cat([x[:, None].expand(c.shape[0], c.shape[1], x.shape[-1]), c], -1))
+    d = x.shape[-1]
+    return F.linear(x, lin.weight[:, :d], lin.bias)[:, None] + F.linear(c, lin.weight[:, d:])
 
 
 AIM_WIN = 10.0            # degrees: a shot this close to a foe's bearing (+ lead) counts as aimed at it (Piper's shot is
@@ -267,7 +324,7 @@ class Policy(nn.Module):
     def encode(self, s, ent, grid):
         ent = torch.cat([ent, lead(ent, s)], -1)
         e = self.ent(ent).masked_fill(ent[..., :1] < 0.5, 0.0).amax(1)             # set pooling over the present slots
-        g = self.grid(self.emb(grid.long()).permute(0, 3, 1, 2))
+        g = grid_conv(self.grid, self.emb(grid.long()).permute(0, 3, 1, 2))
         x = self.trunk[0](torch.cat([self.vec(s), e, g], -1)) + self.hemb(hero_index(s, self.hero_stats))
         return F.relu(x)
 
@@ -276,9 +333,9 @@ class Policy(nn.Module):
         when aim_lead is 1, + a learned lead of up to 25 degrees, learned width) mixed with a free 360-bin component;
         log-probabilities."""
         mv, fi, di = torch.split(self.pi(x), [17, 3, 8], -1); fi = torch.cat([fi, self.fire_x(x)], -1)
-        c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1); B, K, _ = c.shape
+        c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1)
         here = (c[..., 0] > 0.5) & (c[..., _FOE].sum(-1) > 0.5)
-        o = self.cand(torch.cat([x[:, None].expand(B, K, x.shape[-1]), c], -1))
+        o = self.cand[2](F.relu(cand_in(self.cand[0], x, c)))
         mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, self.aim_lead) + 25.0 * torch.tanh(o[..., 1])
         dd = (self.bins - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
         bump = torch.log_softmax(-0.5 * (dd / (F.softplus(o[..., 2]) + 0.7)[..., None]) ** 2, -1)
@@ -286,7 +343,7 @@ class Policy(nn.Module):
         comp = torch.cat([bump, torch.log_softmax(self.free(x), -1)[:, None]], 1)
         v = self.v(x).squeeze(-1)
         if priv is not None: v = v + self.vp(torch.cat([x, priv], -1)).squeeze(-1)
-        return (mv, fi, torch.logsumexp(mix[..., None] + comp, 1), di), v
+        return (mv, fi, lse(mix[..., None] + comp, 1), di), v
 
     def forward(self, s, ent, grid, h, priv=None):
         x = self.encode(s, ent, grid); h = self.gru(x, h)
@@ -316,8 +373,8 @@ class Policy(nn.Module):
         """aux predictions from cat[x, h] (not detached) and the entity rows (N, N_ENT, F_ENT): fut (N, 9, 2) each
         enemy-block slot's position in 1 s relative to my position now (10-tile units), hit (N,) logit of P(enemy damage
         taken in the next 1 s), gas (N,) gas margin / 10 tiles, bush (N, 8) logits per sector (env_v5.AUX "be")"""
-        e = ent[:, :AUX_SLOTS]; e = torch.cat([e, lead(e, s)], -1); N, K, _ = e.shape
-        fut = e[..., O.XY:O.XY + 2] + self.aux["fut"](torch.cat([xc[:, None].expand(N, K, xc.shape[-1]), e], -1))
+        e = ent[:, :AUX_SLOTS]; e = torch.cat([e, lead(e, s)], -1)
+        f = self.aux["fut"]; fut = e[..., O.XY:O.XY + 2] + f[2](F.relu(cand_in(f[0], xc, e)))
         return {"fut": fut, "hit": self.aux["hit"](xc)[:, 0], "gas": self.aux["gas"](xc)[:, 0], "bush": self.aux["bush"](xc)}
 
     @torch.no_grad()
@@ -453,7 +510,23 @@ def _check():
     _check_aim_lead()
     _check_aim_on_enemy()
     _check_v513()
+    _check_speed()
     print("model ok: %d parameters" % sum(x.numel() for x in net.parameters()))
+
+
+def _check_speed():
+    """the CPU speed paths: lse == torch.logsumexp bit for bit (forward, backward, vmap) on rows with masked (-1e9) and
+    far-tail (-3e4) terms; grid_conv / cand_in == the module ops within float32 rounding"""
+    from torch.func import vmap
+    torch.manual_seed(1); x = torch.randn(6, 7, 16, 360) * torch.tensor([1.0, 30.0, 3e4])[torch.randint(3, (6, 1, 16, 1))]
+    x[:, :, 3:9] = -1e9 + x[:, :, 3:9]; a, b = x.clone().requires_grad_(True), x.clone().requires_grad_(True); g = torch.randn(6, 7, 360)
+    ra, rb = torch.logsumexp(a, 2), lse(b, 2); ra.backward(g); rb.backward(g)
+    assert torch.equal(ra, rb) and torch.equal(vmap(lambda t: lse(t, 1))(x), ra.detach()), (ra - rb).abs().max()
+    assert torch.allclose(a.grad, b.grad, rtol=0, atol=1e-30), (a.grad - b.grad).abs().max()   # differ only where exp underflows
+    net = Policy(); gr = net.emb(torch.randint(O.UNKNOWN + 1, (5, O.G, O.G))).permute(0, 3, 1, 2)
+    assert torch.allclose(grid_conv(net.grid, gr), net.grid(gr), atol=1e-6)
+    xx, c = torch.randn(5, 512 + HID), torch.randn(5, len(_CAND), F_IN)
+    assert torch.allclose(cand_in(net.cand[0], xx, c), net.cand[0](torch.cat([xx[:, None].expand(5, len(_CAND), 512 + HID), c], -1)), atol=1e-5)
 
 
 def _check_v513():

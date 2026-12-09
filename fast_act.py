@@ -9,6 +9,7 @@ Same math as model.act_stacked (HISTORY 68: one forward for learner / eval copy 
   counters: optimizer step, load_state_dict), not on every poll;
 * the forward is written out on the stacked weights (baddbmm per layer, the linears that read cat[x, h] fused into
   one matmul, index tensors kept on the GPU = no hidden host syncs): far fewer ops than vmap (dispatch-bound on ROCm);
+  on the CPU the grid convs run as conv2d per net and the aim mixture through model.lse (model's CPU speed paths);
 * rows are grouped and padded on the CPU into ONE pinned float32 block = one upload;
 * sampling = Gumbel-max on log_softmax (the distribution of torch Categorical.sample, without its validation
   overhead); log-prob masking as model.dist_logp_ent (aim only for an aiming fire class, distance only for a super);
@@ -23,7 +24,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 import obs_v5 as O
-from model import Policy, HID, PRIV, _CAND, _FOE, mask_fire, lead, lead_deg, hero_index, F_IN, HMAX, NONACT, acting_params, N_FX, _SUPER
+from model import Policy, HID, PRIV, _CAND, _FOE, mask_fire, lead, lead_deg, hero_index, F_IN, HMAX, NONACT, acting_params, N_FX, _SUPER, lse
 
 NS = O.N_S                                              # s = self | cond | intent (obs v5.5)
 _W = [NS, O.N_ENT * O.F_ENT, O.G * O.G, PRIV, HID]      # block layout: s | ent | grid | priv | h
@@ -80,8 +81,11 @@ class StackedActor:
         ix = grid.long().reshape(G, Bm * O.G * O.G) + (torch.arange(G, device=X.device) * nemb)[:, None]
         g = F.embedding(ix, P["embf"]).view(G * Bm, O.G, O.G, -1).permute(0, 3, 1, 2)
         for n in ("grid.0", "grid.2"):                           # UnfoldConv2d(k 3, stride 2, pad 1) = unfold + matmul
-            cols = F.unfold(g, 3, padding=1, stride=2); L = cols.shape[-1]; Ho = int(round(L ** 0.5))
             W = P[n + ".weight"]; Co = W.shape[1]
+            if g.is_cpu:                                         # CPU: conv2d per net (model.grid_conv: 3-4x faster)
+                g = F.relu(torch.cat([F.conv2d(x_, W[k], P[n + ".bias"][k], 2, 1) for k, x_ in enumerate(g.view(G, Bm, *g.shape[1:]))]))
+                continue
+            cols = F.unfold(g, 3, padding=1, stride=2); L = cols.shape[-1]; Ho = int(round(L ** 0.5))
             y = torch.matmul(W.view(G, 1, Co, -1), cols.view(G, Bm, cols.shape[1], L)) + P[n + ".bias"][:, None, :, None]
             g = F.relu(y).view(G * Bm, Co, Ho, Ho)
         g = F.relu(lin(g.reshape(G, Bm, -1), "grid.5"))
@@ -104,7 +108,7 @@ class StackedActor:
         bump = torch.log_softmax(-0.5 * (dd / (F.softplus(o[..., 2]) + 0.7)[..., None]) ** 2, -1)
         mix = torch.log_softmax(torch.cat([o[..., 0].masked_fill(~here, -1e9), fsc], -1), -1)
         comp = torch.cat([bump, torch.log_softmax(free, -1)[:, :, None]], 2)
-        aim = torch.logsumexp(mix[..., None] + comp, 2)
+        aim = lse(mix[..., None] + comp, 2)                       # model.lse: CPU without the slow underflow exp
         v = v[..., 0] + lin(F.relu(torch.baddbmm(vx, pv, P["vpP"])), "vp.2")[..., 0]
         return (mv, mask_fire(fi, X[..., :NS]), aim, di), v, h
 
