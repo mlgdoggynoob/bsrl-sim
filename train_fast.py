@@ -421,6 +421,7 @@ def main(argv=None):
     frozen = lambda sd: frozen_policy(sd, dev)
     net, main_p, x_p, opt, opt_x = make_learner(a, dev); ref = bnet = enet = None   # x_p: the heads that never act (own Adam)
     if ck: ref, bnet = load_resume(a, ck, net, opt, opt_x, frozen)
+    ck_ev = {"eval_age_s": ck.get("eval_age_s")} if ck else None   # what eval_t_last reads, kept past freeing the checkpoint
     ck = None; set_aim_lead(a, net, ref)
     print("hero table rows: %d" % net.add_heroes([O.brawler_stats(c) for c in sorted(set(E.heroes()) | {a.brawler} | (set(SC.roster()) if cur else set()))]), flush=True)
     ds_i, imit_batch = imit_open(a)                  # --imit-*: own rng; the update thread (overlap) is the only one sampling during PPO
@@ -438,7 +439,7 @@ def main(argv=None):
     def push(**kw):
         ctl.update(kw); ctl["ver"] += 1
     ack, busy, restarts = [0] * NWk, [0] * NWk, [0] * NWk; tw = np.zeros((NWk, 4))
-    ev = {"active": False, "t_last": eval_t_last(a.resume, ck, out, time.time())}   # resumed: eval first, unless a restart
+    ev = {"active": False, "t_last": eval_t_last(a.resume, ck_ev, out, time.time())}   # resumed: eval first, unless a restart
     episodes = []; waiting = set()                    # workers whose message has no reply yet
     buf = Buffer(a.rollout + 8192)
     pending, traj, final, hid = {}, {}, set(), {}
