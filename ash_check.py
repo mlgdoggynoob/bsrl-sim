@@ -13,9 +13,10 @@ off), Ash (player 0) against Shelly targets (super_audit.FILLER), one at a time 
 Numbers with [?] in superfix_status.c (RAGE_HIT, RAGE_RAT, RAGE_TAKEN_PCT, RAGE_SPEED) are single-source guesses; the
 scenes judge their effect with slack where a guess sets it.
 python -m ash_check            python -m ash_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 import charge_check as CC
 from bolt_check import find_lane, DIRS
 
@@ -117,14 +118,9 @@ class Ash(CC.Run):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     g = CC.grid(); spots = SA.find_spots(SA.MAP)
     lane = find_lane(g, n=LANE, avoid=[(int(sx // TILE), int(sy // TILE)) for sx, sy, _ in spots[1:]])
     if not lane: sys.exit(f"{SA.MAP}: no open lane of {LANE} tiles")
@@ -132,8 +128,7 @@ def main():
     at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)
     along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
     park = {i: spots[i][:2] for i in range(1, 10)}
-    inst = Instance(0, tag="ash", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("ash_check: host ready in %.0f s, lane %s" % (time.time() - t0, lane), flush=True)
+    inst = CK.boot("ash_check", "ash", a.host_args, ", lane %s" % lane)
     fails = {}
     try:
         inst.reset(93800000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
@@ -185,11 +180,7 @@ def main():
         fails["Rage from his rats"] = judge_rats(w, w0, rat)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("ash_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("ash_check", fails))
 
 
 def _check():

@@ -40,9 +40,10 @@ timed spawn protection.
 Wall lanes come from the map reference (tiles.csv BlocksMovement / IsDestructible; spawn digits count as blocked).
 python -m charge_check            python -m charge_check --only colette            python -m charge_check --check   (no host:
 the lane finder and the judging rules)"""
-import argparse, sys, time
+import argparse, sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 
 TILE = SA.TILE
 LANE_OPEN_BEFORE, LANE_OPEN_AFTER = 3, 4   # Bull: open tiles before the wall, open tiles after it
@@ -316,30 +317,20 @@ def judge_paint(target_loss, heal, pre_damaged):
 
 
 # ------------------------------------------------------------------ live
-class Run:
+class Run(CK.Run):
     def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
+        super().__init__(inst)
         self.storm = None   # forced storm ring (R-T's storm part)
 
     def step(self, acts=None, ticks=2, map_=False):
         P = self.P; a = dict(self.idle); a.update(acts or {})
         return self.inst.step(actions=a, ticks=ticks, flags=P.F_STATE | (P.F_MAP if map_ else 0), native_mask=0, storm=self.storm)
 
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
     def fire(self, s, aim, sd, watch=WATCH):
         self.inst.setup(super_fill=[s]); self.step(ticks=1)
         r = self.step({s: (-1, 2, aim, sd)}, 1); n = 1
         while n < watch: r = self.step(); n += 2
         return r
-
-    def tiles(self):
-        r = self.step(map_=True); return self.inst.map_tiles().reshape(r.map_h, r.map_w)
 
 
 def _form(inst, i):
@@ -420,10 +411,8 @@ def main():
     a = ap.parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     if a.only == "colette":
-        inst = Instance(0, tag="cc", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-        print("charge_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+        inst = CK.boot("charge_check", "cc", a.host_args)
         try: bad = colette(inst, a.seed, SA.find_spots(SA.MAP), a.colette_target)
         finally: inst.close()
         print("%-22s %s" % ("Colette out and back", "ok" if not bad else "FAIL: " + "; ".join(bad)))
@@ -433,8 +422,7 @@ def main():
     spots = SA.find_spots(SA.MAP)
     blocks = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true"}
     info = {n: SA.expected(n) for n in NAMES}
-    inst = Instance(0, tag="cc", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("charge_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("charge_check", "cc", a.host_args)
     fails = {}
     try:
         names = NAMES + [TARGET] * (10 - len(NAMES))   # shooters 0-6, targets 7-9

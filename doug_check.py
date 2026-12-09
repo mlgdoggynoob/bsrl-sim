@@ -11,9 +11,11 @@ Berry (player 1), two Shelly targets (4, 5) and Doug fillers that hurt and kill 
   5. the hot dog thrown at an enemy, the enemy killed inside the window: no revive (the hot dog is for allies);
   6. the hot dog on a teammate killed after the window (CustomUniquePropertyValue 40 ticks): no revive.
 python -m doug_check            python -m doug_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import lane
 
 TILE = SA.TILE
 RING_DMG = 2400       # ReviverDamageArea Damage 1200 x2 power level
@@ -35,14 +37,6 @@ MATE, BMATE = 5, 6    # Doug's and Berry's teammates
 ENEMY, VICTIM = 2, 4  # scene 4's enemy beside the path, scene 5's target (enemies of Doug: teams 2+7, 3+8, 4+9)
 # the killers (Dougs) of scenes 1, 3, 4, 5, 6: enemies of their targets, at most two rings each per scene
 SH1, SH3, SH4, SH5, SH6 = 3, 8, (7, 9), (BMATE, 3), (2, 8)
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
 
 
 def near(v, want): return abs(v - want) <= TOL * want
@@ -75,21 +69,7 @@ def judge_life(out, back, want_revive):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CK.Run):
     def hurt(self, i, shooters, aim, below, r):
         """shooters (index -> aim) attack player i until its HP is below `below` (at most 3 volleys) -> last response"""
         for _ in range(3):
@@ -121,17 +101,11 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="doug", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("doug_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("doug_check", "doug", a.host_args)
     fails = {}
     try:
         div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -207,11 +181,7 @@ def main():
         fails["hot dog window over: no revive"] = judge_life(out, back, False)
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("doug_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("doug_check", fails))
 
 
 def _check():

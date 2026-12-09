@@ -17,9 +17,11 @@ super_audit.MAP (storm off, every native AI off), Chester (player 0) against She
      before the battle's scenes (< SLOW_SHARE); Strong Mint: Chester gains >= MINT_MIN HP (or the HP he was missing).
      Not judged: Pop Rocks' damage over time (the host's Dot areas hit once, at their spawn: area apply 0xb29494 runs once).
 python -m chester_check            python -m chester_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import dir_of
 import charge_check as CC
 
 TILE = SA.TILE
@@ -110,24 +112,7 @@ def judge_effect(kind, m):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2, map_=False):
-        P = self.P; a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=P.F_STATE | (P.F_MAP if map_ else 0), native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
-    def tiles(self):
-        r = self.step(map_=True); return self.inst.map_tiles().reshape(r.map_h, r.map_w)
-
+class Run(CK.Run):
     def objects(self, owner=0):
         """{object id: (data name, x, y)} of the owner's projectiles and items (areas)"""
         st = SA.parse_state(self.inst.state_bytes()); out = {}
@@ -150,9 +135,6 @@ class Run:
         r = self.step(); x0, y0, t0 = r.pl[i].x, r.pl[i].y, r.tick
         for _ in range(steps): r = self.step({i: (d, 0, 0.0, 0.0)})
         return float(np.hypot(r.pl[i].x - x0, r.pl[i].y - y0)) * 20.0 / max(1, r.tick - t0)
-
-
-def dir_of(dx, dy): return int(round(np.degrees(np.arctan2(dy, dx)) / 22.5)) % 16
 
 
 def roll_fire(R, k, spots, dirs, v0):
@@ -209,14 +191,9 @@ def roll_fire(R, k, spots, dirs, v0):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); land = CC.find_landing(CC.grid())
     if not land: sys.exit(f"{SA.MAP}: no destructible wall with an open landing tile")
     ok_dirs = SA.track_spots(spots, TARGET_D)
@@ -225,8 +202,7 @@ def main():
     dirs = {k: ok_dirs[k][0] for k in use}
     blocks = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true"}
     jrange = SA.expected("Jester")["range"]
-    inst = Instance(0, tag="chester", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("chester_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("chester_check", "chester", a.host_args)
     fails = {}
     try:
         inst.reset(93800000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
@@ -275,11 +251,7 @@ def main():
             fails[f"{q}: its effect"] = judge_effect(q, first[q]) if q in first else ["never rolled"]
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("chester_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("chester_check", fails))
 
 
 def _check():

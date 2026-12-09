@@ -7,9 +7,11 @@ off, every native AI off), Chuck (player 0) against Shelly targets:
   3. the post out of the dash's range (CastingRange 20 -> 2000 u) but still in sight: the super throws a second post;
   4. the post in sight but the super not full (only the auto charge since scene 3): neither a dash nor a throw.
 python -m rail_check            python -m rail_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import lane
 
 TILE = SA.TILE
 SIGN = 53            # ConductorSign's item type (ItemData +0x54)
@@ -20,14 +22,6 @@ FAR_D = 2400         # scene 3: Chuck this far from the post (out of the dash's 
 MIN_HIT = 1000       # the target loses at least this (3500 at power 11; a Shelly has 7200 at power 11)
 WATCH = 40           # ticks after a fire (2 s: the lobbed post lands in ~1 s, the dash takes ~8 ticks)
 NAMES = ["Conductor"] + [SA.FILLER] * 9
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
 
 
 def judge_throw(posts_before, posts_after, moved):
@@ -58,21 +52,7 @@ def judge_dash(end_d, start_d, hp_loss, sc_after, sc_max, posts_before, posts_af
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CK.Run):
     def fire(self, s, aim, sd, watch=WATCH, fill=True):
         """player s's super (filled first unless fill=False), then watch ticks -> (last response, {player: lowest HP});
         self.sc: s's super charge at the fire and after each step (a response is a view of the host's buffer: read it at once)"""
@@ -91,17 +71,11 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); info = SA.expected("Conductor"); throw_r = info["range"]
-    inst = Instance(0, tag="rail", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("rail_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("rail_check", "rail", a.host_args)
     fails = {}
     try:
         inst.reset(93600000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
@@ -144,11 +118,7 @@ def main():
         fails["super not full: nothing"] = judge_idle(R.sc[0], r.pl[0].super_max, p3, len(R.posts()), moved)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("rail_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("rail_check", fails))
 
 
 def _check():

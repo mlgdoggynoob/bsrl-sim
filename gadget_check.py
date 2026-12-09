@@ -42,6 +42,7 @@ python -m gadget_check [--minutes 4] [--per-kind 6] [--roster Splitter,Attacher,
 in 5, 0 = skip it; --auto-aim 0 skips 6; --minutes 0 skips 1-4 (one random step), for the scenes alone)
 python -m gadget_check --check   (no game: the judging rules)"""
 import argparse, collections, sys, time, numpy as np
+import check_kit as CK
 P = None   # nbpc.proto, imported in main / _check (the self-check needs no host)
 
 SETTLE = 6         # ticks from the fire to the effect judgement; a heal over time (60..80 ticks) has given 8..10 % of its hp
@@ -83,12 +84,7 @@ DESC_OPEN = {"JetpackGirl_JumpAttack": 46, "Twins_Dash": 46, "Digger_Dash": 46, 
 def desc_mismatches():
     """usable gadgets whose kind disagrees with the game's own description (desc_audit, issue #55), minus DESC_OPEN. None:
     no game data. A new mismatch fails the check: mask the card (gadget.c g_masked, super_audit.MASKED) or fix its kind."""
-    try:
-        import desc_audit
-        rows = desc_audit.flagged()
-    except (OSError, KeyError, StopIteration):
-        return None
-    return ["%s %s (%s): %s" % (r["brawler"], r["card"], r["kind"], ", ".join(r["flags"])) for r in rows if r["card"] not in DESC_OPEN]
+    return CK.desc_mismatches("gadget", DESC_OPEN)
 
 
 def snap(r, p):

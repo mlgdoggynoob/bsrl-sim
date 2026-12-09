@@ -13,9 +13,10 @@ super_audit.MAP (storm off, every native AI off), Bolt is player 0, Shellys (sup
      standing still (printed: % of the bar per second).
 Numbers: base 540 (characters.csv Speed), top 900 (Brawler_Rock Values[0]), ram 540..760 at power 1 (x2 at power 11).
 python -m bolt_check            python -m bolt_check --check   (no host: the lane finder and the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
 import charge_check as CC
 
 TILE = SA.TILE
@@ -102,22 +103,16 @@ def _check():
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the lane finder and the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__, "self-check of the lane finder and the judging (no host)").parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     g = CC.grid(); spots = SA.find_spots(SA.MAP)
     lane = find_lane(g, avoid=[(int(sx // TILE), int(sy // TILE)) for sx, sy, _ in spots[1:]])
     if not lane: sys.exit(f"{SA.MAP}: no open lane of {LANE} tiles")
     x0, y0, dx, dy = lane; md = DIRS[(dx, dy)]
     at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)   # lane tile k's centre (k may be fractional)
     along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
-    inst = Instance(0, tag="bolt", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("bolt_check: host ready in %.0f s, lane %s" % (time.time() - t0, lane), flush=True)
+    inst = CK.boot("bolt_check", "bolt", a.host_args, ", lane %s" % lane)
     fails, dt = {}, 0.1   # a step is 2 ticks of 50 ms
     try:
         inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))

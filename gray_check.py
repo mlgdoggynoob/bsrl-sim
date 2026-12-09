@@ -17,9 +17,11 @@ his teammate (5) and a Shelly enemy (1), on a spot with a clear corridor both wa
 The door times are fandom's (1 s standing, 1 s on after a use, 3 s cooldown, 5 s first use), no game table has them:
 STAND / OPEN / COOL are the host's [?] numbers (superfix_moves.c PORTAL_*).
 python -m gray_check            python -m gray_check --check   (no host: the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_kit as CK
+from check_kit import lane
 
 TILE = SA.TILE
 PORTAL = 49           # Portal's item type (ItemData +0x54 == 0x31)
@@ -34,14 +36,6 @@ TOL = 0.1             # a heal within 10 % of its number (regeneration)
 HEAL_CARD = "DoorMan_unique_2"   # New Perspective: Value1 20 (% of max hp, read from cards.csv at run time)
 NAMES = ["DoorMan", "ShotgunGirl"] + [SA.FILLER] * 8
 MATE, ENEMY = 5, 1
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
 
 
 def pass_tick(tr, i, dest, t0=None):
@@ -91,21 +85,10 @@ def heal_pct():
     return int(next(r for r in D._rows("cards.csv") if r["Name"] == HEAL_CARD)["Value"])
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
+class Run(CK.Run):
     def step(self, acts=None, ticks=1):
-        a = dict(self.idle); a.update(acts or {})
-        r = self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0); self.tick = int(r.tick)
-        return r
-
-    def place(self, pos):
-        """every player placed (no leftovers from a scene before)"""
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step(ticks=2)
+        """CK.Run.step one tick at a time by default; self.tick = the response's tick"""
+        r = super().step(acts, ticks); self.tick = int(r.tick)
         return r
 
     def put(self, pos):
@@ -140,17 +123,11 @@ class Run:
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CK.args(__doc__).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="gray", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("gray_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CK.boot("gray_check", "gray", a.host_args)
     fails = {}
     try:
         div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
@@ -239,11 +216,7 @@ def main():
             fails["New Perspective: a pass heals the teammate"] = judge_heal(ha - hb, mxm - hb, mxm, pct) if tp else ["the teammate never passed: void"]
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("gray_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    sys.exit(CK.verdict("gray_check", fails))
 
 
 def _check():
