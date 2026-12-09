@@ -83,7 +83,7 @@ def main():
             t_priv += [t1 - tq, t2 - t1]
             s = policy_s(env, ids, o); h = np.stack([hid.get(int(x), z) for x in ids]); n_int += int(o["intent"].any(1).sum()); n_id += int(o["ent"][..., O.ID_KNOWN].sum())
             n12 += sum(1 for t in env.last_tags if t.get("n") == E.TRIO_N)
-            kind = np.array([t["kind"] for t in env.last_tags]); opp = np.array([int(x) & 15 in t.get("opp", ()) for x, t in zip(ids, env.last_tags)], bool)
+            opp = np.array([int(x) & 15 in t.get("opp", ()) for x, t in zip(ids, env.last_tags)], bool)
             gidx = np.where(opp, 3 + np.array([t.get("slot", 0) for t in env.last_tags]), 0)
             d = FA.compare(nets, gidx, s, o["ent"], o["grid"], h, p1, actor)
             dmax = {k: max(dmax[k], d[k]) for k in d}

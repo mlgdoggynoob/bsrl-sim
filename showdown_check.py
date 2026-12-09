@@ -23,7 +23,7 @@ python -m showdown_check --check                   # the bookkeeping rules on ma
 python -m showdown_check --n 2 --minutes 10        # live (boots the host)
 python -m showdown_check --n 1 --minutes 5 --trio  # live, only the real 12-player trio
 python -m showdown_check --n 2 --minutes 6 --mods 3,5   # live with meteors and healing mushrooms"""
-import argparse, collections, os, re, sys, time, numpy as np
+import argparse, collections, os, re, time, numpy as np
 
 CUBE_ITEM = 18000009
 DROP_R = 1300         # cube items counted within this of where the brawler fell (spawner 0xb55b74: up to 1200 u in its last fallback)
@@ -163,7 +163,7 @@ def selfcheck():
 
 def live(a):
     import env_v5 as E, state2 as S2
-    ST = collections.Counter(); MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []; STARTS = []
+    MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []; STARTS = []
     os.environ["NB_SD_DBG"] = "1"                                   # the host logs storm hits / events (checks 4, 5)
     if a.mods: os.environ["NB_SD_MODIFIERS"] = a.mods
 

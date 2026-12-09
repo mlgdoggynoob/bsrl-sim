@@ -503,6 +503,7 @@ def _check_priv40(net, s, ent, grid):
     with torch.no_grad(): v0 = net.seq(s, ent, grid, h0, pv)[1]; v1 = new.seq(s, ent, grid, h0, pv)[1]
     pv2 = pv.clone(); pv2[..., 40:] = 1.0
     with torch.no_grad(): v2 = new.seq(s, ent, grid, h0, pv2)[1]
+    assert (v0 - v1).abs().max() < 1e-6, "a padded old checkpoint must value a 10-player battle as before"
     assert (v1 - v2).abs().max() < 1e-6, "zero-padded columns must not change the value"
     print("priv 40 -> 48: old checkpoint padded, value unchanged")
 

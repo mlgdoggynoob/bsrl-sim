@@ -163,7 +163,7 @@ def main():
         def cast(R, scene, hurt=None):
             """place the scene (hurt: {player: shooter} point-blank shells first), fill, cast -> (cast tick, doors near / far,
             trace from the tick before the cast)"""
-            r = R.place(scene); before = {d[0] for d in R.doors()}
+            R.place(scene); before = {d[0] for d in R.doors()}
             for who, by in (hurt or {}).items():
                 aim = float(np.degrees(np.arctan2(scene[who][1] - scene[by][1], scene[who][0] - scene[by][0])))
                 R.step({by: (-1, 1, aim, 1.0)}); R.watch(10)

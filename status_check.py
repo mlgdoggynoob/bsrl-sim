@@ -480,7 +480,6 @@ def main():
     ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9,10", help="which battles to run (1-10)")
     a = ap.parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
     from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); info = {n: SA.expected(n) for n in NAMES}
     inst = Instance(0, tag=a.tag, extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()

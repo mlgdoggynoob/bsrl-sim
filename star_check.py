@@ -154,7 +154,7 @@ def main():
     bad = desc_mismatches(); assert not bad, "star powers that disagree with their description: " + "; ".join(bad)
     from nbpc.instance import Instance
     from nbpc import proto as P, diversity as D
-    import gear_check, env_v5 as E
+    import gear_check
     want = set(a.only.split(",")) if a.only else set(CARDS) | set(GENERIC)
     bush_xy, opens = gear_check.layout()
     if len(opens) < 6: raise SystemExit("%s: not enough open rows for the layout" % MAP)
@@ -185,7 +185,7 @@ def main():
     ok_list = []
 
     def equip_ok(bt, slot, name):
-        s = bt.S(slot); eff = CARDS[name][0]
+        s = bt.S(slot)
         need(s["valid"] == 1 and s["card"] == cid(name) and s["kind"] != 0, "%s reached player %d and the host re-implements it (card %d, kind %d)" % (name, slot, s["card"], s["kind"]))
         return s["valid"] == 1 and s["kind"] != 0
 

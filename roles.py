@@ -188,7 +188,7 @@ def _tree_facts(sk_name, u):
     negative PushbackStrength), sdrop (an item one can pick up), ssum (a summon), shealx ("summon": a summon whose own area
     heals, Pam's turret; "area": a heal area of the super itself, Byron's vial; else "")"""
     import super_audit as A
-    T = A._hd_rows(); tr = A.effect_tree(sk_name or "", u)
+    tr = A.effect_tree(sk_name or "", u)
     num = lambda r, k: A._num(r, k)
     sa = {c.get("AreaEffect") for _, c in tr["summon"] if c.get("AreaEffect")}
     heal = [n for n, lg in tr["area"] if lg.get("Type") in A.HEAL_TYPES]   # area_effects_logic Types that heal

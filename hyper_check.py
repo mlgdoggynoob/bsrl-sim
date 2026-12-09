@@ -16,7 +16,7 @@ with their hypercharge card (div "hyper"), 2 and 4 without; 1 / 2 shoot at 5 / 6
      A dud hypercharged super (Piper's bombs that never explode) fails here: python -m hyper_check --brawler Piper.
      Aim and super_dist as super_audit's (`super_dist`); a super steered while it runs (FlyJump, Ww) is not walked here.
 python -m hyper_check [--brawler Piper]            python -m hyper_check --check   (no game: the judging rules)"""
-import argparse, sys, time, numpy as np
+import argparse, sys, time
 P = None   # nbpc.proto, imported in main / _check (the self-check needs no host)
 
 SPEED_TOL = 0.06   # relative: the walked distance quantises to the move re-sends (env.c 225-unit rule) and tick ends
