@@ -49,7 +49,7 @@ progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for 
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
 "wall_dps" (learner decisions per wall second incl. the update).
 """
-import argparse, glob, json, mmap, os, shutil, signal, subprocess, sys, threading, time, traceback
+import argparse, glob, json, mmap, os, signal, subprocess, sys, threading, time, traceback
 import multiprocessing as mp
 from multiprocessing.connection import wait as mp_wait
 import numpy as np
@@ -204,7 +204,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
     try:
         from nbpc import diversity as D
         import env_v5 as E, obs_v5 as O, fast_obs as FO, scenarios as SC
-        from train_ppo import Recorder, eval_tag, eval_intent, TR_X, policy_s, set_intents
+        from train_ppo import Recorder, eval_tag, eval_intent, TR_X, policy_s, set_intents, battle_extras
         from fast_act import OBS_W, _OFF
         st = dict(init); evq = []; rng_b = np.random.default_rng(a.seed + 7 + 1000 * w)
         kmix = [int(x) for x in a.kmix.split(",")]; M = a.opp_slots; NW = a.workers
@@ -248,15 +248,10 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
             return [u[k] for k in rng_b.permutation(sorted(u))]
 
         profiles = E.native_profiles(a.native_profile)   # --native-profile: global instance lo + i (evals: plain ones only)
-        def battle_fn(rng, i):                          # --gadgets: MAEnv's rng, so rng_b's draws stay the same
-            cfg = battle_cfg(rng, i)
-            if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
-            cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
-            cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
-            cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
-            return E.with_hyper(cfg) if a.hyper and "scenario" not in cfg else cfg         # --hyper: no draw
+        def battle_fn(rng, i):                          # rng: MAEnv's (the loadouts), so rng_b's draws stay the same
+            return battle_extras(a, battle_cfg(rng, i), rng)
 
-        def battle_cfg(rng, i):                         # train_ppo.battle_fn; state from the main process
+        def battle_cfg(rng, i):                         # train_ppo's battle_cfg; state from the main process
             li, i = i, lo + i; bc = st["bc"]
             tag = {"loc": locs[0], "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
             cfg = {"div": D.make_div(location=tag["loc"], chr=tag["chr"]), "tag": tag, "end": "agents"}
@@ -377,18 +372,15 @@ def shutdown(conns, procs, waiting, timeout=120):
 def main(argv=None):
     a = parse(argv)
     torch.manual_seed(a.seed); np.random.seed(a.seed)
-    from nbpc.maenv import REWARD_W, TERMS
+    from nbpc.maenv import REWARD_W
     import env_v5 as E, obs_v5 as O
-    from train_ppo import Buffer, chunks, eval_summary, eval_items, eval_presets, eval_plan, split_params, gae, expl_var, live_targets, head_loss
-    from train_ppo import aux_targets, aux_readout, scenario_items, scenario_eval, intent_stats, load_opt
-    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean, eval_t_last, eval_age
+    from train_ppo import Buffer, chunks, eval_items, gae, expl_var, aux_readout, scenario_items, imit_open, imit_pretrain, set_aim_lead, ext_rew
+    from train_ppo import eval_t_last, open_run, open_logs, frozen_policy, make_learner, load_resume, save_ckpt, pfsp_pick, pfsp_score, league_step
+    from train_ppo import add_transition, kl_beta, head_targets, ppo_epochs, write_eval, progress_row, write_progress
     import scenarios as SC
     from fast_act import StackedActor, OBS_W, _OFF
     NS = O.N_S
-    out = os.path.join(E.WORK, "runs", a.run); os.makedirs(out, exist_ok=True)
-    loc = a.loc or E.locations()[0]
-    json.dump({**vars(a), "loc": loc, "reward_w": {**REWARD_W, **(json.loads(a.reward_w) if a.reward_w else {})}, "trainer": "train_fast"}, open(os.path.join(out, "config.json"), "w"), indent=1)
-    shutil.copy(os.path.join(HERE, "viz.html"), os.path.join(out, "index.html"))
+    out, loc = open_run(a, {**REWARD_W, **(json.loads(a.reward_w) if a.reward_w else {})}, trainer="train_fast")
     # ---- what the workers need before they boot (no CUDA yet: they are forked)
     ck = torch.load(a.resume, map_location="cpu", weights_only=False) if a.resume else None
     upd, agent_steps = (ck["update"], ck["agent_steps"]) if ck else (0, 0)
@@ -406,10 +398,7 @@ def main(argv=None):
     os.makedirs(os.path.join(out, "league"), exist_ok=True); M = a.opp_slots
     pool = sorted(glob.glob(os.path.join(out, "league", "u*.pt"))); pf_path = os.path.join(out, "league", "pfsp.json")
     pf = json.load(open(pf_path)) if os.path.exists(pf_path) else {}
-    pfr = lambda p: pf.get(os.path.basename(p), [5.5, 0])[0]
-    def pick_slot():
-        w_ = np.array([((10 - pfr(p)) / 9) ** a.pfsp_p for p in pool]); return pool[int(rng_b.choice(len(pool), p=w_ / w_.sum()))]
-    lpath = [pick_slot() for _ in range(M)] if pool else [None] * M
+    lpath = [pfsp_pick(a, pool, pf, rng_b) for _ in range(M)] if pool else [None] * M
     lname = [os.path.basename(p) if p else None for p in lpath]
     bc = lambda: upd < a.bc_updates
     pr = E.native_profiles(a.native_profile)
@@ -427,20 +416,11 @@ def main(argv=None):
         p.start(); cc.close(); procs.append(p); conns.append(pc); shms.append(np.frombuffer(shm, np.float32).reshape(-1, OBS_W))
         ashms.append(np.frombuffer(ashm, np.float32).reshape(-1, E.AUX_W) if ashm is not None else None)
     # ---- GPU side (after the fork)
-    from model import Policy, HID, masked_kl, dist_logp_ent
+    from model import HID
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
-    def frozen(sd):
-        m = Policy().to(dev).eval(); m.load_state_dict(sd, strict=False); [p.requires_grad_(False) for p in m.parameters()]
-        return m
-    net = Policy().to(dev); ref = bnet = enet = None; main_p, x_p = split_params(net)   # x_p: the heads that never act (own Adam)
-    opt = torch.optim.Adam(main_p, lr=a.bc_lr, eps=1e-5); opt_x = torch.optim.Adam(x_p, lr=a.bc_lr, eps=1e-5)
-    if ck:
-        net.load_state_dict(ck["model"], strict=False)
-        if ck.get("obs_version") != O.OBS_VERSION:   # older inputs: the new columns load zero-padded (model.load_state_dict), same actions
-            print("checkpoint obs %s, this code %s: new input columns zero-padded" % (ck.get("obs_version", "< v5.4"), O.OBS_VERSION), flush=True)
-        load_opt(opt, ck["opt"], net=net); load_opt(opt_x, ck.get("opt_x"), "optimizer state of the non-acting heads", net=net)
-        if ck.get("ref"): ref = frozen(ck["ref"])
-        bnet = frozen(torch.load(a.base, map_location="cpu", weights_only=False)["model"] if a.base else ck["model"])
+    frozen = lambda sd: frozen_policy(sd, dev)
+    net, main_p, x_p, opt, opt_x = make_learner(a, dev); ref = bnet = enet = None   # x_p: the heads that never act (own Adam)
+    if ck: ref, bnet = load_resume(a, ck, net, opt, opt_x, frozen)
     ck = None; set_aim_lead(a, net, ref)
     print("hero table rows: %d" % net.add_heroes([O.brawler_stats(c) for c in sorted(set(E.heroes()) | {a.brawler} | (set(SC.roster()) if cur else set()))]), flush=True)
     ds_i, imit_batch = imit_open(a)                  # --imit-*: own rng; the update thread (overlap) is the only one sampling during PPO
@@ -450,7 +430,7 @@ def main(argv=None):
     for k in range(M):
         if lpath[k]: lnets[k].load_state_dict(torch.load(lpath[k], map_location=dev), strict=False)
     def load_slot(k):
-        p = pick_slot(); lnets[k].load_state_dict(torch.load(p, map_location=dev), strict=False); lname[k] = os.path.basename(p)
+        p = pfsp_pick(a, pool, pf, rng_b); lnets[k].load_state_dict(torch.load(p, map_location=dev), strict=False); lname[k] = os.path.basename(p)
     anet = frozen(net.state_dict()) if a.overlap_update else net     # the weights that act
     actor = StackedActor(dev)
     # ---- control state for the workers (sent with the next reply when it changed)
@@ -462,11 +442,7 @@ def main(argv=None):
     episodes = []; waiting = set()                    # workers whose message has no reply yet
     buf = Buffer(a.rollout + 8192)
     pending, traj, final, hid = {}, {}, set(), {}
-    epf = open(os.path.join(out, "episodes.jsonl"), "a"); evf = open(os.path.join(out, "evals.jsonl"), "a")
-    evepf = open(os.path.join(out, "eval_episodes.jsonl"), "a")   # the policy's (player 0) eval rows: scorecard.py eval / per-preset groups
-    prf = open(os.path.join(out, "progress.jsonl"), "a")
-    scf = open(os.path.join(out, "scenarios.jsonl"), "a") if a.eval_scenarios else None   # --eval-scenarios: one row per scenario eval
-    scef = open(os.path.join(out, "scenario_episodes.jsonl"), "a") if a.eval_scenarios else None
+    epf, evf, evepf, prf, scf, scef = open_logs(a, out)
     sidx = SC.ScnIndex(out) if a.eval_scenarios else None    # replays/scn/index.json (the workers write the replays)
     t0 = time.time(); n_ep = 0; ep_rows = []; stop = {"now": False}; z = np.zeros(HID, np.float32)
     signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
@@ -474,9 +450,7 @@ def main(argv=None):
     th = {"t": None, "res": None}; t_wall = [time.time(), agent_steps]
 
     def save(path):
-        torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "opt_x": opt_x.state_dict(), "ref": ref.state_dict() if ref else None, "update": upd,
-                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION,
-                    "curr": cur.state() if cur else None, "eval_age_s": eval_age(ev, time.time())}, path)
+        save_ckpt(path, a, loc, net, opt, opt_x, ref, upd, agent_steps, ev, curr=cur.state() if cur else None)
 
     def start_eval():
         nonlocal enet
@@ -489,13 +463,7 @@ def main(argv=None):
 
     def finish_eval():
         if any(k < ev["ver"] for k in ack) or any(busy): return
-        by = lambda kd: list({r["seed"]: r for r in episodes[ev["n0"]:] if r["tag"]["kind"] == kd and r["player"] == 0}.values())
-        sm = {"update": ev["update"], "agent_steps": ev["steps"], "minutes": round((time.time() - t0) / 60, 1),
-              "eval_s": round(time.time() - ev["t0"], 1), **eval_summary(by("eval")),
-              **{"b_" + k: v for k, v in eval_summary(by("evalb")).items() if k in ("episodes", "rank", "ci95", "win", "top3")},
-              **eval_presets(episodes[ev["n0"]:]), **eval_plan(episodes[ev["n0"]:])}
-        evf.write(json.dumps(sm) + "\n"); evf.flush(); print("[eval]", json.dumps(sm), flush=True); evepf.flush()
-        if scf: scenario_eval(episodes[ev["n0"]:], ev, sm["minutes"], scf, scef)
+        write_eval(episodes[ev["n0"]:], ev, t0, evf, evepf, scf, scef)
         ev.update(active=False, t_last=time.time())
         epf.flush()   # scorecard.py (CPU, own process: the loop never waits) -> RUN/scorecard.json + one line in the log
         subprocess.Popen([sys.executable, os.path.join(HERE, "scorecard.py"), out], stdin=subprocess.DEVNULL)
@@ -511,56 +479,18 @@ def main(argv=None):
         rows = C[C >= 0].cpu().numpy()
         expl = expl_var(ret[rows], buf.val[rows])
         acts = buf.act[rows].copy()
-        pu = upd - a.bc_updates
-        beta = 0.0 if ref is None else max(a.kl_floor, a.kl_beta * (1 - pu / max(1, a.kl_updates)))
-        X = {}; xrow = {}; tx = time.time()                # the heads that never act: targets, readouts (train_ppo helpers)
-        if a.vlive:
-            _, retl, xrow["expl_var_live"] = live_targets(a, net, g, buf, traj, pending, final, n, rows); X["RETL"] = T(retl)
-        if a.aux_w: X.update(aux_targets(a, net, g, buf, traj, final, n, rows, xrow, T))
-        if a.int_adv and not is_bc:
-            advi, reti, sti = intent_targets(a, net, g, buf, traj, pending, final, n, rows); X.update(ADVI=T(advi), RETI=T(reti)); xrow.update(sti)
-        if X: xrow["extra_s"] = round(time.time() - tx, 2)
+        beta = kl_beta(a, upd, ref)
+        X, xrow = head_targets(a, net, g, buf, traj, pending, final, n, rows, is_bc, T)   # the heads that never act: targets, readouts
         return {"is_bc": is_bc, "C": C, "nrow": nrow, "g": g, "ADV": T(adv), "RET": T(ret), "LIVE": T(~buf.dead[:n], torch.float32),
                 "expl": expl, "acts": acts, "beta": beta, "X": X, "xrow": xrow}
 
     def train(P_):
-        """train_ppo's update loop, unchanged"""
+        """train_ppo's update loop (ppo_epochs) with --update-threads"""
         tu = time.time(); is_bc, C, g, ADV, RET, LIVE, beta, X = P_["is_bc"], P_["C"], P_["g"], P_["ADV"], P_["RET"], P_["LIVE"], P_["beta"], P_["X"]
         nt0 = torch.get_num_threads()
         if a.update_threads and not a.overlap_update: torch.set_num_threads(a.update_threads)   # the hosts wait meanwhile: their cores are free
-        for pg_ in opt.param_groups + opt_x.param_groups: pg_["lr"] = a.bc_lr if is_bc else a.lr
-        stats = []; xst = []; mb = min(a.chunks, len(C))
-        for _ in range(a.epochs if mb else 0):
-            perm = torch.randperm(len(C), device=dev)
-            for s0 in range(0, len(C) - mb + 1, mb):
-                c = C[perm[s0:s0 + mb]]; mk = (c >= 0).flatten(); r = c.clamp(min=0); rf = r.flatten()[mk]
-                lg, v, *xc = net.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]], g["priv"][r], feats=bool(X))
-                lg = [x[mk] for x in lg]; v = v[mk]
-                lp, ent, _ = dist_logp_ent(lg, g["act"][rf]); vl = 0.5 * ((v - RET[rf]) ** 2).mean()
-                lv = LIVE[rf]; lm = lambda x: wmean(x, lv)
-                if is_bc:
-                    loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
-                else:
-                    ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
-                    if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
-                    pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
-                    kl = torch.zeros((), device=dev)
-                    if beta > 0:
-                        with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                        kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
-                    loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
-                    st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
-                    if a.aim_focus:
-                        af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
-                        loss = loss + a.aim_focus * af; xst.append(afs)
-                if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
-                if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
-                    il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
-                opt.zero_grad(set_to_none=True); opt_x.zero_grad(set_to_none=True); loss.backward()
-                torch.nn.utils.clip_grad_norm_(main_p, 0.5); opt.step()
-                if X: torch.nn.utils.clip_grad_norm_(x_p, 0.5); opt_x.step()
-                stats.append(st)
-        for k in sorted({k for d in xst for k in d}): P_["xrow"][k] = round(float(np.mean([d[k] for d in xst if k in d])), 5)
+        stats, xs = ppo_epochs(a, net, ref, opt, opt_x, main_p, x_p, imit_batch, dev, is_bc, C, g, ADV, RET, LIVE, beta, X)
+        P_["xrow"].update(xs)
         P_["stats"] = stats; P_["update_s"] = time.time() - tu
         torch.set_num_threads(nt0)
         return P_
@@ -580,14 +510,7 @@ def main(argv=None):
             push(record=False); save(os.path.join(out, "bc.pt"))
             if anet is not net: anet.load_state_dict(net.state_dict())
             start_eval()
-        if not bc():
-            if not pool or upd % a.league_every == 0:
-                if len(pool) >= max(2, a.league_size):
-                    old = pool.pop(int(np.argmax([pfr(p) for p in pool]))); os.remove(old); pf.pop(os.path.basename(old), None)
-                pool.append(os.path.join(out, "league", "u%05d.pt" % upd)); torch.save(net.state_dict(), pool[-1])
-            for k in [k for k in range(M) if lname[k] is None] or ([upd // a.opp_hold % M] if upd % a.opp_hold == 0 else []):
-                load_slot(k)
-            json.dump(pf, open(pf_path, "w"))
+        if not bc(): league_step(a, upd, net, out, pool, pf, pf_path, lname, load_slot)
         if anet is not net: anet.load_state_dict(net.state_dict())
         cs = (cur.stats(cur.step) or {}) if cur else None   # --curriculum: the gate numbers of the step played so far
         if cur and cur.passed() and not CU.built(cur.step + 1):   # nothing to move on to: keep training this step
@@ -599,32 +522,14 @@ def main(argv=None):
             if relaunch: stop.update(now=True, relaunch=True)   # the workers keep the old step until they stop
         extra[0]["rec_want"] = True   # rec_want: the worker with instance 0 records
         push(bc=bc(), lname=list(lname), upd=upd, **({} if stop.get("relaunch") else cst()))
-        stats, acts = P_["stats"], P_["acts"]; fired = acts[acts[:, 1] > 0]
-        s = np.mean(stats, 0) if stats else np.zeros(5); nonlocal ep_rows; recent = ep_rows[-400:]; ep_rows = recent
-        ok = [r for r in recent if r["rank"] is not None and not r["truncated"]]
-        mean = lambda xs: round(float(np.mean(xs)), 4) if len(xs) else None
+        nonlocal ep_rows; recent = ep_rows[-400:]; ep_rows = recent
         now = time.time(); wall = (agent_steps - t_wall[1]) / max(1e-9, now - t_wall[0]); t_wall[:] = [now, agent_steps]
-        row = {"update": upd, "phase": "bc" if is_bc else "ppo", "agent_steps": agent_steps, "minutes": round((now - t0) / 60, 2),
-               "decisions_per_s": round(coll["dps"], 1), "update_s": round(P_["update_s"], 2), "rows": P_["nrow"],
-               "t_poll_build_act_rest": coll["tm"], "t_fast": coll["tf"], "wall_dps": round(wall, 1),
-               "loss_pi": round(float(s[0]), 5), "vloss": round(float(s[1]), 4), "entropy": round(float(s[2]), 4),
-               "kl_bc": round(float(s[3]), 5), "clipfrac": round(float(s[4]), 4), "beta": round(P_["beta"], 4), "expl_var": round(P_["expl"], 4),
-               "episodes": len(episodes), "restarts": sum(restarts),
-               "rank": mean([r["rank"] for r in ok]), "win": mean([r["win"] for r in ok]), "ret": mean([r["ret"] for r in recent]),
-               "ticks": mean([r["ticks"] for r in ok]), "storm_death": mean([r["storm_death"] for r in ok]),
-               "hit_rate": round(sum(r["terms"]["hits"] for r in recent) / max(1.0, sum(r["terms"]["shots"] for r in recent)), 4),
-               "attack_frac": mean([r["attack_steps"] / max(1, r["steps"]) for r in recent]),
-               "move_hist": np.bincount(acts[:, 0], minlength=17)[:17].tolist(), "fire_hist": np.bincount(acts[:, 1], minlength=len(O.FIRE))[:len(O.FIRE)].tolist(),
-               "aim_hist": np.bincount(fired[:, 2] // 15, minlength=24)[:24].tolist()}
-        for k in sorted({r["tag"]["kind"] for r in ok}): row["rank_" + k] = mean([r["rank"] for r in ok if r["tag"]["kind"] == k])
-        row["pfsp"] = {os.path.basename(p)[:-3]: [round(pfr(p), 2), pf.get(os.path.basename(p), [0, 0])[1]] for p in pool}
-        for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
-        if a.intent_scale: row.update(intent_stats(recent))
-        if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
-                           curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()})
-        row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in P_["xrow"].items()})
-        prf.write(json.dumps(row) + "\n"); prf.flush()
-        print(json.dumps({k: v for k, v in row.items() if not k.endswith("_hist") and k != "pfsp"}), flush=True)
+        head = {"update": upd, "phase": "bc" if is_bc else "ppo", "agent_steps": agent_steps, "minutes": round((now - t0) / 60, 2),
+                "decisions_per_s": round(coll["dps"], 1), "update_s": round(P_["update_s"], 2), "rows": P_["nrow"],
+                "t_poll_build_act_rest": coll["tm"], "t_fast": coll["tf"], "wall_dps": round(wall, 1)}
+        cx = dict(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
+                  curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()}) if cur else None
+        write_progress(prf, progress_row(a, head, P_["stats"], P_["beta"], P_["expl"], len(episodes), sum(restarts), recent, P_["acts"], pool, pf, P_["xrow"], cx))
         if upd % 5 == 0: save(os.path.join(out, "ckpt_last.pt"))
         if a.overlap_update and not bc() and not ev["active"] and time.time() - ev["t_last"] > a.eval_min * 60: start_eval()
 
@@ -656,17 +561,7 @@ def main(argv=None):
                     if "error" in m_: raise RuntimeError("worker %d failed:\n%s" % (w, m_["error"]))
                     msgs.append((w, m_)); waiting.add(w); ack[w], busy[w], restarts[w] = m_["ack"], m_["busy"], m_["restarts"]; tw[w] = m_["tw"]
                 for w, m_ in msgs:
-                    for (aid, rew, done, lab, tx_) in m_["tr"]:
-                        j = pending.pop(aid, None)
-                        if done: hid.pop(aid, None)
-                        if j is None: continue
-                        buf.rew[j] = rew; buf.done[j] = done; buf.complete[j] = True
-                        buf.rew_int[j] = tx_.get("i_rew", 0.0)
-                        if buf.bc[j] and lab is not None: buf.act[j] = lab
-                        elif buf.bc[j]: continue                 # a BC row without a label (recording went off): not trained on
-                        traj.setdefault(aid, []).append(j)
-                        buf.te[j] = tx_.get("te", 0.0)
-                        if done: final.add(aid)
+                    for (aid, rew, done, lab, tx_) in m_["tr"]: add_transition(buf, pending, hid, traj, final, aid, rew, done, lab, tx_)
                     for aid in m_["dropped"]: pending.pop(aid, None); hid.pop(aid, None)
                 live = [(w, m_) for w, m_ in msgs if m_["B"]]; acts_by = {}; xr_by = {}
                 if live:
@@ -705,10 +600,7 @@ def main(argv=None):
                     if m_.get("scn_rep"): sidx.add(m_["scn_rep"]); ev["t_scn"] = time.time()
                 for r in episodes[n_ep:]:
                     if cur and r["tag"]["kind"] == "curr": cur.add(r)
-                    tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
-                    if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
-                            and r["rank"] is not None and not r["truncated"]):
-                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
+                    pfsp_score(pf, r, lname)
                     if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"].startswith("eval") and r["player"] == 0 and r["tag"]["kind"] != "evalscn": evepf.write(json.dumps(r) + "\n")
