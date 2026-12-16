@@ -421,6 +421,12 @@ result with `engine/`:
   has them); enemies are never moved. `starfx.c`: his star power New Perspective (DoorMan_unique_2, portal_healing) heals a
   character that goes through his doors (him at the cast too) by Value1 % (20) of its max hp (`starfx_portal`).
   `python -m gray_check`.
+- `ziggy_storm.patch` (a diff on top of `gray_super.patch`): Ziggy's Fantastical Storm (`superfix.c` `storm_tick`, env.c's
+  root). The storm projectile (TravelType 14, DamagesConstantlyTickDelay -1) hit every character in its 1500 radius on
+  every tick (7800 HP in 8 ticks); its Dot area hit once at the spawn and never again. Now the projectile deals nothing
+  itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
+  while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
+  with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
