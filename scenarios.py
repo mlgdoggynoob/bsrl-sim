@@ -122,7 +122,8 @@ SCENARIOS = {
         desc="an enemy (AI off) in view 4 tiles away for 1 s, then teleported into an adjacent bush > 3 tiles away (hidden)",
         rule="attacks within 20 deg of the hidden enemy in the 2 s after >= 2 x those toward a control bush, and >= 1"),
 }
-# curriculum duels (curriculum.py): Piper vs k native enemies on one team (team_groups), on an arena, no storm. Not in
+# curriculum duels (curriculum.py): Piper vs k native enemies on one team (team_groups), on an arena (or, curriculum
+# step 7, a shipped map), no storm unless cfg "scenario" has "storm" (STORM_S). Not in
 # the default eval set (items() skips scenarios with their own "maps"). Picks: ranged shooters / close-range rushers.
 CLEAR_RING = 3                            # pre "clear": the extras stand on the map edge (margin <= 1) in this forced ring until
                                           # eliminated (~5 s), the scene >= 2 tiles inside it (else idle extras are free kills)
@@ -140,6 +141,10 @@ for _k in (1, 2, 3):
         desc="the agent as Piper on an empty arena, %d native enem%s on one team %d tiles away; the extras removed by the storm first" % (_k, "y" if _k == 1 else "ies", DUEL_D),
         rule="alive at the end (60 s)")
 DUELS = tuple("duel_%dv1" % k for k in (1, 2, 3))
+# storm duels (curriculum steps 5-8: cfg "scenario" "storm"): a forced ring closing on the map centre during the duel
+STORM_S = (10, 50)                        # s: the ring starts closing at 10 s and reaches the STORM_ZONE zone at 50 s (the last
+                                          # 10 s of the 60 s duel in it); 60 x 60: ring 26, the agent's tile (margin >= 16) in gas from ~35 s
+STORM_ZONE = 8                            # tiles: side of the safe zone at the end (first guess: room for 4 brawlers to fight in)
 DEFAULT = tuple(n for n, sp in SCENARIOS.items() if "maps" not in sp)   # the eval set (train_ppo / train_fast --eval-scenarios)
 OTHER = "ShotgunGirl"                     # the brawler of every player a pick does not name
 NATURAL_ROSTER = ("ShotgunGirl", "Gunslinger", "BullDude", "Shaman", "RocketGirl")   # natives of the natural pre-roll
@@ -414,13 +419,13 @@ def preroll(env, i):
 
 
 # ------------------------------------------------------------------ during the scenario
-COLS = ("x", "y", "hp", "max_hp", "up", "cubes", "kills", "dealt", "taken", "gasd", "in_gas", "elim", "hits", "ammo")
+COLS = ("x", "y", "hp", "max_hp", "up", "cubes", "kills", "dealt", "taken", "gasd", "in_gas", "elim", "hits", "ammo", "egas")   # egas = eliminated by the storm (NbePlayer.elim_gas)
 
 
 def state(r, n=SOLO_N):
     """(n, len(COLS)) int64 of a response: up = alive, not eliminated, not respawning, hp > 0"""
     return np.array([[p.x, p.y, p.hp, p.max_hp, int(bool(p.alive) and not p.eliminated and p.reserved[3] <= 0 and p.hp > 0), p.cubes_total,
-                      p.kills, p.damage_dealt + p.bomb_damage, p.damage_taken, p.gas_damage, p.in_gas, p.eliminated, p.hits, p.ammo]
+                      p.kills, p.damage_dealt + p.bomb_damage, p.damage_taken, p.gas_damage, p.in_gas, p.eliminated, p.hits, p.ammo, p.elim_gas]
                      for p in (r.pl[q] for q in range(n))], np.int64)
 
 
@@ -432,7 +437,15 @@ def start(env, s):
         who, tl = sc["who"], sc["tiles"]; ev[EVENT_STEP] = {who[sp["event"][0]]: _u(tl[sp["event"][1]])}
     return {"name": sc["name"], "item": tg.get("item"), "who": sc["who"], "tiles": sc["tiles"], "ring": sc["ring"], "pre": sc["pre"],
             "rows": [state(s.inst.resp, players(sp))], "acts": [[0, 0, 0, 0]], "sent": 0, "events": ev, "hide_row": None, "battle": s.battle,
-            "horizon": sp["horizon"] * 20, "ticks": env.ticks, "native": bool(s.cfg.get("native_ctl"))}
+            "horizon": sp["horizon"] * 20, "ticks": env.ticks, "native": bool(s.cfg.get("native_ctl")),
+            "storm": (min(s.inst.resp.map_w or 60, s.inst.resp.map_h or 60) - STORM_ZONE) // 2 if sc.get("storm") else 0}   # end ring
+
+
+def storm_ring(sc, t_s):
+    """forced ring of a storm duel (trace sc, sc["storm"] = its end ring) at t_s seconds: 0 until STORM_S[0], then
+    linear to the end ring at STORM_S[1], held; a trace without storm: its fixed ring"""
+    if not sc.get("storm"): return sc["ring"]
+    return int(sc["storm"] * np.clip((t_s - STORM_S[0]) / (STORM_S[1] - STORM_S[0]), 0.0, 1.0))
 
 
 def send_step(env, i, acts):
@@ -445,7 +458,7 @@ def send_step(env, i, acts):
     sc["sent"] += 1; s.acts = acts
     a = {p: action_to_native(v) for p, v in acts.items()}
     s.inst.send(P.CMD_STEP, ticks=env.ticks, flags=env._flags(), ctl_mask=s.send_mask, native_mask=s.native, obs_mask=s.obs_mask,
-                actions=a if s.send_mask else None, gas=sc["ring"] + 1, **env._pix())
+                actions=a if s.send_mask else None, gas=storm_ring(sc, sc["sent"] * env.ticks / 20.0) + 1, **env._pix())
     s.state = "stepping"; s.t_sent = time.time()
 
 
@@ -519,14 +532,14 @@ def duel(c, who, end, sps):
     """duel scores: e_down = enemies down while the agent was up, win = all of them; e_shots = enemy attacks (steps their
     ammo dropped), e_hits = enemy hits landed (on anyone; the extras are far away with their AI off, so ~ on the agent),
     e_hit_rate = e_hits / e_shots (a shotgun's pellets count one hit each: > 1 possible); taken_per_s = damage taken per
-    second alive / 1000"""
+    second alive / 1000, storm_death = the agent eliminated by the storm (storm duels)"""
     es = [who[r] for r in who if r != "A"]; up = c["up"]
     downs = [_first_down(up, q) for q in es]
     e_down = sum(d is not None and d <= end for d in downs)
     am = c["ammo"][:end + 1][:, es]; shots = int((np.diff(am, axis=0) < 0).sum())
     hits = int(c["hits"][1:end + 1][:, es].sum()); t = max(end * sps, sps)
     taken = float((c["taken"][1:end + 1, 0] - c["gasd"][1:end + 1, 0]).sum())
-    return {"e_down": e_down, "win": int(e_down == len(es)), "e_shots": shots, "e_hits": hits,
+    return {"e_down": e_down, "win": int(e_down == len(es)), "e_shots": shots, "e_hits": hits, "storm_death": int(c["egas"][:, 0].any()),
             "e_hit_rate": round(hits / shots, 3) if shots else None, "taken_per_s": round(taken / 1000 / t, 3)}
 
 
@@ -722,6 +735,9 @@ def _check():
     assert d3["survived"] == 0 and d3["taken_per_s"] == round(1.0 / 10.0, 3), d3   # 1000 taken over 100 steps of 0.1 s
     w1 = P_("duel_1v1", edit={(1, "up"): [(30, 0)]}); assert w1["pass"] and w1["scores"]["win"] == 1 and w1["scores"]["e_hit_rate"] is None
     assert not P_("duel_2v1", edit={(0, "up"): [(30, 0)]})["pass"]
+    sd = P_("duel_1v1", edit={(0, "up"): [(30, 0)], (0, "egas"): [(31, 1)]})["scores"]; assert sd["storm_death"] == 1 and not sd["survived"]
+    assert d3["storm_death"] == 0
+    st = {"storm": 26, "ring": 0}; assert [storm_ring(st, t) for t in (0, 10, 30, 50, 60)] == [0, 0, 13, 26, 26] and storm_ring({"ring": 4}, 30) == 4
     # bush_memory: agent at (3000, 3000), enemy bush (13, 10) right-below-ish, control (10, 13); attacks aimed at each
     to = lambda t: float(_ang(_u(t)[0] - 3000, _u(t)[1] - 3000))
     ae, ac = to((13, 10)), to((10, 13))
