@@ -620,11 +620,17 @@ def id_lut():
     return names, np.concatenate([np.stack([brawler_stats(n) for n in names]), np.zeros((1, 13), np.float32)]).astype(np.float32)
 
 
-def brawler_class(name):
-    """(len(CLASSES),) float32 one-hot of a brawler's characters.csv ClassArchetype (zeros for one outside CLASSES)"""
+@functools.lru_cache(None)
+def _class_onehot(name):
     c = D.table("characters.csv")[name][1].get("ClassArchetype"); out = np.zeros(len(CLASSES), np.float32)
     if c in CLASSES: out[CLASSES.index(c)] = 1.0
-    return out
+    out.setflags(write=False); return out
+
+
+def brawler_class(name):
+    """(len(CLASSES),) float32 one-hot of a brawler's characters.csv ClassArchetype (zeros for one outside CLASSES); a new
+    array each call (the table read is cached)"""
+    return _class_onehot(name).copy()
 
 
 @functools.lru_cache(None)
@@ -673,7 +679,7 @@ def cond(brawler, sliders, team_size=1, cubes=0, left=None):
     (leash, gas_safe) + own class one-hot (COND_CLS, v5.11). COND_SLIDERS = each slider's index."""
     t = np.zeros(3, np.float32); t[team_size - 1] = 1.0; w = np.asarray(sliders, np.float32)
     hud = np.array([min(cubes, 20) / 10.0, (LEFT0[team_size] if left is None else left) / 10.0], np.float32)
-    return np.concatenate([brawler_stats(brawler), w[:10], t, hud, w[10:], brawler_class(brawler)])
+    return np.concatenate([brawler_stats(brawler), w[:10], t, hud, w[10:], _class_onehot(brawler)])
 
 
 def _check():

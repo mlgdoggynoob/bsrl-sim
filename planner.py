@@ -242,6 +242,12 @@ _CUBES, _LEFT = _T0 + 3, _T0 + 4
 _SL = {k: int(i) for k, i in zip(O.SLIDERS, O.COND_SLIDERS)}
 _E = {k: 1 + O.ENT.index(k) for k in ("enemy", "teammate", "power_box", "power_cube")}   # class one-hot columns
 _D8 = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy]
+_JJ, _II = np.mgrid[0:O.G, 0:O.G]
+_OX0, _OY0 = _II - _C + 0.5, _JJ - _C + 0.5    # tile centre - my tile's corner (View: - sub = tile centre - me)
+_SOL3 = np.array([_S("poison"), _S("bush"), _S("out_of_bounds")])[:, None, None]   # View: poison, bush, edge
+_OFF2 = ((_II.ravel()[:, None] - _II.ravel()) ** 2 + (_JJ.ravel()[:, None] - _JJ.ravel()) ** 2).astype(np.int16)   # (G G, G G)
+                          # squared tile offset between two tiles (View.dist_to)
+for _a in (_JJ, _II, _OX0, _OY0, _OFF2): _a.setflags(write=False)
 
 
 def dir8(dx, dy):
@@ -257,7 +263,7 @@ def tiles(d):
 
 def _solid(m):
     """m and at least one 4-neighbour also m (a single wrong seg tile does not count)"""
-    p = np.pad(m, 1)
+    p = np.zeros((m.shape[0] + 2, m.shape[1] + 2), m.dtype); p[1:-1, 1:-1] = m   # = np.pad(m, 1), without its overhead
     return m & (p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:])
 
 
@@ -289,16 +295,28 @@ def steps(pas, a):
     """(H, W) BFS steps from tile a = (x, y) over pas (H, W) bool, 8 neighbours, a diagonal only when both side tiles
     pass (no corner cutting; overlay.path's moves at cost 1 each); inf where unreachable. a itself always counts"""
     H, W = pas.shape; pas = pas.copy(); pas[a[1], a[0]] = True
-    pp = np.pad(pas, 1); sh = lambda m, dx, dy: m[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]   # out[y, x] = m[y - dy, x - dx]
-    mv = [(dx, dy, pas & sh(pp, 0, dy) & sh(pp, dx, 0) if dx and dy else pas) for dx, dy in _D8]
-    d = np.full((H, W), np.inf); seen = np.zeros((H, W), bool); seen[a[1], a[0]] = True; d[a[1], a[0]] = 0
-    front, k = seen.copy(), 0
-    fp = np.zeros((H + 2, W + 2), bool)
-    while front.any():
-        k += 1; fp[1:-1, 1:-1] = front; nxt = np.zeros((H, W), bool)
-        for dx, dy, m in mv: nxt |= sh(fp, dx, dy) & m
-        nxt &= ~seen; seen |= nxt; d[nxt] = k; front = nxt
-    return d
+    pp = np.zeros((H + 2, W + 2), bool); pp[1:-1, 1:-1] = pas
+    sh = lambda m, dx, dy: m[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]   # out[y, x] = m[y - dy, x - dx]
+    mv = np.stack([pas & sh(pp, 0, dy) & sh(pp, dx, 0) if dx and dy else pas for dx, dy in _D8]).reshape(8, H * W)
+    idx = _shift_idx(H, W); a0 = int(a[1]) * W + int(a[0])
+    d = np.full(H * W, np.inf); seen = np.zeros(H * W, bool); seen[a0] = True; d[a0] = 0
+    front = np.zeros(H * W + 1, bool); front[a0] = True; k = 0   # front[-1] = False: the off-grid source of every shift
+    while True:                                          # one ring a pass: all 8 moves at once through idx
+        nxt = (front[idx] & mv).any(0); nxt &= ~seen
+        if not nxt.any(): break
+        k += 1; seen |= nxt; d[nxt] = k; front[:-1] = nxt
+    return d.reshape(H, W)
+
+
+@functools.lru_cache(8)
+def _shift_idx(H, W):
+    """(8, H x W) indices into a flat (H x W + 1,) front: move _D8[i] reaches [y, x] from [y - dy, x - dx], the last
+    element (always False) where that tile is off the grid"""
+    yy, xx = np.mgrid[0:H, 0:W]; out = []
+    for dx, dy in _D8:
+        sy, sx = yy - dy, xx - dx
+        out.append(np.where((sy >= 0) & (sy < H) & (sx >= 0) & (sx < W), sy * W + sx, H * W).ravel())
+    o = np.stack(out); o.setflags(write=False); return o
 
 
 def path(walk, a, b):
@@ -358,7 +376,7 @@ class View:
         trk = (e[:, O.VEL] != 0) | (e[:, O.VEL + 1] != 0)
         ok = np.ones(len(e), bool) if not noisy else trk | (e[:, O.ID_KNOWN] > 0.5)
         okb = np.ones(len(e), bool) if not noisy else trk
-        sel = lambda k, m: rows(k)[m[rows(k)]]
+        sel = lambda k, m: (lambda r: r[m[r]])(rows(k))
         self.foes, self.mates, self.boxes, self.cubes_at = sel("enemy", ok), sel("teammate", ok), sel("power_box", okb), sel("power_cube", okb)
         self.xy = e[:, O.XY:O.XY + 2] * 10.0; self.d = np.hypot(self.xy[:, 0], self.xy[:, 1])
         self.ehp, self.known = e[:, O.HP], e[:, O.ID_KNOWN] > 0.5
@@ -376,12 +394,12 @@ class View:
         self.S = strength(self.ehp, np.where(self.known, self.emax, self.maxhp), self.ecubes)
         self.R = self.S / max(self.smine, 1.0)
         g = np.asarray(grid); self.g = g
-        jj, ii = np.mgrid[0:O.G, 0:O.G]
-        self.ox, self.oy = ii - _C + 0.5 - float(sub[0]), jj - _C + 0.5 - float(sub[1])   # tile centre - me, tiles
+        self.ox, self.oy = _OX0 - float(sub[0]), _OY0 - float(sub[1])   # tile centre - me, tiles
         self.td = np.hypot(self.ox, self.oy)
         self.walk = _WALK[g] & (g != _S("poison"))
-        self.poison, self.bush, self.edge = _solid(g == _S("poison")), _solid(g == _S("bush")), _solid(g == _S("out_of_bounds"))
-        self._steps = None
+        m = g[None] == _SOL3; p = np.zeros((3, g.shape[0] + 2, g.shape[1] + 2), bool); p[:, 1:-1, 1:-1] = m   # _solid of each
+        self.poison, self.bush, self.edge = m & (p[:, :-2, 1:-1] | p[:, 2:, 1:-1] | p[:, 1:-1, :-2] | p[:, 1:-1, 2:])
+        self._steps = None; self._dist = {}               # lazy BFS steps, dist_to results by mask content
         self.since_cb = np.inf if since_cb is None else float(since_cb)   # s since my last bush check
         self.sub = (float(sub[0]), float(sub[1]))
 
@@ -396,12 +414,26 @@ class View:
         return _name(self.e[k]) if self.known[k] else "enemy"
 
     def dist_to(self, mask):
-        """(G, G) tiles from every tile centre to the nearest tile of mask (inf without one)"""
-        if not mask.any(): return np.full(self.g.shape, np.inf)
-        p = np.pad(mask, 1, constant_values=True)        # the nearest tile of mask from outside it is on its rim
-        rim = mask & ~(p[:-2, :-2] & p[:-2, 1:-1] & p[:-2, 2:] & p[1:-1, :-2] & p[1:-1, 2:] & p[2:, :-2] & p[2:, 1:-1] & p[2:, 2:])
-        px, py = self.ox[rim], self.oy[rim]
-        return np.where(mask, 0.0, np.hypot(self.ox[..., None] - px, self.oy[..., None] - py).min(-1))
+        """(G, G) tiles from every tile centre to the nearest tile of mask (inf without one); read-only, computed once per
+        mask content (the rules ask for the poison's several times a decision)"""
+        mask = np.asarray(mask); key = (mask.shape, mask.dtype.str, mask.tobytes())
+        out = self._dist.get(key)
+        if out is not None: return out
+        if not mask.any(): out = np.full(self.g.shape, np.inf)
+        else:
+            p = np.ones((mask.shape[0] + 2, mask.shape[1] + 2), bool); p[1:-1, 1:-1] = mask   # = np.pad(.., constant True)
+            # the nearest tile of mask from outside it is on its rim
+            rim = mask & ~(p[:-2, :-2] & p[:-2, 1:-1] & p[:-2, 2:] & p[1:-1, :-2] & p[1:-1, 2:] & p[2:, :-2] & p[2:, 1:-1] & p[2:, 2:])
+            # hypot only for the rim tiles at the smallest integer tile offset of each tile: offsets one apart in squared
+            # length differ by >= 1/70 tile in length, far above the float error, so that min is the min over the whole rim
+            ti, ri = np.flatnonzero(~mask), np.flatnonzero(rim)
+            if not len(ri): np.zeros((mask.size, 0)).min(-1)   # no rim (mask all True): the ValueError of the full min
+            d2 = _OFF2[ri][:, ti]; rr, tt = np.nonzero(d2 == d2.min(0)); t, r = ti[tt], ri[rr]   # (rim, tile)
+            ox, oy = self.ox.ravel(), self.oy.ravel(); hm = np.full(d2.shape, np.inf)
+            hm[rr, tt] = np.hypot(ox[t] - ox[r], oy[t] - oy[r])
+            out = np.zeros(mask.size); out[ti] = hm.min(0)
+            out = out.reshape(mask.shape)
+        out.setflags(write=False); self._dist[key] = out; return out
 
     def tile_pick(self, ok, key):
         """(dx, dy) of the tile with the smallest key among ok, or None"""
