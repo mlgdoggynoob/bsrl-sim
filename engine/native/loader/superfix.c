@@ -24,11 +24,13 @@
  * through 0xb41554 when it is >= 1) is never set. The `bl` is redirected: +0x10c = projectile damage (+0xd4, a power-1
  * number: my_root scales the damage later) x percent / 100 x P11_SCALE (issue #22), and the owner is healed the same amount once per attack (DamageOnlyWithOneProj, getter 0xafaa08), only for the
  * owner's super (attack slot [sp+256] == 2 at that point).
+ * Ziggy's storm (TravelType 14 projectiles and their Dot CustomObject area): superfix_storm below.
  * A summon gets its own
  * CharacterData AreaEffect (superfix_summon_area: Pam's turrets' heal, 8-Bit's booster, ...).
  * NB_SUPERFIX=0 turns every part off. */
 #include "nbhost.h"
 #include <stdlib.h>
+#include <string.h>
 extern Module *g_libg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
@@ -42,7 +44,9 @@ int g_superfix = 1, g_superfix_dbg;
 static long g_narea, g_narea_skip;
 
 typedef void *(*mkarea_t)(void *data, void *owner, int x, int y, int z, int kind, int extra);
+static void storm_add(uint8_t *a, uint8_t *sim, int dmg);
 typedef int (*geti_t)(void *);
+#define STORM_SITE 0xb786f8   /* return address of the projectile's CustomObject area spawn (bl 0xb3970c at 0xb786f4) */
 static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind, int w5, int w6, int follow,
                            void *s0, void *s1, void *mods, long start) {
     (void)w2; (void)w5; (void)w6; (void)s0; (void)s1;
@@ -53,7 +57,13 @@ static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind,
     if (mods) ((void (*)(void *, void *, int))B(0xb2b2d4))(a, mods, 0);
     if (follow & 1) ((void (*)(void *, void *))B(0xb29350))(a, ch);    /* bools are passed as bytes: low bit only */
     ((void (*)(void *, void *))B(0xb63198))(PTR(ch, 0x20), a);
+    /* a Dot area from a projectile's CustomObject spawn (only Ziggy's storms: FuryUltiArea, FuryOverchargedUltiArea, both
+     * DelayFirstTick): no hit at the start; superfix_storm deals it once a second */
+    int storm = __builtin_return_address(0) == (void *)B(STORM_SITE) && I32(data, 0x118) == 2;
+    int dmg = storm ? (extra > 0 ? extra : I32(data, 0x134)) : 0;
+    if (storm) { I32(a, 0xe8) = 0; I32(a, 0xec) = 0; }
     if (start & 1) ((void (*)(void *))B(0xb29494))(a);
+    if (storm) storm_add(a, ((void *(*)(void *))B(0xb6a378))(ch), dmg);
     g_narea++;
     if (g_superfix_dbg) LOG("[superfix] spawnAreaEffect owner %p data %p type %d kind %d extra %d follow %d start %d -> %p\n",
                             ch, data, I32(data, 0x118), kind, extra, follow & 1, (int)(start & 1), a);
@@ -81,7 +91,8 @@ typedef struct { int ch_id, area_id; uint8_t *a; int next; } SumArea;
 #define SA_MAX 32
 static SumArea g_sa[SA_MAX]; static int g_nsa; static long g_nsum_area, g_nsum_end;
 static void *g_sa_sim; static int g_sa_tick;
-void superfix_summon_area_clear(void) { g_nsa = 0; g_sa_sim = NULL; g_sa_tick = 0; }
+static int g_nstorm;   /* Ziggy's storms (superfix_storm, below) */
+void superfix_summon_area_clear(void) { g_nsa = 0; g_sa_sim = NULL; g_sa_tick = 0; g_nstorm = 0; }
 void superfix_summon_area(uint8_t *ch) {
     if (!g_superfix || !mode() || !ch || !PTR(ch, 0x20) || I32(ch, 0x3c4) <= 0) return;
     {   void *sim = ((void *(*)(void *))B(0xb6a378))(ch); int t = sim ? I32(sim, 0x10) : 0;   /* the character's sim and tick */
@@ -207,9 +218,85 @@ static void slippery_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {
     g_nslip++;
     if (g_superfix_dbg) LOG("[superfix] slippery area %p hit after %d ticks, dmg %d\n", a, el, I32(a, 0xe8));
 }
+/* ---- Ziggy's storm (Fury; FuryUltiProjectile and the hypercharged FuryOverchargedUltiProjectile / ...Return: projectiles_logic
+ * TravelType 14, TravelTypeVariable 50, DamagesConstantlyTickDelay -1, PiercesCharacters, PassesEnvironment; skin CustomObject
+ * FuryUltiArea / FuryOverchargedUltiArea: Dot, Damage 700, Radius 1500, DelayFirstTick, ExpireTypes followTargetGone, MinTimeMs
+ * 3000 (normal only)). The projectile's CustomObject spawn (0xb786f4 -> my_spawn_area, then 0xb29350 at 0xb786fc) makes the
+ * area follow the projectile (area +0x118, +0x120); the client moves it one tick behind and clears +0x118 a few ticks after
+ * the flight ends. The rest is server code, missing here:
+ *   - libg's projectile hit code (0xb7342c, bl to the damage root) hits every character inside the 1500 radius on every
+ *     tick for the skill's Damage (DamagesConstantlyTickDelay -1 = every tick here): 7800 HP in 8 ticks. env.c's root drops
+ *     the contact hits of TravelType 14 projectiles (superfix_storm_contact): the storm deals its damage through the area;
+ *   - the area's Dot ticks: none after the spawn apply (which hit at once, against DelayFirstTick). Here the spawn apply
+ *     hits for 0 and every STORM_EVERY ticks after the spawn the apply runs again for the skill's scaled damage (the
+ *     spawn's `extra`, 700 = the area's Damage; x2 power level in env.c's root: 1400 a second, the wiki's 700 / 1400 per
+ *     second at power 1 / 11), +0xd0 / +0xd4 / +0xd8 saved and restored as slippery_tick does;
+ *   - the slow: the flight is a straight line timed from its start / end ticks (0xb76488: start +0x28, end +0x2c); while a
+ *     live enemy brawler is within the area's Radius of the projectile, (100 - TravelTypeVariable) % of each tick is added
+ *     to both, so the storm moves at TravelTypeVariable % of its Speed (500 u/s; wiki: "slows down while an enemy is
+ *     inside"). Whole ticks: it moves 50 u, then stands for one;
+ *   - followTargetGone: once +0x118 no longer holds the projectile, the area ends at once, or at its MinTimeMs end
+ *     (+0xd4) if that is later (it was living on to TimeMs, 10 s, at the end of the line).
+ * The table is emptied when a new battle is built (superfix_summon_area_clear), when the tick goes back, and an entry goes
+ * with its area. [?] the storm's own pierce hit at the cast (none here) and Thunderstruck (Fury_unique_1) are not done. */
+#define STORM_TT 14       /* projectiles_logic TravelType of the three storm projectiles (no other row has it) */
+#define STORM_EVERY 20    /* [?] the Dot row has no interval: 1 s, the wiki's "per second" */
+#define STORM_MAX 16
+typedef struct { uint8_t *a; int a_id, dmg, acc, last; } Storm;
+static Storm g_storm[STORM_MAX]; static long g_storm_n, g_storm_hits, g_storm_slow, g_storm_end;
+static void storm_add(uint8_t *a, uint8_t *sim, int dmg) {
+    if (g_nstorm >= STORM_MAX) memmove(g_storm, g_storm + 1, --g_nstorm * sizeof *g_storm);   /* the oldest goes */
+    g_storm[g_nstorm++] = (Storm){a, I32(a, 8), dmg, 0, sim ? I32(sim, 0x10) : 0}; g_storm_n++;
+    if (g_superfix_dbg) LOG("[superfix] storm area %d: %d a hit every %d ticks\n", I32(a, 8), dmg, STORM_EVERY);
+}
+static int storm_tt(uint8_t *pr) {   /* TravelType of a live projectile (data +0x210), else -1 */
+    uint8_t *pd = pr && (int)((uint8_t *)PTR(pr, 0) - g_libg->base) == 0x1209318 ? PTR(pr, 0x10) : NULL;
+    return pd ? I32(pd, 0x210) : -1;
+}
+int superfix_storm_contact(uint8_t *src) { return g_superfix && storm_tt(src) == STORM_TT; }   /* env.c's root: no contact hit */
+static int storm_enemy_inside(uint8_t *a, uint8_t *pr, uint8_t *sim, int r) {   /* a live enemy brawler within r of pr */
+    void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0, team = ((geti_t)B(0xb6a820))(a); void **v = h ? PTR(h, 0) : NULL;
+    long r2 = (long)r * r;
+    for (int k = 0; v && k < n && k < 4096; k++) {
+        uint8_t *c = v[k];
+        if (!c || (int)((uint8_t *)PTR(c, 0) - g_libg->base) != 0x1209020 || I32(c, 0x3c4) <= 0) continue;
+        if (((geti_t)B(0xb6a820))(c) == team || !(((geti_t)B(0xb34de4))(c) & 1)) continue;   /* teammates, summons */
+        long dx = I32(c, 0x38) - I32(pr, 0x38), dy = I32(c, 0x3c) - I32(pr, 0x3c);
+        if (dx * dx + dy * dy <= r2) return 1;
+    }
+    return 0;
+}
+static int storm_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {   /* -> 1 if a is a storm area (handled here) */
+    int k = 0, now = I32(sim, 0x10);
+    for (; k < g_nstorm && !(g_storm[k].a == a && g_storm[k].a_id == I32(a, 8)); k++) ;
+    if (k == g_nstorm) return 0;
+    Storm *s = &g_storm[k];
+    if (now < s->last) { g_storm[k] = g_storm[--g_nstorm]; return 0; }   /* a stale entry (the tick went back) */
+    if (now == s->last && now != I32(a, 0xd0)) return 1;   /* once a tick */
+    s->last = now;
+    uint8_t *pr = PTR(a, 0x118); int d0 = I32(a, 0xd0), d4 = I32(a, 0xd4), d8 = I32(a, 0xd8);
+    if (storm_tt(pr) != STORM_TT) {   /* followTargetGone */
+        int end = d4 > now ? d4 : now;
+        if (d8 > end) { I32(a, 0xd8) = d8 = end; g_storm_end++; }
+    } else if (storm_enemy_inside(a, pr, sim, I32(d, 0x12c))) {
+        s->acc += 100 - I32((uint8_t *)PTR(pr, 0x10), 0x214);   /* TravelTypeVariable: % of the speed while an enemy is inside */
+        if (s->acc >= 100) { s->acc -= 100; I32(pr, 0x28)++; I32(pr, 0x2c)++; g_storm_slow++; }
+    }
+    int el = now - d0;
+    if (el > 0 && el % STORM_EVERY == 0 && now <= d8) {
+        I32(a, 0xe8) = s->dmg; I32(a, 0xec) = s->dmg;
+        ((void (*)(void *))B(0xb29494))(a);
+        I32(a, 0xe8) = 0; I32(a, 0xec) = 0;   /* the client's own applies (if any) hit for nothing */
+        I32(a, 0xd0) = d0; I32(a, 0xd4) = d4; I32(a, 0xd8) = d8; g_storm_hits++;
+        if (g_superfix_dbg) LOG("[superfix] storm area %d hit after %d ticks, dmg %d\n", I32(a, 8), el, s->dmg);
+    }
+    if (now >= d8) g_storm[k] = g_storm[--g_nstorm];   /* the area ends */
+    return 1;
+}
 static void on_area_tick(uint64_t *ctx) {   /* enter hook on 0xb28c0c, ctx[0] = area */
     uint8_t *a = (uint8_t *)ctx[0];
     if (!g_superfix || !mode() || !a) return;
+    if (g_nstorm) { uint8_t *sd = ((getp_t)B(0xb6a384))(a), *ss = ((getp_t)B(0xb6a378))(a); if (sd && ss && storm_tick(a, sd, ss)) return; }
     extern void superfix_status_area(uint8_t *) __attribute__((weak)); if (superfix_status_area) superfix_status_area(a);   /* type 36 */
     extern void superfix_moves_area(uint8_t *) __attribute__((weak)); if (superfix_moves_area) superfix_moves_area(a);     /* type 38 */
     extern void hyper_area_tick(uint8_t *) __attribute__((weak)); if (hyper_area_tick) hyper_area_tick(a);   /* hypercharged Dot */
@@ -271,6 +358,7 @@ void superfix_install(void) {
 void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; delayed damage %ld; slippery hits %ld; heal own %ld projectiles, %ld owners; "
                                  "summon areas %ld (ended %ld, Hot heals %ld, Dot hits %ld)\n", g_narea, g_narea_skip, g_ndelayed, g_nslip, g_nheal,
                                  g_nheal_self, g_nsum_area, g_nsum_end, g_nsum_hot, g_nsum_dot);
+    LOG("[superfix] Ziggy's storms %ld: Dot hits %ld, slowed ticks %ld, ended with the projectile %ld\n", g_storm_n, g_storm_hits, g_storm_slow, g_storm_end);
     extern void superfix_items_status(void) __attribute__((weak)); if (superfix_items_status) superfix_items_status();
     extern void superfix_moves_status(void) __attribute__((weak)); if (superfix_moves_status) superfix_moves_status();
     extern void superfix_status_status(void) __attribute__((weak)); if (superfix_status_status) superfix_status_status();

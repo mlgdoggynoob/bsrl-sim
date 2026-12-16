@@ -1189,7 +1189,8 @@ class Auditor:
             if inf.get("ring") and inf["range"] > inf["ring"]:   # no damage inside InnerRadius (Kaze): land past the target
                 d = float(np.clip(inf["range"] - inf["ring"], DIST_MIN, DIST_MAX))
             sd = super_dist(inf, d)
-            if inf.get("land"): sd = round(min(1.0, inf["land"] / inf["range"]), 3)   # issue #64: the summon lands near the shooter
+            if inf.get("land") and inf["land"] is not True:   # issue #64: the summon lands near the shooter (True: Bonnie, above)
+                sd = round(min(1.0, inf["land"] / inf["range"]), 3)
             aim = float(np.degrees(np.arctan2(dy, dx)))
             if inf.get("bush"):   # issue #46 batch 3b (Grom's tower): the target in a bush 5-6 tiles from the shooter
                 import status_check as SC

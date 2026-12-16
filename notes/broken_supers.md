@@ -53,3 +53,29 @@ Branch broken-supers, base main 7c84d84. Host change: `engine/patches/broken_sup
 
 ## Left for later
 - R-T (`Splitter`): the split needs the partner getter 0xb392d4 (hard NULL), the link, control handover and rejoin. L.
+
+## Gray, Bonnie, Ziggy: the three supers rl's NO_SUPER blocked (rl/HISTORY 111; branch fix-broken-supers, 2026-12-15)
+From policy st3 on, the old nbrl-env trainer (`rl_t1`, now deleted) turned the learner's super into no fire for DoorMan,
+CannonGirl and Fury: on nirkt's host of 2026-11 they faulted libg when fired. bsrl-sim has no such mask (env_v5 /
+train_fast never had one); this pass checks that the three run and match the tables. `super_audit --only
+DoorMan,CannonGirl,Fury` (normal and `--hyper`): works x3, no crash.
+- Gray (`DoorMan`): done in #138 (`gray_check`, 7 of 7 scenes); the audit sees both doors and the move (1200 u).
+- Bonnie (`CannonGirl`): done in #32 / #124 (`charge_check` scene 7). The audit's "partial, missing: damage" was an audit
+  bug: `expected()` sets `land` True for her type-16 charge, and the issue #64 gadget line read it as a landing distance
+  (True / 2200 -> super_dist 0.0), so she flew her full 2200 u past the target. Now she lands on it: 2000 damage
+  (CannonGirlUlti Damage 1000 x2), hypercharged 2100 with the six teeth.
+- Ziggy (`Fury`, Fantastical Storm): the crash was the NULL-owner attach (env.c `my_b29350`, before superfix made
+  spawnAreaEffect). On main the super ran but was far too strong: the storm projectile (TravelType 14,
+  DamagesConstantlyTickDelay -1) hit every character inside its 1500 radius on every tick through libg's projectile hit
+  code (0xb7342c): 7800 HP in 8 ticks. Its Dot area (FuryUltiArea) hit once at the spawn (2800) and never again, the storm
+  never slowed, and the area outlived it at the end of the line. `ziggy_storm.patch` (superfix.c `storm_tick`, env.c's
+  root): no contact hits; no hit at the spawn (DelayFirstTick); then the skill's 700 (x2: 1400) once a second; 500 u/s
+  while an enemy brawler is inside, 1000 u/s otherwise; the area ends with its projectile. `fury_check`: hits at +20, +40,
+  ... ticks of 1400 while a Bull is inside, 25 u a tick over it and 50 past it, ends at 4000 u, nothing after.
+
+Guesses ([?] in the code):
+- Ziggy: one Dot hit per 20 ticks (the row has no interval; the wiki says "per second"). "Inside" for the slow is the
+  brawler's centre within 1500 u of the projectile (no collision radius). The slow is whole ticks (50 u, then a tick
+  standing). Thunderstruck (Fury_unique_1, 20 % slow) and any hit of the storm when cast are not done.
+- Hypercharged storm: a one-off probe (not a check) saw it go out and come back (FuryOverchargedUltiProjectileReturn gets
+  its own area through the same path), 1470 a second while the hypercharge lasts, slowed over the Bull both ways.
