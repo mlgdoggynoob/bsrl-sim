@@ -45,6 +45,8 @@ episodes (progress.jsonl curr_*); a passed step moves on in place or, when the n
 run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_curriculum.sh relaunches with --resume.
 A passed step whose next step is not built keeps training (logged once). A step with "intents" sets --intent-scale 0
 to curriculum.INTENT_SCALE. A resumed checkpoint's step wins over --curriculum.
+Code both trainers run the same way (flags, update loop, progress / eval rows, eval battle cfg, battle_fn's additions) is
+in trainer_common.py.
 progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for workers, build per worker (mean),
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
 "wall_dps" (learner decisions per wall second incl. the update).
@@ -54,6 +56,8 @@ import multiprocessing as mp
 from multiprocessing.connection import wait as mp_wait
 import numpy as np
 import torch
+import trainer_common as TC
+from trainer_common import UPD_KEYS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,34 +65,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def parse(argv=None):
     """train_ppo's flags (same names / defaults) + the new ones at the end"""
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", required=True); ap.add_argument("--hours", type=float, default=3.0); ap.add_argument("--n", type=int, default=12)
-    ap.add_argument("--rollout", type=int, default=32768); ap.add_argument("--epochs", type=int, default=3)
-    ap.add_argument("--seq", type=int, default=8); ap.add_argument("--chunks", type=int, default=512, help="chunks per minibatch")
-    ap.add_argument("--lr", type=float, default=1e-4); ap.add_argument("--bc-lr", type=float, default=5e-4)
-    ap.add_argument("--bc-updates", type=int, default=40); ap.add_argument("--gamma", type=float, default=0.995)
-    ap.add_argument("--lam", type=float, default=0.95); ap.add_argument("--clip", type=float, default=0.15)
-    ap.add_argument("--ent", type=float, default=0.001); ap.add_argument("--kl-beta", type=float, default=0.5)
-    ap.add_argument("--kl-updates", type=int, default=60); ap.add_argument("--kl-floor", type=float, default=0.02)
-    ap.add_argument("--kmix", default="1,2,3,4,5"); ap.add_argument("--brawler", default="Sniper", help="Sniper = Piper")
-    ap.add_argument("--loc", default=None, help="Showdown location (default: the first of env_v5.locations())")
-    ap.add_argument("--slider-scale", type=float, default=0.0, help="weight of the slider rewards (stage 1: off)")
+    TC.base_flags(ap)                                # --run .. --slider-scale (trainer_common)
     from train_ppo import slider_flags, head_flags, scenario_flags, intent_flags, imit_flags
     slider_flags(ap); head_flags(ap); scenario_flags(ap); intent_flags(ap)   # sliders; --vlive / --aux-w; --eval-scenarios; --intent-scale
     imit_flags(ap)                                   # --imit-data / --imit-updates / --imit-w / --imit-chunks / --imit-burn
     ap.add_argument("--reward-w", default="", help='JSON overrides of maenv.REWARD_W, e.g. {"taken": -0.25, "dealt": 0.3, "shots": -0.03} (HISTORY 77)')
     ap.add_argument("--noise", type=int, default=1, help="ObsV5 vision noise + latency (2: NOISE_2M, BSRL two-model vision)")
-    ap.add_argument("--eval-min", type=float, default=30.0); ap.add_argument("--eval-episodes", type=int, default=200)
-    ap.add_argument("--max-ticks", type=int, default=4000); ap.add_argument("--seed", type=int, default=0)
+    TC.episode_flags(ap)                             # --eval-min, --eval-episodes, --max-ticks, --seed
     ap.add_argument("--min-ready", type=int, default=0, help="instances per worker poll (0 = all of the worker's)")
     ap.add_argument("--max-wait", type=float, default=0.004, help="a worker poll waits this long after its first ready instance")
-    ap.add_argument("--resume", default=None); ap.add_argument("--smoke", action="store_true")
-    ap.add_argument("--sp", type=float, default=0.8, help="share of PPO battles that are self-play (rest: vs native AI)")
-    ap.add_argument("--league-every", type=int, default=20); ap.add_argument("--league-size", type=int, default=16)
-    ap.add_argument("--base", default=None, help="checkpoint of the evalb opponent (default: --resume)")
-    ap.add_argument("--evalb-episodes", type=int, default=200)
+    TC.league_flags(ap)                              # --resume, --smoke, --sp, --league-*, --base, --evalb-episodes
     ap.add_argument("--eval-n", type=int, default=99, help="instances that play the evals (the rest keep training)")
-    ap.add_argument("--opp-slots", type=int, default=3); ap.add_argument("--opp-hold", type=int, default=2)
-    ap.add_argument("--pfsp-p", type=float, default=2.0)
+    TC.pfsp_flags(ap)                                # --opp-slots, --opp-hold, --pfsp-p
     # new
     ap.add_argument("--workers", type=int, default=0, help="collection processes (0 = one per 2 instances)")
     ap.add_argument("--overlap-update", type=int, default=0, help="1 = train while collecting the next rollout (data up to one update stale; "
@@ -104,26 +92,21 @@ def parse(argv=None):
                     "collection (the hosts wait then); 0 = unchanged (OMP_NUM_THREADS). 4 cores: 4")
     ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
                     "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
-    ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
-                    "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
-    ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
+    TC.native_flags(ap)                              # --native-profile, --native-lead
     # BSRL v2 Stage 2 (trio generalist; HISTORY 82)
     ap.add_argument("--p-team", type=float, default=0.0, help="share of training battles played in teams (rest solo)")
     ap.add_argument("--team-size", type=int, default=3, help="team size of team battles: 2, 3, or 0 = random 2-3")
     ap.add_argument("--eval-team", type=int, default=1, help="team size of the eval battles (1 = solo, as before)")
     ap.add_argument("--gen", type=int, default=0, help="1 = instances boot generated layouts (env_v5.use_genmaps), played with --p-gen")
     ap.add_argument("--p-gen", type=float, default=0.5)
-    ap.add_argument("--star-powers", type=int, default=0, help="1 = players carry a star power card this build runs (libg reads it: star_audit.LIVE, or the host re-implements it: star_check.LIVE; issues #20, #47; not in the observation)")
-    ap.add_argument("--gears", type=int, default=0, help="1 = players carry two gears of their brawler whose effect gear_check confirmed (gear_check.LIVE; issue #51; not in the observation)")
-    ap.add_argument("--gadgets", type=int, default=0, help="1 = players carry a gadget, the policy sees it ready (self 3) and may use it (obs v5.7, issue #3; needs a host that activates its kind)")
-    ap.add_argument("--hyper", type=int, default=0, help="1 = players carry their hypercharge card, the policy sees it ready (self 4) and may activate it (obs v5.8, issue #4; needs a host with hyper.c)")
+    TC.card_flags(ap, ("star-powers", "gears", "gadgets", "hyper"))
     ap.add_argument("--curriculum", type=int, default=0, help="STEP > 0: curriculum.py duels from this step (a resumed checkpoint's step wins); "
                     "a step change that needs new instances saves and exits 3 (launch_curriculum.sh)")
     ap.add_argument("--curr-plr", type=int, default=0, help="1 = earlier steps replay by their gap to the gate (PLR); 0 = uniform")
     ap.add_argument("--curr-gate-n", type=int, default=200, help="episodes of the current step per gate check")
     ap.add_argument("--curr-gate-off", type=int, default=0, help="1 = a step passes after --curr-gate-n episodes whatever the scores (plumbing tests)")
     a = ap.parse_args(argv)
-    if a.smoke: a.n, a.rollout, a.chunks, a.bc_updates, a.eval_episodes, a.evalb_episodes, a.hours, a.scenario_seeds = a.smoke_n, 2048, 64, 1, 4, 4, 0.2, 1
+    TC.smoke(a, a.smoke_n)
     a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
     return a
 
@@ -133,10 +116,6 @@ def to_dev(x, dev, dt=torch.float32):
     x already has dtype dt (buffer logp / val float32, grid uint8): compact() and the next rollout then rewrite the rows
     the update trains on (issue #82: --overlap-update on a CPU run, kl_bc 3.1 and clipfrac 0.93 in 4 updates)"""
     return torch.as_tensor(x).to(device=dev, dtype=dt, copy=True)
-
-
-UPD_KEYS = (("s", torch.float32), ("ent", torch.float32), ("grid", torch.uint8), ("h", torch.float32), ("priv", torch.float32),
-            ("act", torch.long), ("logp", torch.float32), ("val", torch.float32))
 
 
 def update_tensors(buf, n, dev):
@@ -204,7 +183,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
     try:
         from nbpc import diversity as D
         import env_v5 as E, obs_v5 as O, fast_obs as FO, scenarios as SC
-        from train_ppo import Recorder, eval_tag, eval_intent, TR_X, policy_s, set_intents
+        from train_ppo import Recorder, TR_X, policy_s, set_intents
         from fast_act import OBS_W, _OFF
         st = dict(init); evq = []; rng_b = np.random.default_rng(a.seed + 7 + 1000 * w)
         kmix = [int(x) for x in a.kmix.split(",")]; M = a.opp_slots; NW = a.workers
@@ -249,25 +228,17 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
 
         profiles = E.native_profiles(a.native_profile)   # --native-profile: global instance lo + i (evals: plain ones only)
         def battle_fn(rng, i):                          # --gadgets: MAEnv's rng, so rng_b's draws stay the same
-            cfg = battle_cfg(rng, i)
-            if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
-            cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
-            cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
-            cfg = E.with_gears(cfg, rng) if a.gears and "scenario" not in cfg else cfg             # after the star powers' draws
-            return E.with_hyper(cfg) if a.hyper and "scenario" not in cfg else cfg         # --hyper: no draw
+            return TC.battle_extras(a, battle_cfg(rng, i), rng)
 
         def battle_cfg(rng, i):                         # train_ppo.battle_fn; state from the main process
             li, i = i, lo + i; bc = st["bc"]
-            tag = {"loc": locs[0], "chr": [a.brawler] * 10, "team_size": 1, "groups": [0] * 10}
-            cfg = {"div": D.make_div(location=tag["loc"], chr=tag["chr"]), "tag": tag, "end": "agents"}
+            tag, cfg = TC.base_battle(a, locs[0])
             if evq and not bc and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals stay on --brawler / the first location (comparable numbers)
                 sd, kd, pre = evq.pop(0); b = kd == "evalb"
                 if kd == "evalscn": return SC.battle_cfg(pre)   # hard scenario (its own map / brawlers / teams)
                 if a.eval_team > 1: cfg = teams(cfg, tag, a.eval_team); tag = cfg["tag"]
                 if oroster and a.eval_opp_roster and not b: cfg = opp_mix(cfg, {0}, np.random.default_rng(sd)); tag = cfg["tag"]
-                n = E.tag_n(tag)
-                return {**cfg, "seed": sd, "ctl": list(range(n)) if b else [0], "end": "player0",
-                        "tag": {**tag, "kind": kd, "opp": list(range(1, n)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
+                return TC.eval_battle(a, cfg, tag, sd, kd, pre, E.tag_n(tag))
             if a.curriculum: return CU.battle(st["cstep"], st["cplr"], rng_c, bc=bc)
             if roster or len(locs) > 1 or gen:           # A3: random brawlers / map per training battle
                 g = gen.get(li) if li in gen and rng_b.random() < a.p_gen else None
@@ -377,11 +348,10 @@ def shutdown(conns, procs, waiting, timeout=120):
 def main(argv=None):
     a = parse(argv)
     torch.manual_seed(a.seed); np.random.seed(a.seed)
-    from nbpc.maenv import REWARD_W, TERMS
+    from nbpc.maenv import REWARD_W
     import env_v5 as E, obs_v5 as O
-    from train_ppo import Buffer, chunks, eval_summary, eval_items, eval_presets, eval_plan, split_params, gae, expl_var, live_targets, head_loss
-    from train_ppo import aux_targets, aux_readout, scenario_items, scenario_eval, intent_stats, load_opt
-    from train_ppo import imit_nll, imit_open, imit_pretrain, wmean, set_aim_lead, aim_focus_loss, ext_rew, intent_targets, kl_mean, eval_t_last, eval_age
+    from train_ppo import Buffer, eval_items, split_params, expl_var, aux_readout, scenario_items, scenario_eval, load_opt
+    from train_ppo import imit_open, imit_pretrain, set_aim_lead, eval_t_last, eval_age
     import scenarios as SC
     from fast_act import StackedActor, OBS_W, _OFF
     NS = O.N_S
@@ -427,11 +397,9 @@ def main(argv=None):
         p.start(); cc.close(); procs.append(p); conns.append(pc); shms.append(np.frombuffer(shm, np.float32).reshape(-1, OBS_W))
         ashms.append(np.frombuffer(ashm, np.float32).reshape(-1, E.AUX_W) if ashm is not None else None)
     # ---- GPU side (after the fork)
-    from model import Policy, HID, masked_kl, dist_logp_ent
+    from model import Policy, HID
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
-    def frozen(sd):
-        m = Policy().to(dev).eval(); m.load_state_dict(sd, strict=False); [p.requires_grad_(False) for p in m.parameters()]
-        return m
+    frozen = lambda sd: TC.frozen(sd, dev)
     net = Policy().to(dev); ref = bnet = enet = None; main_p, x_p = split_params(net)   # x_p: the heads that never act (own Adam)
     opt = torch.optim.Adam(main_p, lr=a.bc_lr, eps=1e-5); opt_x = torch.optim.Adam(x_p, lr=a.bc_lr, eps=1e-5)
     if ck:
@@ -489,11 +457,7 @@ def main(argv=None):
 
     def finish_eval():
         if any(k < ev["ver"] for k in ack) or any(busy): return
-        by = lambda kd: list({r["seed"]: r for r in episodes[ev["n0"]:] if r["tag"]["kind"] == kd and r["player"] == 0}.values())
-        sm = {"update": ev["update"], "agent_steps": ev["steps"], "minutes": round((time.time() - t0) / 60, 1),
-              "eval_s": round(time.time() - ev["t0"], 1), **eval_summary(by("eval")),
-              **{"b_" + k: v for k, v in eval_summary(by("evalb")).items() if k in ("episodes", "rank", "ci95", "win", "top3")},
-              **eval_presets(episodes[ev["n0"]:]), **eval_plan(episodes[ev["n0"]:])}
+        sm = TC.eval_row(ev, t0, episodes[ev["n0"]:])
         evf.write(json.dumps(sm) + "\n"); evf.flush(); print("[eval]", json.dumps(sm), flush=True); evepf.flush()
         if scf: scenario_eval(episodes[ev["n0"]:], ev, sm["minutes"], scf, scef)
         ev.update(active=False, t_last=time.time())
@@ -504,63 +468,23 @@ def main(argv=None):
         """GAE + the update's tensors, all copies (update_tensors, T): compact() runs next and, with --overlap-update, the
         next rollout refills the buffer while a thread trains on this"""
         is_bc = bc(); n = buf.n
-        adv, ret = gae(traj, pending, final, ext_rew(a, buf, n), buf.val[:n], a.gamma, a.lam, buf.done[:n])   # bootstrap: the pending row
-        use = [r for r in traj.values() if bool(buf.bc[r[0]]) == is_bc]
-        C = torch.as_tensor(chunks(use, a.seq), device=dev); nrow = int((C >= 0).sum())
+        adv, ret, C, nrow = TC.rollout_chunks(a, buf, traj, pending, final, is_bc, dev)
         g = update_tensors(buf, n, dev)
         rows = C[C >= 0].cpu().numpy()
         expl = expl_var(ret[rows], buf.val[rows])
         acts = buf.act[rows].copy()
-        pu = upd - a.bc_updates
-        beta = 0.0 if ref is None else max(a.kl_floor, a.kl_beta * (1 - pu / max(1, a.kl_updates)))
-        X = {}; xrow = {}; tx = time.time()                # the heads that never act: targets, readouts (train_ppo helpers)
-        if a.vlive:
-            _, retl, xrow["expl_var_live"] = live_targets(a, net, g, buf, traj, pending, final, n, rows); X["RETL"] = T(retl)
-        if a.aux_w: X.update(aux_targets(a, net, g, buf, traj, final, n, rows, xrow, T))
-        if a.int_adv and not is_bc:
-            advi, reti, sti = intent_targets(a, net, g, buf, traj, pending, final, n, rows); X.update(ADVI=T(advi), RETI=T(reti)); xrow.update(sti)
-        if X: xrow["extra_s"] = round(time.time() - tx, 2)
+        beta = TC.kl_beta(a, upd, ref)
+        X, xrow = TC.update_targets(a, net, g, buf, traj, pending, final, n, rows, is_bc, T)   # the heads that never act
         return {"is_bc": is_bc, "C": C, "nrow": nrow, "g": g, "ADV": T(adv), "RET": T(ret), "LIVE": T(~buf.dead[:n], torch.float32),
                 "expl": expl, "acts": acts, "beta": beta, "X": X, "xrow": xrow}
 
     def train(P_):
-        """train_ppo's update loop, unchanged"""
+        """train_ppo's update loop (trainer_common.ppo_epochs)"""
         tu = time.time(); is_bc, C, g, ADV, RET, LIVE, beta, X = P_["is_bc"], P_["C"], P_["g"], P_["ADV"], P_["RET"], P_["LIVE"], P_["beta"], P_["X"]
         nt0 = torch.get_num_threads()
         if a.update_threads and not a.overlap_update: torch.set_num_threads(a.update_threads)   # the hosts wait meanwhile: their cores are free
-        for pg_ in opt.param_groups + opt_x.param_groups: pg_["lr"] = a.bc_lr if is_bc else a.lr
-        stats = []; xst = []; mb = min(a.chunks, len(C))
-        for _ in range(a.epochs if mb else 0):
-            perm = torch.randperm(len(C), device=dev)
-            for s0 in range(0, len(C) - mb + 1, mb):
-                c = C[perm[s0:s0 + mb]]; mk = (c >= 0).flatten(); r = c.clamp(min=0); rf = r.flatten()[mk]
-                lg, v, *xc = net.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]], g["priv"][r], feats=bool(X))
-                lg = [x[mk] for x in lg]; v = v[mk]
-                lp, ent, _ = dist_logp_ent(lg, g["act"][rf]); vl = 0.5 * ((v - RET[rf]) ** 2).mean()
-                lv = LIVE[rf]; lm = lambda x: wmean(x, lv)
-                if is_bc:
-                    loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
-                else:
-                    ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
-                    if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
-                    pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
-                    kl = torch.zeros((), device=dev)
-                    if beta > 0:
-                        with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                        kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
-                    loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
-                    st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
-                    if a.aim_focus:
-                        af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
-                        loss = loss + a.aim_focus * af; xst.append(afs)
-                if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
-                if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
-                    il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
-                opt.zero_grad(set_to_none=True); opt_x.zero_grad(set_to_none=True); loss.backward()
-                torch.nn.utils.clip_grad_norm_(main_p, 0.5); opt.step()
-                if X: torch.nn.utils.clip_grad_norm_(x_p, 0.5); opt_x.step()
-                stats.append(st)
-        for k in sorted({k for d in xst for k in d}): P_["xrow"][k] = round(float(np.mean([d[k] for d in xst if k in d])), 5)
+        stats, xs = TC.ppo_epochs(a, net, ref, opt, opt_x, main_p, x_p, dev, is_bc, C, g, ADV, RET, LIVE, beta, X, imit_batch)
+        P_["xrow"].update(xs)
         P_["stats"] = stats; P_["update_s"] = time.time() - tu
         torch.set_num_threads(nt0)
         return P_
@@ -599,32 +523,15 @@ def main(argv=None):
             if relaunch: stop.update(now=True, relaunch=True)   # the workers keep the old step until they stop
         extra[0]["rec_want"] = True   # rec_want: the worker with instance 0 records
         push(bc=bc(), lname=list(lname), upd=upd, **({} if stop.get("relaunch") else cst()))
-        stats, acts = P_["stats"], P_["acts"]; fired = acts[acts[:, 1] > 0]
-        s = np.mean(stats, 0) if stats else np.zeros(5); nonlocal ep_rows; recent = ep_rows[-400:]; ep_rows = recent
-        ok = [r for r in recent if r["rank"] is not None and not r["truncated"]]
-        mean = lambda xs: round(float(np.mean(xs)), 4) if len(xs) else None
+        nonlocal ep_rows; recent = ep_rows[-400:]; ep_rows = recent
         now = time.time(); wall = (agent_steps - t_wall[1]) / max(1e-9, now - t_wall[0]); t_wall[:] = [now, agent_steps]
-        row = {"update": upd, "phase": "bc" if is_bc else "ppo", "agent_steps": agent_steps, "minutes": round((now - t0) / 60, 2),
-               "decisions_per_s": round(coll["dps"], 1), "update_s": round(P_["update_s"], 2), "rows": P_["nrow"],
-               "t_poll_build_act_rest": coll["tm"], "t_fast": coll["tf"], "wall_dps": round(wall, 1),
-               "loss_pi": round(float(s[0]), 5), "vloss": round(float(s[1]), 4), "entropy": round(float(s[2]), 4),
-               "kl_bc": round(float(s[3]), 5), "clipfrac": round(float(s[4]), 4), "beta": round(P_["beta"], 4), "expl_var": round(P_["expl"], 4),
-               "episodes": len(episodes), "restarts": sum(restarts),
-               "rank": mean([r["rank"] for r in ok]), "win": mean([r["win"] for r in ok]), "ret": mean([r["ret"] for r in recent]),
-               "ticks": mean([r["ticks"] for r in ok]), "storm_death": mean([r["storm_death"] for r in ok]),
-               "hit_rate": round(sum(r["terms"]["hits"] for r in recent) / max(1.0, sum(r["terms"]["shots"] for r in recent)), 4),
-               "attack_frac": mean([r["attack_steps"] / max(1, r["steps"]) for r in recent]),
-               "move_hist": np.bincount(acts[:, 0], minlength=17)[:17].tolist(), "fire_hist": np.bincount(acts[:, 1], minlength=len(O.FIRE))[:len(O.FIRE)].tolist(),
-               "aim_hist": np.bincount(fired[:, 2] // 15, minlength=24)[:24].tolist()}
-        for k in sorted({r["tag"]["kind"] for r in ok}): row["rank_" + k] = mean([r["rank"] for r in ok if r["tag"]["kind"] == k])
-        row["pfsp"] = {os.path.basename(p)[:-3]: [round(pfr(p), 2), pf.get(os.path.basename(p), [0, 0])[1]] for p in pool}
-        for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
-        if a.intent_scale: row.update(intent_stats(recent))
-        if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
-                           curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()})
-        row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in P_["xrow"].items()})
-        prf.write(json.dumps(row) + "\n"); prf.flush()
-        print(json.dumps({k: v for k, v in row.items() if not k.endswith("_hist") and k != "pfsp"}), flush=True)
+        head = {"update": upd, "phase": "bc" if is_bc else "ppo", "agent_steps": agent_steps, "minutes": round((now - t0) / 60, 2),
+                "decisions_per_s": round(coll["dps"], 1), "update_s": round(P_["update_s"], 2), "rows": P_["nrow"],
+                "t_poll_build_act_rest": coll["tm"], "t_fast": coll["tf"], "wall_dps": round(wall, 1)}
+        curr = dict(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
+                    curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()}) if cur else None
+        row = TC.progress_row(head, P_["stats"], P_["beta"], P_["expl"], len(episodes), sum(restarts), recent, P_["acts"], pool, pf, a, P_["xrow"], curr)
+        TC.write_row(prf, row)
         if upd % 5 == 0: save(os.path.join(out, "ckpt_last.pt"))
         if a.overlap_update and not bc() and not ev["active"] and time.time() - ev["t_last"] > a.eval_min * 60: start_eval()
 
@@ -705,10 +612,7 @@ def main(argv=None):
                     if m_.get("scn_rep"): sidx.add(m_["scn_rep"]); ev["t_scn"] = time.time()
                 for r in episodes[n_ep:]:
                     if cur and r["tag"]["kind"] == "curr": cur.add(r)
-                    tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
-                    if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
-                            and r["rank"] is not None and not r["truncated"]):
-                        e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
+                    TC.pfsp_add(pf, r, lname)
                     if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
                         ep_rows.append(r); epf.write(json.dumps(r) + "\n")
                     elif r["tag"]["kind"].startswith("eval") and r["player"] == 0 and r["tag"]["kind"] != "evalscn": evepf.write(json.dumps(r) + "\n")
