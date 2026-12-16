@@ -197,15 +197,62 @@ def gas_margin_t(tx, ty, ring, W, H):
     return np.minimum(np.minimum(tx, ty), np.minimum(W - 1 - tx, H - 1 - ty)) - ring
 
 
+class _Window:
+    """the tiles around me within hi tiles (clipped to the map) of a scene, read once for several _tiles picks: each
+    tile's distance and gas margin are the same whatever the window, and a smaller window's picks are its tiles in the
+    same row-major order (a tile outside the window ceil(hi) + 1 tiles out is > hi + 0.5 tiles from me)"""
+
+    def __init__(self, scene, hi):
+        mx, my = scene["me"]; W, H = scene["W"], scene["H"]; tx0, ty0 = int(mx // TILE), int(my // TILE); n = int(np.ceil(hi)) + 1
+        ty = np.arange(max(ty0 - n, 0), min(ty0 + n + 1, H))[:, None]; tx = np.arange(max(tx0 - n, 0), min(tx0 + n + 1, W))[None, :]
+        cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE; self.d = np.hypot(cx - mx, cy - my) / TILE
+        self.gm = gas_margin_t(tx, ty, scene["ring"], W, H)
+        self.cx, self.cy = np.broadcast_to(cx, self.d.shape), np.broadcast_to(cy, self.d.shape)
+        self.tx, self.ty, self.me, self.W, self._scr = tx, ty, (mx, my), W, None
+
+    def tiles(self, lo, hi, mask=None, screen=False, margin=1):
+        ok = (self.d >= lo) & (self.d <= hi) & (self.gm >= margin)
+        if mask is not None: ok &= mask[self.ty, self.tx]
+        if screen:
+            if self._scr is None: self._scr = on_screen(*self.me, self.cx, self.cy, self.W)
+            ok &= self._scr
+        return np.stack([self.cx[ok], self.cy[ok]], 1)
+
+
 def _tiles(scene, lo, hi, mask=None, screen=False, margin=1):
     """tile centres (n, 2) units with lo <= distance <= hi tiles from me, inside the map, gas margin >= margin, mask[ty, tx]"""
-    mx, my = scene["me"]; W, H = scene["W"], scene["H"]; tx0, ty0 = int(mx // TILE), int(my // TILE); n = int(np.ceil(hi)) + 1
-    ty, tx = np.mgrid[max(ty0 - n, 0):min(ty0 + n + 1, H), max(tx0 - n, 0):min(tx0 + n + 1, W)]
-    cx, cy = (tx + 0.5) * TILE, (ty + 0.5) * TILE; d = np.hypot(cx - mx, cy - my) / TILE
-    ok = (d >= lo) & (d <= hi) & (gas_margin_t(tx, ty, scene["ring"], W, H) >= margin)
-    if mask is not None: ok &= mask[ty, tx]
-    if screen: ok &= on_screen(mx, my, cx, cy, W)
-    return np.stack([cx[ok], cy[ok]], 1)
+    return _Window(scene, hi).tiles(lo, hi, mask, screen, margin)
+
+
+def _kinds(scene):
+    """{kind: (n, make)} of every kind with a valid target, in candidates' order: make(i) = the i-th candidate (a new dict),
+    built only when asked (sample takes one of the ~200 tile candidates)"""
+    mx, my = scene["me"]; W, H = scene["W"], scene["H"]; out = {}
+    dist = lambda xy: np.hypot(np.asarray(xy, np.float64)[..., 0] - mx, np.asarray(xy, np.float64)[..., 1] - my) / TILE
+    pts = lambda kind, xy: (len(xy), lambda i: dict(kind=kind, q=-1, pt=(float(xy[i][0]), float(xy[i][1])), obj=None))
+    have = lambda lst: (len(lst), lst.__getitem__)       # a list built in full (a few players / objects)
+    shot = scene.get("ammo", 1.0) > 0.3; rt = float(scene["range"]) / TILE
+    win = _Window(scene, max(8.0, max(rt, 1.0) if shot else 0.0))   # every tile pick below (the widest: move_to / check_bush)
+    out["move_to"] = pts("move_to", win.tiles(3, 8, scene["walk"]))             # 3-8 tiles, walkable, out of the gas
+    foes = np.asarray(scene["foes"], np.float64).reshape(-1, 3); mates = np.asarray(scene["mates"], np.float64).reshape(-1, 3)
+    near = foes[dist(foes[:, 1:]) < SPEC["avoid"]["r"] - 1] if len(foes) else foes   # an enemy within 7 tiles: away from it
+    out["avoid"] = pts("avoid", near[:, 1:]) if len(near) else pts("avoid", win.tiles(2, 5, margin=-99))
+    out["hold"] = pts("hold", win.tiles(2, 4, scene["walk"]))
+    out["engage"] = have([dict(kind="engage", q=int(q), pt=None, obj=None) for q, x, y in foes if dist((x, y)) <= 12])
+    lo, hi = SPEC["regroup"]["band"]
+    out["regroup"] = have([dict(kind="regroup", q=int(q), pt=None, obj=None) for q, x, y in mates if not lo <= dist((x, y)) <= hi])
+    farm = []
+    for obj, key in (("box", "boxes"), ("cube", "cubes")):
+        for x, y in np.asarray(scene[key], np.float64).reshape(-1, 2):
+            tx, ty = min(max(int(x // TILE), 0), W - 1), min(max(int(y // TILE), 0), H - 1)
+            if gas_margin_t(tx, ty, scene["ring"], W, H) >= 0: farm.append(dict(kind="farm", q=-1, pt=(float(x), float(y)), obj=obj))
+    out["farm"] = have(farm)
+    out["hide"] = pts("hide", win.tiles(1, 6, scene["bush"], screen=True))
+    sr = float(scene.get("super_range", 0.0)) / TILE
+    out["super"] = have([dict(kind="super", q=int(q), pt=None, obj=None) for q, x, y in foes
+                         if scene.get("super") and dist((x, y)) <= min(sr + 4, 12)] if sr > 0 else [])
+    out["check_bush"] = pts("check_bush", win.tiles(1, max(rt, 1.0), scene["bush"], screen=True)) if shot else have([])
+    return {k: v for k, v in out.items() if v[0]}
 
 
 def candidates(scene):
@@ -213,38 +260,16 @@ def candidates(scene):
     (storm step), walk / bush (H, W) bool, foes / mates (n, 3) [player, x, y] of the enemies I see (fair rule) / the mates
     on my screen (both alive, not respawning), boxes / cubes (n, 2) in my view (x, y units); optional: super (my super is
     ready), super_range (units), ammo (0-1, self 1; check_bush needs a shot: > 0.3)"""
-    mx, my = scene["me"]; W, H = scene["W"], scene["H"]; out = {}
-    dist = lambda xy: np.hypot(np.asarray(xy, np.float64)[..., 0] - mx, np.asarray(xy, np.float64)[..., 1] - my) / TILE
-    pts = lambda kind, xy, **kw: [dict(kind=kind, q=-1, pt=(float(x), float(y)), obj=None, **kw) for x, y in xy]
-    out["move_to"] = pts("move_to", _tiles(scene, 3, 8, scene["walk"]))             # 3-8 tiles, walkable, out of the gas
-    foes = np.asarray(scene["foes"], np.float64).reshape(-1, 3); mates = np.asarray(scene["mates"], np.float64).reshape(-1, 3)
-    near = foes[dist(foes[:, 1:]) < SPEC["avoid"]["r"] - 1] if len(foes) else foes   # an enemy within 7 tiles: away from it
-    out["avoid"] = pts("avoid", near[:, 1:]) if len(near) else pts("avoid", _tiles(scene, 2, 5, margin=-99))
-    out["hold"] = pts("hold", _tiles(scene, 2, 4, scene["walk"]))
-    out["engage"] = [dict(kind="engage", q=int(q), pt=None, obj=None) for q, x, y in foes if dist((x, y)) <= 12]
-    lo, hi = SPEC["regroup"]["band"]
-    out["regroup"] = [dict(kind="regroup", q=int(q), pt=None, obj=None) for q, x, y in mates if not lo <= dist((x, y)) <= hi]
-    farm = []
-    for obj, key in (("box", "boxes"), ("cube", "cubes")):
-        for x, y in np.asarray(scene[key], np.float64).reshape(-1, 2):
-            tx, ty = min(max(int(x // TILE), 0), W - 1), min(max(int(y // TILE), 0), H - 1)
-            if gas_margin_t(tx, ty, scene["ring"], W, H) >= 0: farm.append(dict(kind="farm", q=-1, pt=(float(x), float(y)), obj=obj))
-    out["farm"] = farm
-    out["hide"] = pts("hide", _tiles(scene, 1, 6, scene["bush"], screen=True))
-    sr = float(scene.get("super_range", 0.0)) / TILE
-    out["super"] = [dict(kind="super", q=int(q), pt=None, obj=None) for q, x, y in foes
-                    if scene.get("super") and dist((x, y)) <= min(sr + 4, 12)] if sr > 0 else []
-    rt = float(scene["range"]) / TILE
-    out["check_bush"] = pts("check_bush", _tiles(scene, 1, max(rt, 1.0), scene["bush"], screen=True)) if scene.get("ammo", 1.0) > 0.3 else []
-    return {k: v for k, v in out.items() if v}
+    return {k: [make(i) for i in range(n)] for k, (n, make) in _kinds(scene).items()}
 
 
 def sample(scene, rng):
     """a random kind among those with a valid target, then a random valid target of it; None when there is none"""
-    c = candidates(scene)
+    c = _kinds(scene)
     if not c: return None
     ks = sorted(c, key=K.get); k = ks[int(rng.integers(len(ks)))]
-    return dict(c[k][int(rng.integers(len(c[k])))])
+    n, make = c[k]
+    return dict(make(int(rng.integers(n))))
 
 
 # ------------------------------------------------------------------ self-check
