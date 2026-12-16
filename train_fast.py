@@ -38,12 +38,14 @@ Hard scenarios (--eval-scenarios): every worker records its scenario episodes (s
 index entries; the main process writes replays/scn/index.json and, at the eval's end, scenarios.jsonl.
 Curriculum (--curriculum STEP, default 0 = off; notes/curriculum.md): every training battle is a curriculum.py duel of the
 current step (or a replayed earlier one, --curr-plr weights), kind "curr" (BC: "bc", player 0's native AI labels);
-the instances boot the step's arena, native profile (--native-profile is replaced by the step's) and reward overrides
+step 8 plays the usual battles below (Showdown vs natives / league, every map unless --loc; natives led at a fraction
+from the step's "lead"; tag "cstep") plus the replays. The instances boot the step's arena (none: the shipped game),
+native profile (--native-profile is replaced by the step's) and reward overrides
 (curriculum.DUEL_REWARD: place / win 0; --reward-w on top), evals unchanged
 (the first location, plain instances). After each update the step's gate is checked on its last --curr-gate-n
 episodes (progress.jsonl curr_*); a passed step moves on in place or, when the next step boots other instances, the
 run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_curriculum.sh relaunches with --resume.
-A passed step whose next step is not built keeps training (logged once). A step with "intents" sets --intent-scale 0
+A passed last step (8) keeps training (logged once). A step with "intents" sets --intent-scale 0
 to curriculum.INTENT_SCALE. A resumed checkpoint's step wins over --curriculum.
 progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for workers, build per worker (mean),
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
@@ -221,7 +223,7 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
         if a.curriculum:                                # every instance boots the step's arena (location GEN_BASE plays it)
             import curriculum as CU, arena
-            gen = {}; E.use_genmaps(hi - lo, dirs=[arena.game_dir(CU.STEPS[st["cstep"]]["arena"])])
+            ar = CU.STEPS[st["cstep"]]["arena"]; gen = {}; E.use_genmaps(hi - lo, dirs=[arena.game_dir(ar)] if ar else [])   # none: the shipped game
             rng_c = np.random.default_rng(a.seed + 13 + 1000 * w)   # the curriculum's draws
 
         trio = E.trio_locations(locs)
@@ -250,6 +252,8 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
         profiles = E.native_profiles(a.native_profile)   # --native-profile: global instance lo + i (evals: plain ones only)
         def battle_fn(rng, i):                          # --gadgets: MAEnv's rng, so rng_b's draws stay the same
             cfg = battle_cfg(rng, i)
+            if a.curriculum and "cstep" not in cfg["tag"] and not str(cfg["tag"].get("kind", "")).startswith("eval"):   # step 8's Showdown battle
+                cfg = E.with_native_lead({**cfg, "tag": {**cfg["tag"], "cstep": st["cstep"]}}, float(rng_c.choice(CU.STEPS[st["cstep"]]["lead"])))
             if a.native_lead > 0 and "scenario" not in cfg and not str(cfg["tag"].get("kind", "")).startswith("eval"): cfg = E.with_native_lead(cfg, a.native_lead)
             cfg = E.with_gadgets(cfg, rng) if a.gadgets and "scenario" not in cfg else cfg   # scenarios: as set up
             cfg = E.with_star_powers(cfg, rng) if a.star_powers and "scenario" not in cfg else cfg   # after the gadgets' draws
@@ -268,7 +272,9 @@ def worker(w, lo, hi, a, loc, out, conn, shm, init, ashm=None):
                 n = E.tag_n(tag)
                 return {**cfg, "seed": sd, "ctl": list(range(n)) if b else [0], "end": "player0",
                         "tag": {**tag, "kind": kd, "opp": list(range(1, n)) if b else [], "intent": eval_intent(kd), **eval_tag(a, pre)}}   # free play (evalp_plan: planner)
-            if a.curriculum: return CU.battle(st["cstep"], st["cplr"], rng_c, bc=bc)
+            if a.curriculum:
+                c_ = CU.battle(st["cstep"], st["cplr"], rng_c, bc=bc)
+                if c_ is not None: return c_            # None: step 8, the usual battle below
             if roster or len(locs) > 1 or gen:           # A3: random brawlers / map per training battle
                 g = gen.get(li) if li in gen and rng_b.random() < a.p_gen else None
                 lc = E.GEN_BASE if g else locs[int(rng_b.integers(len(locs)))]
@@ -399,7 +405,8 @@ def main(argv=None):
         if not CU.built(cur.step): raise SystemExit("curriculum step %d is not built yet (curriculum.py STEPS)" % cur.step)
         a.native_profile = CU.STEPS[cur.step]["profile"]; ar = CU.STEPS[cur.step]["arena"]
         if CU.STEPS[cur.step].get("intents") and not a.intent_scale: a.intent_scale = CU.INTENT_SCALE   # workers' set_intents reads it
-        if not os.path.isdir(arena.game_dir(ar)): arena.build([ar])
+        if CU.STEPS[cur.step].get("showdown") and not a.loc: loc = "all"   # step 8: every map (evals stay on the first)
+        if ar and not os.path.isdir(arena.game_dir(ar)): arena.build([ar])
         print("[curr] step %d: %s" % (cur.step, CU.STEPS[cur.step]), flush=True)
     cst = lambda: {"cstep": cur.step, "cplr": cur.replay_w()} if cur else {"cstep": 0, "cplr": {}}
     rng_b = np.random.default_rng(a.seed + 7)
@@ -621,6 +628,7 @@ def main(argv=None):
         for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
         if a.intent_scale: row.update(intent_stats(recent))
         if cur: row.update(curr_step=cur.step, curr_n=cs.get("n", 0), curr_survived=cs.get("survived"), curr_e_hit_rate=cs.get("e_hit_rate"), curr_follow=cs.get("follow"),
+                           curr_storm_death=cs.get("storm_death"), curr_rank=cs.get("rank"),
                            curr_replay={str(k): (cur.stats(k) or {}).get("survived") for k in cur.replay_w()})
         row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in P_["xrow"].items()})
         prf.write(json.dumps(row) + "\n"); prf.flush()
@@ -704,7 +712,7 @@ def main(argv=None):
                     episodes.extend(m_["eps"])
                     if m_.get("scn_rep"): sidx.add(m_["scn_rep"]); ev["t_scn"] = time.time()
                 for r in episodes[n_ep:]:
-                    if cur and r["tag"]["kind"] == "curr": cur.add(r)
+                    if cur and "cstep" in r["tag"]: cur.add(r)
                     tg = r["tag"]                            # PFSP score: only battles whose snapshot stayed loaded to the end
                     if (tg["kind"] == "sp" and r["player"] in tg["opp"] and tg.get("snap") and tg["snap"] == lname[tg["slot"]]
                             and r["rank"] is not None and not r["truncated"]):

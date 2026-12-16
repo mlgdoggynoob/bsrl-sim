@@ -1,5 +1,6 @@
 #!/bin/bash
-# train_fast --curriculum with relaunches: exit 3 = the next step boots other instances (arena / native profile), so run
+# train_fast --curriculum with relaunches: exit 3 = the next step boots other instances (arena / maps / native profile /
+# reward / intents: steps 3, 4, 6, 7, 8), so run
 # again with --resume RUN/ckpt_last.pt (the checkpoint carries the step). Any other exit code ends the loop.
 #   source env.sh; bash launch_curriculum.sh --run NAME --curriculum 1 [train_fast flags]
 # shortcut: --hours counts from each relaunch, not from the first start.
