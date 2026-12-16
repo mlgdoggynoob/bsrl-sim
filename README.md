@@ -168,6 +168,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `train_ppo.py` | Behaviour cloning from the native AI, then PPO with a KL anchor, league / self-play, evals, replays; live value / aux head targets and readouts. `python -m train_ppo --check` |
 | `imitation.py` | Imitation rows for `train_ppo` / `train_fast` `--imit-*` (issue #49, pro play as a training signal): the .npz shard format, writer, loader, sequence sampler. `python -m imitation` |
 | `train_fast.py` | Same trainer with environment collection split over worker processes (shared memory). Evals only go to workers with a plain eval instance; an eval open > 90 min logs `[eval] STALLED`. `python -m train_fast --check` |
+| `trainer_common.py` | What `train_ppo` and `train_fast` share: the flag groups, the PPO update (rollout chunks, targets, KL beta, epochs), the progress / eval log rows, PFSP, the base / eval battle configs, and `HidStore` (the GRU state per agent slot). `python -m trainer_common` |
 | `scorecard.py` | Skill metrics of a run from its logs: placement, win rate, trade, hit rate, aim lead, cube and gas stats; behaviour per slider preset (pass rules vs balanced) and per-slider effect slopes. `python scorecard.py --check` |
 | `super_audit.py` | Per-brawler super audit: fires every brawler's super at a target and records what happened (works / partial / unverified / no effect / not fired / crash); checklist in issue #6; `--hyper` audits the hypercharged supers (hypercharge first, expects the hypercharged super's own effects). `python -m super_audit [--n 2] [--only A,B] [--hyper]`, `--check` |
 | `arena.py` | Training arenas for the curriculum: generated layouts of `env_v5.GEN_BASE` (`empty` = open floor, spawns kept) in `$SIM_WORK/genmaps_curr/`; `scenarios` duels boot them. `notes/curriculum.md` |
@@ -251,7 +252,7 @@ Self-checks (no battle is booted; `obs_v5` / `env_v5` read the game's data table
 
 ```bash
 python -m obs_v5 && python -m intent && python -m planner && python -m roles && python -m model && python -m fast_obs && python -m imitation
-python -m env_v5 --check && python -m train_ppo --check && python -m train_fast --check && python -m scenarios --check && python -m arena --check && python -m curriculum --check && python -m export_policy --check
+python -m env_v5 --check && python -m train_ppo --check && python -m train_fast --check && python -m trainer_common && python -m scenarios --check && python -m arena --check && python -m curriculum --check && python -m export_policy --check
 python -m gadget_check --check && python -m hyper_check --check && python -m charge_check --check && python -m bolt_check --check && python -m rail_check --check && python -m berry_check --check && python -m chester_check --check && python -m damian_check --check && python -m ash_check --check && python -m clancy_check --check && python -m doug_check --check && python -m draco_check --check && python -m gigi_check --check && python -m glowy_check --check && python -m gray_check --check && python -m gear_check --check
 python -m showdown_check --check && python -m status_check --check && python -m super_audit --check && python -m behavior_spec && python -m behavior_check --check
 python -m star_audit --check && python -m star_check --check && python -m desc_audit --check && python -m desc_values --check
