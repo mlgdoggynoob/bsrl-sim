@@ -19,6 +19,8 @@ order); what differs between them stays in the trainer.
   minibatch loop, train_ppo's loss helpers), frozen (a no-grad copy of a state dict).
 * Log: progress_row (one progress.jsonl row after the trainer's leading fields), write_row, eval_row (one
   evals.jsonl row), pfsp_add (an episode's PFSP score).
+* HidStore: train_fast's main-process GRU state per agent id, one array with a row per live id (an unknown id reads
+  zeros), same values as the dict of rows it replaces.
 The update helpers import train_ppo's loss / target helpers when called (train_ppo imports this module).
 """
 import argparse, json, os
@@ -259,6 +261,42 @@ def pfsp_add(pf, r, lname):
         e = pf.setdefault(tg["snap"], [5.5, 0]); e[0] += 0.02 * (E.rank10(r["rank"], E.tag_n(tg)) - e[0]); e[1] += 1
 
 
+# ------------------------------------------------------------------------------------------------ GRU state store
+class HidStore:
+    """GRU state per agent id: row slot[aid] of H (float32); row 0 stays zero and is what an unknown id reads. get / put
+    take an int array of ids (one batch: each id once); pop frees an id's row (its later get reads zeros)"""
+
+    def __init__(self, width, cap=1024):
+        self.H = np.zeros((cap, width), np.float32); self.slot = {}; self.free = list(range(cap - 1, 0, -1))
+
+    def get(self, ids):
+        """(len(ids), width) copy: the stored rows, zeros for ids without one"""
+        sl = self.slot
+        return self.H[[sl.get(x, 0) for x in ids.tolist()]]
+
+    def put(self, ids, h):
+        """store row k of h as the state of ids[k]"""
+        sl = self.slot; idx = []
+        for x in ids.tolist():
+            j = sl.get(x)
+            if j is None:
+                if not self.free: self._grow()
+                j = sl[x] = self.free.pop()
+            idx.append(j)
+        self.H[idx] = h
+
+    def pop(self, aid, default=None):
+        j = self.slot.pop(aid, None)
+        if j is not None: self.free.append(j)
+
+    def __len__(self): return len(self.slot)
+
+    def __contains__(self, aid): return aid in self.slot
+
+    def _grow(self):
+        cap = len(self.H); self.H = np.concatenate([self.H, np.zeros_like(self.H)]); self.free = list(range(2 * cap - 1, cap - 1, -1))
+
+
 # ------------------------------------------------------------------------------------------------ self-check
 def _check():
     from types import SimpleNamespace as NS
@@ -312,6 +350,16 @@ def _check():
     pf = {}; sp = {"rank": 1, "truncated": False, "player": 4, "tag": {"kind": "sp", "opp": [4], "slot": 1, "snap": "u1.pt", "n": 10}}
     pfsp_add(pf, sp, [None, "u1.pt"]); pfsp_add(pf, sp, [None, "u2.pt"])          # the second: the slot holds another snapshot now
     assert pf["u1.pt"][1] == 1 and abs(pf["u1.pt"][0] - (5.5 + 0.02 * (1 - 5.5))) < 1e-12
+    # HidStore = the dict of rows it replaces (zeros for unknown ids, pop, growth past the capacity)
+    hs = HidStore(3, cap=4); d = {}; z = np.zeros(3, np.float32)
+    for t in range(200):
+        ids = rng.choice(40, int(rng.integers(1, 12)), replace=False).astype(np.int64)
+        want = np.stack([d.get(int(x), z) for x in ids]); assert np.array_equal(hs.get(ids), want)
+        h2 = rng.normal(size=(len(ids), 3)).astype(np.float32); hs.put(ids, h2)
+        for x, hh in zip(ids, h2): d[int(x)] = hh
+        for x in rng.choice(40, 3).tolist(): hs.pop(x, None); d.pop(x, None)
+        assert len(hs) == len(d) and all(x in hs for x in d)
+    assert len(hs.H) > 4 and not hs.H[0].any()
     print("trainer_common ok")
 
 

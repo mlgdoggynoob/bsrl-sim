@@ -46,7 +46,7 @@ run saves ckpt_last.pt (with the curriculum state "curr") and exits 3: launch_cu
 A passed step whose next step is not built keeps training (logged once). A step with "intents" sets --intent-scale 0
 to curriculum.INTENT_SCALE. A resumed checkpoint's step wins over --curriculum.
 Code both trainers run the same way (flags, update loop, progress / eval rows, eval battle cfg, battle_fn's additions) is
-in trainer_common.py.
+in trainer_common.py; the main process keeps the GRU state per agent in a trainer_common.HidStore.
 progress.jsonl: all train_ppo fields; t_poll_build_act_rest = [main waiting for workers, build per worker (mean),
 act, rest] (workers run in parallel, so they no longer add up to the collect time) + "t_fast" (more timers) and
 "wall_dps" (learner decisions per wall second incl. the update).
@@ -57,7 +57,7 @@ from multiprocessing.connection import wait as mp_wait
 import numpy as np
 import torch
 import trainer_common as TC
-from trainer_common import UPD_KEYS
+from trainer_common import UPD_KEYS, HidStore
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -429,14 +429,14 @@ def main(argv=None):
     ev = {"active": False, "t_last": eval_t_last(a.resume, ck, out, time.time())}   # resumed: eval first, unless a restart
     episodes = []; waiting = set()                    # workers whose message has no reply yet
     buf = Buffer(a.rollout + 8192)
-    pending, traj, final, hid = {}, {}, set(), {}
+    pending, traj, final, hid = {}, {}, set(), HidStore(HID)   # hid: GRU state per agent id (trainer_common.HidStore)
     epf = open(os.path.join(out, "episodes.jsonl"), "a"); evf = open(os.path.join(out, "evals.jsonl"), "a")
     evepf = open(os.path.join(out, "eval_episodes.jsonl"), "a")   # the policy's (player 0) eval rows: scorecard.py eval / per-preset groups
     prf = open(os.path.join(out, "progress.jsonl"), "a")
     scf = open(os.path.join(out, "scenarios.jsonl"), "a") if a.eval_scenarios else None   # --eval-scenarios: one row per scenario eval
     scef = open(os.path.join(out, "scenario_episodes.jsonl"), "a") if a.eval_scenarios else None
     sidx = SC.ScnIndex(out) if a.eval_scenarios else None    # replays/scn/index.json (the workers write the replays)
-    t0 = time.time(); n_ep = 0; ep_rows = []; stop = {"now": False}; z = np.zeros(HID, np.float32)
+    t0 = time.time(); n_ep = 0; ep_rows = []; stop = {"now": False}
     signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
     T = lambda x, dt=torch.float32: to_dev(x, dev, dt)   # always a copy (issue #82)
     th = {"t": None, "res": None}; t_wall = [time.time(), agent_steps]
@@ -581,11 +581,11 @@ def main(argv=None):
                     isbc = np.concatenate([m_["isbc"] for _, m_ in live]); dead = np.concatenate([m_["dead"] for _, m_ in live])
                     X = np.concatenate([shms[w][:m_["B"]] for w, m_ in live]); B = len(ids)
                     XA = np.concatenate([ashms[w][:m_["B"]] for w, m_ in live]) if a.aux_w else None
-                    h = np.stack([hid.get(int(x), z) for x in ids])
+                    h = hid.get(ids)
                     tq = time.perf_counter()
                     A, lp, v, h2 = actor.act_block([anet, enet, bnet] + lnets, grp, X, h)
                     tm[2] += time.perf_counter() - tq; n_call += 1; n_rows += B
-                    for x, hh in zip(ids, h2): hid[int(x)] = hh
+                    hid.put(ids, h2)
                     m = (grp == 0) & (isbc == bc())          # BC battles still running after the switch are not collected
                     if m.any():
                         Xm = X[m]
