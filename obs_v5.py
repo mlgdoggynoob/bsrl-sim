@@ -172,6 +172,12 @@ NOISE_2M = dict(NOISE, crops=True, vel=(0.0, 0.06))
 CROP_HX, CROP_HY, CROP_K, CROP_MARGIN, CROP_UNKNOWN = 0.43, 0.53, 3, 0.2, 1.1   # half sides, enemies cropped, margin, unknown reach
 
 
+def _hypot(v):
+    """(...) length of the (..., 2) vectors v: np.linalg.norm(v, axis=-1)'s float ops (sqrt of the sum of the squares),
+    without its generic reduction"""
+    return np.sqrt(v[..., 0] * v[..., 0] + v[..., 1] * v[..., 1])
+
+
 def crop_seen(ent, who=None):
     """(B, N_ENT) True where a row lies inside the two-model crop set: a box around me, around the CROP_K enemies ranked
     threats first (attack / super range + margin reaches me; identity from who, unknown = CROP_UNKNOWN) then nearest, and a
@@ -181,7 +187,7 @@ def crop_seen(ent, who=None):
     if who is not None:
         lut = id_lut()[1]; st = lut[who[..., 1]]; reach = np.where(who[..., 1] >= 0, np.maximum(st[..., 0], st[..., 12]), CROP_UNKNOWN)
     else: reach = np.full(en.shape, CROP_UNKNOWN, np.float32)
-    dist = np.linalg.norm(xy, axis=-1); threat = dist <= reach + CROP_MARGIN
+    dist = _hypot(xy); threat = dist <= reach + CROP_MARGIN
     key = np.where(en, dist + 100.0 * ~threat, np.inf)
     top = np.argsort(key, -1, kind="stable")[..., :CROP_K]
     ok = np.take_along_axis(key, top, -1) < np.inf; th = ok & np.take_along_axis(threat, top, -1)
@@ -191,7 +197,7 @@ def crop_seen(ent, who=None):
     for k in range(CROP_K):
         c = q[..., k:k + 1, :]; seen |= box(c) & ok[..., k:k + 1]
         t = np.clip((xy * c).sum(-1) / np.maximum((c * c).sum(-1), 1e-9), 0, 1)
-        seen |= (np.linalg.norm(xy - t[..., None] * c, axis=-1) <= CROP_HX) & th[..., k:k + 1]
+        seen |= (_hypot(xy - t[..., None] * c) <= CROP_HX) & th[..., k:k + 1]
     return seen
 
 
@@ -524,7 +530,7 @@ class ObsV5:
                 pe, pa = raw[b], np.zeros(N_ENT, np.int64)
                 if e[6] is not None:
                     pon, pcls, pxy, pn, pest, page = e[6]
-                    d = np.linalg.norm(back[b, :, None] - pxy[None], axis=2)
+                    d = _hypot(back[b, :, None] - pxy[None])
                     d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
                     jj = d.argmin(1); m = one_to_one(d.min(1), jj, self.GATE)
                     pe, pa = np.where(m[:, None], pest[jj], raw[b]), np.where(m, page[jj], 0)
@@ -535,7 +541,7 @@ class ObsV5:
             v = np.zeros((N_ENT, 2), np.float32); age = np.zeros(N_ENT, np.int64)
             if e[6] is not None:
                 pon, pcls, pxy, pn, pest, page = e[6]
-                d = np.linalg.norm(ent[b, :, None, XY:XY + 2] - move[b, :, None] - pxy[None], axis=2)
+                d = _hypot(ent[b, :, None, XY:XY + 2] - move[b, :, None] - pxy[None])
                 d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
                 m = d.min(1) < self.GATE; jj = d.argmin(1)
                 raw = ent[b, :, VEL:VEL + 2] + (nse[b] - pn[jj]) * (10 / self.ticks) + err[b]

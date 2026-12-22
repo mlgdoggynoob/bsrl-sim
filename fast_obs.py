@@ -103,12 +103,12 @@ def _at(d, j):
 
 
 def _pair_dist(pair, a, b):
-    """(B, N, N) float32 |a[:, i] - b[:, k]| where pair[:, i, k], inf elsewhere: ObsV5.build's np.linalg.norm over the
-    (x, y) difference, computed only on the pairs that may match (the same float32 ops: sqrt(dx * dx + dy * dy))"""
+    """(B, N, N) float32 |a[:, i] - b[:, k]| where pair[:, i, k], inf elsewhere: ObsV5.build's match distance over the
+    (x, y) difference (obs_v5._hypot: the same float32 ops), computed only on the pairs that may match"""
     d = np.full(pair.shape, np.inf, np.float32)
     bi, i, k = np.nonzero(pair)
     if len(bi):
-        x = a[bi, i] - b[bi, k]; d[bi, i, k] = np.sqrt(x[:, 0] * x[:, 0] + x[:, 1] * x[:, 1])
+        d[bi, i, k] = O._hypot(a[bi, i] - b[bi, k])
     return d
 
 
