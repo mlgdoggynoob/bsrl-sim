@@ -9,6 +9,7 @@ still a row: the sim's job is to match the live game, so that row fails today an
     B(live name, attack kind, rows, unprobed)      one brawler (SPEC key: characters.csv codename)
     T(phase, effect, behaviour, source, sim, why)  one row: phase "attack" / "super"; sim = what the research says the sim does
                                                    ("has", or "wrong" / "missing" / "unknown" with the research's words in why)
+    U(phase, effect, behaviour, source, why)       T with sim "unknown"; W(...) the same with sim "wrong"
 attack kind: "melee" (no projectile, close range), "thrown" (lobbed over walls) or "ranged"; behavior_check compares it with
 obs_v5.brawler_stats' melee / thrown columns (the policy's view of the brawler: an observation-contract check, no host).
 unprobed: play-relevant behaviours of the attack / super the scenes cannot see (teammates, steering, a second press,
@@ -51,6 +52,16 @@ def T(phase, effect, behavior, source, sim="has", why=""):
     return Test(phase, effect, behavior, source, sim, why)
 
 
+def U(phase, effect, behavior, source, why):
+    """a row whose sim side the research could not tell"""
+    return T(phase, effect, behavior, source, sim="unknown", why=why)
+
+
+def W(phase, effect, behavior, source, why):
+    """a row the research says the sim gets wrong"""
+    return T(phase, effect, behavior, source, sim="wrong", why=why)
+
+
 def tid(t):
     return "%s.%s" % (t.phase, t.effect)
 
@@ -64,11 +75,23 @@ def tests():
     return out
 
 
-
-
 def test(codename, test_id):
     """the Test row (None for obs.kind)"""
     return next((t for t in SPEC[codename].tests if tid(t) == test_id), None)
+
+
+# why of a sim-unknown row, shared by the brawlers whose research note predates the sim checks
+OLD_NOTE = "old-format note has no sim check"
+OLD_NOTE_HOST = "old-format note: no number confirmed in the sim, no battle host check"
+OLDER_NOTE = "older research note does not cover the sim"
+JUMP_ATTACK = "jump attack not measured in the sim (super_audit only keeps a long watch for it)"
+
+
+def rolled(effect, what="one of the super's random kinds", them=False):
+    """an unprobed line for an effect only some of Chester's random supers have"""
+    return "%s: %s (a scene can't count on rolling %s; chester_check)" % (effect, what, "them" if them else "it")
+
+
 SPEC = {
     "Arcade": B("8-Bit", "ranged", [
         T("attack", "damage", "burst of beams hurts the first enemy hit", "confirmed"),
@@ -100,7 +123,7 @@ SPEC = {
         "lit oil burns bushes (sim missing)",
     ]),
     "InsectMan": B("Angelo", "ranged", [
-        T("attack", "damage", "arrow hurts the first enemy hit", "confirmed", sim="unknown", why="charge weapon: whether the sim's fire action can hold a charge is unknown"),
+        U("attack", "damage", "arrow hurts the first enemy hit", "confirmed", "charge weapon: whether the sim's fire action can hold a charge is unknown"),
         T("super", "damage", "poison cloud hurts enemies inside it over time", "single-source"),
         T("super", "area", "drops a poison swamp around himself", "single-source"),
     ], unprobed=[
@@ -129,8 +152,8 @@ SPEC = {
     ]),
     "BeeSniper": B("Bea", "ranged", [
         T("attack", "damage", "bee shot hurts the first enemy hit", "single-source"),
-        T("super", "damage", "drone-bees hurt enemies they hit", "confirmed", sim="unknown", why="one probe saw the bees stop ~200 u out and vanish; super_audit says it works"),
-        T("super", "slow", "each bee hit slows the enemy", "confirmed", sim="unknown", why="slow added via the hit's status, but the bees may not travel (one probe)"),
+        U("super", "damage", "drone-bees hurt enemies they hit", "confirmed", "one probe saw the bees stop ~200 u out and vanish; super_audit says it works"),
+        U("super", "slow", "each bee hit slows the enemy", "confirmed", "slow added via the hit's status, but the bees may not travel (one probe)"),
     ], unprobed=[
         "a hit supercharges the next shot (second press)",
         "obs reads her attack as melee with projectile speed 0",
@@ -175,7 +198,7 @@ SPEC = {
         "mine blast knockback (the scene walks the target onto the mines, so push is not read)",
     ]),
     "Rock": B("Bolt", "melee", [
-        T("attack", "damage", "ramming or venting heat hurts the enemy", "confirmed", sim="unknown", why="probably missing: attack audit unverified, Brawler_Rock tick is a bare ret"),
+        U("attack", "damage", "ramming or venting heat hurts the enemy", "confirmed", "probably missing: attack audit unverified, Brawler_Rock tick is a bare ret"),
         T("super", "damage", "lightning trail burns enemies who touch it", "confirmed"),
         T("super", "area", "super leaves a burning lightning trail behind him", "confirmed"),
     ], unprobed=[
@@ -186,9 +209,9 @@ SPEC = {
     ]),
     "CannonGirl": B("Bonnie", "ranged", [
         T("attack", "damage", "Clyde's tooth shot hurts the first enemy hit", "confirmed"),
-        T("super", "damage", "landing hits enemies around her", "single-source", sim="wrong", why="landing radius 0.67 tiles in sim vs 2.33 tiles live (superfix guess)"),
+        W("super", "damage", "landing hits enemies around her", "single-source", "landing radius 0.67 tiles in sim vs 2.33 tiles live (superfix guess)"),
         T("super", "change", "on landing she turns into small Bonnie form", "single-source"),
-        T("super", "move", "Clyde launches Bonnie in an arc to the target point", "single-source", sim="wrong", why="flight follows the pathfinder around walls, not a straight arc over walls"),
+        W("super", "move", "Clyde launches Bonnie in an arc to the target point", "single-source", "flight follows the pathfinder around walls, not a straight arc over walls"),
     ], unprobed=[
         "launch flies over walls",
         "Bonnie form super auto-charges and hops back into Clyde (sim adds a damage hit)",
@@ -204,11 +227,11 @@ SPEC = {
         "rocket rain may follow his movement (sim unknown)",
     ]),
     "BullDude": B("Bull", "ranged", [
-        T("attack", "damage", "five shotgun shells hurt the target", "confirmed", sim="unknown", why="old-format note: no number confirmed in the sim, no battle host check"),
-        T("super", "damage", "charge hurts enemies in its path", "confirmed", sim="unknown", why="old-format note: no number confirmed in the sim, no battle host check"),
-        T("super", "move", "Bull charges a long way in the aimed direction", "confirmed", sim="unknown", why="old-format note: no number confirmed in the sim, no battle host check"),
-        T("super", "push", "enemies in the charge path are knocked back", "single-source", sim="unknown", why="old-format note: no number confirmed in the sim, no battle host check"),
-        T("super", "slow", "enemies near the end of the charge are slowed", "confirmed", sim="unknown", why="old-format note: no number confirmed in the sim, no battle host check"),
+        U("attack", "damage", "five shotgun shells hurt the target", "confirmed", OLD_NOTE_HOST),
+        U("super", "damage", "charge hurts enemies in its path", "confirmed", OLD_NOTE_HOST),
+        U("super", "move", "Bull charges a long way in the aimed direction", "confirmed", OLD_NOTE_HOST),
+        U("super", "push", "enemies in the charge path are knocked back", "single-source", OLD_NOTE_HOST),
+        U("super", "slow", "enemies near the end of the charge are slowed", "confirmed", OLD_NOTE_HOST),
     ], unprobed=[
         "super destroys walls and obstacles in its path",
         "shotgun full damage only at point blank (all shells hit)",
@@ -229,7 +252,7 @@ SPEC = {
     "RopeDude": B("Buzz", "ranged", [
         T("attack", "damage", "sound waves hurt the target", "confirmed"),
         T("super", "move", "torpedo hits the enemy and pulls Buzz to it", "confirmed"),
-        T("super", "stun", "enemies near the landing are stunned", "confirmed", sim="wrong", why="stun radius 2 tiles not 2.33, minimum stun 0.5 s not 0.6 s (superfix guesses)"),
+        W("super", "stun", "enemies near the landing are stunned", "confirmed", "stun radius 2 tiles not 2.33, minimum stun 0.5 s not 0.6 s (superfix guesses)"),
     ], unprobed=[
         "super grapples to a wall it hits (escape)",
         "pull follows a moving hooked enemy (sim pulls to the hit point)",
@@ -258,7 +281,7 @@ SPEC = {
     ]),
     "Cocooner": B("Charlie", "ranged", [
         T("attack", "damage", "yo-yo hurts the first enemy hit", "confirmed"),
-        T("super", "stun", "enemy hit is wrapped in a cocoon and cannot act", "confirmed", sim="unknown", why="whether the victim is really disabled inside the cocoon is not measured"),
+        U("super", "stun", "enemy hit is wrapped in a cocoon and cannot act", "confirmed", "whether the victim is really disabled inside the cocoon is not measured"),
         T("super", "summon", "super spawns a cocoon character with its own HP", "confirmed"),
     ], unprobed=[
         "yo-yo returns piercing and through walls, can hit again",
@@ -275,11 +298,9 @@ SPEC = {
         "Salmiakki: piercing cone that poisons (chester_check)",
         "attack cycles 1, 2, 3, 4 bells per shot (chester_check)",
         "sim obs marks Chester melee (two-projectile weapon list)",
-        "push: Candy Popper, one of the super's random kinds (a scene can't count on rolling it; chester_check)",
-        "area: Candy Popper's explosion and Pop Rocks' zone, random kinds (a scene can't count on rolling them; chester_check)",
-        "stun: one of the super's random kinds (a scene can't count on rolling it; chester_check)",
-        "heal: one of the super's random kinds (a scene can't count on rolling it; chester_check)",
-        "slow: one of the super's random kinds (a scene can't count on rolling it; chester_check)",
+        rolled("push", "Candy Popper, one of the super's random kinds"),
+        rolled("area", "Candy Popper's explosion and Pop Rocks' zone, random kinds", them=True),
+        rolled("stun"), rolled("heal"), rolled("slow"),
     ]),
     "Conductor": B("Chuck", "ranged", [
         T("attack", "damage", "steam cloud hurts the target", "confirmed"),
@@ -302,7 +323,7 @@ SPEC = {
     ]),
     "Percenter": B("Colette", "ranged", [
         T("attack", "damage", "shot hurts the target", "confirmed"),
-        T("super", "damage", "dash hurts enemies on its path", "confirmed", sim="wrong", why="sim deals flat 4400 once per enemy; live 22 % of max HP per pass, out and back"),
+        W("super", "damage", "dash hurts enemies on its path", "confirmed", "sim deals flat 4400 once per enemy; live 22 % of max HP per pass, out and back"),
         T("super", "move", "Colette dashes out and back to her start", "confirmed"),
     ], unprobed=[
         "attack takes a share of the target's current HP",
@@ -383,9 +404,9 @@ SPEC = {
         "mounts the dragon (same character; status_check scene 5 checks the mount and weapon swap)",
     ]),
     "TntDude": B("Dynamike", "thrown", [
-        T("attack", "damage", "two dynamite sticks explode on the enemy", "single-source", sim="unknown", why="older research note does not cover the sim"),
-        T("super", "damage", "barrel blast damages enemies in its radius", "single-source", sim="unknown", why="older research note does not cover the sim"),
-        T("super", "push", "barrel blast knocks survivors back", "single-source", sim="unknown", why="older research note does not cover the sim"),
+        U("attack", "damage", "two dynamite sticks explode on the enemy", "single-source", OLDER_NOTE),
+        U("super", "damage", "barrel blast damages enemies in its radius", "single-source", OLDER_NOTE),
+        U("super", "push", "barrel blast knocks survivors back", "single-source", OLDER_NOTE),
     ], unprobed=[
         "sticks and barrel are lobbed over walls",
         "sticks and barrel explode after a fuse delay from the throw",
@@ -394,9 +415,9 @@ SPEC = {
         "super hit on 2 enemies recharges a whole super",
     ]),
     "Enrager": B("Edgar", "melee", [
-        T("attack", "damage", "two quick scarf punches hurt the enemy", "single-source", sim="unknown", why="older research note does not cover the sim"),
-        T("attack", "heal", "each punch heals Edgar part of the damage", "single-source", sim="unknown", why="older research note does not cover the sim"),
-        T("super", "move", "jumps to the aimed landing point", "single-source", sim="unknown", why="older research note does not cover the sim"),
+        U("attack", "damage", "two quick scarf punches hurt the enemy", "single-source", OLDER_NOTE),
+        U("attack", "heal", "each punch heals Edgar part of the damage", "single-source", OLDER_NOTE),
+        U("super", "move", "jumps to the aimed landing point", "single-source", OLDER_NOTE),
     ], unprobed=[
         "jump passes over walls and water",
         "immune to direct damage while airborne",
@@ -419,7 +440,7 @@ SPEC = {
         T("attack", "damage", "slow spray cloud hurts the enemy", "confirmed"),
         T("super", "damage", "cloud damages enemies inside every second", "confirmed"),
         T("super", "area", "cloud zone around Emz that moves with her", "confirmed"),
-        T("super", "slow", "cloud slows enemies inside", "confirmed", sim="unknown", why="slow is a status of the area via libg, not measured"),
+        U("super", "slow", "cloud slows enemies inside", "confirmed", "slow is a status of the area via libg, not measured"),
     ], unprobed=[
         "spray pierces and lingers near the end of its range",
         "spray does more damage far away (more ticks), little up close",
@@ -480,7 +501,7 @@ SPEC = {
     ]),
     "HookDude": B("Gene", "ranged", [
         T("attack", "damage", "slow ball hurts the enemy on a direct hit", "confirmed"),
-        T("super", "pull", "magic hand pulls the grabbed enemy back to Gene", "confirmed", sim="unknown", why="client GrapplesEnemy flag only, no host code for Gene; needs a measurement"),
+        U("super", "pull", "magic hand pulls the grabbed enemy back to Gene", "confirmed", "client GrapplesEnemy flag only, no host code for Gene; needs a measurement"),
     ], unprobed=[
         "ball that misses splits into 6 pieces flying on in a cone",
         "magic hand passes through walls and obstacles",
@@ -531,7 +552,7 @@ SPEC = {
     "CrossBomber": B("Grom", "thrown", [
         T("attack", "damage", "lobbed bomb damages the enemy where it lands", "confirmed"),
         T("super", "damage", "lobbed big bomb damages the enemy", "single-source"),
-        T("super", "push", "super knocks enemies back", "single-source", sim="unknown", why="push lives in the area row, not on the card; not measured"),
+        U("super", "push", "super knocks enemies back", "single-source", "push lives in the area row, not on the card; not measured"),
     ], unprobed=[
         "attack and super lob over walls",
         "bomb bursts into a + of piercing shrapnel (sim may rotate it with aim)",
@@ -541,7 +562,7 @@ SPEC = {
     ]),
     "SoulCollector": B("Gus", "ranged", [
         T("attack", "damage", "single long-range balloon damages the enemy", "confirmed"),
-        T("super", "push", "super landing pushes nearby enemies away", "confirmed", sim="unknown", why="pushback object on the card; push size not measured"),
+        U("super", "push", "super landing pushes nearby enemies away", "confirmed", "pushback object on the card; push size not measured"),
     ], unprobed=[
         "super gives a teammate (or Gus on a tap) a decaying shield",
         "super flies over walls",
@@ -549,7 +570,7 @@ SPEC = {
         "uncollected spirits stay on the map (cap 3 live vs 10 in sim)",
     ]),
     "FishTank": B("Hank", "melee", [
-        T("attack", "damage", "balloon pops as an area blast in front of him", "confirmed", sim="unknown", why="how the bot's one-step fire holds or releases the charge is not documented; needs a probe"),
+        U("attack", "damage", "balloon pops as an area blast in front of him", "confirmed", "how the bot's one-step fire holds or releases the charge is not documented; needs a probe"),
         T("super", "damage", "six torpedoes fly out in a star and damage enemies", "confirmed"),
     ], unprobed=[
         "hold to grow the balloon for full damage (charging up)",
@@ -571,7 +592,7 @@ SPEC = {
     ]),
     "Alternator": B("Jae-Yong", "ranged", [
         T("attack", "damage", "wide piercing shot damages the enemy", "confirmed"),
-        T("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed", sim="unknown", why="likely has it (superfix rebuilds the trail areas); not measured"),
+        U("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed", "likely has it (superfix rebuilds the trail areas); not measured"),
         T("super", "heal", "switching to party mode heals him and mates nearby", "confirmed"),
     ], unprobed=[
         "super swaps attack and next super between work and party modes (sim probably never swaps)",
@@ -583,7 +604,7 @@ SPEC = {
     "JetpackGirl": B("Janet", "ranged", [
         T("attack", "damage", "piercing shockwave damages the enemy", "confirmed"),
         T("super", "damage", "bombs dropped during the flight damage enemies", "confirmed"),
-        T("super", "move", "she flies at boosted speed for several seconds", "single-source", sim="unknown", why="notes say she walks under joystick during super; no flight code found for her"),
+        U("super", "move", "she flies at boosted speed for several seconds", "single-source", "notes say she walks under joystick during super; no flight code found for her"),
     ], unprobed=[
         "immune to damage while flying (sim unknown)",
         "flies over walls and water (sim unknown)",
@@ -628,10 +649,10 @@ SPEC = {
     ]),
     "Samurai": B("Kenji", "melee", [
         T("attack", "damage", "dash and slash hurt the enemy in front", "confirmed"),
-        T("attack", "heal", "heals himself for a share of the damage dealt", "single-source", sim="unknown", why="lifesteal trait is client data; the heal is unmeasured"),
+        U("attack", "heal", "heals himself for a share of the damage dealt", "single-source", "lifesteal trait is client data; the heal is unmeasured"),
         T("attack", "move", "every other attack is a short forward dash", "confirmed"),
-        T("super", "damage", "cross slash at the landing spot hurts enemies there", "confirmed", sim="wrong", why="centre hit once, not by both slashes; slash length and width are host guesses"),
-        T("super", "move", "Kenji dashes to the fish, then returns to his start", "confirmed", sim="unknown", why="where Kenji is during and after the super is unmeasured"),
+        W("super", "damage", "cross slash at the landing spot hurts enemies there", "confirmed", "centre hit once, not by both slashes; slash length and width are host guesses"),
+        U("super", "move", "Kenji dashes to the fish, then returns to his start", "confirmed", "where Kenji is during and after the super is unmeasured"),
     ], unprobed=[
         "attacks alternate dash then wide slash (second press)",
         "fish is lobbed over walls",
@@ -642,7 +663,7 @@ SPEC = {
         T("attack", "damage", "claw cone hurts the enemy in front", "confirmed"),
         T("super", "damage", "landing on an enemy hurts it, then damage ticks while riding", "confirmed"),
         T("super", "move", "Kit leaps to the aimed spot", "confirmed"),
-        T("super", "stun", "landing on an enemy stuns it", "confirmed", sim="wrong", why="normal super does not stun enemies (superfix stuns only when hypercharged)"),
+        W("super", "stun", "landing on an enemy stuns it", "confirmed", "normal super does not stun enemies (superfix stuns only when hypercharged)"),
     ], unprobed=[
         "super on a teammate: rides 8 s and heals them (sim 20 s, flat heal)",
         "yarn balls lob over walls while riding a teammate",
@@ -673,7 +694,7 @@ SPEC = {
     "Ambusher": B("Lily", "ranged", [
         T("attack", "damage", "short wide stab hurts the enemy in front", "confirmed"),
         T("super", "damage", "seed hit hurts the enemy", "confirmed"),
-        T("super", "move", "on a hit Lily teleports behind the enemy", "confirmed", sim="unknown", why="teleport unmeasured (likely libg projectile-hit code; audit checks damage only)"),
+        U("super", "move", "on a hit Lily teleports behind the enemy", "confirmed", "teleport unmeasured (likely libg projectile-hit code; audit checks damage only)"),
     ], unprobed=[
         "stab pierces several enemies",
         "super charges by itself while an enemy is near (sim rate a guess)",
@@ -739,7 +760,7 @@ SPEC = {
     ]),
     "Meeple": B("Meeple", "ranged", [
         T("attack", "damage", "shot hurts the enemy hit", "confirmed"),
-        T("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed", sim="wrong", why="zone spawns but its wall-pierce status has no reader: the super has no effect"),
+        W("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed", "zone spawns but its wall-pierce status has no reader: the super has no effect"),
     ], unprobed=[
         "shot homes slightly toward the nearest enemy",
         "shots from inside the zone pass walls (sim missing)",
@@ -768,11 +789,11 @@ SPEC = {
         "notes vanish after a few seconds (sim unknown)",
     ]),
     "Leaper": B("Mico", "melee", [
-        T("attack", "damage", "jump lands and hits every enemy around the landing spot", "confirmed", sim="unknown", why="jump attack not measured in the sim (super_audit only keeps a long watch for it)"),
-        T("attack", "move", "attack jumps him to the aimed spot", "confirmed", sim="unknown", why="jump attack not measured in the sim (super_audit only keeps a long watch for it)"),
-        T("super", "damage", "super landing damages enemies around him", "single-source", sim="unknown", why="landing not measured; super range is 0 in the table"),
-        T("super", "move", "after a short delay he flies out of frame and lands elsewhere", "confirmed", sim="unknown", why="sim models FlyJump as walking to the target after the cast; reach unmeasured"),
-        T("super", "push", "super landing knocks enemies back", "single-source", sim="unknown", why="landing knockback not measured in the sim"),
+        U("attack", "damage", "jump lands and hits every enemy around the landing spot", "confirmed", JUMP_ATTACK),
+        U("attack", "move", "attack jumps him to the aimed spot", "confirmed", JUMP_ATTACK),
+        U("super", "damage", "super landing damages enemies around him", "single-source", "landing not measured; super range is 0 in the table"),
+        U("super", "move", "after a short delay he flies out of frame and lands elsewhere", "confirmed", "sim models FlyJump as walking to the target after the cast; reach unmeasured"),
+        U("super", "push", "super landing knocks enemies back", "single-source", "landing knockback not measured in the sim"),
     ], unprobed=[
         "immune to damage while airborne (attack jump and super flight)",
         "attack jump crosses walls and water",
@@ -783,7 +804,7 @@ SPEC = {
     "Dancer": B("Mina", "ranged", [
         T("attack", "damage", "combo step shot damages the enemy", "confirmed"),
         T("super", "damage", "hurricane damages enemies it passes", "confirmed"),
-        T("super", "stun", "hurricane knocks enemies into the air so they cannot move", "confirmed", sim="unknown", why="whether the host plays the knock-up (PushbackType 4) is unknown"),
+        U("super", "stun", "hurricane knocks enemies into the air so they cannot move", "confirmed", "whether the host plays the knock-up (PushbackType 4) is unknown"),
     ], unprobed=[
         "attack is a 3-step combo, each step shorter and stronger (repeated presses)",
         "combo resets to step 1 if she waits too long",
@@ -793,7 +814,7 @@ SPEC = {
     ]),
     "Digger": B("Moe", "ranged", [
         T("attack", "damage", "thrown stone damages the enemy it hits", "confirmed"),
-        T("super", "damage", "dive hits enemies on its path and around where he surfaces", "confirmed", sim="wrong", why="no path damage (env.c skips type 22 contact hits); only the surfacing area hits"),
+        W("super", "damage", "dive hits enemies on its path and around where he surfaces", "confirmed", "no path damage (env.c skips type 22 contact hits); only the surfacing area hits"),
         T("super", "change", "after surfacing he turns into the Driller form", "single-source"),
         T("super", "move", "dives underground toward the aim and surfaces there", "confirmed"),
         T("super", "push", "surfacing knocks nearby enemies back", "confirmed"),
@@ -806,9 +827,9 @@ SPEC = {
         "Driller drill is a short piercing attack that drains ammo",
     ]),
     "Undertaker": B("Mortis", "melee", [
-        T("attack", "damage", "dash damages every enemy it passes through", "confirmed", sim="unknown", why="dash hit width not checked in the sim"),
-        T("attack", "move", "attack dashes him forward in the aimed direction", "confirmed", sim="unknown", why="dash and long dash need a sim check"),
-        T("super", "damage", "bats damage enemy brawlers along their path", "confirmed", sim="unknown", why="super damage needs a sim check against the tables"),
+        U("attack", "damage", "dash damages every enemy it passes through", "confirmed", "dash hit width not checked in the sim"),
+        U("attack", "move", "attack dashes him forward in the aimed direction", "confirmed", "dash and long dash need a sim check"),
+        U("super", "damage", "bats damage enemy brawlers along their path", "confirmed", "super damage needs a sim check against the tables"),
     ], unprobed=[
         "dash pierces and a wall cuts it short",
         "dash 2 tiles longer after not attacking for a while (charging up)",
@@ -828,7 +849,7 @@ SPEC = {
     ]),
     "Redirecter": B("Najia", "ranged", [
         T("attack", "damage", "jar hits damage the enemy", "confirmed"),
-        T("super", "damage", "snakes strike enemy brawlers and poison them", "confirmed", sim="unknown", why="snake strike not measured; explode-only-on-strike change not verified"),
+        U("super", "damage", "snakes strike enemy brawlers and poison them", "confirmed", "snake strike not measured; explode-only-on-strike change not verified"),
         T("super", "summon", "three jars release snakes that hunt enemies", "confirmed"),
     ], unprobed=[
         "jar pierces enemies",
@@ -861,7 +882,7 @@ SPEC = {
     ]),
     "KatanaKid": B("Nori", "melee", [
         T("attack", "damage", "wide slash damages the enemy in front", "confirmed"),
-        T("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed", sim="wrong", why="jump path also deals contact damage (env.c); live hits only at the burst"),
+        W("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed", "jump path also deals contact damage (env.c); live hits only at the burst"),
         T("super", "move", "super jumps him to the aimed spot", "confirmed"),
     ], unprobed=[
         "hold to charge a rod cast that pulls him to a wall or brawler (sim missing)",
@@ -909,7 +930,7 @@ SPEC = {
     ]),
     "ArtilleryDude": B("Penny", "ranged", [
         T("attack", "damage", "money pouch hurts the first enemy hit", "confirmed"),
-        T("super", "summon", "drops a cannon turret with its own HP", "confirmed", sim="wrong", why="cannon HP 3400 in sim (data hp, never scaled); live 6800 at lvl 11"),
+        W("super", "summon", "drops a cannon turret with its own HP", "confirmed", "cannon HP 3400 in sim (data hp, never scaled); live 6800 at lvl 11"),
     ], unprobed=[
         "pouch bursts into coins that pierce enemies behind the target",
         "cannon is lobbed over walls",
@@ -930,8 +951,8 @@ SPEC = {
         "super hits drop shells too",
     ]),
     "Sniper": B("Piper", "ranged", [
-        T("attack", "damage", "long narrow bullet hurts the first enemy hit", "confirmed", sim="unknown", why="old-format note has no sim check"),
-        T("super", "move", "jumps to the aimed spot", "confirmed", sim="unknown", why="old-format note has no sim check"),
+        U("attack", "damage", "long narrow bullet hurts the first enemy hit", "confirmed", OLD_NOTE),
+        U("super", "move", "jumps to the aimed spot", "confirmed", OLD_NOTE),
     ], unprobed=[
         "attack damage grows with distance (weak up close)",
         "airborne during the jump, immune to direct damage",
@@ -942,7 +963,7 @@ SPEC = {
         "grenades at the take-off spot knock enemies back (target stands elsewhere)",
     ]),
     "DeadMariachi": B("Poco", "ranged", [
-        T("attack", "damage", "wide wave of notes hurts enemies in the cone", "confirmed", sim="unknown", why="old-format note has no sim check"),
+        U("attack", "damage", "wide wave of notes hurts enemies in the cone", "confirmed", OLD_NOTE),
     ], unprobed=[
         "super heals every ally in its cone",
         "super does not damage enemies (only with Screeching Solo)",
@@ -1000,8 +1021,8 @@ SPEC = {
         "super bar stays full while he holds the Busters (sim unknown)",
     ]),
     "Sandstorm": B("Sandy", "ranged", [
-        T("attack", "damage", "cone of pebbles hurts enemies in front", "single-source", sim="unknown", why="old-format note has no sim check"),
-        T("super", "area", "thrown sandstorm leaves a stealth zone", "confirmed", sim="unknown", why="zone values in game tables; sim behaviour not checked (old-format note)"),
+        U("attack", "damage", "cone of pebbles hurts enemies in front", "single-source", OLD_NOTE),
+        U("super", "area", "thrown sandstorm leaves a stealth zone", "confirmed", "zone values in game tables; sim behaviour not checked (old-format note)"),
     ], unprobed=[
         "zone hides Sandy and allies; enemies see them only up close",
         "super does no damage",
@@ -1019,9 +1040,9 @@ SPEC = {
         "super does no damage",
     ]),
     "ShotgunGirl": B("Shelly", "ranged", [
-        T("attack", "damage", "shotgun shells hurt the enemy in front", "confirmed", sim="unknown", why="old-format note has no sim check"),
-        T("super", "damage", "big shell burst hurts enemies in the cone", "confirmed", sim="unknown", why="old-format note has no sim check"),
-        T("super", "push", "super knocks surviving enemies back", "confirmed", sim="unknown", why="old-format note has no sim check"),
+        U("attack", "damage", "shotgun shells hurt the enemy in front", "confirmed", OLD_NOTE),
+        U("super", "damage", "big shell burst hurts enemies in the cone", "confirmed", OLD_NOTE),
+        U("super", "push", "super knocks surviving enemies back", "confirmed", OLD_NOTE),
     ], unprobed=[
         "damage falls fast with distance (more shells land up close)",
         "super pierces enemies",
@@ -1040,7 +1061,7 @@ SPEC = {
     ]),
     "Cactus": B("Spike", "ranged", [
         T("attack", "damage", "cactus bursts into needles that hurt the enemy hit", "confirmed"),
-        T("super", "damage", "spike zone damages enemies standing in it", "confirmed", sim="unknown", why="per-tick damage of a hero Dot area is not measured in the notes"),
+        U("super", "damage", "spike zone damages enemies standing in it", "confirmed", "per-tick damage of a hero Dot area is not measured in the notes"),
         T("super", "area", "lobbed grenade leaves a spike patch on the ground", "confirmed"),
         T("super", "slow", "enemies inside the spike patch are slowed", "confirmed"),
     ], unprobed=[
@@ -1049,8 +1070,8 @@ SPEC = {
         "cactus is blocked by walls; whether a wall stop bursts in the sim is unknown",
     ]),
     "Wally": B("Sprout", "thrown", [
-        T("attack", "damage", "seed bomb explodes on an enemy and hurts it", "confirmed", sim="unknown", why="contact trigger via spawnfix chain; blast radius not on card"),
-        T("super", "push", "growing hedge pushes enemies out of the way", "single-source", sim="unknown", why="hedge push of brawlers not measured in the sim"),
+        U("attack", "damage", "seed bomb explodes on an enemy and hurts it", "confirmed", "contact trigger via spawnfix chain; blast radius not on card"),
+        U("super", "push", "growing hedge pushes enemies out of the way", "single-source", "hedge push of brawlers not measured in the sim"),
     ], unprobed=[
         "super grows a temporary + hedge wall at the landing spot",
         "hedge grows toward nearby walls (sim missing: fixed plus only)",
@@ -1107,7 +1128,7 @@ SPEC = {
         T("attack", "damage", "tarot cards hurt the enemy hit", "confirmed"),
         T("super", "damage", "gravity well explodes and hurts enemies", "confirmed"),
         T("super", "area", "lobbed gravity well sits at the landing spot", "confirmed"),
-        T("super", "pull", "gravity well pulls enemies toward its centre", "confirmed", sim="unknown", why="pull area not shown measured; libg area type gate may refuse it"),
+        U("super", "pull", "gravity well pulls enemies toward its centre", "confirmed", "pull area not shown measured; libg area type gate may refuse it"),
     ], unprobed=[
         "three cards in a fan pierce through enemies",
         "super is lobbed over walls",
@@ -1128,7 +1149,7 @@ SPEC = {
     ]),
     "Domain": B("Trunk", "melee", [
         T("attack", "damage", "spin around him hurts enemies in the circle", "confirmed"),
-        T("attack", "area", "each spin drops an ant patch on the ground", "confirmed", sim="unknown", why="libg chain area not measured"),
+        U("attack", "area", "each spin drops an ant patch on the ground", "confirmed", "libg chain area not measured"),
         T("super", "damage", "charge hurts enemies it touches", "confirmed"),
         T("super", "area", "charge lays an ant trail behind him", "confirmed"),
         T("super", "move", "super is a long straight charge", "confirmed"),
@@ -1141,7 +1162,7 @@ SPEC = {
     ]),
     "FutureGirl": B("Wendy", "ranged", [
         T("attack", "damage", "blow dryer blast hurts the first enemy hit", "confirmed"),
-        T("super", "area", "generator projects a shield dome around it", "confirmed", sim="wrong", why="dome area exists but its damage reduction has no effect (redirect not applied)"),
+        W("super", "area", "generator projects a shield dome around it", "confirmed", "dome area exists but its damage reduction has no effect (redirect not applied)"),
         T("super", "summon", "lobbed generator stands with its own HP", "confirmed"),
     ], unprobed=[
         "hitting an enemy gives Wendy a shield (sim missing)",
@@ -1151,7 +1172,7 @@ SPEC = {
         "generator HP not scaled with level in the sim",
     ]),
     "Puppeteer": B("Willow", "thrown", [
-        T("attack", "damage", "lantern splash poisons the enemy for a few ticks", "confirmed", sim="unknown", why="per-tick poison damage not measured in the sim"),
+        U("attack", "damage", "lantern splash poisons the enemy for a few ticks", "confirmed", "per-tick poison damage not measured in the sim"),
     ], unprobed=[
         "lantern is lobbed over walls",
         "hexed enemy is healed to full on hit",
@@ -1162,8 +1183,8 @@ SPEC = {
     ]),
     "Fury": B("Ziggy", "thrown", [
         T("attack", "damage", "lightning strike hurts the enemy at the aimed spot", "confirmed"),
-        T("super", "damage", "storm hurts enemies it passes over", "confirmed", sim="unknown", why="env.c skips a NULL-owner attach; whether the area still damages is unknown"),
-        T("super", "area", "super sends a big storm zone down the lane", "confirmed", sim="unknown", why="storm area attach skipped in env.c; needs a measurement"),
+        U("super", "damage", "storm hurts enemies it passes over", "confirmed", "env.c skips a NULL-owner attach; whether the area still damages is unknown"),
+        U("super", "area", "super sends a big storm zone down the lane", "confirmed", "storm area attach skipped in env.c; needs a measurement"),
     ], unprobed=[
         "strike lands after a short delay at the spot, over walls",
         "storm passes through walls and brawlers",
@@ -1177,31 +1198,31 @@ SPEC = {
 R_OBS_SIRIUS = ('obs_v5.brawler_stats (v5.13) reads its weapon\'s first projectile row as thrown (a lob); the research calls the '
                 'attack ranged: one of the two needs a look')
 R_OBS_PUNCH = ('its punch is a short-lived projectile in the tables, so the melee column (no projectile) is 0; plays as melee (range column says short)')
+def gap(research, scene):
+    """an XFAIL reason for a sim gap the research named: its words, then what this check's scene saw"""
+    return "research: %s; scene: %s" % (research, scene)
+
+
 XFAIL = {
     # obs.kind: since v5.13 (#117) the ";" Projectiles list reads by its first row, which for Sirius is a lob
     ("Shadowdemon", "obs.kind"): R_OBS_SIRIUS,
     # obs.kind: melee brawlers whose attack is a projectile row
-    ("Gladiator", "obs.kind"): R_OBS_PUNCH,
-    ("Enrager", "obs.kind"): R_OBS_PUNCH,
-    ("Luchador", "obs.kind"): R_OBS_PUNCH,
-    ("KickerDude", "obs.kind"): R_OBS_PUNCH,
-    ("Rosa", "obs.kind"): R_OBS_PUNCH,
-    ("WeaponThrower", "obs.kind"): R_OBS_PUNCH,
+    **{(c, "obs.kind"): R_OBS_PUNCH for c in ("Gladiator", "Enrager", "Luchador", "KickerDude", "Rosa", "WeaponThrower")},
     # sim gaps the research named (its words) and what this check's scene saw
-    ("Rock", "attack.damage"): "research: ramming or venting heat probably missing (Brawler_Rock tick is a bare ret); scene: nothing seen",
-    ("CannonGirl", "super.damage"): "research: landing radius 0.67 tiles in the sim vs 2.33 live; scene: landing area seen, no damage",
-    ("BullDude", "super.slow"): "research: no slow number confirmed in the sim; scene: target walked 682 u/s after the hit (free 805)",
-    ("Enrager", "attack.heal"): "research: older note does not cover the sim; scene: pre-damaged Edgar dealt 2160 damage, healed 0",
-    ("HookDude", "super.pull"): "research: no host code for Gene's grab, only a client flag; scene: hand projectile, target not pulled",
-    ("CrossBomber", "super.push"): "research: push lives in the area row, not measured; scene: 6800 damage, no knockback",
-    ("SoulCollector", "super.push"): "research: pushback object on the card, size not measured; scene: projectile, no knockback",
-    ("Alternator", "attack.area"): "research: likely has the trail, not measured; scene: speed shot hit, no trail area seen",
-    ("JetpackGirl", "super.move"): "research: no flight code found for Janet; scene: bombs dropped, Janet did not travel",
-    ("Samurai", "super.move"): "research: Kenji's position during the super is unmeasured; scene: slash hit, no dash seen",
-    ("Attacher", "super.stun"): "research: the normal super does not stun (the sim stuns only when hypercharged); scene: target walked 805 u/s",
-    ("Ambusher", "super.move"): "research: teleport unmeasured (audit checks damage only); scene: hit for 1000, no teleport",
-    ("Dancer", "super.stun"): "research: whether the host plays the knock-up (PushbackType 4) is unknown; scene: target walked 360 u/s",
-    ("Wally", "super.push"): "research: hedge push of brawlers not measured; scene: hedge area seen, target not pushed",
+    ("Rock", "attack.damage"): gap("ramming or venting heat probably missing (Brawler_Rock tick is a bare ret)", "nothing seen"),
+    ("CannonGirl", "super.damage"): gap("landing radius 0.67 tiles in the sim vs 2.33 live", "landing area seen, no damage"),
+    ("BullDude", "super.slow"): gap("no slow number confirmed in the sim", "target walked 682 u/s after the hit (free 805)"),
+    ("Enrager", "attack.heal"): gap("older note does not cover the sim", "pre-damaged Edgar dealt 2160 damage, healed 0"),
+    ("HookDude", "super.pull"): gap("no host code for Gene's grab, only a client flag", "hand projectile, target not pulled"),
+    ("CrossBomber", "super.push"): gap("push lives in the area row, not measured", "6800 damage, no knockback"),
+    ("SoulCollector", "super.push"): gap("pushback object on the card, size not measured", "projectile, no knockback"),
+    ("Alternator", "attack.area"): gap("likely has the trail, not measured", "speed shot hit, no trail area seen"),
+    ("JetpackGirl", "super.move"): gap("no flight code found for Janet", "bombs dropped, Janet did not travel"),
+    ("Samurai", "super.move"): gap("Kenji's position during the super is unmeasured", "slash hit, no dash seen"),
+    ("Attacher", "super.stun"): gap("the normal super does not stun (the sim stuns only when hypercharged)", "target walked 805 u/s"),
+    ("Ambusher", "super.move"): gap("teleport unmeasured (audit checks damage only)", "hit for 1000, no teleport"),
+    ("Dancer", "super.stun"): gap("whether the host plays the knock-up (PushbackType 4) is unknown", "target walked 360 u/s"),
+    ("Wally", "super.push"): gap("hedge push of brawlers not measured", "hedge area seen, target not pushed"),
     # the research says the sim has these, but this check's scene did not see them (sim gap or scene limit: look first)
     ("Rock", "super.damage"): "scene: lightning trail area seen, the target took no damage",
     ("SnakeOil", "attack.damage"): "scene: dart fired, the target lost no HP within the watch (poison ticks may start later)",
