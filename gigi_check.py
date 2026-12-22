@@ -148,7 +148,7 @@ class Scene:
         self.home = CS.swap_home(spots, k)
         cx, cy = spots[k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy = dx, dy
-        self.fwd = float(np.degrees(np.arctan2(dy, dx)))
+        self.fwd = CS.aim_of(dx, dy)
         self.sd = SA.super_dist(SA.expected("Daredevil"), BLINK_D)
         self.who = {"arrival enemy": EFAR, "teammate at the arrival": MATE, "enemy at the start": EBACK}
         at = self.at
@@ -237,7 +237,7 @@ def trait(S):
     r = R.place({**S.home, 0: at(0), PIPER: (sx, sy)})
     for _ in range(RELOAD_STEPS): r = R.step()
     c0, h0 = int(r.pl[0].super_charge), int(r.pl[0].hp)
-    aim = float(np.degrees(np.arctan2((ay + dx * SHOT_SIDE) - sy, (ax - dy * SHOT_SIDE) - sx)))   # at a point SHOT_SIDE beside her
+    aim = CS.aim_of((ax - dy * SHOT_SIDE) - sx, (ay + dx * SHOT_SIDE) - sy)   # at a point SHOT_SIDE beside her
     R.step({PIPER: CS.act(CS.ATTACK, aim, 1.0)}, 1); shots = set()
     for _ in range(TRAIT_STEPS):
         r = R.step(); st = SA.parse_state(R.inst.state_bytes())

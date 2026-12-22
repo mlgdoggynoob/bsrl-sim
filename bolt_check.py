@@ -155,7 +155,7 @@ def rams(R, L, park):
 def vent(R, L, park, slow):
     """4. the vent next to Shelly 3 (standing still: no ram) -> [problems]"""
     r = R.place({**park, 0: L.at(0), 3: L.at(0.5)}); hp = r.pl[3].hp
-    r = R.step({0: (-1, 1, L.aim, 1.0)})
+    r = R.step({0: CS.act(CS.ATTACK, L.aim, 1.0)})
     for _ in range(4): r = R.step()
     vent = hp - r.pl[3].hp
     print("bolt_check: vent damage %d" % vent, flush=True)

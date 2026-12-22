@@ -64,7 +64,7 @@ def storm_watch(R, gx, gy, dx, dy):
     and its HP at the cast, the storm's path [(tick, distance along the lane)], its last spot, the tick it was gone)"""
     r = R.fill_super()
     hp0 = int(r.pl[EN].hp)
-    r = R.step({0: CS.act(CS.SUPER, float(np.degrees(np.arctan2(dy, dx))), 1.0)}, 1); tc = int(r.tick)
+    r = R.step({0: CS.act(CS.SUPER, CS.aim_of(dx, dy), 1.0)}, 1); tc = int(r.tick)
     hp, pj, last, gone = [], [], None, None
     for _ in range(WATCH):
         r = R.step(ticks=1); t = int(r.tick) - tc

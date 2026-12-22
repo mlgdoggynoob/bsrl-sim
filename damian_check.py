@@ -108,7 +108,7 @@ class Scene:
         k, (dx, dy) = lane(spots)
         self.home = CS.swap_home(spots, k)
         self.sx, self.sy, _ = spots[k]; self.dx, self.dy = dx, dy
-        self.aim = float(np.degrees(np.arctan2(dy, dx)))
+        self.aim = CS.aim_of(dx, dy)
         self.leap_dist = min(1.0, LEAP_D / srange)   # the super's share of its range for a LEAP_D leap
 
     def at(self, d, c=None):

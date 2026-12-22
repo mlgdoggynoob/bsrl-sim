@@ -130,7 +130,7 @@ class Run(CS.Scene):
     def bells(self, aim):
         """one main attack of Chester at aim, then SHOT_GAP ticks -> how many bells (new JesterProjectile*) it left"""
         seen = set(self.objects(0)); new = set()
-        self.step({0: (-1, 1, aim, 1.0)}, 1); n = 1
+        self.step({0: CS.act(CS.ATTACK, aim, 1.0)}, 1); n = 1
         while n < SHOT_GAP:
             self.step(); n += 2
             if n <= BELL_WATCH: new |= {i for i, v in self.objects(0).items() if i not in seen and v[0].startswith("JesterProjectile")}

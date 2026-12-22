@@ -59,7 +59,7 @@ class Run(CS.Scene):
         self.sc: s's super charge at the fire and after each step (a response is a view of the host's buffer: read it at once)"""
         if fill: self.inst.setup(super_fill=[s])
         r = self.step(ticks=1); self.sc = [r.pl[s].super_charge]
-        r = self.step({s: (-1, 2, aim, sd)}, 1); n = 1; low = {}; self.sc.append(r.pl[s].super_charge)
+        r = self.step({s: CS.act(CS.SUPER, aim, sd)}, 1); n = 1; low = {}; self.sc.append(r.pl[s].super_charge)
         while n < watch:
             r = self.step(); n += 2; self.sc.append(r.pl[s].super_charge)
             for i in range(10): low[i] = min(low.get(i, 1 << 30), r.pl[i].hp)

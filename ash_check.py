@@ -111,7 +111,7 @@ class Ash(CC.Run):
         for _ in range(60):
             if r.pl[0].ammo >= 1000: break
             r = self.step()
-        h0 = r.pl[t].hp; r = self.step({0: (-1, 1, aim, 0.5)}, 1); low = h0
+        h0 = r.pl[t].hp; r = self.step({0: CS.act(CS.ATTACK, aim, 0.5)}, 1); low = h0
         for _ in range(8): r = self.step(); low = min(low, r.pl[t].hp)
         return h0 - low
 

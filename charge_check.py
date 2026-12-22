@@ -442,7 +442,7 @@ def meg_eject(R, spots):
     r = R.place(pos); cid0 = r.pl[meg].char_id; back = (CS.aim_of(dx, dy) + 180) % 360
     for _ in range(EJECT_ROUNDS):
         inst.setup(super_fill=list(att)); R.step(ticks=1)
-        r = R.step({q: (-1, 2, back, 0.15) for q in att}, 1)
+        r = R.step({q: CS.act(CS.SUPER, back, 0.15) for q in att}, 1)
         for _ in range(6):
             r = R.step()
             if not r.pl[meg].alive or r.pl[meg].char_id != cid0: break
@@ -483,7 +483,7 @@ def rt_split(R, t):
     if legs0:
         h, L = _parts(inst, RT)["Splitter"], _parts(inst, RT)["SplitterLegs"]
         r = R.place({8: (h[0] + dx * 400, h[1] + dy * 400), 9: (L[0] - dx * 400, L[1] - dy * 400)}); hp8, hp9 = r.pl[8].hp, r.pl[9].hp
-        R.step({RT: (-1, 1, aim, 0.5)}, 1)
+        R.step({RT: CS.act(CS.ATTACK, aim, 0.5)}, 1)
         for _ in range(15): r = R.step()
         hits = (hp8 - r.pl[8].hp, hp9 - r.pl[9].hp)
         h = _parts(inst, RT)["Splitter"]
@@ -535,7 +535,7 @@ def rt_linked(R, t, legs0):
     hp_head = r.pl[RT].hp   # the head's HP from here on: a drop while the legs stand is a shell on him
     # 350 u off the legs, 400 u apart (150 u apart their supers hit each other), each aiming at the legs
     pos = {q: (L[0] + ex * 350 + (k - 1) * dx * 400, L[1] + ey * 350 + (k - 1) * dy * 400) for k, q in enumerate(SHELLS)}
-    r = R.place(pos); at = {q: float(np.degrees(np.arctan2(L[1] - y, L[0] - x))) for q, (x, y) in pos.items()}
+    r = R.place(pos); at = {q: CS.aim_of(L[0] - x, L[1] - y) for q, (x, y) in pos.items()}
     up0 = [q for q in range(10) if q != RT and r.pl[q].hp > 0]   # by HP: a target out earlier stands again after R.place
     kills = 0
     head_hit = False; legs_up = lambda: "SplitterLegs" in _parts(inst, RT)
@@ -553,7 +553,7 @@ def rt_linked(R, t, legs0):
         hp_prev = r.pl[RT].hp
     for _ in range(EJECT_ROUNDS):
         inst.setup(super_fill=list(SHELLS)); r0 = R.step(ticks=1); kills += _kills(r0)
-        r = R.step({q: (-1, 2, at[q], 0.15) for q in SHELLS}, 1); kills += _kills(r)
+        r = R.step({q: CS.act(CS.SUPER, at[q], 0.15) for q in SHELLS}, 1); kills += _kills(r)
         for _ in range(6):
             r0, r = r, R.step(); watch(r0, r); up = legs_up()
             head_hit |= up and r.pl[RT].hp < hp_head   # a shell on the head itself: not a linked death
@@ -655,7 +655,7 @@ def colette(inst, seed, spots, big=None):
     # is dead after the super)
     r = R.place({0: (sx, sy), 2: (sx + dx * COL_TGT * TILE, sy + dy * COL_TGT * TILE)}); shots = []
     for _ in range(2):
-        hp0 = int(r.pl[2].hp); r = R.step({0: (-1, 1, aim, 0.0)}, 1)
+        hp0 = int(r.pl[2].hp); r = R.step({0: CS.act(CS.ATTACK, aim)}, 1)
         for _ in range(12): r = R.step()
         shots.append((hp0, hp0 - int(r.pl[2].hp)))
     dmg, pct = _skill("PercenterWeapon")

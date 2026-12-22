@@ -111,7 +111,7 @@ def enemy(R, P, home):
     """1. an enemy at P: impact, then the puddle once a second (and Berry's super charge from each puddle hit) -> (problems,
     the fire's tick, the last response)"""
     r = R.place({0: (P.bx, P.by), ENEMY: (P.px, P.py)}); f0 = r.tick
-    R.step({0: (-1, 1, P.aim, 0.0)}, 1)
+    R.step({0: CS.act(CS.ATTACK, P.aim)}, 1)
     r, tr = R.watch(ENEMY, WATCH, r=r); ch = changes(tr)
     print(f"berry_check: enemy at the landing point: HP changes {[(t - f0, d) for t, d, _ in ch]}, Berry's charge "
           f"{[(t - f0, c) for t, _, c in ch]}", flush=True)
@@ -139,7 +139,7 @@ def mate(R, P, home):
         R.step({SHOOTER: (-1, 1, (P.aim + 180) % 360, 1.0)}, 1)
         for _ in range(3): r = R.step()
     hurt = r.pl[MATE].max_hp - r.pl[MATE].hp >= 3 * ZONE_HEAL; f1 = r.tick; hp1 = r.pl[MATE].hp
-    R.step({0: (-1, 1, P.aim, 0.0)}, 1)
+    R.step({0: CS.act(CS.ATTACK, P.aim)}, 1)
     r, tr = R.watch(MATE, WATCH, r=r); ch = [(t - f1, d, c) for t, d, c in changes(tr)]
     imp = [d for t, d, _ in ch if 0 < d and t < FIRST_PUDDLE]
     print(f"berry_check: hurt teammate at P (HP {hp1} of {r.pl[MATE].max_hp}): HP changes {[(t, d) for t, d, _ in ch]} "

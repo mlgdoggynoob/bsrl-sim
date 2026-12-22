@@ -118,11 +118,11 @@ class Run(CC.Run):
         return out, hits, dealt
 
     def attack(self, aim):
-        return self.bullets({0: (-1, 1, aim, 1.0)}, WATCH, "CrabProjectile")
+        return self.bullets({0: CS.act(CS.ATTACK, aim, 1.0)}, WATCH, "CrabProjectile")
 
     def super(self, aim, sd=1.0):
         self.inst.setup(super_fill=[0]); self.step(ticks=1)
-        return self.bullets({0: (-1, 2, aim, sd)}, SUPER_WATCH, "CrabUltiProjectile")
+        return self.bullets({0: CS.act(CS.SUPER, aim, sd)}, SUPER_WATCH, "CrabUltiProjectile")
 
     def reload_full(self):
         """wait until Clancy's ammo is full"""
@@ -134,7 +134,7 @@ class Run(CC.Run):
     def kill(self, aim, vi):
         """main attacks from full ammo on player vi until it is defeated -> Clancy's ammo (bars) at that tick (None: alive)"""
         for _ in range(12):
-            self.reload_full(); r = self.step({0: (-1, 1, aim, 1.0)}, 1)
+            self.reload_full(); r = self.step({0: CS.act(CS.ATTACK, aim, 1.0)}, 1)
             for _ in range(WATCH):
                 if r.pl[vi].hp <= 0 or not r.pl[vi].alive: return r.pl[0].ammo / 1000
                 r = self.step(ticks=1)

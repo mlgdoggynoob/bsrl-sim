@@ -151,7 +151,7 @@ class Lane:
         self.home = CS.swap_home(spots, k)
         cx, cy = spots[k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy = dx, dy
-        self.fwd = float(np.degrees(np.arctan2(dy, dx)))
+        self.fwd = CS.aim_of(dx, dy)
 
     def at(self, d, s=0):
         return (self.ax + self.dx * d - self.dy * s, self.ay + self.dy * d + self.dx * s)
@@ -162,7 +162,7 @@ def cast(R, L, scene, hurt=None):
     trace from the tick before the cast)"""
     r = R.place(scene); before = {d[0] for d in R.doors()}
     for who, by in (hurt or {}).items():
-        aim = float(np.degrees(np.arctan2(scene[who][1] - scene[by][1], scene[who][0] - scene[by][0])))
+        aim = CS.aim_of(scene[who][0] - scene[by][0], scene[who][1] - scene[by][1])
         R.step({by: CS.act(CS.ATTACK, aim, 1.0)}); R.watch(SHELL_TICKS)
     R.fill_super()
     tr = [R.sample(R.step())]; tr += R.watch(CAST_WATCH, {0: CS.act(CS.SUPER, L.fwd, 1.0)})
@@ -237,7 +237,7 @@ def new_perspective(R, L, pct, fails):
     fails["New Perspective: the cast heals Gray"] = judge_heal(rise, mx - hp[0], mx, pct) if tc else ["Gray did not move at the cast: void"]
     if len(doors) != 2: return
     near, far = doors
-    aim = float(np.degrees(np.arctan2(near[1] - scene[ENEMY][1], near[0] - scene[ENEMY][0])))
+    aim = CS.aim_of(near[0] - scene[ENEMY][0], near[1] - scene[ENEMY][1])
     tr5 = [R.sample(R.step())]; R.put({MATE: near}); tp0 = R.tick + 1
     tr5 += R.watch(SHELL_AT); tr5 += R.watch(1, {ENEMY: CS.act(CS.ATTACK, aim, 1.0)}); tr5 += R.until(MATE, far, tp0, FIRST + PASS_WAIT)
     tp = pass_tick(tr5, MATE, far, tp0); mxm = int(R.step().pl[MATE].max_hp)

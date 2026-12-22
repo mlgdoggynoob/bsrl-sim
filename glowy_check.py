@@ -109,7 +109,7 @@ class Scene:
         k, (dx, dy) = lane(spots)
         self.home = home = CS.swap_home(spots, k)
         self.gx, self.gy = gx, gy = spots[k][:2]; self.dx, self.dy = dx, dy
-        self.fwd = float(np.degrees(np.arctan2(dy, dx))); self.back = (self.fwd + 180) % 360
+        self.fwd = CS.aim_of(dx, dy); self.back = (self.fwd + 180) % 360
         far = max((i for i in range(1, 10) if i not in (EN, MATE, SH)), key=lambda i: np.hypot(home[i][0] - gx, home[i][1] - gy))
         self.away = home[far]   # a spot far out of range (> 2500 u) for the enemy
         assert np.hypot(self.away[0] - gx, self.away[1] - gy) > AWAY_MIN, self.away

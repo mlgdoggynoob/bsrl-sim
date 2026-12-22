@@ -135,8 +135,8 @@ class Lane:
         self.home = CS.swap_home(spots, self.k)
         cx, cy = spots[self.k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy, self.px, self.py = dx, dy, px, py
-        self.fwd = float(np.degrees(np.arctan2(dy, dx))); self.back = (self.fwd + 180) % 360
-        self.side_aim = {+1: (float(np.degrees(np.arctan2(-py, -px)))), -1: float(np.degrees(np.arctan2(py, px)))}
+        self.fwd = CS.aim_of(dx, dy); self.back = (self.fwd + 180) % 360
+        self.side_aim = {+1: CS.aim_of(-px, -py), -1: CS.aim_of(px, py)}
 
     def at(self, d, s=0):
         return (self.ax + self.dx * d + self.px * s, self.ay + self.dy * d + self.py * s)

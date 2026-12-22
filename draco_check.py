@@ -125,13 +125,13 @@ class Spot:
         for k, (x, y, dirs) in enumerate(spots):
             if len(dirs) < 2: continue
             pos = dict(home); pos[0], pos[k] = home[k], home[0]; R.place(pos)
-            aim = float(np.degrees(np.arctan2(dirs[0][1], dirs[0][0])))
+            aim = CS.aim_of(dirs[0][0], dirs[0][1])
             if R.flies(aim): break
         else:
             raise RuntimeError("no spot where Draco's lance flies")
         self.k, self.x, self.y, self.dirs, self.home, self.aim = k, x, y, dirs, pos, aim
         (self.dx, self.dy), (self.ex, self.ey) = dirs[0], dirs[1]
-        self.back = float(np.degrees(np.arctan2(-self.ey, -self.ex)))   # the shooter's aim at Draco
+        self.back = CS.aim_of(-self.ex, -self.ey)   # the shooter's aim at Draco
 
     def at(self, d, u=None, v=None):
         return (self.x + (self.dx if u is None else u) * d, self.y + (self.dy if v is None else v) * d)
