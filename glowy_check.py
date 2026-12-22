@@ -8,9 +8,9 @@ Glowy (player 0), Shelly targets, Glowy at a spot whose lane is clear of walls a
   5. the beam on a hurt teammate: no damage, the ally tether heals TETHER_HEAL every EVERY ticks and charges Glowy's super
      (characters.csv ChargeUltiFromHealing 100).
 python -m glowy_check            python -m glowy_check --check   (no host: the judging rules, the wall-pair finder)"""
-import argparse, sys, time
 import numpy as np
 import super_audit as SA
+import check_common as CC
 from doug_check import Run
 
 TILE = SA.TILE
@@ -25,17 +25,19 @@ WATCH = 40           # ticks watched while a tether works
 GAP = 4              # scene 4: tiles between Glowy and the enemy (1200 u, in range), a wall between them
 NAMES = ["Mender"] + [SA.FILLER] * 9
 MATE, EN, SH = 5, 2, 3   # Glowy's teammate, the enemy, the Shelly that hurts the teammate (an enemy of it)
+SEED = 93600500      # the battle's seed (+ --seed)
+AWAY_MIN = 3000      # the far spot at least this far from Glowy (the tether holds to 2500 u)
+BACK_WATCH = 24      # scenes 2-4: ticks watched after the enemy is back
+MADE_WATCH = 12      # scene 4: ticks watched while the new tether is made
+RELOAD_STEPS = 10    # steps for the beam's ammo to come back
+SHOT_D = 300         # scene 5: the Shelly this far past the teammate
+HURT = 3000          # scene 5: the teammate hurt to this much below its max HP
 
 
 def near(v, want): return abs(v - want) <= TOL * want
 
 
-def deltas(hp0, tr):
-    """[(tick, HP change)] of a watch [(tick, hp)] that started at hp0, non-zero changes only"""
-    out, h = [], hp0
-    for t, hp in tr:
-        if hp != h: out.append((t, hp - h)); h = hp
-    return out
+deltas = CC.deltas   # [(tick, HP change)] of a watch [(tick, hp)] that started at hp0, non-zero changes only
 
 
 def judge_dot(ch, n, hit):
@@ -100,89 +102,111 @@ def _wall_pair(wall, solid, gap):
     raise RuntimeError("no wall pair")
 
 
+class Scene:
+    """Glowy (player 0) at the lane spot, the beam fwd along the lane (at(d): d ahead), `away` a spot far out of range"""
+    def __init__(self, R, spots):
+        self.R = R
+        k, (dx, dy) = lane(spots)
+        self.home = home = CC.swap_home(spots, k)
+        self.gx, self.gy = gx, gy = spots[k][:2]; self.dx, self.dy = dx, dy
+        self.fwd = float(np.degrees(np.arctan2(dy, dx))); self.back = (self.fwd + 180) % 360
+        far = max((i for i in range(1, 10) if i not in (EN, MATE, SH)), key=lambda i: np.hypot(home[i][0] - gx, home[i][1] - gy))
+        self.away = home[far]   # a spot far out of range (> 2500 u) for the enemy
+        assert np.hypot(self.away[0] - gx, self.away[1] - gy) > AWAY_MIN, self.away
+
+    def at(self, d): return (self.gx + self.dx * d, self.gy + self.dy * d)
+
+    def watch(self, i, n):
+        """n ticks one by one -> (last response, [(tick, hp of player i)])"""
+        tr = []; r = None
+        for _ in range(n):
+            r = self.R.step(ticks=1); tr.append((int(r.tick), int(r.pl[i].hp) if r.pl[i].alive else 0))
+        return r, tr
+
+    def shoot(self, i, d):
+        """Glowy at her spot, player i d ahead, the ammo back, one beam at it -> i's HP before the beam"""
+        R = self.R
+        r = R.place({0: self.at(0), i: self.at(d)})
+        for _ in range(RELOAD_STEPS): r = R.step()   # the ammo comes back
+        hp0 = int(r.pl[i].hp)
+        R.step({0: CC.act(CC.ATTACK, self.fwd, 1.0)}, 1)
+        return hp0
+
+    def away_and_back(self, n):
+        """the enemy out of range for n ticks, back D_HIT ahead -> (the tick it was back, its HP changes over BACK_WATCH ticks)"""
+        self.R.place({EN: self.away}); self.watch(EN, n)
+        r = self.R.place({EN: self.at(D_HIT)}); hp0 = int(r.pl[EN].hp); f = int(r.tick)
+        r, tr = self.watch(EN, BACK_WATCH)
+        return f, deltas(hp0, tr)
+
+
+def tether_hit(S):
+    """scene 1: the hit and the enemy tether"""
+    hp0 = S.shoot(EN, D_HIT); r, tr = S.watch(EN, WATCH); ch = deltas(hp0, tr)
+    print(f"glowy_check: enemy {D_HIT} u ahead: HP changes {ch}", flush=True)
+    return judge_dot(ch, WATCH, True)
+
+
+def tether_holds(S):
+    """scene 2: out of range for SHORT ticks, back: the tether holds"""
+    f, ch = S.away_and_back(SHORT)
+    print(f"glowy_check: back after {SHORT} ticks out of range: HP changes {ch}", flush=True)
+    return judge_dot(ch, BACK_WATCH, False)
+
+
+def tether_breaks(S):
+    """scene 3: out of range for LONG ticks: it breaks"""
+    f, ch = S.away_and_back(LONG)
+    print(f"glowy_check: back after {LONG} ticks out of range: HP changes {ch}", flush=True)
+    return judge_none(ch, f)
+
+
+def tether_wall(S, gw, ew):
+    """scene 4: a new tether, then a wall between them (Glowy at gw, the enemy at ew) for LONG ticks: it breaks"""
+    R = S.R
+    hp0 = S.shoot(EN, D_HIT); r, tr = S.watch(EN, MADE_WATCH); ch = deltas(hp0, tr)
+    made = judge_dot(ch, MADE_WATCH, True)
+    r = R.place({0: gw, EN: ew}); hp0 = int(r.pl[EN].hp); f = int(r.tick); r, tr = S.watch(EN, LONG); ch2 = deltas(hp0, tr)
+    r = R.place({0: S.at(0), EN: S.at(D_HIT)}); hp1 = int(r.pl[EN].hp); f2 = int(r.tick); r, tr = S.watch(EN, BACK_WATCH); ch3 = deltas(hp1, tr)
+    print(f"glowy_check: wall between them ({gw} / {ew}): tether made {ch}, behind the wall {ch2}, back in sight {ch3}", flush=True)
+    bad = ([f"no tether to start from: {made}"] if made else []) + judge_none(ch2, f + 2) + judge_none(ch3, f2)
+    R.place({EN: S.home[EN]})
+    return bad
+
+
+def tether_heal(S):
+    """scene 5: the beam on a hurt teammate: no damage, heals, charges the super"""
+    R = S.R
+    r = R.place({0: S.at(0), MATE: S.at(D_HIT), SH: S.at(D_HIT + SHOT_D)})
+    r = R.hurt(MATE, [SH], {SH: S.back}, r.pl[MATE].max_hp - HURT, r)
+    R.place({SH: S.home[SH]})
+    for _ in range(4): r = R.step()
+    hp0, c0 = int(r.pl[MATE].hp), int(r.pl[0].super_charge)
+    R.step({0: CC.act(CC.ATTACK, S.fwd, 1.0)}, 1)
+    r, tr = S.watch(MATE, WATCH); ch = deltas(hp0, tr); dc = int(r.pl[0].super_charge) - c0
+    print(f"glowy_check: hurt teammate {D_HIT} u ahead (HP {hp0}): HP changes {ch}, Glowy's charge {c0} -> {int(r.pl[0].super_charge)}", flush=True)
+    return judge_heal(ch, WATCH, dc)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CC.args(__doc__)
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); (gw, ew) = wall_pair()
-    inst = Instance(0, tag="glowy", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("glowy_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CC.boot("glowy", a.host_args)
     fails = {}
     try:
-        div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-        inst.reset(93600500 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+        CC.battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
-        k, (dx, dy) = lane(spots)
-        home = {i: spots[i][:2] for i in range(10)}; home[0], home[k] = home[k], home[0]
-        gx, gy = spots[k][:2]; at = lambda d: (gx + dx * d, gy + dy * d)
-        fwd = float(np.degrees(np.arctan2(dy, dx))); back = (fwd + 180) % 360
-        far = max((i for i in range(1, 10) if i not in (EN, MATE, SH)), key=lambda i: np.hypot(home[i][0] - gx, home[i][1] - gy))
-        away = home[far]   # a spot far out of range (> 2500 u) for the enemy
-        assert np.hypot(away[0] - gx, away[1] - gy) > 3000, away
-        R.place(home)
-
-        def watch(i, n):
-            tr = []; r = None
-            for _ in range(n):
-                r = R.step(ticks=1); tr.append((int(r.tick), int(r.pl[i].hp) if r.pl[i].alive else 0))
-            return r, tr
-
-        def shoot(i, d):
-            r = R.place({0: at(0), i: at(d)}); hp0 = int(r.pl[i].hp)
-            for _ in range(10): r = R.step()   # the ammo comes back
-            hp0 = int(r.pl[i].hp)
-            R.step({0: (-1, 1, fwd, 1.0)}, 1)
-            return hp0
-
-        # 1. the hit and the enemy tether
-        hp0 = shoot(EN, D_HIT); r, tr = watch(EN, WATCH); ch = deltas(hp0, tr)
-        print(f"glowy_check: enemy {D_HIT} u ahead: HP changes {ch}", flush=True)
-        fails["beam on an enemy: hit, then the tether's damage"] = judge_dot(ch, WATCH, True)
-
-        # 2. out of range for SHORT ticks, back: the tether holds
-        R.place({EN: away}); r, tr = watch(EN, SHORT)
-        r = R.place({EN: at(D_HIT)}); hp0 = int(r.pl[EN].hp); r, tr = watch(EN, 24); ch = deltas(hp0, tr)
-        print(f"glowy_check: back after {SHORT} ticks out of range: HP changes {ch}", flush=True)
-        fails["out of range briefly: the tether holds"] = judge_dot(ch, 24, False)
-
-        # 3. out of range for LONG ticks: it breaks
-        R.place({EN: away}); r, tr = watch(EN, LONG)
-        r = R.place({EN: at(D_HIT)}); hp0 = int(r.pl[EN].hp); f = int(r.tick); r, tr = watch(EN, 24); ch = deltas(hp0, tr)
-        print(f"glowy_check: back after {LONG} ticks out of range: HP changes {ch}", flush=True)
-        fails["out of range for long: the tether breaks"] = judge_none(ch, f)
-
-        # 4. a new tether, then a wall between them for LONG ticks: it breaks
-        hp0 = shoot(EN, D_HIT); r, tr = watch(EN, 12); ch = deltas(hp0, tr)
-        made = judge_dot(ch, 12, True)
-        r = R.place({0: gw, EN: ew}); hp0 = int(r.pl[EN].hp); f = int(r.tick); r, tr = watch(EN, LONG); ch2 = deltas(hp0, tr)
-        r = R.place({0: at(0), EN: at(D_HIT)}); hp1 = int(r.pl[EN].hp); f2 = int(r.tick); r, tr = watch(EN, 24); ch3 = deltas(hp1, tr)
-        print(f"glowy_check: wall between them ({gw} / {ew}): tether made {ch}, behind the wall {ch2}, back in sight {ch3}", flush=True)
-        fails["out of sight for long: the tether breaks"] = ([f"no tether to start from: {made}"] if made else []) + \
-            judge_none(ch2, f + 2) + judge_none(ch3, f2)
-        R.place({EN: home[EN]})
-
-        # 5. the beam on a hurt teammate: no damage, heals, charges the super
-        r = R.place({0: at(0), MATE: at(D_HIT), SH: at(D_HIT + 300)})
-        r = R.hurt(MATE, [SH], {SH: back}, r.pl[MATE].max_hp - 3000, r)
-        R.place({SH: home[SH]})
-        for _ in range(4): r = R.step()
-        hp0, c0 = int(r.pl[MATE].hp), int(r.pl[0].super_charge)
-        R.step({0: (-1, 1, fwd, 1.0)}, 1)
-        r, tr = watch(MATE, WATCH); ch = deltas(hp0, tr); dc = int(r.pl[0].super_charge) - c0
-        print(f"glowy_check: hurt teammate {D_HIT} u ahead (HP {hp0}): HP changes {ch}, Glowy's charge {c0} -> {int(r.pl[0].super_charge)}", flush=True)
-        fails["beam on a teammate: no damage, the tether heals and charges"] = judge_heal(ch, WATCH, dc)
+        S = Scene(R, spots)
+        R.place(S.home)
+        fails["beam on an enemy: hit, then the tether's damage"] = tether_hit(S)
+        fails["out of range briefly: the tether holds"] = tether_holds(S)
+        fails["out of range for long: the tether breaks"] = tether_breaks(S)
+        fails["out of sight for long: the tether breaks"] = tether_wall(S, gw, ew)
+        fails["beam on a teammate: no damage, the tether heals and charges"] = tether_heal(S)
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("glowy_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CC.report("glowy_check", fails)
 
 
 def _check():

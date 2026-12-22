@@ -13,9 +13,9 @@ some spots stop every projectile at its spawn):
   6. mount time: he dismounts (the lance's ammo back) CastingTime + CustomValue ticks after the cast, and a recast while
      mounted restarts that time.
 python -m draco_check            python -m draco_check --check   (no host: the judging rules)"""
-import argparse, sys, time
 import numpy as np
 import super_audit as SA
+import check_common as CC
 
 NAMES = ["DragonRider"] + [SA.FILLER] * 9
 LVL = 2              # power 11: damage and HP x2 (env.c my_root, the characters' HP)
@@ -30,6 +30,13 @@ CHARGE_TOL = 0.08    # libg floors the charge per pellet (4 x floor(1000 x d / .
 END_TOL = 6          # dismount within this many ticks of the expected tick (2-tick steps, the cast lands a step late)
 DRAGON_AMMO = 3000   # ammo above this is the dragon weapon's (MaxCharge 40 -> 40000; the lance's 3 -> 3000)
 SHOOTER, T_NEAR, T_TIP, T_FL = 9, 8, 7, (6, 5)
+SEED = 93600000      # the battle's seed (+ --seed)
+FLY_TICKS, FLY_MIN = 4, 300   # the test stab flies if it travels FLY_MIN u in FLY_TICKS ticks (some spots stop it at its spawn)
+RELOAD_STEPS = 10    # steps for a stab's ammo to come back
+LANCE_WATCH = 5      # 2-3: steps watched after a stab
+FLAME_WATCH = 6      # 5: steps watched after a flame volley
+CAST_STEPS = 8       # 4: steps after the cast (CastingTime 500 ms) before the shot
+END_WAIT = 40        # 6: ticks past the expected dismount watched before giving up
 
 
 def tables():
@@ -79,126 +86,134 @@ def judge_mount(end1, end2, recast, mount_ticks):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CC.Run):
+    """check_common.Run with Draco's shot, cast and lance test"""
     def shot(self, s, aim, victim, watch=7):
         """player s attacks (aim degrees) -> (victim's HP loss, Draco's super gain), read at once from each response"""
         r = self.step(); h0, c0 = r.pl[victim].hp, r.pl[0].super_charge
-        self.step({s: (-1, 1, aim, 0.0)}, 1); low = h0
+        self.step({s: CC.act(CC.ATTACK, aim)}, 1); low = h0
         for _ in range(watch): r = self.step(); low = min(low, r.pl[victim].hp)
         return h0 - low, r.pl[0].super_charge - c0
 
     def cast(self):
         """fill Draco's super and cast it (aimed nowhere in particular) -> the tick of the cast"""
-        self.inst.setup(super_fill=[0]); self.step(ticks=1)
-        return self.step({0: (-1, 2, 0.0, 0.5)}, 1).tick
+        self.fill_super()
+        return self.step({0: CC.act(CC.SUPER, 0.0, 0.5)}, 1).tick
 
     def flies(self, aim):
-        """does a stab of Draco's travel (> 300 u in 4 ticks)?"""
-        self.step(); self.step({0: (-1, 1, aim, 0.0)}, 1); xy = []
-        for _ in range(4):
+        """does a stab of Draco's travel (> FLY_MIN u in FLY_TICKS ticks)?"""
+        self.step(); self.step({0: CC.act(CC.ATTACK, aim)}, 1); xy = []
+        for _ in range(FLY_TICKS):
             self.step(ticks=1); st = SA.parse_state(self.inst.state_bytes())
             xy += [(int(p[3]), int(p[4])) for p in (st["pj"] if st else []) if int(p[2]) == 0]
-        return len(xy) > 1 and float(np.hypot(xy[-1][0] - xy[0][0], xy[-1][1] - xy[0][1])) > 300
+        return len(xy) > 1 and float(np.hypot(xy[-1][0] - xy[0][0], xy[-1][1] - xy[0][1])) > FLY_MIN
+
+    def dismount(self, t_cast, until):
+        """ticks from t_cast to the step his ammo is the lance's again (None: not before tick `until`)"""
+        r = self.step()
+        while r.tick < until:
+            if r.pl[0].ammo <= DRAGON_AMMO: return r.tick - t_cast
+            r = self.step()
+        return None
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
-    if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
-    spots = SA.find_spots(SA.MAP); T = tables()
-    print("draco_check: tables %s" % T, flush=True)
-    inst = Instance(0, tag="draco", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("draco_check: host ready in %.0f s" % (time.time() - t0), flush=True)
-    fails = {}
-    try:
-        inst.reset(93600000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
-        R = Run(inst); R.step(ticks=10)
-        home = {i: spots[i][:2] for i in range(10)}; R.place(home)
-        for k, (x, y, dirs) in enumerate(spots):   # his spot: the first where a stab flies (spot k's player goes to spot 0)
+class Spot:
+    """his spot: the first where a stab flies (spot k's player goes to spot 0); the lance along dirs[0], the shooter along
+    dirs[1] (at(d, u, v): d along (u, v) from his spot)"""
+    def __init__(self, R, spots, home):
+        R.place(home)
+        for k, (x, y, dirs) in enumerate(spots):
             if len(dirs) < 2: continue
             pos = dict(home); pos[0], pos[k] = home[k], home[0]; R.place(pos)
             aim = float(np.degrees(np.arctan2(dirs[0][1], dirs[0][0])))
             if R.flies(aim): break
         else:
             raise RuntimeError("no spot where Draco's lance flies")
-        home = pos; (dx, dy), (ex, ey) = dirs[0], dirs[1]
-        at = lambda d, u=dx, v=dy: (x + u * d, y + v * d)
-        back = float(np.degrees(np.arctan2(-ey, -ex)))   # the shooter's aim at Draco
-        for _ in range(40): R.step()   # the lance reloads (the test stab)
-        print("draco_check: Draco on spot %d (%d, %d), lance along %s, shooter along %s" % (k, x, y, dirs[0], dirs[1]), flush=True)
+        self.k, self.x, self.y, self.dirs, self.home, self.aim = k, x, y, dirs, pos, aim
+        (self.dx, self.dy), (self.ex, self.ey) = dirs[0], dirs[1]
+        self.back = float(np.degrees(np.arctan2(-self.ey, -self.ex)))   # the shooter's aim at Draco
 
-        # 1. a Shelly shot charges his super
-        r = R.place({0: (x, y), SHOOTER: at(SHOOT_D, ex, ey)}); max_hp, sc_max = r.pl[0].max_hp, r.pl[0].super_max
-        loss_plain, gain = R.shot(SHOOTER, back, 0)
-        print(f"draco_check: Shelly's shot took {loss_plain} of his {max_hp} HP, super +{gain} of {sc_max}", flush=True)
-        fails["charge from damage taken"] = judge_charge(gain, loss_plain, max_hp, sc_max, T["charge_from_dmg"])
-        R.place({SHOOTER: home[SHOOTER]})
+    def at(self, d, u=None, v=None):
+        return (self.x + (self.dx if u is None else u) * d, self.y + (self.dy if v is None else v) * d)
 
-        # 2, 3. the lance near and at its tip
+    def shooter(self): return self.at(SHOOT_D, self.ex, self.ey)
+
+
+def charge(R, S, T):
+    """scene 1: a Shelly shot charges his super -> (problems, the HP it took)"""
+    r = R.place({0: (S.x, S.y), SHOOTER: S.shooter()}); max_hp, sc_max = r.pl[0].max_hp, r.pl[0].super_max
+    loss_plain, gain = R.shot(SHOOTER, S.back, 0)
+    print(f"draco_check: Shelly's shot took {loss_plain} of his {max_hp} HP, super +{gain} of {sc_max}", flush=True)
+    bad = judge_charge(gain, loss_plain, max_hp, sc_max, T["charge_from_dmg"])
+    R.place({SHOOTER: S.home[SHOOTER]})
+    return bad, loss_plain
+
+
+def lance(R, S, j, d, key, want):
+    """scenes 2-3: a stab at target j d ahead"""
+    R.place({0: (S.x, S.y), j: S.at(d)}); loss, _ = R.shot(0, S.aim, j, watch=LANCE_WATCH)
+    print(f"draco_check: {key} at {d} u: the target lost {loss} (want {want})", flush=True)
+    bad = judge_hit(loss, want, key); R.place({j: S.home[j]})
+    for _ in range(RELOAD_STEPS): R.step()
+    return bad
+
+
+def mounted(R, S, T, loss_plain):
+    """scene 4: mounted, the same shot takes less -> (problems, the cast tick)"""
+    R.place({0: (S.x, S.y)}); t_m = R.cast()
+    for _ in range(CAST_STEPS): R.step()   # CastingTime 500 ms
+    R.place({0: (S.x, S.y), SHOOTER: S.shooter()})
+    loss_m, gain_m = R.shot(SHOOTER, S.back, 0)
+    print(f"draco_check: mounted the shot took {loss_m} (unmounted {loss_plain}), super +{gain_m}", flush=True)
+    bad = judge_shield(loss_m, loss_plain, T["shield"])
+    R.place({SHOOTER: S.home[SHOOTER]})
+    return bad, t_m
+
+
+def flames(R, S, T):
+    """scene 5: flame volleys at a near and a far target"""
+    bad = []
+    for j, d in zip(T_FL, FLAME_D):
+        R.place({0: (S.x, S.y), j: S.at(d)}); loss, _ = R.shot(0, S.aim, j, watch=FLAME_WATCH)
+        print(f"draco_check: a flame volley at {d} u: the target lost {loss} (want {T['flames']} x {T['flame']})", flush=True)
+        bad += judge_hit(loss, T["flames"] * T["flame"], f"flames at {d} u"); R.place({j: S.home[j]})
+    return bad
+
+
+def mount_time(R, T, t_m):
+    """scene 6: the mount's time from the cast at t_m, and a recast"""
+    end1 = R.dismount(t_m, t_m + T["mount_ticks"] + END_WAIT)
+    t2 = R.cast()
+    while R.step().tick < t2 + RECAST_AT: pass
+    t3 = R.cast(); recast = t3 - t2
+    end2 = R.dismount(t3, t3 + T["mount_ticks"] + END_WAIT)
+    print(f"draco_check: dismount {end1} ticks after the cast; recast {recast} ticks in, dismount {end2} ticks after it "
+          f"(want {T['mount_ticks']})", flush=True)
+    return judge_mount(end1, end2, recast, T["mount_ticks"])
+
+
+def main():
+    a = CC.args(__doc__)
+    if a.check: return _check()
+    spots = SA.find_spots(SA.MAP); T = tables()
+    print("draco_check: tables %s" % T, flush=True)
+    inst = CC.boot("draco", a.host_args)
+    fails = {}
+    try:
+        CC.battle(inst, SEED + a.seed, NAMES, teams=False)
+        R = Run(inst); R.step(ticks=10)
+        S = Spot(R, spots, {i: spots[i][:2] for i in range(10)})
+        for _ in range(RELOAD_STEPS * 4): R.step()   # the lance reloads (the test stab)
+        print("draco_check: Draco on spot %d (%d, %d), lance along %s, shooter along %s" % (S.k, S.x, S.y, S.dirs[0], S.dirs[1]), flush=True)
+        fails["charge from damage taken"], loss_plain = charge(R, S, T)
         for j, d, key, want in ((T_NEAR, NEAR_D, "lance near", T["lance"]), (T_TIP, TIP_D, "lance tip", T["lance"] * T["tip_pct"] // 100)):
-            R.place({0: (x, y), j: at(d)}); loss, _ = R.shot(0, aim, j, watch=5)
-            print(f"draco_check: {key} at {d} u: the target lost {loss} (want {want})", flush=True)
-            fails[key] = judge_hit(loss, want, key); R.place({j: home[j]})
-            for _ in range(10): R.step()
-
-        # 4. mounted: the same shot takes less
-        R.place({0: (x, y)}); t_m = R.cast()
-        for _ in range(8): R.step()   # CastingTime 500 ms
-        R.place({0: (x, y), SHOOTER: at(SHOOT_D, ex, ey)})
-        loss_m, gain_m = R.shot(SHOOTER, back, 0)
-        print(f"draco_check: mounted the shot took {loss_m} (unmounted {loss_plain}), super +{gain_m}", flush=True)
-        fails["mounted damage reduction"] = judge_shield(loss_m, loss_plain, T["shield"])
-        R.place({SHOOTER: home[SHOOTER]})
-
-        # 5. flame volleys
-        bad = []
-        for j, d in zip(T_FL, FLAME_D):
-            R.place({0: (x, y), j: at(d)}); loss, _ = R.shot(0, aim, j, watch=6)
-            print(f"draco_check: a flame volley at {d} u: the target lost {loss} (want {T['flames']} x {T['flame']})", flush=True)
-            bad += judge_hit(loss, T["flames"] * T["flame"], f"flames at {d} u"); R.place({j: home[j]})
-        fails["flame volley damage"] = bad
-
-        # 6. the mount's time, and a recast
-        def dismount(t_cast, until):
-            r = R.step()
-            while r.tick < until:
-                if r.pl[0].ammo <= DRAGON_AMMO: return r.tick - t_cast
-                r = R.step()
-            return None
-        end1 = dismount(t_m, t_m + T["mount_ticks"] + 40)
-        t2 = R.cast()
-        while R.step().tick < t2 + RECAST_AT: pass
-        t3 = R.cast(); recast = t3 - t2
-        end2 = dismount(t3, t3 + T["mount_ticks"] + 40)
-        print(f"draco_check: dismount {end1} ticks after the cast; recast {recast} ticks in, dismount {end2} ticks after it "
-              f"(want {T['mount_ticks']})", flush=True)
-        fails["mount time and recast"] = judge_mount(end1, end2, recast, T["mount_ticks"])
+            fails[key] = lance(R, S, j, d, key, want)
+        fails["mounted damage reduction"], t_m = mounted(R, S, T, loss_plain)
+        fails["flame volley damage"] = flames(R, S, T)
+        fails["mount time and recast"] = mount_time(R, T, t_m)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("draco_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CC.report("draco_check", fails)
 
 
 def _check():
