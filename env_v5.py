@@ -418,7 +418,12 @@ def gas_margin(x, y, ring, W, H):
     """tiles from the gas edge per position (< 0 = in the gas) and the safe zone's half-size: the host's storm rule
     (env.c in_gas_tile: a tile is gas iff min(tx, ty, W-1-tx, H-1-ty) < ring), ring = the latched storm step
     (NbeResp.reserved[0], 1 tile per step)"""
-    tx, ty = np.clip(np.asarray(x) // 300, 0, W - 1), np.clip(np.asarray(y) // 300, 0, H - 1)
+    return _gas_margin(np.asarray(x), np.asarray(y), ring, W, H)
+
+
+def _gas_margin(x, y, ring, W, H):
+    """gas_margin on numpy x, y"""
+    tx, ty = _clamp(x // 300, 0, W - 1), _clamp(y // 300, 0, H - 1)
     return np.minimum(np.minimum(tx, ty), np.minimum(W - 1 - tx, H - 1 - ty)) - ring, (np.minimum(W, H) - 1) / 2.0 - ring
 
 
@@ -449,9 +454,8 @@ def shot_reveal(sl, pl, tick, ptick, n=None):
 
 
 def _clamp(a, lo, hi):
-    """np.clip without its Python-level wrapper (the same values; a -0.0 may come out 0.0, so only where the result is
-    compared or cast to int)"""
-    return np.minimum(np.maximum(a, lo), hi)
+    """np.clip without its Python-level wrapper, the same values (a tie with a bound keeps a, so a -0.0 stays -0.0)"""
+    return np.minimum(hi, np.maximum(lo, a))
 
 
 def _pl_words(pl, n):
@@ -497,7 +501,7 @@ def _fair_vis(x, y, inb, W, atk, d):
 _WIN = np.arange(-3, 4)   # slider_terms' bush_control window: tiles within 3
 
 
-def slider_terms(sl, pl, n=None, ring=0, atk=None):
+def slider_terms(sl, pl, n=None, ring=0, atk=None, world=None):
     """(n, len(SLIDERS)) slider reward terms of one env step, order SLIDERS; pl = the response's players. Units as MAEnv's terms
     (1000 damage = 1), before the weights and slider_norm. A respawning player (reserved[3] > 0) counts as out. Enemy
     damage taken `te` = damage_taken - gas_damage (the host's damage_taken includes the gas). The host reports damage per
@@ -518,7 +522,8 @@ def slider_terms(sl, pl, n=None, ring=0, atk=None):
       gas_safe      -0.01 per step in the gas, -0.002 per step within 2 tiles of it while the safe zone is >= 4 tiles
                     across from the centre (the endgame zone is all near the gas); ring = the latched storm step
     Also accumulates sl["beh"] (BEH). n = the battle's players (default: the rows of sl). atk = fair_vis's attackers
-    (Env.shot_reveal: shot_reveal(); None = a brawler in a bush stays hidden while it shoots)."""
+    (Env.shot_reveal: shot_reveal(); None = a brawler in a bush stays hidden while it shoots). world: a dict to fill with
+    the true state it read, Env._world's keys but "ring" (the same arrays: Env._finish_step hands them to the intents)."""
     n = len(sl["w"]) if n is None else n
     A, alive = _pl_table(pl, n)
     x, y, hp, mhp, dealt, bomb, taken, gasd, box, cubes, held, ingas, kills, team = A.T
@@ -531,6 +536,8 @@ def slider_terms(sl, pl, n=None, ring=0, atk=None):
     inb = sl["bush"][ty, tx]
     # screen[q, p]: p is on q's screen (the camera rule of nbpc.fair); sees[q, p]: and not hidden in a bush (> 900 away)
     screen, sees, _ = _fair_vis(x, y, inb, W, atk, d)
+    if world is not None:
+        world.update(x=x, y=y, up=alive, team=team.astype(np.int64), tx=tx, ty=ty, inb=inb, screen=screen, sees=sees, W=W, H=H)
     es = en & sees
     hid = inb & alive & ~es.any(0) & (en & screen).any(0)   # the bush is what hides me from someone
     d_en = np.where(en, d, np.inf); near = d_en.min(1); has = np.isfinite(near)
@@ -538,44 +545,60 @@ def slider_terms(sl, pl, n=None, ring=0, atk=None):
     low_hp = np.where(inr, (hp / np.maximum(mhp, 1))[None, :], np.inf).argmin(1)
     sl["mhit"] = np.where(alive & (te > 0), 10, np.maximum(sl["mhit"] - 1, 0))   # 10 steps = 1 s of "under fire"
     peel = (mate & (d < 1800) & (sl["mhit"] > 0)[None, :]).any(1)               # 6 tiles: near enough to help
-    gain = np.nan_to_num(np.maximum(hp - sl["hp"], 0)) / 1000.0 * (cubes == 0)  # sl["hp"] nan while out / respawning
+    gain = np.maximum(hp - sl["hp"], 0); gain[gain != gain] = 0.0               # sl["hp"] nan while out / respawning: no gain
+    gain = gain / 1000.0 * (cubes == 0)
     m4 = 0.4 * mhp; low = sl["low"] | (hp < m4)
     engaged = inra & (hp >= m4)                                                 # not while low: no suicide rushes
     dm = np.where(mate, d, np.inf).min(1); hm = np.isfinite(dm) & alive
     band, clump = hm & (dm >= 450) & (dm <= 1200), hm & (dm < 300)
-    gm, zone = gas_margin(x, y, ring, W, H); gnear = alive & (gm >= 0) & (gm < 2) & (zone >= 4)
+    gm, zone = _gas_margin(x, y, ring, W, H); gnear = alive & (gm >= 0) & (gm < 2) & (zone >= 4)
     others = te[None, :] > db[:, None]                   # others[p, q]: q took more than p dealt = someone else hit it too
     bushhit = (inr & inb[None, :] & ~sees & (te > 0)[None, :]).any(1)          # sees[p, q]: p sees q
-    new = np.zeros(n); ap = np.flatnonzero(alive)
-    if len(ap):                                          # bush tiles within 3 tiles (7 x 7, cut at the map edge), first time this battle
-        wy, wx = ty[ap, None] + _WIN, tx[ap, None] + _WIN; cy, cx = np.minimum(np.maximum(wy, 0), H - 1), np.minimum(np.maximum(wx, 0), W - 1)
-        ok = (cy == wy)[:, :, None] & (cx == wx)[:, None, :]; cy, cx = cy[:, :, None], cx[:, None, :]   # ok: on the map
-        fresh = (sl["bush"][cy, cx] > sl["checked"][ap[:, None, None], cy, cx]) & ok                    # a bush not checked yet
-        new[ap] = fresh.sum((1, 2)); k, j, i = np.nonzero(fresh); sl["checked"][ap[k], cy[k, j, 0], cx[k, 0, i]] = True
+    new = _new_bushes(sl, np.flatnonzero(alive), tx, ty, n)
     held = np.where(alive, held, 0.0); lost = np.minimum(held - sl["held"] - cubes, 0) * was   # an elimination: held -> 0
     nte = te == 0
-    T = np.stack([
-        0.002 * hid + dk * sl["hid"],                                             # bush_camp
-        ~ingas * (0.2 * box / 1000.0 + cubes),                                    # collect (+ lost below)
-        dk * peel,                                                                # protect
-        gain * low,                                                               # retreat
-        dk * nte * (has & (near >= 0.7 * sl["range"])),                           # kite
-        dk * sl["nearcover"][ty, tx],                                             # peek
-        dk * inra * (te[low_hp] > 0),                                             # focus
-        dk + 0.5 * kills + 0.002 * engaged,                                       # aggressive
-        dk * nte * (inr & others).any(1),                                         # third_party
-        0.005 * new + dk * bushhit,                                               # bush_control
-        0.002 * band - 0.002 * clump,                                             # leash: 1.5-4 tiles (Pyla), clump < 1 tile
-        -0.01 * ingas - 0.002 * gnear], 1) * alive[:, None]                       # gas_safe
+    T = np.empty((n, len(SL)))                           # one column per slider, SLIDERS order
+    T[:, 0] = 0.002 * hid + dk * sl["hid"]                                      # bush_camp
+    T[:, 1] = ~ingas * (0.2 * box / 1000.0 + cubes)                             # collect (+ lost below)
+    T[:, 2] = dk * peel                                                         # protect
+    T[:, 3] = gain * low                                                        # retreat
+    T[:, 4] = dk * nte * (has & (near >= 0.7 * sl["range"]))                    # kite
+    T[:, 5] = dk * sl["nearcover"][ty, tx]                                      # peek
+    T[:, 6] = dk * inra * (te[low_hp] > 0)                                      # focus
+    T[:, 7] = dk + 0.5 * kills + 0.002 * engaged                                # aggressive
+    T[:, 8] = dk * nte * (inr & others).any(1)                                  # third_party
+    T[:, 9] = 0.005 * new + dk * bushhit                                        # bush_control
+    T[:, 10] = 0.002 * band - 0.002 * clump                                     # leash: 1.5-4 tiles (Pyla), clump < 1 tile
+    T[:, 11] = -0.01 * ingas - 0.002 * gnear                                    # gas_safe
+    T *= alive[:, None]
     T[:, 1] += lost
     dv = np.where(es, d, np.inf).min(1); nv = alive & (dv < 3600)             # a visible enemy within 12 tiles
-    b = sl["beh"]
-    b[:, :13] += np.stack([alive, inb & alive, hid, engaged, ingas & alive, hm, band, clump, np.where(hm, dm, 0) / 300.0, nv,
-                           np.where(nv, dv, 0) / sl["range"], dk * alive, box / 1000.0], 1)
+    b = sl["beh"]                                        # BEH order
+    for k, v in enumerate((alive, inb & alive, hid, engaged, ingas & alive, hm, band, clump, np.where(hm, dm, 0) / 300.0, nv,
+                           np.where(nv, dv, 0) / sl["range"], dk * alive, box / 1000.0)): b[:, k] += v
     b[:, 13] = np.maximum(b[:, 13], held); b[:, 14] = held; b[:, 15] += gnear
     sl["hid"], sl["hp"], sl["low"] = hid, np.where(alive, hp, np.nan), low & (hp < 0.8 * mhp)
     sl["held"], sl["was"] = held, alive
     return T
+
+
+def _new_bushes(sl, ap, tx, ty, n):
+    """slider_terms' bush_control count: (n,) per player in play (rows ap, on tile tx, ty) the bush tiles within 3 tiles
+    (the 7 x 7 window, cut at the map edge) it has not had in its window before this battle; marks them in sl["checked"]"""
+    new = np.zeros(n)
+    if not len(ap): return new
+    ck = sl["checked"]; H, W = sl["bush"].shape
+    wy, wx = ty[ap, None] + _WIN, tx[ap, None] + _WIN; cy, cx = np.minimum(np.maximum(wy, 0), H - 1), np.minimum(np.maximum(wx, 0), W - 1)
+    ok = (cy == wy)[:, :, None] & (cx == wx)[:, None, :]  # on the map
+    if ck.flags.c_contiguous and sl["bush"].flags.c_contiguous:   # flat indices: one gather per mask
+        lin = cy[:, :, None] * W + cx[:, None, :]; at = lin + (ap * (H * W))[:, None, None]; flat = ck.reshape(-1)
+        fresh = sl["bush"].reshape(-1)[lin] & ~flat[at] & ok                 # a bush not checked yet
+        new[ap] = fresh.sum((1, 2)); flat[at[fresh]] = True
+        return new
+    cy, cx = cy[:, :, None], cx[:, None, :]
+    fresh = (sl["bush"][cy, cx] > ck[ap[:, None, None], cy, cx]) & ok
+    new[ap] = fresh.sum((1, 2)); k, j, i = np.nonzero(fresh); ck[ap[k], cy[k, j, 0], cx[k, 0, i]] = True
+    return new
 
 
 # Env.aux_now row layout (float32): name -> (offset, shape). tpos = the players' true positions (tiles; MAXN rows, a 10-player
@@ -741,7 +764,7 @@ class Env(MAEnv):
         return out
 
     def _send_step(self, i, acts):
-        s = self.I[i]; s.nstep = getattr(s, "nstep", 0) + 1; self._map_now = s.nstep % self.MAP_EVERY == 0
+        s = self.I[i]; s.wc = None; s.nstep = getattr(s, "nstep", 0) + 1; self._map_now = s.nstep % self.MAP_EVERY == 0
         try:
             if getattr(s, "scn", None) is not None: SC().send_step(self, i, acts)   # scenario: its events + forced storm ring
             else: super()._send_step(i, acts)
@@ -776,7 +799,7 @@ class Env(MAEnv):
         return super()._restart(i, why)
 
     def _start_battle(self, i, r):
-        s = self.I[i]; scn = (s.cfg or {}).get("scenario")
+        s = self.I[i]; s.wc = None; scn = (s.cfg or {}).get("scenario")
         if scn:                                          # hard scenario: scripted set-up first, r (= s.inst.resp) is its end state
             from nbpc.instance import InstanceDead
             try: SC().preroll(self, i)
@@ -813,7 +836,9 @@ class Env(MAEnv):
         if getattr(r, "map_written", 0) and int(r.map_hash) != s.map_hash:   # a tile changed (bush / wall destroyed): live masks
             s.map_tiles = s.inst.map_tiles(); s.map_hash = int(r.map_hash); slider_map(sl, s.map_tiles, s.W, s.H)
         atk = shot_reveal(sl, r.pl, int(r.tick), int(s.ptick), n=tag_n(s.cfg.get("tag"))) if self.shot_reveal else None   # before ptick moves on
-        T = slider_terms(sl, r.pl, ring=int(r.reserved[0]), atk=atk) if self.slider_scale else np.zeros(np.shape(sl["w"]))   # speed round: off = no reward, skip it (s_* logs 0)
+        w = {}                                           # the true state slider_terms reads = the intents' _world of r
+        T = slider_terms(sl, r.pl, ring=int(r.reserved[0]), atk=atk, world=w) if self.slider_scale else np.zeros(np.shape(sl["w"]))   # speed round: off = no reward, skip it (s_* logs 0)
+        if w and len(w["x"]) == tag_n(s.cfg.get("tag")): w["ring"] = int(r.reserved[0]); self._keep_world(s, r, w)
         Tw = T * sl["w"] * self.slider_norm * self.slider_scale; extra = Tw.sum(1); sl["sum"] += T; sl["sumw"] += Tw; sl["ret"] += extra
         sl["asum"] += np.abs(T)
         n0, e0 = len(self._trans), len(self.episodes)
@@ -920,8 +945,22 @@ class Env(MAEnv):
         if plan: st["plan_only"] = True
         return st
 
+    def _keep_world(self, s, r, w):
+        """keep w = _world(s, r) for the next calls on this response (cleared when the instance is sent a step / starts a
+        battle: the host then writes a new response into the same object)"""
+        s.wc = (r, bool(self.shot_reveal), w)
+
     def _world(self, s, r=None):
-        """true state of a battle for the intents: positions, up (alive, not respawning), team, own tile, bush, fair_vis"""
+        """true state of a battle for the intents: positions, up (alive, not respawning), team, own tile, bush, fair_vis.
+        Read once per response (_keep_world); r = None: the instance's current response"""
+        wc = getattr(s, "wc", None)
+        if wc is not None and wc[0] is (r if r is not None else s.inst.resp) and wc[1] == bool(self.shot_reveal): return wc[2]
+        w = self._read_world(s, r)
+        if r is not None: self._keep_world(s, r, w)
+        return w
+
+    def _read_world(self, s, r=None):
+        """_world without the kept copy"""
         r = r if r is not None else s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape
         n = tag_n(s.cfg.get("tag")); a = _pl_words(pl, n)
         if a is not None:
