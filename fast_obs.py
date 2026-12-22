@@ -50,6 +50,7 @@ class FastObsV5(O.ObsV5):
         return e
 
     def _id_arrays(self, eps):
+        """ObsV5._id_arrays read from the slot arrays"""
         sl = np.array([e[10] for e in eps], np.int64)
         return {k: v[sl] for k, v in self.ida.items()}
 
