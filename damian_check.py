@@ -13,7 +13,7 @@ Damage expectations are x2 (power level 11) from the tables.
 python -m damian_check            python -m damian_check --check   (no host: the judging rules)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 
 TILE = SA.TILE
 TOL = 3              # HP slack for integer rounding
@@ -38,8 +38,8 @@ LAND_WATCH = 8       # 6: steps after the second leap
 ASIDE = 300          # 2-3: the other player this far from the centre (inside, away from the speaker)
 
 
-dir_of = CC.dir_of   # move_dir 0..15 (22.5 degree steps, x right, y down) of a unit vector
-lane = CC.lane       # (spot index, direction) of the first spot with a clear corridor both ways along one direction
+dir_of = CS.dir_of   # move_dir 0..15 (22.5 degree steps, x right, y down) of a unit vector
+lane = CS.lane       # (spot index, direction) of the first spot with a clear corridor both ways along one direction
 
 
 def table():
@@ -75,13 +75,13 @@ def judge_cross(loss, d_end, outward=True):
 
 
 # ------------------------------------------------------------------ live
-class Run(CC.Run):
-    """check_common.Run that keeps each player's lowest HP over its steps"""
+class Run(CS.Scene):
+    """check_scene.Scene that keeps each player's lowest HP over its steps"""
     def place(self, pos):
         """teleport (and heal) players; -> (last response, {player: lowest HP during the placement steps})"""
         self.teleport(pos)
         low = {}
-        for _ in range(CC.PLACE_STEPS):
+        for _ in range(CS.PLACE_STEPS):
             r = self.step(); self._low(r, low)
         return r, low
 
@@ -106,7 +106,7 @@ class Scene:
     def __init__(self, R, spots, srange):
         self.R = R
         k, (dx, dy) = lane(spots)
-        self.home = CC.swap_home(spots, k)
+        self.home = CS.swap_home(spots, k)
         self.sx, self.sy, _ = spots[k]; self.dx, self.dy = dx, dy
         self.aim = float(np.degrees(np.arctan2(dy, dx)))
         self.leap_dist = min(1.0, LEAP_D / srange)   # the super's share of its range for a LEAP_D leap
@@ -118,7 +118,7 @@ class Scene:
     def cast(self):
         """fill the super, leap -> the response of the cast step"""
         self.R.fill_super()
-        return self.R.step({0: CC.act(CC.SUPER, self.aim, self.leap_dist)}, 1)
+        return self.R.step({0: CS.act(CS.SUPER, self.aim, self.leap_dist)}, 1)
 
     def put(self, pos, i, d_put, c, what):
         """put players at pos, EDGE_STEPS steps -> (last response, player i's HP loss, its distance from c); prints the line"""
@@ -161,7 +161,7 @@ def edge_scenes(S, ex, c, land, t_fire):
     out.append(("the opposite speaker still bounces and hits", bad))
     # 5. the first speaker again, walking out
     r, low = S.R.place({ENEMY: at(-d_put, c)})
-    r, low, _ = S.R.watch(WALK_STEPS, {ENEMY: (dir_of(-S.dx, -S.dy), CC.NONE, 0.0, 0.0)}, low)
+    r, low, _ = S.R.watch(WALK_STEPS, {ENEMY: (dir_of(-S.dx, -S.dy), CS.NONE, 0.0, 0.0)}, low)
     print("damian_check: enemy walking out at the same speaker: HP %d -> %d, ends %.0f u from the centre (tick %d)" %
           (r.pl[ENEMY].max_hp, low[ENEMY], dist(r, ENEMY, c), r.tick), flush=True)
     out.append(("a speaker breaks after a bounce", judge_cross(int(r.pl[ENEMY].max_hp) - low[ENEMY], dist(r, ENEMY, c))))
@@ -174,7 +174,7 @@ def walk_in(S, ex):
     R.place(S.home); R.watch(PIT_OVER_STEPS)
     r, _ = R.place({0: (S.sx, S.sy)}); S.cast(); r, _, _ = R.watch(LAND_WATCH); c2 = (r.pl[0].x, r.pl[0].y)
     far = dist(r, OUTSIDER, c2); d_out = ARENA_R + EDGE_OUT
-    r, low = R.place({OUTSIDER: S.at(-d_out, c2)}); d_max = dist(r, OUTSIDER, c2); walk = {OUTSIDER: (dir_of(S.dx, S.dy), CC.NONE, 0.0, 0.0)}; ds = []
+    r, low = R.place({OUTSIDER: S.at(-d_out, c2)}); d_max = dist(r, OUTSIDER, c2); walk = {OUTSIDER: (dir_of(S.dx, S.dy), CS.NONE, 0.0, 0.0)}; ds = []
     for _ in range(WALK_IN):
         r, low, _ = R.watch(1, walk, low); ds.append(int(dist(r, OUTSIDER, c2))); d_max = max(d_max, ds[-1])
     print("damian_check: enemy outside (%.0f u away at the landing) walking in: HP %d -> %d, distance by step %s" %
@@ -185,14 +185,15 @@ def walk_in(S, ex):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     ex = table(); spots = SA.find_spots(SA.MAP); srange = SA.expected("Gladiator")["range"]
     print("damian_check: expected (x2 power level): %s" % ex, flush=True)
-    inst = CC.boot("damian", a.host_args)
+    inst, secs = CS.boot("damian", a.host_args)
+    print("damian_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        CC.battle(inst, SEED + a.seed, NAMES)
+        CS.new_battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
         S = Scene(R, spots, srange); R.place(S.home)
         fails["the leap's landing deals nothing"], c, land, t_fire = leap(S)
@@ -200,7 +201,7 @@ def main():
         for k, v in walk_in(S, ex): fails[k] = v
     finally:
         inst.close()
-    CC.report("damian_check", fails)
+    CS.report(fails, "damian_check")
 
 
 def _check():

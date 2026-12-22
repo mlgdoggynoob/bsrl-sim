@@ -13,7 +13,7 @@ Berry (player 1), two Shelly targets (4, 5) and Doug fillers that hurt and kill 
 python -m doug_check            python -m doug_check --check   (no host: the judging rules)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 
 TILE = SA.TILE
 RING_DMG = 2400       # ReviverDamageArea Damage 1200 x2 power level
@@ -47,7 +47,7 @@ RING_WATCH = 20       # scenes 1-2: ticks watched after the ring
 LOB_WATCH = 26        # scene 3: ticks watched after the lob (before the puddle's first tick)
 
 
-lane = CC.lane   # (spot index, direction) of the first spot with a clear corridor both ways along one direction
+lane = CS.lane   # (spot index, direction) of the first spot with a clear corridor both ways along one direction
 
 
 def near(v, want): return abs(v - want) <= TOL * want
@@ -92,11 +92,11 @@ def judge_life(out, back, want_revive):
 
 def volley(shooters, aim):
     """the main attack of each shooter at its aim (degrees)"""
-    return {s: CC.act(CC.ATTACK, aim[s], 1.0) for s in shooters}
+    return {s: CS.act(CS.ATTACK, aim[s], 1.0) for s in shooters}
 
 
-class Run(CC.Run):
-    """check_common.Run with Doug's scene steps (fury_check and glowy_check use it too)"""
+class Run(CS.Scene):
+    """check_scene.Scene with Doug's scene steps (fury_check and glowy_check use it too)"""
     def hurt(self, i, shooters, aim, below, r):
         """shooters (index -> aim) attack player i until its HP is below `below` (at most HURT_VOLLEYS volleys) -> last response"""
         for _ in range(HURT_VOLLEYS):
@@ -132,7 +132,7 @@ class Lane:
     and s across it (at)"""
     def __init__(self, spots):
         self.k, (dx, dy) = lane(spots); px, py = -dy, dx   # px, py: across the corridor
-        self.home = CC.swap_home(spots, self.k)
+        self.home = CS.swap_home(spots, self.k)
         cx, cy = spots[self.k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy, self.px, self.py = dx, dy, px, py
         self.fwd = float(np.degrees(np.arctan2(dy, dx))); self.back = (self.fwd + 180) % 360
@@ -149,7 +149,7 @@ def ring_heal(R, L):
     r = R.hurt(MATE, [SH1], {SH1: L.fwd}, r.pl[MATE].max_hp - RING_HEAL - HURT_MARGIN, r)
     hurt = r.pl[MATE].max_hp - r.pl[MATE].hp > RING_HEAL; hp1, c1 = int(r.pl[MATE].hp), int(r.pl[0].super_charge)
     R.place({SH1: home[SH1]})
-    R.step({0: CC.act(CC.ATTACK, L.fwd)}, 1)
+    R.step({0: CS.act(CS.ATTACK, L.fwd)}, 1)
     r, tr = R.watch(MATE, RING_WATCH)
     gain = rises(hp1, [hp for _, hp, _ in tr]); dc = int(tr[-1][2]) - c1
     print(f"doug_check: hurt teammate in the ring (HP {hp1} of {r.pl[MATE].max_hp}): HP gains {gain}, Doug's charge {c1} -> {tr[-1][2]}", flush=True)
@@ -164,7 +164,7 @@ def ring_dmg(R, L):
     r = R.place({0: at(0), ENEMY: at(RING_D)}); hp2 = int(r.pl[ENEMY].hp)
     for _ in range(RELOAD_STEPS): r = R.step()   # the ammo comes back (the first attack used one of three)
     c2 = int(r.pl[0].super_charge)
-    R.step({0: CC.act(CC.ATTACK, L.fwd)}, 1)
+    R.step({0: CS.act(CS.ATTACK, L.fwd)}, 1)
     r, tr = R.watch(ENEMY, RING_WATCH)
     loss = falls(hp2, [hp for _, hp, _ in tr])
     print(f"doug_check: enemy in the ring: HP losses {loss}, Doug's charge {c2} -> {tr[-1][2]} (not judged)", flush=True)
@@ -181,7 +181,7 @@ def lob_heal(R, L):
     r = R.hurt(BMATE, [SH3], {SH3: L.back}, r.pl[BMATE].max_hp - IMPACT_HEAL - HURT_MARGIN, r)
     hurt = r.pl[BMATE].max_hp - r.pl[BMATE].hp > IMPACT_HEAL; hp3 = int(r.pl[BMATE].hp)
     R.place({SH3: home[SH3]})
-    R.step({1: CC.act(CC.ATTACK, L.fwd)}, 1)
+    R.step({1: CS.act(CS.ATTACK, L.fwd)}, 1)
     r, tr = R.watch(BMATE, LOB_WATCH)
     gain = rises(hp3, [hp for _, hp, _ in tr])
     print(f"doug_check: Berry's hurt teammate at the landing point (HP {hp3}): HP gains before the puddle {gain}", flush=True)
@@ -199,7 +199,7 @@ def dog_scene(R, L, target, sh, fire_at, extra=None):
     r = R.place(pos); aim = {sh[0]: L.side_aim[+1], sh[1]: L.side_aim[-1]}
     r = R.hurt(target, sh, aim, LOW, r)
     R.fill_super(); f = R.step().tick
-    R.step({0: CC.act(CC.SUPER, L.fwd, DOG_D / DOG_RANGE)}, 1)
+    R.step({0: CS.act(CS.SUPER, L.fwd, DOG_D / DOG_RANGE)}, 1)
     r, out, back = R.life(target, sh, aim, fire_at, f)
     print(f"doug_check: target {target} (fire at +{fire_at}): down {out and (out[0] - f, out[1], out[2])}, "
           f"up {back and (back[0] - f, back[1], back[2], back[3], back[4])}", flush=True)
@@ -207,13 +207,14 @@ def dog_scene(R, L, target, sh, fire_at, extra=None):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP)
-    inst = CC.boot("doug", a.host_args)
+    inst, secs = CS.boot("doug", a.host_args)
+    print("doug_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        CC.battle(inst, SEED + a.seed, NAMES)
+        CS.new_battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
         L = Lane(spots); home = L.home
         R.place(home)
@@ -236,7 +237,7 @@ def main():
         fails["hot dog window over: no revive"] = judge_life(out, back, False)
     finally:
         inst.close()
-    CC.report("doug_check", fails)
+    CS.report(fails, "doug_check")
 
 
 def _check():

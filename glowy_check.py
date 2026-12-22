@@ -10,7 +10,7 @@ Glowy (player 0), Shelly targets, Glowy at a spot whose lane is clear of walls a
 python -m glowy_check            python -m glowy_check --check   (no host: the judging rules, the wall-pair finder)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 from doug_check import Run
 
 TILE = SA.TILE
@@ -37,7 +37,7 @@ HURT = 3000          # scene 5: the teammate hurt to this much below its max HP
 def near(v, want): return abs(v - want) <= TOL * want
 
 
-deltas = CC.deltas   # [(tick, HP change)] of a watch [(tick, hp)] that started at hp0, non-zero changes only
+deltas = CS.deltas   # [(tick, HP change)] of a watch [(tick, hp)] that started at hp0, non-zero changes only
 
 
 def judge_dot(ch, n, hit):
@@ -107,7 +107,7 @@ class Scene:
     def __init__(self, R, spots):
         self.R = R
         k, (dx, dy) = lane(spots)
-        self.home = home = CC.swap_home(spots, k)
+        self.home = home = CS.swap_home(spots, k)
         self.gx, self.gy = gx, gy = spots[k][:2]; self.dx, self.dy = dx, dy
         self.fwd = float(np.degrees(np.arctan2(dy, dx))); self.back = (self.fwd + 180) % 360
         far = max((i for i in range(1, 10) if i not in (EN, MATE, SH)), key=lambda i: np.hypot(home[i][0] - gx, home[i][1] - gy))
@@ -129,7 +129,7 @@ class Scene:
         r = R.place({0: self.at(0), i: self.at(d)})
         for _ in range(RELOAD_STEPS): r = R.step()   # the ammo comes back
         hp0 = int(r.pl[i].hp)
-        R.step({0: CC.act(CC.ATTACK, self.fwd, 1.0)}, 1)
+        R.step({0: CS.act(CS.ATTACK, self.fwd, 1.0)}, 1)
         return hp0
 
     def away_and_back(self, n):
@@ -182,20 +182,21 @@ def tether_heal(S):
     R.place({SH: S.home[SH]})
     for _ in range(4): r = R.step()
     hp0, c0 = int(r.pl[MATE].hp), int(r.pl[0].super_charge)
-    R.step({0: CC.act(CC.ATTACK, S.fwd, 1.0)}, 1)
+    R.step({0: CS.act(CS.ATTACK, S.fwd, 1.0)}, 1)
     r, tr = S.watch(MATE, WATCH); ch = deltas(hp0, tr); dc = int(r.pl[0].super_charge) - c0
     print(f"glowy_check: hurt teammate {D_HIT} u ahead (HP {hp0}): HP changes {ch}, Glowy's charge {c0} -> {int(r.pl[0].super_charge)}", flush=True)
     return judge_heal(ch, WATCH, dc)
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP); (gw, ew) = wall_pair()
-    inst = CC.boot("glowy", a.host_args)
+    inst, secs = CS.boot("glowy", a.host_args)
+    print("glowy_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        CC.battle(inst, SEED + a.seed, NAMES)
+        CS.new_battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
         S = Scene(R, spots)
         R.place(S.home)
@@ -206,7 +207,7 @@ def main():
         fails["beam on a teammate: no damage, the tether heals and charges"] = tether_heal(S)
     finally:
         inst.close()
-    CC.report("glowy_check", fails)
+    CS.report(fails, "glowy_check")
 
 
 def _check():

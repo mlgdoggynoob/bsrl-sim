@@ -10,7 +10,7 @@ a Bull enemy (1, 10000 HP: it lives through the whole storm) D_T ahead on a lane
 python -m fury_check            python -m fury_check --check   (no host: the judging rules)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 from doug_check import Run
 
 HIT = 1400            # FuryUltiArea Damage 700 a second x2 power level (env.c's root); wiki: 700 / 1400 per second at power 1 / 11
@@ -28,7 +28,7 @@ SEED = 93601100       # the battle's seed (+ --seed)
 GONE_WATCH = 10       # ticks watched on after the storm is gone
 
 
-deltas = CC.deltas   # [(tick, HP change)] of [(tick, hp)] that started at hp0, non-zero changes only
+deltas = CS.deltas   # [(tick, HP change)] of [(tick, hp)] that started at hp0, non-zero changes only
 
 
 def judge_damage(ch, t_spawn, last_inside):
@@ -64,7 +64,7 @@ def storm_watch(R, gx, gy, dx, dy):
     and its HP at the cast, the storm's path [(tick, distance along the lane)], its last spot, the tick it was gone)"""
     r = R.fill_super()
     hp0 = int(r.pl[EN].hp)
-    r = R.step({0: CC.act(CC.SUPER, float(np.degrees(np.arctan2(dy, dx))), 1.0)}, 1); tc = int(r.tick)
+    r = R.step({0: CS.act(CS.SUPER, float(np.degrees(np.arctan2(dy, dx))), 1.0)}, 1); tc = int(r.tick)
     hp, pj, last, gone = [], [], None, None
     for _ in range(WATCH):
         r = R.step(ticks=1); t = int(r.tick) - tc
@@ -92,16 +92,17 @@ def storm_end(R, pj, last, gone):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP)
     k, dirs = next(iter(sorted(SA.track_spots(spots, D_T).items()))); dx, dy = dirs[0]
-    inst = CC.boot("fury", a.host_args)
+    inst, secs = CS.boot("fury", a.host_args)
+    print("fury_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        CC.battle(inst, SEED + a.seed, NAMES)
+        CS.new_battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
-        home = CC.swap_home(spots, k)
+        home = CS.swap_home(spots, k)
         gx, gy = spots[k][:2]
         home[EN] = (gx + dx * D_T, gy + dy * D_T)
         R.place(home)
@@ -117,7 +118,7 @@ def main():
             fails["the storm ends at max range, its area with it"] = storm_end(R, pj, last, gone)
     finally:
         inst.close()
-    CC.report("fury_check", fails)
+    CS.report(fails, "fury_check")
 
 
 def _check():

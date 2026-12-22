@@ -15,7 +15,7 @@ some spots stop every projectile at its spawn):
 python -m draco_check            python -m draco_check --check   (no host: the judging rules)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 
 NAMES = ["DragonRider"] + [SA.FILLER] * 9
 LVL = 2              # power 11: damage and HP x2 (env.c my_root, the characters' HP)
@@ -86,23 +86,23 @@ def judge_mount(end1, end2, recast, mount_ticks):
     return bad
 
 
-class Run(CC.Run):
-    """check_common.Run with Draco's shot, cast and lance test"""
+class Run(CS.Scene):
+    """check_scene.Scene with Draco's shot, cast and lance test"""
     def shot(self, s, aim, victim, watch=7):
         """player s attacks (aim degrees) -> (victim's HP loss, Draco's super gain), read at once from each response"""
         r = self.step(); h0, c0 = r.pl[victim].hp, r.pl[0].super_charge
-        self.step({s: CC.act(CC.ATTACK, aim)}, 1); low = h0
+        self.step({s: CS.act(CS.ATTACK, aim)}, 1); low = h0
         for _ in range(watch): r = self.step(); low = min(low, r.pl[victim].hp)
         return h0 - low, r.pl[0].super_charge - c0
 
     def cast(self):
         """fill Draco's super and cast it (aimed nowhere in particular) -> the tick of the cast"""
         self.fill_super()
-        return self.step({0: CC.act(CC.SUPER, 0.0, 0.5)}, 1).tick
+        return self.step({0: CS.act(CS.SUPER, 0.0, 0.5)}, 1).tick
 
     def flies(self, aim):
         """does a stab of Draco's travel (> FLY_MIN u in FLY_TICKS ticks)?"""
-        self.step(); self.step({0: CC.act(CC.ATTACK, aim)}, 1); xy = []
+        self.step(); self.step({0: CS.act(CS.ATTACK, aim)}, 1); xy = []
         for _ in range(FLY_TICKS):
             self.step(ticks=1); st = SA.parse_state(self.inst.state_bytes())
             xy += [(int(p[3]), int(p[4])) for p in (st["pj"] if st else []) if int(p[2]) == 0]
@@ -193,14 +193,15 @@ def mount_time(R, T, t_m):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP); T = tables()
     print("draco_check: tables %s" % T, flush=True)
-    inst = CC.boot("draco", a.host_args)
+    inst, secs = CS.boot("draco", a.host_args)
+    print("draco_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        CC.battle(inst, SEED + a.seed, NAMES, teams=False)
+        CS.new_battle(inst, SEED + a.seed, NAMES, teams=False)
         R = Run(inst); R.step(ticks=10)
         S = Spot(R, spots, {i: spots[i][:2] for i in range(10)})
         for _ in range(RELOAD_STEPS * 4): R.step()   # the lance reloads (the test stab)
@@ -213,7 +214,7 @@ def main():
         fails["mount time and recast"] = mount_time(R, T, t_m)
     finally:
         inst.close()
-    CC.report("draco_check", fails)
+    CS.report(fails, "draco_check")
 
 
 def _check():

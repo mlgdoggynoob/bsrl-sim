@@ -19,7 +19,7 @@ STAND / OPEN / COOL are the host's [?] numbers (superfix_moves.c PORTAL_*).
 python -m gray_check            python -m gray_check --check   (no host: the judging rules)"""
 import numpy as np
 import super_audit as SA
-import check_common as CC
+import check_scene as CS
 
 TILE = SA.TILE
 PORTAL = 49           # Portal's item type (ItemData +0x54 == 0x31)
@@ -52,7 +52,7 @@ SHELL_AT = 11         # 6: ticks after the teammate steps on the door before the
 PASS_WAIT = 20        # 6: ticks past its first use watched for the teammate's pass
 
 
-lane = CC.lane   # (spot index, direction) of the first spot with a clear corridor both ways along one direction
+lane = CS.lane   # (spot index, direction) of the first spot with a clear corridor both ways along one direction
 
 
 def pass_tick(tr, i, dest, t0=None):
@@ -102,8 +102,8 @@ def heal_pct():
     return int(next(r for r in D._rows("cards.csv") if r["Name"] == HEAL_CARD)["Value"])
 
 
-class Run(CC.Run):
-    """check_common.Run stepping one tick at a time by default, the last tick kept (self.tick), placements on the way"""
+class Run(CS.Scene):
+    """check_scene.Scene stepping one tick at a time by default, the last tick kept (self.tick), placements on the way"""
     def step(self, acts=None, ticks=1):
         r = super().step(acts, ticks); self.tick = int(r.tick)
         return r
@@ -148,7 +148,7 @@ class Lane:
     """Gray's start A HALF u back from the lane spot (the corridor runs 2400 u each way); at(d, s): d along the lane, s across"""
     def __init__(self, spots):
         k, (dx, dy) = lane(spots)
-        self.home = CC.swap_home(spots, k)
+        self.home = CS.swap_home(spots, k)
         cx, cy = spots[k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy = dx, dy
         self.fwd = float(np.degrees(np.arctan2(dy, dx)))
@@ -163,9 +163,9 @@ def cast(R, L, scene, hurt=None):
     r = R.place(scene); before = {d[0] for d in R.doors()}
     for who, by in (hurt or {}).items():
         aim = float(np.degrees(np.arctan2(scene[who][1] - scene[by][1], scene[who][0] - scene[by][0])))
-        R.step({by: CC.act(CC.ATTACK, aim, 1.0)}); R.watch(SHELL_TICKS)
+        R.step({by: CS.act(CS.ATTACK, aim, 1.0)}); R.watch(SHELL_TICKS)
     R.fill_super()
-    tr = [R.sample(R.step())]; tr += R.watch(CAST_WATCH, {0: CC.act(CC.SUPER, L.fwd, 1.0)})
+    tr = [R.sample(R.step())]; tr += R.watch(CAST_WATCH, {0: CS.act(CS.SUPER, L.fwd, 1.0)})
     new = [d for d in R.doors() if d[0] not in before]
     tc = next((t for t, s in tr if np.hypot(s[0][0] - L.ax, s[0][1] - L.ay) > JUMP), None)
     near = sorted(new, key=lambda d: np.hypot(d[1] - L.ax, d[2] - L.ay))
@@ -239,7 +239,7 @@ def new_perspective(R, L, pct, fails):
     near, far = doors
     aim = float(np.degrees(np.arctan2(near[1] - scene[ENEMY][1], near[0] - scene[ENEMY][0])))
     tr5 = [R.sample(R.step())]; R.put({MATE: near}); tp0 = R.tick + 1
-    tr5 += R.watch(SHELL_AT); tr5 += R.watch(1, {ENEMY: CC.act(CC.ATTACK, aim, 1.0)}); tr5 += R.until(MATE, far, tp0, FIRST + PASS_WAIT)
+    tr5 += R.watch(SHELL_AT); tr5 += R.watch(1, {ENEMY: CS.act(CS.ATTACK, aim, 1.0)}); tr5 += R.until(MATE, far, tp0, FIRST + PASS_WAIT)
     tp = pass_tick(tr5, MATE, far, tp0); mxm = int(R.step().pl[MATE].max_hp)
     hb = next((s[MATE][2] for t, s in reversed(tr5) if tp and t < tp), tr5[-1][1][MATE][2])
     ha = next((s[MATE][2] for t, s in tr5 if tp and t >= tp), hb)
@@ -249,26 +249,27 @@ def new_perspective(R, L, pct, fails):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP)
-    inst = CC.boot("gray", a.host_args)
+    inst, secs = CS.boot("gray", a.host_args)
+    print("gray_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
         L = Lane(spots)
-        div = CC.battle(inst, SEED + a.seed, NAMES)   # 1-5: one battle, one cast
+        div = CS.new_battle(inst, SEED + a.seed, NAMES)   # 1-5: one battle, one cast
         R = Run(inst); R.step(ticks=10); R.place(L.home)
         doors_scenes(R, L, fails)
 
         # 6. New Perspective (second battle): the cast heals Gray, a pass heals his teammate
         from gear_check import card_id
         pct = heal_pct(); div["star"] = {0: card_id(HEAL_CARD)}
-        CC.reset(inst, SEED + 1 + a.seed, div)
+        CS.reset(inst, SEED + 1 + a.seed, div)
         R = Run(inst); R.step(ticks=10); R.place(L.home)
         new_perspective(R, L, pct, fails)
     finally:
         inst.close()
-    CC.report("gray_check", fails)
+    CS.report(fails, "gray_check")
 
 
 def _check():

@@ -22,7 +22,7 @@ python -m gigi_check            python -m gigi_check --check   (no host: the jud
 import numpy as np
 import super_audit as SA
 import desc_values as DV
-import check_common as CC
+import check_scene as CS
 
 TILE = SA.TILE
 SUPER_DMG = 2600      # DaredevilUlti / DaredevilUltiReturn Damage 1300 x2 power level
@@ -50,8 +50,8 @@ SHELL_D = 250         # scene 6: the Shelly this far ahead of her (every pellet 
 SHELLS, SHELL_STEPS = 2, 8   # scene 6: shells at her, steps after each
 
 
-lane = CC.lane       # (spot index, direction) of the first spot with a clear corridor both ways along one direction
-dir_of = CC.dir_of   # move_dir 0..15 (22.5 degree steps, x right, y down) of a unit corridor vector (status_check.dir_of)
+lane = CS.lane       # (spot index, direction) of the first spot with a clear corridor both ways along one direction
+dir_of = CS.dir_of   # move_dir 0..15 (22.5 degree steps, x right, y down) of a unit corridor vector (status_check.dir_of)
 
 
 def near(v, want): return abs(v - want) <= TOL * want
@@ -121,8 +121,8 @@ def heal_value():
     return int(DV.star_value(next(r for r in D._rows("cards.csv") if r["Name"] == HEAL_CARD), 1)[0])
 
 
-class Run(CC.Run):
-    """check_common.Run with Gigi's watch and walk"""
+class Run(CS.Scene):
+    """check_scene.Scene with Gigi's watch and walk"""
     def watch(self, n, who, acts=None):
         """n ticks -> [(tick, x, y of Gigi, {i: hp}, her super charge)]"""
         tr = []; k = 0
@@ -145,7 +145,7 @@ class Scene:
     def __init__(self, R, spots):
         self.R = R
         k, (dx, dy) = lane(spots)
-        self.home = CC.swap_home(spots, k)
+        self.home = CS.swap_home(spots, k)
         cx, cy = spots[k][:2]; self.ax, self.ay = cx - dx * HALF, cy - dy * HALF
         self.dx, self.dy = dx, dy
         self.fwd = float(np.degrees(np.arctan2(dy, dx)))
@@ -166,8 +166,8 @@ class Scene:
         R, who = self.R, self.who
         r = R.place(self.scene); hp0 = {i: int(r.pl[i].hp) for i in who.values()}
         R.fill_super(hyper_fill=[0] if hyper else [])
-        if hyper: R.step({0: CC.act(CC.HYPER, self.fwd)}, 1)
-        r, tr = R.watch(CAST_WATCH, who.values(), {0: CC.act(CC.SUPER, self.fwd, self.sd)})
+        if hyper: R.step({0: CS.act(CS.HYPER, self.fwd)}, 1)
+        r, tr = R.watch(CAST_WATCH, who.values(), {0: CS.act(CS.SUPER, self.fwd, self.sd)})
         k_ = self.arrival(tr)
         print(f"gigi_check: blink{' (hypercharged)' if hyper else ''}: charge {int(r.pl[0].super_charge)}/{int(r.pl[0].super_max)}, "
               f"moved at tick +{tr[k_][0] - tr[0][0] if k_ is not None else None} to "
@@ -187,7 +187,7 @@ class Scene:
         """(wait ticks, then) the recast -> (HP of each just before it, trace)"""
         R = self.R
         if wait: hp = dict(R.watch(wait, self.who.values())[1][-1][3])
-        r, tr = R.watch(CAST_WATCH, self.who.values(), {0: CC.act(CC.SUPER, self.fwd)})
+        r, tr = R.watch(CAST_WATCH, self.who.values(), {0: CS.act(CS.SUPER, self.fwd)})
         return hp, tr
 
     def lost(self, hp, tr):
@@ -238,7 +238,7 @@ def trait(S):
     for _ in range(RELOAD_STEPS): r = R.step()
     c0, h0 = int(r.pl[0].super_charge), int(r.pl[0].hp)
     aim = float(np.degrees(np.arctan2((ay + dx * SHOT_SIDE) - sy, (ax - dy * SHOT_SIDE) - sx)))   # at a point SHOT_SIDE beside her
-    R.step({PIPER: CC.act(CC.ATTACK, aim, 1.0)}, 1); shots = set()
+    R.step({PIPER: CS.act(CS.ATTACK, aim, 1.0)}, 1); shots = set()
     for _ in range(TRAIT_STEPS):
         r = R.step(); st = SA.parse_state(R.inst.state_bytes())
         shots |= set() if st is None else {int(p[0]) for p in st["pj"] if int(p[2]) == PIPER}
@@ -252,9 +252,9 @@ def spin(S):
     """scene 5: the spin's speed-up (a plain walk along the corridor, then the same walk spinning)"""
     R = S.R
     R.place({**S.home, 0: S.at(0)}); d = dir_of(S.dx, S.dy)
-    plain = R.walk(d, WALK_STEPS, CC.NONE, S.fwd)
+    plain = R.walk(d, WALK_STEPS, CS.NONE, S.fwd)
     R.place({**S.home, 0: S.at(0)})
-    spin = R.walk(d, WALK_STEPS, CC.ATTACK, S.fwd)
+    spin = R.walk(d, WALK_STEPS, CS.ATTACK, S.fwd)
     print(f"gigi_check: walk {plain:.0f} u/s, spinning {spin:.0f} u/s", flush=True)
     return judge_spin(spin / max(1.0, plain))
 
@@ -267,13 +267,13 @@ def helping_hand(S, want):
     for _ in range(RELOAD_STEPS): r = R.step()
     hp_shot = [int(r.pl[0].hp)]
     for _ in range(SHELLS):   # point-blank shells at her (5 x 600); she is not moved after them (a placement may heal)
-        R.step({EFAR: CC.act(CC.ATTACK, back, 1.0)}, 1)
+        R.step({EFAR: CS.act(CS.ATTACK, back, 1.0)}, 1)
         for _ in range(SHELL_STEPS): r = R.step()
         hp_shot.append(int(r.pl[0].hp))
     print(f"gigi_check: A Helping Hand: her HP before / after each shell {hp_shot}", flush=True)
     hb, mx = int(r.pl[0].hp), int(r.pl[0].max_hp)
     R.fill_super()
-    r, tr = R.watch(CAST_WATCH, [0], {0: CC.act(CC.SUPER, fwd, S.sd)})
+    r, tr = R.watch(CAST_WATCH, [0], {0: CS.act(CS.SUPER, fwd, S.sd)})
     hs = [hb] + [s[3][0] for s in tr]
     k_ = S.arrival(tr)
     jump = max([hs[j + 1] - hs[j] for j in range(len(hs) - 1)] or [0])
@@ -283,13 +283,14 @@ def helping_hand(S, want):
 
 
 def main():
-    a = CC.args(__doc__)
+    a = CS.args(__doc__)
     if a.check: return _check()
     spots = SA.find_spots(SA.MAP)
-    inst = CC.boot("gigi", a.host_args)
+    inst, secs = CS.boot("gigi", a.host_args)
+    print("gigi_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        div = CC.battle(inst, SEED + a.seed, NAMES, hyper=[0])
+        div = CS.new_battle(inst, SEED + a.seed, NAMES, hyper=[0])
         R = Run(inst); R.step(ticks=10)
         S = Scene(R, spots)
         R.place(S.home)
@@ -302,12 +303,12 @@ def main():
         # 6. A Helping Hand (second battle): the blink heals her
         from gear_check import card_id
         want = heal_value(); div["star"] = {0: card_id(HEAL_CARD)}
-        CC.reset(inst, SEED + 1 + a.seed, div)
+        CS.reset(inst, SEED + 1 + a.seed, div)
         S.R = R = Run(inst); R.step(ticks=10); R.place(S.home)
         fails["A Helping Hand: the blink heals her"] = helping_hand(S, want)
     finally:
         inst.close()
-    CC.report("gigi_check", fails)
+    CS.report(fails, "gigi_check")
 
 
 def _check():
