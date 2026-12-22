@@ -8,9 +8,9 @@ a Bull enemy (1, 10000 HP: it lives through the whole storm) D_T ahead on a lane
   3. end: the storm flies to its max range (CastingRange 40, AlwaysCastAtMaxRange) and is gone; the Bull, put where it
      ended, takes nothing more (ExpireTypes followTargetGone: the area goes with its projectile).
 python -m fury_check            python -m fury_check --check   (no host: the judging rules)"""
-import argparse, sys, time
 import numpy as np
 import super_audit as SA
+import check_scene as CS
 from doug_check import Run
 
 HIT = 1400            # FuryUltiArea Damage 700 a second x2 power level (env.c's root); wiki: 700 / 1400 per second at power 1 / 11
@@ -24,14 +24,11 @@ TOLT = 2              # ticks of slack on a hit time
 WATCH = 200           # ticks watched after the cast (the flight: 3000 u slow + 1000 u fast = 140 ticks)
 NAMES = ["Fury", "BullDude"] + [SA.FILLER] * 8
 EN = 1
+SEED = 93601100       # the battle's seed (+ --seed)
+GONE_WATCH = 10       # ticks watched on after the storm is gone
 
 
-def deltas(hp0, tr):
-    """[(tick, HP change)] of [(tick, hp)] that started at hp0, non-zero changes only"""
-    out, h = [], hp0
-    for t, hp in tr:
-        if hp != h: out.append((t, hp - h)); h = hp
-    return out
+deltas = CS.deltas   # [(tick, HP change)] of [(tick, hp)] that started at hp0, non-zero changes only
 
 
 def judge_damage(ch, t_spawn, last_inside):
@@ -62,39 +59,54 @@ def judge_speed(tr):
     return bad
 
 
+def storm_watch(R, gx, gy, dx, dy):
+    """the storm cast along the lane from (gx, gy); up to WATCH ticks, 10 past its end -> (HP trace of the Bull [(tick, hp)]
+    and its HP at the cast, the storm's path [(tick, distance along the lane)], its last spot, the tick it was gone)"""
+    r = R.fill_super()
+    hp0 = int(r.pl[EN].hp)
+    r = R.step({0: CS.act(CS.SUPER, CS.aim_of(dx, dy), 1.0)}, 1); tc = int(r.tick)
+    hp, pj, last, gone = [], [], None, None
+    for _ in range(WATCH):
+        r = R.step(ticks=1); t = int(r.tick) - tc
+        hp.append((t, int(r.pl[EN].hp) if r.pl[EN].alive else 0))
+        p = [q for q in SA.parse_state(R.inst.state_bytes())["pj"] if int(q[2]) != -1]
+        if p: last = (int(p[0][3]), int(p[0][4])); pj.append((t, (last[0] - gx) * dx + (last[1] - gy) * dy))
+        elif pj and gone is None: gone = t
+        if gone is not None and t > gone + GONE_WATCH: break
+    return hp0, hp, pj, last, gone
+
+
+def storm_end(R, pj, last, gone):
+    """scene 3: the storm ended at its max range and is gone; the Bull put where it ended takes nothing more"""
+    bad = [] if gone is not None and abs(pj[-1][1] - RANGE) <= FAST else [f"the storm ended at {pj[-1][1]:.0f} u, tick {gone} (want {RANGE} u, gone)"]
+    if gone is not None:
+        r = R.place({EN: last}); h0 = int(r.pl[EN].hp)
+        tr = []
+        for _ in range(2 * EVERY + 5): r = R.step(ticks=1); tr.append((int(r.tick), int(r.pl[EN].hp)))   # two hit times and a bit
+        at = np.hypot(r.pl[EN].x - last[0], r.pl[EN].y - last[1])
+        late = [(t, d) for t, d in deltas(h0, tr) if d < 0]
+        print(f"fury_check: Bull put where the storm ended {last} (lands {at:.0f} u off): HP changes {deltas(h0, tr)}", flush=True)
+        if at > RADIUS / 2: bad.append(f"could not put the Bull where the storm ended ({at:.0f} u off)")
+        if late: bad.append(f"HP losses after the storm was gone: {late}")
+    return bad
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CS.args(__doc__)
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP)
     k, dirs = next(iter(sorted(SA.track_spots(spots, D_T).items()))); dx, dy = dirs[0]
-    inst = Instance(0, tag="fury", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("fury_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst, secs = CS.boot("fury", a.host_args)
+    print("fury_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-        inst.reset(93601100 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+        CS.new_battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
-        home = {i: spots[i][:2] for i in range(10)}; home[0], home[k] = home[k], home[0]
-        gx, gy = spots[k][:2]; fwd = float(np.degrees(np.arctan2(dy, dx)))
+        home = CS.swap_home(spots, k)
+        gx, gy = spots[k][:2]
         home[EN] = (gx + dx * D_T, gy + dy * D_T)
-        r = R.place(home)
-        inst.setup(super_fill=[0]); r = R.step(ticks=1)
-        hp0 = int(r.pl[EN].hp)
-        r = R.step({0: (-1, 2, fwd, 1.0)}, 1); tc = int(r.tick)
-        hp, pj, last, gone = [], [], None, None
-        for _ in range(WATCH):
-            r = R.step(ticks=1); t = int(r.tick) - tc
-            hp.append((t, int(r.pl[EN].hp) if r.pl[EN].alive else 0))
-            p = [q for q in SA.parse_state(inst.state_bytes())["pj"] if int(q[2]) != -1]
-            if p: last = (int(p[0][3]), int(p[0][4])); pj.append((t, (last[0] - gx) * dx + (last[1] - gy) * dy))
-            elif pj and gone is None: gone = t
-            if gone is not None and t > gone + 10: break
+        R.place(home)
+        hp0, hp, pj, last, gone = storm_watch(R, gx, gy, dx, dy)
         ch = deltas(hp0, hp)
         print(f"fury_check: Bull {D_T} u ahead, HP {hp0}: HP changes {ch}", flush=True)
         print(f"fury_check: storm along the lane (tick, u): {pj[::10]}; gone at tick {gone}", flush=True)
@@ -103,25 +115,10 @@ def main():
             t_spawn = pj[0][0]; inside = [t for t, x in pj if abs(x - D_T) <= RADIUS]
             fails["damage: none at the start, then a hit a second while inside"] = judge_damage(ch, t_spawn, max(inside) if inside else t_spawn)
             fails["slow while an enemy is inside"] = judge_speed(pj)
-            # 3. the end
-            bad = [] if gone is not None and abs(pj[-1][1] - RANGE) <= FAST else [f"the storm ended at {pj[-1][1]:.0f} u, tick {gone} (want {RANGE} u, gone)"]
-            if gone is not None:
-                r = R.place({EN: last}); h0 = int(r.pl[EN].hp); f = int(r.tick)
-                tr = []
-                for _ in range(2 * EVERY + 5): r = R.step(ticks=1); tr.append((int(r.tick), int(r.pl[EN].hp)))
-                at = np.hypot(r.pl[EN].x - last[0], r.pl[EN].y - last[1])
-                late = [(t, d) for t, d in deltas(h0, tr) if d < 0]
-                print(f"fury_check: Bull put where the storm ended {last} (lands {at:.0f} u off): HP changes {deltas(h0, tr)}", flush=True)
-                if at > RADIUS / 2: bad.append(f"could not put the Bull where the storm ended ({at:.0f} u off)")
-                if late: bad.append(f"HP losses after the storm was gone: {late}")
-            fails["the storm ends at max range, its area with it"] = bad
+            fails["the storm ends at max range, its area with it"] = storm_end(R, pj, last, gone)
     finally:
         inst.close()
-    nbad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); nbad += bool(v)
-    print("fury_check: %d of %d scenes ok" % (len(fails) - nbad, len(fails)))
-    sys.exit(1 if nbad else 0)
+    CS.report(fails, "fury_check")
 
 
 def _check():

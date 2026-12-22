@@ -23,10 +23,10 @@ battles 3 and 4 (star powers, starfx.c; Clancy against Franks and one Piper, pla
      attack still fires one bullet, the attack after it (that hit's token makes UniquePropertyValue1) two;
  10. without Pumping Up (battle 4) his ammo at the tick his bullet defeats the Piper is below AMMO_FULL bars.
 python -m clancy_check            python -m clancy_check --check   (no host: the judging rules)"""
-import argparse, sys, time
 import numpy as np
 import super_audit as SA
 import charge_check as CC
+import check_scene as CS
 import star_check as SC
 from gear_check import card_id as CC_card
 
@@ -39,6 +39,7 @@ NEAR_SUPER = 1900    # u: a stage 1 super (CrabUlti1 CastingRange 17 -> 1700 u) 
 FAR_SUPER = 2000     # u: a stage 2 super (CrabUlti2 CastingRange 25 -> 2500 u; the lane's wall may stop it ~2500) flies past this
 DMG_TOL = 0.03       # bullet damage ratios within 3 % of the table's
 CLOSE_D, FAR_D = 300, 1450   # scene 7: Frank point blank / at 0.85 of CrabUlti1's 1700 u (past the falloff's 75 %)
+ULTI1_RANGE = 1700   # u: CrabUlti1 CastingRange 17 (scene 7's super_dist scale)
 FALLOFF_MAX = 0.8    # point-blank damage per hit / far damage per hit (the table: 50 % rising to 100 % by 75 % of the travel)
 OFF_AXIS = 3.0       # degrees: a stage 3 bullet this far off the aim line is a diagonal one
 NAMES = ["Crab"] + ["HammerDude"] * 9
@@ -117,11 +118,11 @@ class Run(CC.Run):
         return out, hits, dealt
 
     def attack(self, aim):
-        return self.bullets({0: (-1, 1, aim, 1.0)}, WATCH, "CrabProjectile")
+        return self.bullets({0: CS.act(CS.ATTACK, aim, 1.0)}, WATCH, "CrabProjectile")
 
     def super(self, aim, sd=1.0):
         self.inst.setup(super_fill=[0]); self.step(ticks=1)
-        return self.bullets({0: (-1, 2, aim, sd)}, SUPER_WATCH, "CrabUltiProjectile")
+        return self.bullets({0: CS.act(CS.SUPER, aim, sd)}, SUPER_WATCH, "CrabUltiProjectile")
 
     def reload_full(self):
         """wait until Clancy's ammo is full"""
@@ -133,7 +134,7 @@ class Run(CC.Run):
     def kill(self, aim, vi):
         """main attacks from full ammo on player vi until it is defeated -> Clancy's ammo (bars) at that tick (None: alive)"""
         for _ in range(12):
-            self.reload_full(); r = self.step({0: (-1, 1, aim, 1.0)}, 1)
+            self.reload_full(); r = self.step({0: CS.act(CS.ATTACK, aim, 1.0)}, 1)
             for _ in range(WATCH):
                 if r.pl[vi].hp <= 0 or not r.pl[vi].alive: return r.pl[0].ammo / 1000
                 r = self.step(ticks=1)
@@ -156,114 +157,145 @@ def off_axis(out, x0, y0, aim):
     return n
 
 
+class Lanes:
+    """Clancy's spot k (lanes), the Frank's direction d and the empty lane's e, their aims, the Frank's spot, everyone's home
+    (Clancy and spot k's owner swapped)"""
+    def __init__(self, spots):
+        self.k, self.d, self.e = lanes(spots)
+        self.sx, self.sy, _ = spots[self.k]; self.aim_t = CS.aim_of(*self.d); self.aim_e = CS.aim_of(*self.e)
+        self.tgt = (self.sx + self.d[0] * TGT_D, self.sy + self.d[1] * TGT_D)
+        self.park = CS.home(spots); self.park[0], self.park[self.k] = self.park[self.k], self.park[0]
+
+    def at(self, dist):
+        """dist ahead of Clancy toward the Frank"""
+        return (self.sx + self.d[0] * dist, self.sy + self.d[1] * dist)
+
+
+def say(*x): print("clancy_check:", *x, flush=True)
+
+
+def battle(inst, seed, G, names=NAMES, star=None):
+    """a new battle (seed added to the base), everyone home; star: Clancy's star power card, checked equipped -> the runner"""
+    dv = CS.div(names)
+    if star: dv["star"] = {0: CC_card(star)}
+    R = CS.battle(inst, 93800000 + seed, dv, Run); R.place(G.park)
+    if star:
+        s = SC.snap(inst.resp, 0)
+        if not (s["valid"] == 1 and s["card"] == CC_card(star) and s["kind"] != 0): raise RuntimeError(f"{star} not equipped: {s}")
+    return R
+
+
+def hit_until(R, G, want, got, vi=9):
+    """main attacks on the Frank vi until Clancy's hits reach want (healed when below half) -> hits"""
+    for _ in range(80):
+        if got >= want: break
+        r = R.reload()
+        if r.pl[vi].hp < r.pl[vi].max_hp // 2: R.place({0: (G.sx, G.sy), vi: G.tgt})
+        _, h, _ = R.attack(G.aim_t); got += h
+    return got
+
+
+def _best(out, i):
+    """the largest field i of the bullets (0 damage, 2 distance flown); 0 with none"""
+    return max((v[i] for v in out.values()), default=0)
+
+
+def stage1(R, G, fails):
+    """battle 1, scenes 1-2: one bullet, the short super, misses give no tokens -> (hits so far, stage 1 bullet damage, stage 1
+    super bullet damage)"""
+    out, h, _ = R.attack(G.aim_t); hits = h; d1 = max(v[0] for v in out.values()) if out else 0
+    say(f"stage 1: {len(out)} bullets, damage {d1}, hits {h}")
+    fails["stage 1: one bullet"] = judge_bullets(len(out), 1)
+    R.reload(); sup, sh, _ = R.super(G.aim_e); trav1 = _best(sup, 2); u1 = _best(sup, 0)
+    say(f"stage 1 super (empty lane): {len(sup)} bullets, flew {trav1:.0f} u, damage {u1}, hits {sh}")
+    fails["stage 1: super at CrabUlti1's range"] = judge_super(trav1, False) + ([] if sup else ["no super bullets"])
+    for _ in range(MISS_N): R.reload(); _, h, _ = R.attack(G.aim_e); hits += h
+    R.reload(); out, h, _ = R.attack(G.aim_t); hits += h
+    say(f"after {MISS_N} misses: {len(out)} bullets, hits so far {hits}")
+    fails["misses give no tokens"] = judge_bullets(len(out), 1)
+    return hits, d1, u1
+
+
+def stage2(R, G, T, fails, hits, d1):
+    """battle 1, scene 3: hits up to T["t2"], then two bullets and a longer super -> hits so far"""
+    hits = hit_until(R, G, T["t2"], hits); R.place({0: (G.sx, G.sy), 9: G.tgt}); R.reload()
+    out, h, _ = R.attack(G.aim_t); hits += h; d2 = max(v[0] for v in out.values()) if out else 0
+    R.reload(); sup, _, _ = R.super(G.aim_e); trav2 = _best(sup, 2)
+    say(f"stage 2 ({hits} hits): {len(out)} bullets, damage {d2}; super flew {trav2:.0f} u")
+    fails["stage 2: two bullets, more damage"] = judge_bullets(len(out), 2, d2 / max(1, d1), T["w"][1] / T["w"][0])
+    fails["stage 2: super reaches further"] = judge_super(trav2, True)
+    return hits
+
+
+def stage3(R, G, T, fails, hits, d1, u1):
+    """battle 1, scene 4: hits up to T["t3"], then four bullets (two off the aim line) and a stronger super"""
+    hits = hit_until(R, G, T["t3"], hits); R.place({0: (G.sx, G.sy), 9: G.tgt}); R.reload()
+    out, h, _ = R.attack(G.aim_t); hits += h; d3 = max(v[0] for v in out.values()) if out else 0; off = off_axis(out, R.x0, R.y0, G.aim_t)
+    R.reload(); sup, _, _ = R.super(G.aim_e); trav3 = _best(sup, 2); u3 = _best(sup, 0)
+    say(f"stage 3 ({hits} hits): {len(out)} bullets ({off} off the aim line), damage {d3}; super flew {trav3:.0f} u, damage {u3}")
+    fails["stage 3: four bullets, more damage"] = judge_bullets(len(out), 4, d3 / max(1, d1), T["w"][2] / T["w"][0], off)
+    fails["stage 3: stronger super"] = judge_super(trav3, True, u3 / max(1, u1), T["u"][2] / T["u"][0])
+
+
+def new_battle(R, G, T, fails):
+    """battle 2, scenes 5-7: stage 1 again, the super's falloff, super hits give tokens"""
+    out, h, _ = R.attack(G.aim_t)
+    say(f"new battle: {len(out)} bullets")
+    fails["new battle: stage 1 again"] = judge_bullets(len(out), 1)
+    R.place({0: (G.sx, G.sy), 9: G.at(FAR_D)}); R.reload()
+    sup, sh, sdl = R.super(G.aim_t, FAR_D / ULTI1_RANGE); far = sdl / max(1, sh)
+    say(f"super on a Frank at {FAR_D} u: {sh} hits, {sdl} HP ({far:.0f} per hit)")
+    R.place({0: (G.sx, G.sy), 9: G.at(CLOSE_D)}); R.reload()
+    _, ch_, cdl = R.super(G.aim_t, CLOSE_D / ULTI1_RANGE); close = cdl / max(1, ch_)
+    say(f"super point blank ({CLOSE_D} u): {ch_} hits, {cdl} HP ({close:.0f} per hit)")
+    fails["super falloff: weaker point blank"] = judge_falloff(close, far)
+    R.place({0: (G.sx, G.sy), 9: G.tgt}); R.reload(); out, h, _ = R.attack(G.aim_t)
+    say(f"after {sh + ch_} super hits (+{h} of this attack): {len(out)} bullets")
+    fails["super hits give tokens"] = ([] if T["t2"] <= sh + ch_ < T["t3"] else [f"{sh + ch_} super hits: the scene is void"]) + judge_bullets(len(out), 2)
+
+
+def pumping(R, G, fails):
+    """battle 3, scene 8: Pumping Up: full ammo at the takedown"""
+    R.place({0: (G.sx, G.sy), PIPER: G.tgt})
+    am = R.kill(G.aim_t, PIPER)
+    say(f"Pumping Up: ammo {am} bars at the takedown")
+    fails["Pumping Up: full ammo on a takedown"] = judge_ammo(am, True)
+
+
+def recon(R, G, T, fails):
+    """battle 4, scenes 9-10: Recon's start tokens, then a takedown without Pumping Up"""
+    R.place({0: (G.sx, G.sy), 8: G.tgt}); v = T["recon"]
+    out, h, _ = R.attack(G.aim_t); hits = h; n0 = len(out)
+    hits = hit_until(R, G, T["t2"] - v - 1, hits, 8); h1 = hits; R.reload(); out, h, _ = R.attack(G.aim_t); hits += h; n1 = len(out)
+    R.reload(); out, h, _ = R.attack(G.aim_t); n2 = len(out)
+    say(f"Recon: {n0} bullet(s) at the start, {n1} after {h1} hits, {n2} after {hits} hits")
+    fails["Recon: starts with tokens"] = judge_bullets(n0, 1) + judge_bullets(n1, 1) + judge_bullets(n2, 2) + \
+        ([] if hits == T["t2"] - v else [f"{hits} hits (want {T['t2'] - v}): the scene is void"])
+    R.place({0: (G.sx, G.sy), 8: G.park[8], PIPER: G.tgt}); am = R.kill(G.aim_t, PIPER)
+    say(f"no Pumping Up: ammo {am} bars at the takedown")
+    fails["no Pumping Up: no reload on a takedown"] = judge_ammo(am, False)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CS.parser(__doc__).parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     T = table(); spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="clancy", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("clancy_check: host ready in %.0f s; stages at %d / %d tokens" % (time.time() - t0, T["t2"], T["t3"]), flush=True)
+    inst, secs = CS.boot("clancy", a.host_args)
+    print("clancy_check: host ready in %.0f s; stages at %d / %d tokens" % (secs, T["t2"], T["t3"]), flush=True)
     fails = {}
-
-    def say(*x): print("clancy_check:", *x, flush=True)
-
     try:
-        k, d, e = lanes(spots)
-        sx, sy, _ = spots[k]; aim_t = float(np.degrees(np.arctan2(d[1], d[0]))); aim_e = float(np.degrees(np.arctan2(e[1], e[0])))
-        tgt = (sx + d[0] * TGT_D, sy + d[1] * TGT_D)
-        park = {i: spots[i][:2] for i in range(10)}; park[0], park[k] = park[k], park[0]
-
-        def battle(seed, names=NAMES, star=None):
-            div = D.make_div(location=SA.MAP, chr=names)
-            if star: div["star"] = {0: CC_card(star)}
-            inst.reset(93800000 + a.seed + seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-            R = Run(inst); R.step(ticks=10); R.place(park)
-            if star:
-                s = SC.snap(inst.resp, 0)
-                if not (s["valid"] == 1 and s["card"] == CC_card(star) and s["kind"] != 0): raise RuntimeError(f"{star} not equipped: {s}")
-            return R
-
-        def hit_until(R, want, got, vi=9):
-            """main attacks on the Frank vi until Clancy's hits reach want (healed when below half) -> hits"""
-            for _ in range(80):
-                if got >= want: break
-                r = R.reload()
-                if r.pl[vi].hp < r.pl[vi].max_hp // 2: R.place({0: (sx, sy), vi: tgt})
-                _, h, _ = R.attack(aim_t); got += h
-            return got
-
-        # battle 1
-        R = battle(0); R.place({0: (sx, sy), 9: tgt})
-        out, h, _ = R.attack(aim_t); hits = h; d1 = max(v[0] for v in out.values()) if out else 0
-        say(f"stage 1: {len(out)} bullets, damage {d1}, hits {h}")
-        fails["stage 1: one bullet"] = judge_bullets(len(out), 1)
-        R.reload(); sup, sh, _ = R.super(aim_e); trav1 = max((v[2] for v in sup.values()), default=0); u1 = max((v[0] for v in sup.values()), default=0)
-        say(f"stage 1 super (empty lane): {len(sup)} bullets, flew {trav1:.0f} u, damage {u1}, hits {sh}")
-        fails["stage 1: super at CrabUlti1's range"] = judge_super(trav1, False) + ([] if sup else ["no super bullets"])
-        for _ in range(MISS_N): R.reload(); _, h, _ = R.attack(aim_e); hits += h
-        R.reload(); out, h, _ = R.attack(aim_t); hits += h
-        say(f"after {MISS_N} misses: {len(out)} bullets, hits so far {hits}")
-        fails["misses give no tokens"] = judge_bullets(len(out), 1)
-
-        hits = hit_until(R, T["t2"], hits); R.place({0: (sx, sy), 9: tgt}); R.reload()
-        out, h, _ = R.attack(aim_t); hits += h; d2 = max(v[0] for v in out.values()) if out else 0
-        R.reload(); sup, _, _ = R.super(aim_e); trav2 = max((v[2] for v in sup.values()), default=0)
-        say(f"stage 2 ({hits} hits): {len(out)} bullets, damage {d2}; super flew {trav2:.0f} u")
-        fails["stage 2: two bullets, more damage"] = judge_bullets(len(out), 2, d2 / max(1, d1), T["w"][1] / T["w"][0])
-        fails["stage 2: super reaches further"] = judge_super(trav2, True)
-
-        hits = hit_until(R, T["t3"], hits); R.place({0: (sx, sy), 9: tgt}); R.reload()
-        out, h, _ = R.attack(aim_t); hits += h; d3 = max(v[0] for v in out.values()) if out else 0; off = off_axis(out, R.x0, R.y0, aim_t)
-        R.reload(); sup, _, _ = R.super(aim_e); trav3 = max((v[2] for v in sup.values()), default=0); u3 = max((v[0] for v in sup.values()), default=0)
-        say(f"stage 3 ({hits} hits): {len(out)} bullets ({off} off the aim line), damage {d3}; super flew {trav3:.0f} u, damage {u3}")
-        fails["stage 3: four bullets, more damage"] = judge_bullets(len(out), 4, d3 / max(1, d1), T["w"][2] / T["w"][0], off)
-        fails["stage 3: stronger super"] = judge_super(trav3, True, u3 / max(1, u1), T["u"][2] / T["u"][0])
-
-        # battle 2
-        R = battle(1); R.place({0: (sx, sy), 9: tgt})
-        out, h, _ = R.attack(aim_t)
-        say(f"new battle: {len(out)} bullets")
-        fails["new battle: stage 1 again"] = judge_bullets(len(out), 1)
-        R.place({0: (sx, sy), 9: (sx + d[0] * FAR_D, sy + d[1] * FAR_D)}); R.reload()
-        sup, sh, sdl = R.super(aim_t, FAR_D / 1700); far = sdl / max(1, sh)
-        say(f"super on a Frank at {FAR_D} u: {sh} hits, {sdl} HP ({far:.0f} per hit)")
-        R.place({0: (sx, sy), 9: (sx + d[0] * CLOSE_D, sy + d[1] * CLOSE_D)}); R.reload()
-        _, ch_, cdl = R.super(aim_t, CLOSE_D / 1700); close = cdl / max(1, ch_)
-        say(f"super point blank ({CLOSE_D} u): {ch_} hits, {cdl} HP ({close:.0f} per hit)")
-        fails["super falloff: weaker point blank"] = judge_falloff(close, far)
-        R.place({0: (sx, sy), 9: tgt}); R.reload(); out, h, _ = R.attack(aim_t)
-        say(f"after {sh + ch_} super hits (+{h} of this attack): {len(out)} bullets")
-        fails["super hits give tokens"] = ([] if T["t2"] <= sh + ch_ < T["t3"] else [f"{sh + ch_} super hits: the scene is void"]) + judge_bullets(len(out), 2)
-
-        # battle 3: Pumping Up
-        R = battle(2, NAMES_STAR, "Crab_unique_2"); R.place({0: (sx, sy), PIPER: tgt})
-        am = R.kill(aim_t, PIPER)
-        say(f"Pumping Up: ammo {am} bars at the takedown")
-        fails["Pumping Up: full ammo on a takedown"] = judge_ammo(am, True)
-
-        # battle 4: Recon, then a takedown without Pumping Up
-        R = battle(3, NAMES_STAR, "Crab_unique"); R.place({0: (sx, sy), 8: tgt}); v = T["recon"]
-        out, h, _ = R.attack(aim_t); hits = h; n0 = len(out)
-        hits = hit_until(R, T["t2"] - v - 1, hits, 8); h1 = hits; R.reload(); out, h, _ = R.attack(aim_t); hits += h; n1 = len(out)
-        R.reload(); out, h, _ = R.attack(aim_t); n2 = len(out)
-        say(f"Recon: {n0} bullet(s) at the start, {n1} after {h1} hits, {n2} after {hits} hits")
-        fails["Recon: starts with tokens"] = judge_bullets(n0, 1) + judge_bullets(n1, 1) + judge_bullets(n2, 2) + \
-            ([] if hits == T["t2"] - v else [f"{hits} hits (want {T['t2'] - v}): the scene is void"])
-        R.place({0: (sx, sy), 8: park[8], PIPER: tgt}); am = R.kill(aim_t, PIPER)
-        say(f"no Pumping Up: ammo {am} bars at the takedown")
-        fails["no Pumping Up: no reload on a takedown"] = judge_ammo(am, False)
+        G = Lanes(spots)
+        R = battle(inst, a.seed + 0, G); R.place({0: (G.sx, G.sy), 9: G.tgt})
+        hits, d1, u1 = stage1(R, G, fails)
+        hits = stage2(R, G, T, fails, hits, d1)
+        stage3(R, G, T, fails, hits, d1, u1)
+        R = battle(inst, a.seed + 1, G); R.place({0: (G.sx, G.sy), 9: G.tgt})
+        new_battle(R, G, T, fails)
+        pumping(battle(inst, a.seed + 2, G, NAMES_STAR, "Crab_unique_2"), G, fails)
+        recon(battle(inst, a.seed + 3, G, NAMES_STAR, "Crab_unique"), G, T, fails)
     finally:
         inst.close()
-    bad = 0
-    for k_, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k_ + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("clancy_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CS.report(fails, "clancy_check")
 
 
 def _check():
