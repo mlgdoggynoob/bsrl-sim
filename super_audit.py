@@ -498,64 +498,87 @@ def _expected_gadget(name, slot=0):
     a = _accessories()[acc]
     base = {"skill": acc, "type": "Gadget", "charge": False, "ring": 0.0, "east": False, "steer": False, "cast": 0.0, "card": card,
             "delay": _num(a, "ActivationDelay"), "projectiles": [], "summons": [], "areas": [], "items": [], "notes": [], "gadget_kind": kind}
-    if kind == "area":
-        area = a["AreaEffect"]; al = _alog_row(T, area)
-        ex = ["area"]
-        if _num(al, "Damage") > 0 and al.get("Type") == "Damage": ex.append("damage")
-        if _num(al, "PushbackStrength") > 0: ex.append("push")
-        if al.get("Type") in HEAL_TYPES: ex.append("heal")
-        if al.get("Type") in ("StatusEffect", "Cleanse", "HpBasedStun"): base["notes"].append(f"{al['Type']}: its main effect is not visible here")
-        return {**base, "kind": "Gadget: area " + (al.get("Type") or "?"), "range": _num(al, "Radius") or 1000.0, "expect": ex, "areas": [area]}
-    if kind in ("shot", "skill_area"):
-        e = expected_skill(a["Skill"], T["skill"].get(a["Skill"], {}))
-        if kind == "shot" and "damage" in e["expect"] and not thrown_harms(T, e):   # Damian's wall, Wendy's grenade, Spike's cactus
-            e = {**e, "expect": [x for x in e["expect"] if x != "damage"],
-                 "notes": e["notes"] + ["thrown, lands on nothing that deals damage: the skill's Damage is not expected"]}
-        out = {**e, "skill": acc, "type": "Gadget", "kind": "Gadget: " + kind, "card": card, "delay": 0.0, "gadget_kind": kind}
-        return shot_effects(T, out, a) if kind == "shot" else out
-    if kind == "next":
-        att = T["skill"].get(T["char"].get(name, {}).get("WeaponSkill", ""), {})
-        ex, notes, nx = next_expect(a)
-        return {**base, "kind": "Gadget: next SubType %d" % int(_num(a, "SubType")), "range": _num(att, "CastingRange") * 100 or 2000.0,
-                "expect": ex, "notes": base["notes"] + notes, "next": nx, "follow": [NEXT_T1, NEXT_T2], "watch": NEXT_WATCH,
-                "dist_f": NEXT_DIST_F, "dist_max": (CORR - 0.5) * TILE}
+    if kind == "area": return _gadget_area(T, base, a)
+    if kind in ("shot", "skill_area"): return _gadget_skill(T, a, acc, card, kind)
+    if kind == "next": return _gadget_next(T, base, a, name)
     if kind == "auto_aim":
         obj = a["CustomObject"].split(";")[0]; pl = _plog_row(T, obj)
         ex = ["projectile", "damage"] + (["push"] if _num(pl, "PushbackStrength") > 0 else [])
         return {**base, "kind": "Gadget: auto_aim", "range": _num(a, "Range") * TILE, "expect": ex, "projectiles": [obj]}
-    if kind == "repeat":
-        obj = a["CustomObject"].split(";")[0]; fr = (a.get("TargetFriends") or "").lower() == "true"
-        rng = _num(a, "Range") * TILE or (_num(a, "CustomValue4") if a.get("Type") == "spin_shoot" else 0) or 600.0
-        out = {**base, "kind": "Gadget: repeat " + a.get("Type", ""), "range": rng, "expect": ["projectile", "heal" if fr else "damage"],
-               "projectiles": [obj]}
-        pl = _plog_row(T, obj)
-        shots = int(_num(a, "ActiveTicks") // max(1.0, _num(a, "CustomValue1")))
-        if pl.get("TravelType") == "8" and _num(pl, "TravelTypeVariable") > 0:   # issue #63: Amber's flames orbit at that radius:
-            # the target stands on the ring; watched until one of the |CustomValue3| flames has swept past it (hyper.c
-            # circle_travel turns them at Speed u/s: 120 degrees of an 800 u ring at 560 u/s ~ 60 ticks) [?]
-            out.update(range=_num(pl, "TravelTypeVariable"), dist_f=(1.0, 1.0), on_ring=True, watch=int(_num(pl, "SteerLifeTime")) or WATCH)
-            out["notes"] = out["notes"] + ["not checked live: hits per pass (a flame hits again every %d ticks while it overlaps the "
-                                           "target; how often it passes depends on hyper.c's guessed orbit speed)" % int(_num(pl, "DamagesConstantlyTickDelay"))]
-        elif pl.get("TravelType") == "8":   # Bea's bees spiral out over SteerLifeTime ticks: watched for their flight
-            out.update(watch=shots * int(_num(a, "CustomValue1")) + int(_num(pl, "SteerLifeTime")))
-            out["notes"] = out["notes"] + ["not checked live: the damage ramp with distance (DamagePercentStart %d %% -> End %d %%)"
-                                           % (int(_num(pl, "DamagePercentStart")), int(_num(pl, "DamagePercentEnd")))]
-        else:   # Fang's kernels burst at TriggerWithDelayMs into mines that arm (item Value ms) then pop (Value2 ms)
-            fw, it = fuse_watch(T, obj)
-            if fw:
-                out["watch"] = shots * int(_num(a, "CustomValue1")) + fw
-                out["notes"] = out["notes"] + ["the projectile leaves %s items that pop later: watched %d ticks" % (it, out["watch"])]
-        if a.get("Type") == "spin_shoot" and _num(a, "CustomValue6") > 0:   # Darryl: super charge per enemy hit (gadget.c)
-            out["expect"] = out["expect"] + ["recharge"]; out["recharge_hit"] = _num(a, "CustomValue6") / 4000
-            out["notes"] = out["notes"] + ["recharge: the super charge rises by CustomValue6 / 4000 (%g %%) of the full super per enemy hit"
-                                           % (_num(a, "CustomValue6") / 40)]
-        return out
+    if kind == "repeat": return _gadget_repeat(T, base, a)
     if kind == "summon": return summon_expect(T, base, a)
     if kind in ("dash", "charge"): return move_expect(T, base, a, kind)
     if kind == "item":
-        return {**base, "kind": "Gadget: item", "range": 600.0, "expect": ["item"], "items": [a["CustomObject"].split(";")[0]],
+        return {**base, "kind": "Gadget: item", "range": GADGET_NEAR, "expect": ["item"], "items": [a["CustomObject"].split(";")[0]],
                 "walk_in": True}   # a trap / tornado acts on an enemy that comes to it: the target walks to the shooter
-    return {**base, "kind": "Gadget: heal_now", "range": 600.0, "expect": ["heal"]}
+    return {**base, "kind": "Gadget: heal_now", "range": GADGET_NEAR, "expect": ["heal"]}
+
+
+GADGET_NEAR = 600.0   # units: the target distance for an item / heal_now gadget and a repeat row without a range
+
+
+def _gadget_area(T, base, a):
+    """kind "area": the area at the brawler; damage, push, heal from its area_effects_logic row, range = its radius"""
+    area = a["AreaEffect"]; al = _alog_row(T, area)
+    ex = ["area"]
+    if _num(al, "Damage") > 0 and al.get("Type") == "Damage": ex.append("damage")
+    if _num(al, "PushbackStrength") > 0: ex.append("push")
+    if al.get("Type") in HEAL_TYPES: ex.append("heal")
+    if al.get("Type") in ("StatusEffect", "Cleanse", "HpBasedStun"): base["notes"].append(f"{al['Type']}: its main effect is not visible here")
+    return {**base, "kind": "Gadget: area " + (al.get("Type") or "?"), "range": _num(al, "Radius") or 1000.0, "expect": ex, "areas": [area]}
+
+
+def _gadget_skill(T, a, acc, card, kind):
+    """kinds "shot" / "skill_area": the gadget's own skill as expected_skill() reads a super (a thrown shot that lands on
+    nothing that deals damage expects no damage; a shot's summon / item / rewind effects: shot_effects)"""
+    e = expected_skill(a["Skill"], T["skill"].get(a["Skill"], {}))
+    if kind == "shot" and "damage" in e["expect"] and not thrown_harms(T, e):   # Damian's wall, Wendy's grenade, Spike's cactus
+        e = {**e, "expect": [x for x in e["expect"] if x != "damage"],
+             "notes": e["notes"] + ["thrown, lands on nothing that deals damage: the skill's Damage is not expected"]}
+    out = {**e, "skill": acc, "type": "Gadget", "kind": "Gadget: " + kind, "card": card, "delay": 0.0, "gadget_kind": kind}
+    return shot_effects(T, out, a) if kind == "shot" else out
+
+
+def _gadget_next(T, base, a, name):
+    """kind "next": the main attacks NEXT_T1 and NEXT_T2 ticks after the gadget (follow), the target at NEXT_DIST_F of the
+    main attack's range; expected per SubType from the first attack (next_expect)"""
+    att = T["skill"].get(T["char"].get(name, {}).get("WeaponSkill", ""), {})
+    ex, notes, nx = next_expect(a)
+    return {**base, "kind": "Gadget: next SubType %d" % int(_num(a, "SubType")), "range": _num(att, "CastingRange") * 100 or 2000.0,
+            "expect": ex, "notes": base["notes"] + notes, "next": nx, "follow": [NEXT_T1, NEXT_T2], "watch": NEXT_WATCH,
+            "dist_f": NEXT_DIST_F, "dist_max": (CORR - 0.5) * TILE}
+
+
+def _gadget_repeat(T, base, a):
+    """kind "repeat": the CustomObject projectile and damage (heal for a TargetFriends row), range = Range tiles, else
+    CustomValue4 (spin_shoot), else GADGET_NEAR; the watch for circling / spiralling / mine-leaving projectiles; Darryl's
+    recharge"""
+    obj = a["CustomObject"].split(";")[0]; fr = (a.get("TargetFriends") or "").lower() == "true"
+    rng = _num(a, "Range") * TILE or (_num(a, "CustomValue4") if a.get("Type") == "spin_shoot" else 0) or GADGET_NEAR
+    out = {**base, "kind": "Gadget: repeat " + a.get("Type", ""), "range": rng, "expect": ["projectile", "heal" if fr else "damage"],
+           "projectiles": [obj]}
+    pl = _plog_row(T, obj)
+    shots = int(_num(a, "ActiveTicks") // max(1.0, _num(a, "CustomValue1")))
+    if pl.get("TravelType") == "8" and _num(pl, "TravelTypeVariable") > 0:   # issue #63: Amber's flames orbit at that radius:
+        # the target stands on the ring; watched until one of the |CustomValue3| flames has swept past it (hyper.c
+        # circle_travel turns them at Speed u/s: 120 degrees of an 800 u ring at 560 u/s ~ 60 ticks) [?]
+        out.update(range=_num(pl, "TravelTypeVariable"), dist_f=(1.0, 1.0), on_ring=True, watch=int(_num(pl, "SteerLifeTime")) or WATCH)
+        out["notes"] = out["notes"] + ["not checked live: hits per pass (a flame hits again every %d ticks while it overlaps the "
+                                       "target; how often it passes depends on hyper.c's guessed orbit speed)" % int(_num(pl, "DamagesConstantlyTickDelay"))]
+    elif pl.get("TravelType") == "8":   # Bea's bees spiral out over SteerLifeTime ticks: watched for their flight
+        out.update(watch=shots * int(_num(a, "CustomValue1")) + int(_num(pl, "SteerLifeTime")))
+        out["notes"] = out["notes"] + ["not checked live: the damage ramp with distance (DamagePercentStart %d %% -> End %d %%)"
+                                       % (int(_num(pl, "DamagePercentStart")), int(_num(pl, "DamagePercentEnd")))]
+    else:   # Fang's kernels burst at TriggerWithDelayMs into mines that arm (item Value ms) then pop (Value2 ms)
+        fw, it = fuse_watch(T, obj)
+        if fw:
+            out["watch"] = shots * int(_num(a, "CustomValue1")) + fw
+            out["notes"] = out["notes"] + ["the projectile leaves %s items that pop later: watched %d ticks" % (it, out["watch"])]
+    if a.get("Type") == "spin_shoot" and _num(a, "CustomValue6") > 0:   # Darryl: super charge per enemy hit (gadget.c)
+        out["expect"] = out["expect"] + ["recharge"]; out["recharge_hit"] = _num(a, "CustomValue6") / 4000
+        out["notes"] = out["notes"] + ["recharge: the super charge rises by CustomValue6 / 4000 (%g %%) of the full super per enemy hit"
+                                       % (_num(a, "CustomValue6") / 40)]
+    return out
 
 
 LAND_NEAR = 450      # issue #64: a summon whose area acts on the shooter's team is thrown this far, so the shooter stands in it
