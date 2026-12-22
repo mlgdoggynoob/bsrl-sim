@@ -11,9 +11,9 @@ targets, his teammate player 5:
      that speaker broken, it walks in.
 Damage expectations are x2 (power level 11) from the tables.
 python -m damian_check            python -m damian_check --check   (no host: the judging rules)"""
-import argparse, math, sys, time
 import numpy as np
 import super_audit as SA
+import check_common as CC
 
 TILE = SA.TILE
 TOL = 3              # HP slack for integer rounding
@@ -29,19 +29,17 @@ WALK_IN = 25         # 6: steps walking in: bounced ~400 u out, then across the 
 ARENA_R = 1500       # GladiatorUltiArenaAreaEffect Radius
 ARENA_T = 100        # its TimeMs 5000 = 100 ticks
 NAMES = ["Gladiator"] + [SA.FILLER] * 9
+MATE, ENEMY, OUTSIDER = 5, 9, 8   # his teammate, the enemy of scenes 1-5, the enemy outside the pit of scene 6
+SEED = 93700000      # the battle's seed (+ --seed)
+LAND_STEPS = 12      # 1: steps watched after the leap (the landing)
+EDGE_STEPS = 4       # 2-4: steps watched after a player is put at a speaker
+PIT_OVER_STEPS = 20  # 6: steps for the first pit (5 s) to be over
+LAND_WATCH = 8       # 6: steps after the second leap
+ASIDE = 300          # 2-3: the other player this far from the centre (inside, away from the speaker)
 
 
-def dir_of(dx, dy):
-    """move_dir 0..15 (22.5 degree steps, x right, y down) of a unit vector"""
-    return int(round(math.degrees(math.atan2(dy, dx)) / 22.5)) % 16
-
-
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
+dir_of = CC.dir_of   # move_dir 0..15 (22.5 degree steps, x right, y down) of a unit vector
+lane = CC.lane       # (spot index, direction) of the first spot with a clear corridor both ways along one direction
 
 
 def table():
@@ -77,21 +75,13 @@ def judge_cross(loss, d_end, outward=True):
 
 
 # ------------------------------------------------------------------ live
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
+class Run(CC.Run):
+    """check_common.Run that keeps each player's lowest HP over its steps"""
     def place(self, pos):
         """teleport (and heal) players; -> (last response, {player: lowest HP during the placement steps})"""
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
+        self.teleport(pos)
         low = {}
-        for _ in range(3):
+        for _ in range(CC.PLACE_STEPS):
             r = self.step(); self._low(r, low)
         return r, low
 
@@ -111,89 +101,106 @@ def dist(r, i, c):
     return float(np.hypot(r.pl[i].x - c[0], r.pl[i].y - c[1]))
 
 
+class Scene:
+    """Damian (player 0) on the lane spot (sx, sy), the leap along the lane (at(d, c): d along it from c)"""
+    def __init__(self, R, spots, srange):
+        self.R = R
+        k, (dx, dy) = lane(spots)
+        self.home = CC.swap_home(spots, k)
+        self.sx, self.sy, _ = spots[k]; self.dx, self.dy = dx, dy
+        self.aim = float(np.degrees(np.arctan2(dy, dx)))
+        self.leap_dist = min(1.0, LEAP_D / srange)   # the super's share of its range for a LEAP_D leap
+
+    def at(self, d, c=None):
+        c = (self.sx, self.sy) if c is None else c
+        return (c[0] + self.dx * d, c[1] + self.dy * d)
+
+    def cast(self):
+        """fill the super, leap -> the response of the cast step"""
+        self.R.fill_super()
+        return self.R.step({0: CC.act(CC.SUPER, self.aim, self.leap_dist)}, 1)
+
+    def put(self, pos, i, d_put, c, what):
+        """put players at pos, EDGE_STEPS steps -> (last response, player i's HP loss, its distance from c); prints the line"""
+        r, low = self.R.place(pos); r, low, _ = self.R.watch(EDGE_STEPS, low=low)
+        print("damian_check: %s: HP %d -> %d, %.0f -> %.0f u from the centre (tick %d)" %
+              (what, r.pl[i].max_hp, low[i], d_put, dist(r, i, c), r.tick), flush=True)
+        return r, int(r.pl[i].max_hp) - low[i], dist(r, i, c)
+
+
+def leap(S):
+    """scene 1: an enemy at LEAP_T, his teammate at TEAM_T, the pit's centre where he lands -> (problems, the pit's centre,
+    the landing tick or None, the cast tick)"""
+    R, at = S.R, S.at
+    r, _ = R.place({**S.home, 0: (S.sx, S.sy), ENEMY: at(LEAP_T), MATE: at(TEAM_T)}); hp9 = int(r.pl[ENEMY].max_hp)
+    r = S.cast(); t_fire = int(r.tick); low = {}; R._low(r, low); land = None
+    for _ in range(LAND_STEPS):
+        r = R.step(); R._low(r, low)
+        if land is None and not r.pl[0].leaping and int(r.tick) > t_fire + 2: land = int(r.tick)
+    c = (r.pl[0].x, r.pl[0].y)
+    print("damian_check: leap: fired tick %d, landed by tick %s at %.0f u (want %d), enemy HP %d -> %d" %
+          (t_fire, land, float(np.hypot(c[0] - S.sx, c[1] - S.sy)), LEAP_D, hp9, low[ENEMY]), flush=True)
+    return ([] if low[ENEMY] >= hp9 else ["the landing took %d" % (hp9 - low[ENEMY])]), c, land, t_fire
+
+
+def edge_scenes(S, ex, c, land, t_fire):
+    """scenes 2-5 in the pit centred at c -> [(scene, problems)]"""
+    at = S.at; d_put = ARENA_R - EDGE_IN; out = []
+    # 2. his teammate at the -d edge
+    r, loss, d = S.put({MATE: at(-d_put, c), ENEMY: at(ASIDE, c), 0: c}, MATE, d_put, c, "teammate at the edge")
+    out.append(("teammate at the edge: untouched", judge_bounce(loss, d_put, d, ex, ally=True)))
+    # 3. the enemy (inside since the landing) at the -d edge
+    r, loss, d = S.put({ENEMY: at(-d_put, c), MATE: at(ASIDE, c)}, ENEMY, d_put, c, "enemy at the edge")
+    out.append(("enemy inside at a speaker: bounced in, hit", judge_bounce(loss, d_put, d, ex)))
+    # 4. the opposite speaker (+d edge)
+    r, low = S.R.place({ENEMY: at(d_put, c)}); r, low, _ = S.R.watch(EDGE_STEPS, low=low); t_end = int(r.tick)
+    print("damian_check: enemy at the opposite speaker: HP %d -> %d, %.0f -> %.0f u from the centre (tick %d, pit up %d)" %
+          (r.pl[ENEMY].max_hp, low[ENEMY], d_put, dist(r, ENEMY, c), t_end, (land or t_fire) + ARENA_T), flush=True)
+    bad = judge_bounce(int(r.pl[ENEMY].max_hp) - low[ENEMY], d_put, dist(r, ENEMY, c), ex)
+    if t_end > (land or t_fire) + ARENA_T: bad.append("the scene ran past the pit's 5 s: void")
+    out.append(("the opposite speaker still bounces and hits", bad))
+    # 5. the first speaker again, walking out
+    r, low = S.R.place({ENEMY: at(-d_put, c)})
+    r, low, _ = S.R.watch(WALK_STEPS, {ENEMY: (dir_of(-S.dx, -S.dy), CC.NONE, 0.0, 0.0)}, low)
+    print("damian_check: enemy walking out at the same speaker: HP %d -> %d, ends %.0f u from the centre (tick %d)" %
+          (r.pl[ENEMY].max_hp, low[ENEMY], dist(r, ENEMY, c), r.tick), flush=True)
+    out.append(("a speaker breaks after a bounce", judge_cross(int(r.pl[ENEMY].max_hp) - low[ENEMY], dist(r, ENEMY, c))))
+    return out
+
+
+def walk_in(S, ex):
+    """scene 6: a second pit (the first one over): an enemy outside walks in -> [(scene, problems)]"""
+    R = S.R
+    R.place(S.home); R.watch(PIT_OVER_STEPS)
+    r, _ = R.place({0: (S.sx, S.sy)}); S.cast(); r, _, _ = R.watch(LAND_WATCH); c2 = (r.pl[0].x, r.pl[0].y)
+    far = dist(r, OUTSIDER, c2); d_out = ARENA_R + EDGE_OUT
+    r, low = R.place({OUTSIDER: S.at(-d_out, c2)}); d_max = dist(r, OUTSIDER, c2); walk = {OUTSIDER: (dir_of(S.dx, S.dy), CC.NONE, 0.0, 0.0)}; ds = []
+    for _ in range(WALK_IN):
+        r, low, _ = R.watch(1, walk, low); ds.append(int(dist(r, OUTSIDER, c2))); d_max = max(d_max, ds[-1])
+    print("damian_check: enemy outside (%.0f u away at the landing) walking in: HP %d -> %d, distance by step %s" %
+          (far, r.pl[OUTSIDER].max_hp, low[OUTSIDER], ds), flush=True)
+    bad = judge_bounce(int(r.pl[OUTSIDER].max_hp) - low[OUTSIDER], d_out, d_max, ex, inward=False)
+    if far <= ARENA_R: bad.append("it was inside at the landing: void")
+    return [("enemy outside: bounced away unhurt", bad), ("... then walks in at the broken speaker", judge_cross(0, ds[-1], outward=False))]
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CC.args(__doc__)
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     ex = table(); spots = SA.find_spots(SA.MAP); srange = SA.expected("Gladiator")["range"]
     print("damian_check: expected (x2 power level): %s" % ex, flush=True)
-    inst = Instance(0, tag="damian", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("damian_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst = CC.boot("damian", a.host_args)
     fails = {}
     try:
-        div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-        inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+        CC.battle(inst, SEED + a.seed, NAMES)
         R = Run(inst); R.step(ticks=10)
-        k, (dx, dy) = lane(spots)
-        home = {i: spots[i][:2] for i in range(10)}; home[0], home[k] = home[k], home[0]; R.place(home)
-        sx, sy, _ = spots[k]; aim = float(np.degrees(np.arctan2(dy, dx)))
-        at = lambda d, c=(sx, sy): (c[0] + dx * d, c[1] + dy * d)
-
-        # 1. the leap: an enemy at LEAP_T, his teammate at TEAM_T, the pit's centre where he lands
-        r, _ = R.place({**home, 0: (sx, sy), 9: at(LEAP_T), 5: at(TEAM_T)}); hp9 = int(r.pl[9].max_hp)
-        inst.setup(super_fill=[0]); R.step(ticks=1)
-        r = R.step({0: (-1, 2, aim, min(1.0, LEAP_D / srange))}, 1); t_fire = int(r.tick); low = {}; R._low(r, low); land = None
-        for _ in range(12):
-            r = R.step(); R._low(r, low)
-            if land is None and not r.pl[0].leaping and int(r.tick) > t_fire + 2: land = int(r.tick)
-        c = (r.pl[0].x, r.pl[0].y)
-        print("damian_check: leap: fired tick %d, landed by tick %s at %.0f u (want %d), enemy HP %d -> %d" %
-              (t_fire, land, float(np.hypot(c[0] - sx, c[1] - sy)), LEAP_D, hp9, low[9]), flush=True)
-        fails["the leap's landing deals nothing"] = [] if low[9] >= hp9 else ["the landing took %d" % (hp9 - low[9])]
-
-        # 2. his teammate at the -d edge
-        d_put = ARENA_R - EDGE_IN
-        r, low = R.place({5: at(-d_put, c), 9: at(300, c), 0: c}); r, low, _ = R.watch(4, low=low)
-        print("damian_check: teammate at the edge: HP %d -> %d, %.0f -> %.0f u from the centre (tick %d)" %
-              (r.pl[5].max_hp, low[5], d_put, dist(r, 5, c), r.tick), flush=True)
-        fails["teammate at the edge: untouched"] = judge_bounce(int(r.pl[5].max_hp) - low[5], d_put, dist(r, 5, c), ex, ally=True)
-
-        # 3. the enemy (inside since the landing) at the -d edge
-        r, low = R.place({9: at(-d_put, c), 5: at(300, c)}); r, low, _ = R.watch(4, low=low)
-        print("damian_check: enemy at the edge: HP %d -> %d, %.0f -> %.0f u from the centre (tick %d)" %
-              (r.pl[9].max_hp, low[9], d_put, dist(r, 9, c), r.tick), flush=True)
-        fails["enemy inside at a speaker: bounced in, hit"] = judge_bounce(int(r.pl[9].max_hp) - low[9], d_put, dist(r, 9, c), ex)
-
-        # 4. the opposite speaker (+d edge)
-        r, low = R.place({9: at(d_put, c)}); r, low, _ = R.watch(4, low=low); t_end = int(r.tick)
-        print("damian_check: enemy at the opposite speaker: HP %d -> %d, %.0f -> %.0f u from the centre (tick %d, pit up %d)" %
-              (r.pl[9].max_hp, low[9], d_put, dist(r, 9, c), t_end, (land or t_fire) + ARENA_T), flush=True)
-        bad = judge_bounce(int(r.pl[9].max_hp) - low[9], d_put, dist(r, 9, c), ex)
-        if t_end > (land or t_fire) + ARENA_T: bad.append("the scene ran past the pit's 5 s: void")
-        fails["the opposite speaker still bounces and hits"] = bad
-
-        # 5. the first speaker again, walking out
-        r, low = R.place({9: at(-d_put, c)}); r, low, _ = R.watch(WALK_STEPS, {9: (dir_of(-dx, -dy), 0, 0.0, 0.0)}, low)
-        print("damian_check: enemy walking out at the same speaker: HP %d -> %d, ends %.0f u from the centre (tick %d)" %
-              (r.pl[9].max_hp, low[9], dist(r, 9, c), r.tick), flush=True)
-        fails["a speaker breaks after a bounce"] = judge_cross(int(r.pl[9].max_hp) - low[9], dist(r, 9, c))
-
-        # 6. a second pit (the first one over): an enemy outside walks in
-        R.place(home); R.watch(20)
-        r, _ = R.place({0: (sx, sy)}); inst.setup(super_fill=[0]); R.step(ticks=1)
-        R.step({0: (-1, 2, aim, min(1.0, LEAP_D / srange))}, 1); r, _, _ = R.watch(8); c2 = (r.pl[0].x, r.pl[0].y)
-        far = dist(r, 8, c2); d_out = ARENA_R + EDGE_OUT
-        r, low = R.place({8: at(-d_out, c2)}); d_max = dist(r, 8, c2); walk = {8: (dir_of(dx, dy), 0, 0.0, 0.0)}; ds = []
-        for _ in range(WALK_IN):
-            r, low, _ = R.watch(1, walk, low); ds.append(int(dist(r, 8, c2))); d_max = max(d_max, ds[-1])
-        print("damian_check: enemy outside (%.0f u away at the landing) walking in: HP %d -> %d, distance by step %s" %
-              (far, r.pl[8].max_hp, low[8], ds), flush=True)
-        bad = judge_bounce(int(r.pl[8].max_hp) - low[8], d_out, d_max, ex, inward=False)
-        if far <= ARENA_R: bad.append("it was inside at the landing: void")
-        fails["enemy outside: bounced away unhurt"] = bad
-        fails["... then walks in at the broken speaker"] = judge_cross(0, ds[-1], outward=False)
+        S = Scene(R, spots, srange); R.place(S.home)
+        fails["the leap's landing deals nothing"], c, land, t_fire = leap(S)
+        for k, v in edge_scenes(S, ex, c, land, t_fire): fails[k] = v
+        for k, v in walk_in(S, ex): fails[k] = v
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("damian_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CC.report("damian_check", fails)
 
 
 def _check():
