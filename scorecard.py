@@ -40,6 +40,12 @@ import argparse, collections, glob, json, os
 import numpy as np
 
 TICK_S, UNITS_TILE = 0.05, 300.0
+NO_RANK = 99       # team_place: worse than any rank (10 players)
+GROUPS0 = [0] * 16  # no tag groups: every player on its own (longer than any player index)
+OBS_SPEED, TICKS_PER_S = 4000.0, 20.0   # brawler_stats' projectile speed is u/s / OBS_SPEED; 20 ticks a second
+VIEW_U = 12 * UNITS_TILE                # range ratio: only enemies this near count (in view)
+RANGE_SLACK = 1.1                       # lead: shots at an enemy up to 10 % past the attack range still count
+BEH_KEYS = ("hidden", "engaged", "band", "clump", "range", "dealt_min", "cubes_end")   # ep_stats' behaviour block
 
 
 def _wrap(d):
@@ -48,32 +54,40 @@ def _wrap(d):
 
 def team_place(rows):
     """{(seed, player): place}: own rank, or in team battles the best rank of its group among the seed's rows"""
-    best = {}
-    for r in rows:
-        g = (r.get("tag") or {}).get("groups") or [0] * 16; k = g[r["player"]]
+    best = {}; grp = [((r.get("tag") or {}).get("groups") or GROUPS0)[r["player"]] for r in rows]
+    for r, k in zip(rows, grp):
         if k and r["rank"] is not None:
-            key = (r["seed"], k); best[key] = min(best.get(key, 99), r["rank"])
+            key = (r["seed"], k); best[key] = min(best.get(key, NO_RANK), r["rank"])
     out = {}
-    for r in rows:
-        g = (r.get("tag") or {}).get("groups") or [0] * 16; k = g[r["player"]]
+    for r, k in zip(rows, grp):
         out[(r["seed"], r["player"])] = best.get((r["seed"], k), r["rank"]) if k else r["rank"]
     return out
 
 
-def ep_stats(rows):
+def n_teams(r):
+    """teams in the row's battle: its distinct groups + its solo players (group 0)"""
+    g = r["tag"].get("groups") or [0] * 10
+    return len({x for x in g if x}) + sum(1 for x in g if not x)
+
+
+def ep_stats(rows, metrics=None):
+    """per-group episode metrics of the finished rows; metrics(r) -> beh_metrics(r) (scorecard passes a memo)"""
+    metrics = metrics or beh_metrics
     ok = [r for r in rows if r["rank"] is not None and not r["truncated"] and not r["restart"]]
     if not ok:
         return {"n": 0}
     tp = team_place(ok); S = lambda k: float(sum(r["terms"].get(k, 0.0) for r in ok))
     pl = np.array([tp[(r["seed"], r["player"])] for r in ok], float)
-    teams = np.array([len({g for g in (r["tag"].get("groups") or [0] * 10) if g}) + sum(1 for g in (r["tag"].get("groups") or [0] * 10) if not g) for r in ok], float)
-    return {"n": len(ok), "place": round(float(pl.mean()), 3), "win": round(float((pl == 1).mean()), 3),
-            "top": round(float((pl <= teams / 2).mean()), 3), "trade": round(S("dealt") / max(S("taken"), 1e-6), 3),
-            "hit": round(S("hits") / max(S("shots"), 1.0), 3), "dps": round(S("dealt") / max(S("shots"), 1.0), 3),
-            "cubes": round(S("cubes") / len(ok), 2), "alive_s": round(float(np.mean([r["ticks"] for r in ok])) * TICK_S, 1),
-            "gas": round(float(np.mean([r["storm_death"] for r in ok])), 3),
-            **{k: round(_nm(m.get(k, float("nan")) for m in bm), 4) for k in ("hidden", "engaged", "band", "clump", "range", "dealt_min", "cubes_end")
-               for bm in [[beh_metrics(r) for r in ok]] if any(bm)}}
+    teams = np.array([n_teams(r) for r in ok], float)
+    out = {"n": len(ok), "place": round(float(pl.mean()), 3), "win": round(float((pl == 1).mean()), 3),
+           "top": round(float((pl <= teams / 2).mean()), 3), "trade": round(S("dealt") / max(S("taken"), 1e-6), 3),
+           "hit": round(S("hits") / max(S("shots"), 1.0), 3), "dps": round(S("dealt") / max(S("shots"), 1.0), 3),
+           "cubes": round(S("cubes") / len(ok), 2), "alive_s": round(float(np.mean([r["ticks"] for r in ok])) * TICK_S, 1),
+           "gas": round(float(np.mean([r["storm_death"] for r in ok])), 3)}
+    bm = [metrics(r) for r in ok]
+    if any(bm):
+        out.update((k, round(_nm(m.get(k, float("nan")) for m in bm), 4)) for k in BEH_KEYS)
+    return out
 
 
 def kind_of(r):
@@ -123,12 +137,13 @@ def _nm(xs):
     return float(xs.mean()) if len(xs) else float("nan")
 
 
-def preset_report(rows):
+def preset_report(rows, metrics=None):
     """{preset: {metric: mean, "d_<metric>": [paired mean diff vs balanced, SE], "pass": bool, "why": [...]}} of evalp rows"""
+    metrics = metrics or beh_metrics
     ev = [r for r in rows if (r.get("tag") or {}).get("kind") == "evalp" and r["player"] == 0 and r["rank"] is not None and not r["restart"]]
     tp = team_place(ev); by = collections.defaultdict(dict)
     for r in ev:
-        m = beh_metrics(r); m["place"] = tp[(r["seed"], r["player"])]; by[r["tag"]["preset"]][r["seed"]] = m
+        m = dict(metrics(r)); m["place"] = tp[(r["seed"], r["player"])]; by[r["tag"]["preset"]][r["seed"]] = m
     base = by.get("balanced", {}); out = {}
     for p, seeds in sorted(by.items()):
         keys = sorted({k for m in seeds.values() for k in m}); o = {k: round(_nm(m.get(k, float("nan")) for m in seeds.values()), 4) for k in keys}
@@ -147,12 +162,13 @@ def preset_report(rows):
     return out
 
 
-def slider_slopes(rows):
+def slider_slopes(rows, metrics=None):
     """OLS per metric on [1, slider weights] over training rows -> {metric: {slider: [slope, SE]}}, + "own" t-values"""
+    metrics = metrics or beh_metrics
     tr = [r for r in rows if kind_of(r) == "train" and r.get("sliders") and r.get("beh")]
     if len(tr) < 30: return {"n": len(tr)}
     names = [k[2:] for k in tr[0]["terms"] if k.startswith("s_")]
-    X = np.c_[np.ones(len(tr)), np.array([r["sliders"] for r in tr], float)]; M = [beh_metrics(r) for r in tr]; out = {"n": len(tr)}
+    X = np.c_[np.ones(len(tr)), np.array([r["sliders"] for r in tr], float)]; M = [metrics(r) for r in tr]; out = {"n": len(tr)}
     for k in sorted({k for m in M for k in m}):
         y = np.array([m.get(k, float("nan")) for m in M], float); ok = np.isfinite(y)
         if ok.sum() < X.shape[1] + 10: continue
@@ -163,24 +179,30 @@ def slider_slopes(rows):
     return out
 
 
+def range_units(v):
+    """brawler_stats' range column (CastingRange / 30, in 1/3 tiles) -> units"""
+    return v * 30.0 / 3.0 * UNITS_TILE
+
+
 def replay_stats(frames, chr_, groups, stats_of):
     """lead slope / aim error / range ratio of one replay's recorded player. stats_of(code) -> obs_v5.brawler_stats"""
     lead_i, lead_a, rng = [], [], []
+    Q = None
     for k in range(len(frames) - 1):
         f, nx = frames[k], frames[k + 1]
-        me = f["f"]; P, Q = np.array(f["p"], float), np.array(nx["p"], float)
+        me = f["f"]; P, Q = Q if k else np.array(f["p"], float), np.array(nx["p"], float)   # P: the last step's Q
         if not P[me, 4] or nx["f"] != me:
             continue
-        st = stats_of(chr_[me]); sp = st[3] * 4000.0 / 20.0      # projectile units / tick
-        rng_u = st[0] * 30.0 / 3.0 * UNITS_TILE                    # CastingRange (1/3 tiles) -> units
+        st = stats_of(chr_[me]); sp = st[3] * OBS_SPEED / TICKS_PER_S   # projectile units / tick
+        rng_u = range_units(st[0])
         foe = [p for p in range(len(P)) if p != me and P[p, 4] and not (groups[p] and groups[p] == groups[me])]
         if not foe:
             continue
         d = np.hypot(P[foe, 0] - P[me, 0], P[foe, 1] - P[me, 1]); j = int(np.argmin(d)); t = foe[j]
-        if d[j] < 12 * UNITS_TILE and rng_u > 0:
+        if d[j] < VIEW_U and rng_u > 0:
             rng.append(d[j] / rng_u)
         a = f["a"]; dt = max(1, nx["t"] - f["t"])
-        if a[1] != 1 or sp <= 0 or d[j] > rng_u * 1.1 or not Q[t, 4]:
+        if a[1] != 1 or sp <= 0 or d[j] > rng_u * RANGE_SLACK or not Q[t, 4]:
             continue
         p = P[t, :2] - P[me, :2]; v = (Q[t, :2] - P[t, :2]) / dt
         kk = sp * sp - v @ v
@@ -194,19 +216,23 @@ def replay_stats(frames, chr_, groups, stats_of):
 
 SUPER_KINDS = ("attack", "charge", "other")   # brawler_stats 9 / 10 / 11 (the ultimate's BehaviorType)
 WIN_T = 30                                     # 1.5 s in 50 ms ticks: super hit / escape window
+READY = 0.5                                    # replay self column 2 at or above: the super is ready
+HIT_REACH = 1.25                               # attack super: enemies within this x its range count as aimed at
+LOW_HP = 0.4                                   # escape: a charge / other super fired below this share of max HP
+ESC_NEAR = 6 * UNITS_TILE                      # ... with an enemy this near
 
 
 def super_stats(frames, chr_, groups, stats_of):
     """{kind: counters} of one replay's recorded player (summarize_supers turns them into the scorecard's super block)"""
     me = frames[0]["f"] if frames else 0
     st = stats_of(chr_[me]); kind = SUPER_KINDS[int(np.argmax(st[9:12]))] if np.any(st[9:12]) else "other"
-    srng = float(st[12]) * 30.0 / 3.0 * UNITS_TILE
+    srng = range_units(float(st[12]))
     c = {"alive": 0, "ready": 0, "uses": 0, "held": [], "ko": 0, "ko_ready": 0, "hit": 0, "hit_n": 0, "esc": 0, "esc_n": 0, "dt": 0}
     since = None                                  # tick the current ready run started
     foes = [p for p in range(len(frames[0]["p"]) if frames else 10) if p != me and not (groups[p] and groups[p] == groups[me])]
     for k, f in enumerate(frames):
         if f["f"] != me: continue
-        P = np.array(f["p"], float); alive = bool(P[me, 4]); rdy = len(f.get("s", [])) > 2 and f["s"][2] >= 0.5
+        P = np.array(f["p"], float); alive = bool(P[me, 4]); rdy = len(f.get("s", [])) > 2 and f["s"][2] >= READY
         nxt = frames[k + 1] if k + 1 < len(frames) else None
         if alive:
             c["alive"] += 1; c["ready"] += rdy
@@ -223,10 +249,10 @@ def super_stats(frames, chr_, groups, stats_of):
         d = np.hypot(P[live, 0] - P[me, 0], P[live, 1] - P[me, 1]); end = np.array(win[-1]["p"], float)
         if kind == "attack":
             if any(g["a"][1] == 1 for g in win): continue
-            near = [q for q, dq in zip(live, d) if dq <= 1.25 * srng]
+            near = [q for q, dq in zip(live, d) if dq <= HIT_REACH * srng]
             if not near: continue
             c["hit_n"] += 1; c["hit"] += any(min(g["p"][q][2] for g in win) < P[q, 2] for q in near)
-        elif P[me, 3] > 0 and P[me, 2] / P[me, 3] < 0.4 and d.min() < 6 * UNITS_TILE and end[me, 4]:
+        elif P[me, 3] > 0 and P[me, 2] / P[me, 3] < LOW_HP and d.min() < ESC_NEAR and end[me, 4]:
             j = live[int(np.argmin(d))]
             c["esc_n"] += 1; c["esc"] += np.hypot(*(end[j, :2] - end[me, :2])) > d.min()
     if since is not None and frames: c["held"].append((frames[-1]["t"] - since) * TICK_S)
@@ -240,7 +266,7 @@ def summarize_supers(by_kind):
         al = sum(c["alive"] for c in cs); ko = sum(c["ko"] for c in cs); held = sum((c["held"] for c in cs), [])
         r = {"n_replays": len(cs), "ready": round(sum(c["ready"] for c in cs) / max(al, 1), 3),
              "held_s": round(float(np.median(held)), 1) if held else None,
-             "per_min": round(sum(c["uses"] for c in cs) / max(al * 0.1 / 60.0, 1e-9), 2),   # decisions = 0.1 s (ticks 2)
+             "per_min": round(sum(c["uses"] for c in cs) / max(al * STEP_S / 60.0, 1e-9), 2),   # a decision per env step
              "died_ready": round(sum(c["ko_ready"] for c in cs) / ko, 3) if ko else None}
         hn, en = sum(c["hit_n"] for c in cs), sum(c["esc_n"] for c in cs)
         if kind == "attack": r.update(hit=round(sum(c["hit"] for c in cs) / hn, 3) if hn else None, hit_n=hn)
@@ -255,7 +281,7 @@ WILD = 30.0   # degrees: a main attack this far off the nearest enemy in range i
 def summarize_leads(li, la):
     li, la = np.array(li), np.array(la)
     m = np.abs(li) > 2.0                                           # moving targets only (a lead is visible)
-    if m.sum() < 10:
+    if m.sum() < 10:                                               # too few to fit a slope
         return {"lead_n": int(m.sum())}
     keep = m & (np.abs(la) < 45)                                   # shots at another target / wild misses out
     s = float((la[keep] * li[keep]).sum() / max((li[keep] ** 2).sum(), 1e-9))
@@ -272,8 +298,10 @@ def scorecard(run, last=3000, stats_of=None):
     for r in rows:
         t = r.get("tag") or {}; by[(kind_of(r), t.get("team_size", 1), "all")].append(r)
         by[(kind_of(r), t.get("team_size", 1), (t.get("chr") or ["?"] * 10)[r["player"]])].append(r)
+    memo = {}   # id(row) -> beh_metrics(row): every row is in two groups, the presets and the slopes (read only there)
+    metrics = lambda r: memo[id(r)] if id(r) in memo else memo.setdefault(id(r), beh_metrics(r))
     for (k, ts, br), rs in sorted(by.items()):
-        out["groups"]["%s/t%d/%s" % (k, ts, br)] = ep_stats(rs)
+        out["groups"]["%s/t%d/%s" % (k, ts, br)] = ep_stats(rs, metrics)
     if stats_of is None:
         import obs_v5 as O; stats_of = O.brawler_stats
     li, la, rg, sup = [], [], [], collections.defaultdict(list)
@@ -282,7 +310,7 @@ def scorecard(run, last=3000, stats_of=None):
         li += a; la += b; rg += r_
         k, cs = super_stats(c["frames"], c["chr"], gr, stats_of); sup[k].append(cs)
     out["replays"] = {**summarize_leads(li, la), "range": round(float(np.median(rg)), 3) if rg else None, "super": summarize_supers(sup)}
-    out["presets"] = preset_report(rows); out["slopes"] = slider_slopes(rows); out["intents"] = intent_report(rows)
+    out["presets"] = preset_report(rows, metrics); out["slopes"] = slider_slopes(rows, metrics); out["intents"] = intent_report(rows)
     return out
 
 
@@ -352,24 +380,32 @@ def _check():
     print("scorecard ok")
 
 
-if __name__ == "__main__":
+def print_summary(sc, run):
+    """the scorecard's stdout: one summary line (eval/t1/all, else the first group), supers, presets, intents, slider t"""
+    ev = sc["groups"].get("eval/t1/all") or next(iter(sc["groups"].values()))
+    rp = sc["replays"]
+    print("scorecard %s: place %s win %s trade %s hit %s dps %s cubes %s alive %ss | lead %s aim_err %s wild %s range %s -> %s" % (
+        sc["run"], ev.get("place"), ev.get("win"), ev.get("trade"), ev.get("hit"), ev.get("dps"), ev.get("cubes"),
+        ev.get("alive_s"), rp.get("lead"), rp.get("aim_err"), rp.get("wild"), rp.get("range"), os.path.join(run, "scorecard.json")))
+    for k, v in (rp.get("super") or {}).items(): print("  super %s: %s" % (k, json.dumps(v)))
+    if sc["presets"]:
+        print("presets: " + ", ".join("%s %s (place %s%s%s)" % (p, "PASS" if v.get("pass") else "-" if "pass" not in v else "FAIL", v.get("place"),
+                                                             "; " + "; ".join(v["why"]) if v.get("why") else "",
+                                                             "; n/a " + ", ".join(v["n/a"]) if v.get("n/a") else "") for p, v in sc["presets"].items()))
+    for g, v in sc["intents"].items(): print("intents %s: follow %s%s" % (g, v["follow"], "; planner rules %s" % v["rules"] if v["rules"] else ""))
+    if sc["slopes"].get("own_t"): print("slider own-term t (< 2 = no effect):", sc["slopes"]["own_t"])
+
+
+def main():
     ap = argparse.ArgumentParser(); ap.add_argument("run", nargs="?"); ap.add_argument("--last", type=int, default=3000)
     ap.add_argument("--check", action="store_true"); a = ap.parse_args()
     if a.check or not a.run:
-        _check()
-    else:
-        work = os.path.expanduser(os.environ.get("SIM_WORK", "~/nb68/rl"))   # = env_v5.WORK (no nbpc import here)
-        run = a.run if os.path.isdir(a.run) else os.path.join(work, "runs", a.run)
-        sc = scorecard(run, a.last); json.dump(sc, open(os.path.join(run, "scorecard.json"), "w"), indent=1)
-        ev = sc["groups"].get("eval/t1/all") or next(iter(sc["groups"].values()))
-        rp = sc["replays"]
-        print("scorecard %s: place %s win %s trade %s hit %s dps %s cubes %s alive %ss | lead %s aim_err %s wild %s range %s -> %s" % (
-            sc["run"], ev.get("place"), ev.get("win"), ev.get("trade"), ev.get("hit"), ev.get("dps"), ev.get("cubes"),
-            ev.get("alive_s"), rp.get("lead"), rp.get("aim_err"), rp.get("wild"), rp.get("range"), os.path.join(run, "scorecard.json")))
-        for k, v in (rp.get("super") or {}).items(): print("  super %s: %s" % (k, json.dumps(v)))
-        if sc["presets"]:
-            print("presets: " + ", ".join("%s %s (place %s%s%s)" % (p, "PASS" if v.get("pass") else "-" if "pass" not in v else "FAIL", v.get("place"),
-                                                                 "; " + "; ".join(v["why"]) if v.get("why") else "",
-                                                                 "; n/a " + ", ".join(v["n/a"]) if v.get("n/a") else "") for p, v in sc["presets"].items()))
-        for g, v in sc["intents"].items(): print("intents %s: follow %s%s" % (g, v["follow"], "; planner rules %s" % v["rules"] if v["rules"] else ""))
-        if sc["slopes"].get("own_t"): print("slider own-term t (< 2 = no effect):", sc["slopes"]["own_t"])
+        return _check()
+    work = os.path.expanduser(os.environ.get("SIM_WORK", "~/nb68/rl"))   # = env_v5.WORK (no nbpc import here)
+    run = a.run if os.path.isdir(a.run) else os.path.join(work, "runs", a.run)
+    sc = scorecard(run, a.last); json.dump(sc, open(os.path.join(run, "scorecard.json"), "w"), indent=1)
+    print_summary(sc, run)
+
+
+if __name__ == "__main__":
+    main()
