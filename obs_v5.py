@@ -131,6 +131,7 @@ N_S = N_SELF + N_COND + N_INT            # policy vector input s = cat[self, con
 S_INT = N_SELF + N_COND
 LEFT0 = {1: 10, 2: 5, 3: 4}              # teams left at the start by team size (trio: 4 teams of 3 = 12 players, the sim as live; solo / duo 10 / 5)
 _S, _E = SEG.index, ENT.index
+_ENT_IX = np.arange(len(ENT))
 _AREA_C = [ENT.index("enemy_area_effect"), ENT.index("teammate_area_effect")]
 _PJ_C = [ENT.index("enemy_projectile"), ENT.index("teammate_projectile")]
 
@@ -276,7 +277,7 @@ def area_feats(code, side):
     (1 enemy / neutral, -1 my team) -> radius, harms me, helps me, slows me"""
     lut, na = _area_lut(); c = np.rint(code).astype(np.int64)
     i = np.where(c > AREA_ITEM0, na + np.clip(c - AREA_ITEM0, 0, len(lut) - na - 1), np.clip(c, 0, na - 1))
-    f = lut[i].copy(); foe = side > 0.5
+    f = lut[i]; foe = side > 0.5                                   # (fancy indexing: a new array)
     f[..., 1] *= foe; f[..., 3] *= foe; f[..., 2] *= side < -0.5
     return f
 
@@ -301,8 +302,8 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
         e[..., XY:XY + 2] = blk[..., 1:3]
         if vel: e[..., VEL:VEL + 2] = blk[..., 3:5] * vel
         if hp: e[..., HP] = blk[..., hp]
-        np.put_along_axis(e, (1 + cls)[..., None], 1.0, axis=2)
-        e *= e[..., :1]
+        e[..., 1:1 + len(ENT)] = cls[..., None] == _ENT_IX        # class one-hot
+        e[..., :HP + 1] *= e[..., :1]                            # absent rows: 0 (the columns past HP are still 0)
         return k0 + blk.shape[1]
 
     blk = lambda off, K, Fn: vec[:, off:off + K * Fn].reshape(B, K, Fn)
@@ -350,10 +351,11 @@ def los(ent, g):
     bi, ki = np.nonzero(m)
     if not len(bi): return out
     d = ent[bi, ki, XY:XY + 2] * np.float32(10.0)                                        # tiles, (x, y)
-    c = np.floor(np.float32(G / 2) + d[:, None, :] * _LOS_T[None, :, None]).astype(np.int64)   # (n, LOS_N, 2) cells
-    end = np.floor(np.float32(G / 2) + d).astype(np.int64)
-    ok = ((c >= 0) & (c < G)).all(-1) & ~(c == G // 2).all(-1) & ~(c == end[:, None]).all(-1)
-    t = g[bi[:, None], np.clip(c[..., 1], 0, G - 1), np.clip(c[..., 0], 0, G - 1)]
+    cell = lambda z: np.floor(np.float32(G / 2) + z).astype(np.int64)
+    cx, cy = cell(d[:, :1] * _LOS_T), cell(d[:, 1:] * _LOS_T)                           # (n, LOS_N) cells
+    ex, ey = cell(d[:, :1]), cell(d[:, 1:])                                             # (n, 1) the row's own cell
+    ok = (cx >= 0) & (cx < G) & (cy >= 0) & (cy < G) & ~((cx == G // 2) & (cy == G // 2)) & ~((cx == ex) & (cy == ey))
+    t = g[bi[:, None], np.clip(cy, 0, G - 1), np.clip(cx, 0, G - 1)]
     out[bi, ki, 0] = (_BLOCK_PJ[t] & ok).any(1); out[bi, ki, 1] = (_BLOCK_MV[t] & ok).any(1)
     return out
 
@@ -371,26 +373,51 @@ def id_draws(n, r):
 _PJ_ROW = (np.arange(N_ENT) >= F.EN_K) & (np.arange(N_ENT) < F.EN_K + F.PJ_K)   # ent slots of the projectile block
 
 
+def id_arrays(eps_id):
+    """per row of the batch its id_draws tuple -> the batch arrays noisy_id_a / noisy_cubes_a read: known chance enemy /
+    mate, wrong chance, projectile link chance, cube read chance, cube misread chance (B,) float32; u_known, u_wrong,
+    cube u (B, 16) float64; wrong pick offset (B, 16) int64"""
+    f32 = lambda i: np.array([e[i] for e in eps_id], np.float32)
+    st = lambda i: np.stack([e[i] for e in eps_id])
+    return {"pk_en": f32(0), "pk_m": f32(1), "pw": f32(2), "ppj": f32(3), "uk": st(4), "uw": st(5), "pick": st(6),
+            "pk_c": f32(7), "pm_c": f32(8), "uc": st(9)}
+
+
+def _slot(who):
+    """(B, N_ENT) int64 the owner's player slot (0-15) of each row, for the per-player episode draws"""
+    return np.clip(np.asarray(who)[..., 0], 0, 15).astype(np.int64)
+
+
 def noisy_id(ent, who, eps_id, link):
     """identity columns in place on noisy rows: eps_id = per row of the batch its id_draws tuple, link (B, N_ENT)
     uniforms of this decision (projectile owner linked iff < its chance). A player's identity (known, given brawler) is a
     function of the episode draws only, so it stays fixed for the battle; me: always known, never wrong; mates: never wrong"""
-    names, lut = id_lut(); nh = len(names)
-    pk_en, pk_m, pw, ppj = (np.array([e[i] for e in eps_id], np.float32) for i in range(4))
-    uk, uw, pick = (np.stack([e[i] for e in eps_id]) for i in (4, 5, 6))
-    w = np.asarray(who); q = np.clip(w[..., 0], 0, 15).astype(np.int64); hero, side = w[..., 1].astype(np.int64), w[..., 2]
-    tk = lambda a: np.take_along_axis(a, q, 1)
-    kp = (side == WHO_ME) | (tk(uk) < np.where(side == WHO_MATE, pk_m[:, None], pk_en[:, None]))
-    wrong = (side == WHO_FOE) & (tk(uw) < pw[:, None])
-    given = np.where(wrong, (hero + tk(pick)) % max(nh, 1), hero)
-    known = (hero >= 0) & (w[..., 0] >= 0) & (ent[..., 0] > 0.5) & kp & (~_PJ_ROW[None] | (side == WHO_ME) | (link < ppj[:, None]))
+    noisy_id_a(ent, who, id_arrays(eps_id), link)
+
+
+def noisy_id_a(ent, who, a, link):
+    """noisy_id on the batch arrays a = id_arrays(eps_id)"""
+    nh = len(id_lut()[0])
+    w = np.asarray(who); q = _slot(w); hero, side = w[..., 1].astype(np.int64), w[..., 2]
+    rows = np.arange(len(q))[:, None]; tk = lambda x: x[rows, q]                  # x (B, 16) per player slot -> (B, N_ENT)
+    kp = (side == WHO_ME) | (tk(a["uk"]) < np.where(side == WHO_MATE, a["pk_m"][:, None], a["pk_en"][:, None]))
+    wrong = (side == WHO_FOE) & (tk(a["uw"]) < a["pw"][:, None])
+    given = np.where(wrong, (hero + tk(a["pick"])) % max(nh, 1), hero)
+    known = (hero >= 0) & (w[..., 0] >= 0) & (ent[..., 0] > 0.5) & kp & (~_PJ_ROW[None] | (side == WHO_ME) | (link < a["ppj"][:, None]))
     id_cols(ent, np.where(known, given, -1))
 
 
 def id_cols(ent, row):
     """identity columns in place: row (B, N_ENT) = the id_lut row each entity row names (-1 = unknown) -> its
     brawler_stats, known, and its class one-hot (CLS, v5.11)"""
-    ent[..., ID0:ID0 + 13] = id_lut()[1][row]; ent[..., ID_KNOWN] = row >= 0; ent[..., CLS:CLS + len(CLASSES)] = cls_lut()[row]
+    ent[..., ID0:ID_KNOWN + 1] = _id_known_lut()[row]; ent[..., CLS:CLS + len(CLASSES)] = cls_lut()[row]
+
+
+@functools.lru_cache(None)
+def _id_known_lut():
+    """(n + 1, N_ID) float32: id_lut's brawler_stats rows + known (1; the unknown row -1: 0), the columns ID0 .. ID_KNOWN"""
+    lut = id_lut()[1]; known = np.ones((len(lut), 1), np.float32); known[-1] = 0.0
+    return np.concatenate([lut, known], 1)
 
 
 _PLAYER_C = [1 + ENT.index("enemy"), 1 + ENT.index("teammate")]
@@ -413,11 +440,14 @@ def noisy_cubes(ent, who, eps_id, u):
     """CUB columns in place on noisy rows: eps_id = per row of the batch its id_draws tuple, u (B, N_ENT, 2) uniforms of
     this decision. A player's count is read or never read for the whole battle (episode draws); a read one is off by one
     with the per-decision chance (u[..., 0]; u[..., 1] picks the sign)"""
+    noisy_cubes_a(ent, who, id_arrays(eps_id), u)
+
+
+def noisy_cubes_a(ent, who, a, u):
+    """noisy_cubes on the batch arrays a = id_arrays(eps_id)"""
     c = cubes_held(ent, who)
-    pk, pm = (np.array([e[i] for e in eps_id], np.float32) for i in (7, 8))
-    uc = np.stack([e[9] for e in eps_id]); q = np.clip(np.asarray(who)[..., 0], 0, 15).astype(np.int64)
-    c = np.where(np.take_along_axis(uc, q, 1) < pk[:, None], c, -1)
-    off = np.where(u[..., 0] < pm[:, None], np.where(u[..., 1] < 0.5, -1, 1), 0)
+    c = np.where(a["uc"][np.arange(len(c))[:, None], _slot(who)] < a["pk_c"][:, None], c, -1)
+    off = np.where(u[..., 0] < a["pm_c"][:, None], np.where(u[..., 1] < 0.5, -1, 1), 0)
     cube_cols(ent, np.where(c >= 0, np.maximum(c + off, 0), -1))
 
 
@@ -479,47 +509,10 @@ class ObsV5:
         o = from_state2(vec, grid, meta, who, derived=self.noise is None or not len(ids), gadget=gadget, hyper=hyper)
         if self.noise is None or not len(ids):
             return o
-        r, B = self.rng, len(ids)
-        err = np.zeros((B, 2), np.float32)
-        if cmd is not None:
-            err = (np.asarray(cmd, np.float32) - o["self"][:, 6:8]).astype(np.float32); o["self"][:, 6:8] = cmd
+        err = self._cmd(o, cmd)
         eps = [self._episode(int(a)) for a in ids]
-        jit, drop, fp, seg = (np.array([e[i] for e in eps], np.float32) for i in range(4))
-        ent, g = o["ent"], o["grid"]
-        here = ent[..., 0] > 0.5
-        false = ~here & (r.random(here.shape) < fp[:, None])
-        dcf = np.array([e[8] for e in eps], np.float32)
-        pd = drop[:, None] + DROP_CLS[ent[..., 1:1 + len(ENT)].argmax(-1)] * dcf[:, None]
-        if self.noise.get("crops"):   # two-model: a projectile outside every crop is never seen
-            pd = np.where(np.isin(ent[..., 1:1 + len(ENT)].argmax(-1), _PJ_C) & ~crop_seen(ent, who), 1.0, pd)
-        ent[here & (r.random(here.shape) < pd)] = 0.0
-        nse = r.normal(size=(B, N_ENT, 2)).astype(np.float32) * jit[:, None, None] * ent[..., :1]
-        ent[..., XY:XY + 2] += nse
-        rj = r.normal(size=(B, N_ENT)).astype(np.float32) * jit[:, None] * (ent[..., RAD] > 0)   # radius from the drawn ring:
-        ent[..., RAD] = np.maximum(ent[..., RAD] + rj, 0.0)                                       # the centre's sigma (not measured)
-        n = int(false.sum())
-        if n:
-            row = np.zeros((n, F_ENT), np.float32); row[:, 0] = 1.0
-            fc = r.integers(len(ENT), size=n); row[np.arange(n), 1 + fc] = 1.0
-            row[:, XY] = r.uniform(-1.5, 1.5, n); row[:, XY + 1] = r.uniform(-F.VIEW_UP, F.VIEW_DOWN, n) / F.R
-            row[:, HP] = r.random(n)
-            row[:, RAD] = np.isin(fc, _AREA_C) * r.uniform(0.1, 0.5, n)   # a false area effect: a 300-1500 radius, no kind
-            ent[false] = row
-        hud = hud_mask(meta, r); g[hud] = UNKNOWN          # the seg model labels the HUD controls 'ui'
-        bl = np.array([e[7] for e in eps], np.float32)
-        front = np.full_like(g, UNKNOWN); front[:, :-1] = g[:, 1:]
-        bleed = ~_TALL_M[g] & (g != _S("out_of_bounds")) & (g != UNKNOWN) & _TALL_M[front]
-        bleed &= r.random(g.shape) < BLEED_ROW[None, :, None] * _BLEED_CLS[front] * bl[:, None, None]
-        g[bleed] = front[bleed]
-        wrong = (g != UNKNOWN) & (r.random(g.shape) < seg[:, None, None])
-        g[wrong] = r.integers(len(SEG), size=int(wrong.sum()))
-        link = r.random((B, N_ENT))                       # identity (v5.6): projectile owner links of this decision
-        cu = r.random((B, N_ENT, 2))                      # power cubes (v5.10): misreads of this decision
-        if who is None: ent[..., ID0:ID0 + N_ID] = 0.0; ent[..., CUB:CUB + 2] = 0.0; ent[..., CLS:F_ENT] = 0.0
-        else:
-            wh = np.where(here[..., None], who, -1)        # false detections: unknown
-            noisy_id(ent, wh, [e[9] for e in eps], link); noisy_cubes(ent, wh, [e[9] for e in eps], cu)
-        ent[..., LOS:LOS + 2] = los(ent, g)               # on the noisy rows / grid of this frame
+        nse = self._detect(o, meta, who, eps)
+        ent, r, B = o["ent"], self.rng, len(ids)
         # velocity as the agent gets it: the difference of two noisy detections, 0 for one not matched to the last decision
         on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
         move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)   # tiles/tick -> 10-tile units per decision
@@ -554,6 +547,63 @@ class ObsV5:
             if len(q) > e[4] + 1: q.pop(0)
             for k in o: o[k][b] = q[0][k]
         return o
+
+    @staticmethod
+    def _cmd(o, cmd):
+        """A2 (build's cmd): own velocity (self 6, 7) := the commanded move; -> (B, 2) its error, which the entity
+        velocities then carry (zeros without cmd)"""
+        err = np.zeros((len(o["self"]), 2), np.float32)
+        if cmd is not None:
+            err = (np.asarray(cmd, np.float32) - o["self"][:, 6:8]).astype(np.float32); o["self"][:, 6:8] = cmd
+        return err
+
+    def _id_arrays(self, eps):
+        """the batch's identity draws as id_arrays gives them (FastObsV5 keeps them in slot arrays)"""
+        return id_arrays([e[9] for e in eps])
+
+    def _detect(self, o, meta, who, eps):
+        """the vision noise of one frame, in place on the clean obs o (every random draw of it, in this order): false
+        detections, misses, position jitter (-> returned, (B, N_ENT, 2), 0 on absent rows), area radius jitter, HUD, wall
+        bleed, wrong seg classes, identity / power cubes, then line of sight on the noisy rows and grid. Shared by ObsV5 and
+        FastObsV5 (same draws, same order); eps = the rows' _episode lists."""
+        r, B = self.rng, len(eps)
+        jit, drop, fp, seg = (np.array([e[i] for e in eps], np.float32) for i in range(4))
+        ent, g = o["ent"], o["grid"]
+        here = ent[..., 0] > 0.5
+        false = ~here & (r.random(here.shape) < fp[:, None])
+        dcf = np.array([e[8] for e in eps], np.float32)
+        pd = drop[:, None] + DROP_CLS[ent[..., 1:1 + len(ENT)].argmax(-1)] * dcf[:, None]
+        if self.noise.get("crops"):   # two-model: a projectile outside every crop is never seen
+            pd = np.where(np.isin(ent[..., 1:1 + len(ENT)].argmax(-1), _PJ_C) & ~crop_seen(ent, who), 1.0, pd)
+        ent[here & (r.random(here.shape) < pd)] = 0.0
+        nse = r.normal(size=(B, N_ENT, 2)).astype(np.float32) * jit[:, None, None] * ent[..., :1]
+        ent[..., XY:XY + 2] += nse
+        rj = r.normal(size=(B, N_ENT)).astype(np.float32) * jit[:, None] * (ent[..., RAD] > 0)   # radius from the drawn ring:
+        ent[..., RAD] = np.maximum(ent[..., RAD] + rj, 0.0)                                       # the centre's sigma (not measured)
+        n = int(false.sum())
+        if n:
+            row = np.zeros((n, F_ENT), np.float32); row[:, 0] = 1.0
+            fc = r.integers(len(ENT), size=n); row[np.arange(n), 1 + fc] = 1.0
+            row[:, XY] = r.uniform(-1.5, 1.5, n); row[:, XY + 1] = r.uniform(-F.VIEW_UP, F.VIEW_DOWN, n) / F.R
+            row[:, HP] = r.random(n)
+            row[:, RAD] = np.isin(fc, _AREA_C) * r.uniform(0.1, 0.5, n)   # a false area effect: a 300-1500 radius, no kind
+            ent[false] = row
+        hud = hud_mask(meta, r); g[hud] = UNKNOWN          # the seg model labels the HUD controls 'ui'
+        bl = np.array([e[7] for e in eps], np.float32)
+        front = np.full_like(g, UNKNOWN); front[:, :-1] = g[:, 1:]
+        bleed = ~_TALL_M[g] & (g != _S("out_of_bounds")) & (g != UNKNOWN) & _TALL_M[front]
+        bleed &= r.random(g.shape) < BLEED_ROW[None, :, None] * _BLEED_CLS[front] * bl[:, None, None]
+        g[bleed] = front[bleed]
+        wrong = (g != UNKNOWN) & (r.random(g.shape) < seg[:, None, None])
+        g[wrong] = r.integers(len(SEG), size=int(wrong.sum()))
+        link = r.random((B, N_ENT))                       # identity (v5.6): projectile owner links of this decision
+        cu = r.random((B, N_ENT, 2))                      # power cubes (v5.10): misreads of this decision
+        if who is None: ent[..., ID0:ID0 + N_ID] = 0.0; ent[..., CUB:CUB + 2] = 0.0; ent[..., CLS:F_ENT] = 0.0
+        else:
+            wh = np.where(here[..., None], who, -1)        # false detections: unknown
+            ia = self._id_arrays(eps); noisy_id_a(ent, wh, ia, link); noisy_cubes_a(ent, wh, ia, cu)
+        ent[..., LOS:LOS + 2] = los(ent, g)               # on the noisy rows / grid of this frame
+        return nse
 
 
 @functools.lru_cache(None)
