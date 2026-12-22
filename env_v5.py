@@ -999,6 +999,11 @@ class Env(MAEnv):
         battle: the host then writes a new response into the same object)"""
         s.wc = (r, bool(self.shot_reveal), w)
 
+    def _kept_world(self, s):
+        """the kept _world of the instance's current response, None when there is none"""
+        wc = getattr(s, "wc", None)
+        return wc[2] if wc is not None and wc[0] is s.inst.resp and wc[1] == bool(self.shot_reveal) else None
+
     def _world(self, s, r=None):
         """true state of a battle for the intents: positions, up (alive, not respawning), team, own tile, bush, fair_vis.
         Read once per response (_keep_world); r = None: the instance's current response"""
@@ -1230,16 +1235,20 @@ class Env(MAEnv):
         by = {s.battle: s for s in self.I}; ub, inv = np.unique(ids >> 4, return_inverse=True)
         tab = np.zeros((len(ub), 6, MAXN)); tab[:, 3] = -1; geo = np.zeros((len(ub), 3))   # rows past a battle's players: dead, on no team
         for u, k in enumerate(ub):
-            s = by[int(k)]; r = s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape; n = tag_n(s.cfg.get("tag")); a = _pl_words(pl, n)
-            if a is not None:
+            s = by[int(k)]; r = s.inst.resp; pl = r.pl; H, W = s.sl["bush"].shape; n = tag_n(s.cfg.get("tag")); wk = self._kept_world(s)
+            a = _pl_words(pl, n) if wk is None else None
+            if wk is not None:                           # this response's true state, read already (_keep_world)
+                x, y, up, team, inb = wk["x"], wk["y"], wk["up"], wk["team"], wk["inb"]
+            elif a is not None:
                 x, y = a[:, _PLC["x"]].astype(np.float64), a[:, _PLC["y"]].astype(np.float64)
                 up, team = _pl_up(a), a[:, _PLC["reserved"] + 2]
             else:
                 x = np.array([pl[q].x for q in range(n)], np.float64); y = np.array([pl[q].y for q in range(n)], np.float64)
                 up = [bool(pl[q].alive) and not pl[q].eliminated and pl[q].reserved[3] <= 0 for q in range(n)]
                 team = [pl[q].reserved[2] for q in range(n)]
-            tx, ty = _clamp(x // 300, 0, W - 1).astype(int), _clamp(y // 300, 0, H - 1).astype(int)
-            tab[u, :, :n] = [x, y, up, team, s.sl["bush"][ty, tx], s.sl["atk"][:n] if self.shot_reveal and "atk" in s.sl else np.zeros(n)]
+            if wk is None:
+                tx, ty = _clamp(x // 300, 0, W - 1).astype(int), _clamp(y // 300, 0, H - 1).astype(int); inb = s.sl["bush"][ty, tx]
+            tab[u, :, :n] = [x, y, up, team, inb, s.sl["atk"][:n] if self.shot_reveal and "atk" in s.sl else np.zeros(n)]
             geo[u] = int(r.reserved[0]), W, H
         x, y, al, team, inb, atk = tab[inv].transpose(1, 0, 2); ring, W, H = geo[inv].T; me = ids & 15; ar = np.arange(B)
         mx, my = x[ar, me], y[ar, me]; dx, dy = x - mx[:, None], y - my[:, None]; d = np.hypot(dx, dy)
