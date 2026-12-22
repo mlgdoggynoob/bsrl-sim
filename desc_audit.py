@@ -478,80 +478,110 @@ def _pick(d, **kw):
     return {k: v for k, v in d.items() if v}
 
 
+def _desc(tx, r):
+    """a cards.csv row -> (its description TID, the EN text)"""
+    tid = r.get("OverrideDescription") or ((r.get("TID") or "") + "_DESC"); return tid, tx.get(tid, "")
+
+
+def _area_row(T, nm):
+    """an area name -> its area_effects_logic row (through area_effects_skin's Logic), {}"""
+    return T["alog"].get(T["askin"].get(nm, {}).get("Logic") or nm, {})
+
+
+def _proj_cols(T, p):
+    """a projectile name -> its projectiles_skin columns with the projectiles_logic row of the same name over them (skin +
+    logic columns; projectiles_skin names its logic row in LogicProjectile, which this does not follow)"""
+    return {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("Logic") or p, {})}
+
+
+def _gadget_data(S, T, a, kind):
+    """the data rows the host's kind spawns for accessories row a -> (skill, area, projectiles, summon, the charge skill's
+    other areas, its ActivationSelfStatusEffects rows)"""
+    obj = (a.get("CustomObject") or "").split(";")[0]
+    sk = T["skill"].get(a.get("Skill") or "", {}) if a.get("Skill") else {}
+    area = _area_row(T, a.get("AreaEffect") or "")
+    projs = []
+    if obj in T["pskin"] or obj in T["plog"]: projs = [_proj_cols(T, obj)]
+    if kind == "shot": projs = [_proj_cols(T, p) for p in (sk.get("Projectiles") or "").split(";") if p][:1]
+    if kind == "skill_area": area = _area_row(T, sk.get("AreaEffectObject") or "")
+    summon = T["char"].get(obj, {}) if kind == "summon" else None
+    areas2, self_st = [], []
+    if kind == "charge":   # gadget.c CHARGE: the skill (Skill, or activate_skill's CustomObject), its take-off / landing areas
+        sk = S.charge_skill(a) or {}; srow = S._status_named()
+        for k in ("AreaEffectObject", "AreaEffectObject2"):
+            ao = sk.get(k) or ""
+            if ao: areas2.append(_area_row(T, ao))
+        area = areas2[0] if areas2 else {}
+        self_st = [srow.get(x, {}) for x in (sk.get("ActivationSelfStatusEffects") or "").split(";") if x]
+    if kind == "summon": area = _area_row(T, summon.get("AreaEffect") or "")   # the summon's own area (superfix_summon_area)
+    return sk, area, projs, summon, areas2, self_st
+
+
+def _gadget_host(T, kind, a, sk, area, projs, summon, areas2, self_st):
+    """(host_effects (None without a kind), host_traits) of a gadget row's data, with the charge skill's landing area, a
+    chained projectile (Griff's piggy bank) and the areas the projectiles spawn on landing"""
+    hfx = host_effects(kind, area, projs, sk, a, summon, self_st) if kind else None
+    tr = host_traits(kind, area, projs, sk, a, summon)
+    for ar in areas2[1:]: hfx |= host_effects(kind, ar); tr |= host_traits(kind, ar)
+    pq = list(projs)
+    for p in projs:   # a chained projectile (Griff's piggy bank) spawns its own areas
+        if p.get("ChainBullet") in T["plog"] or p.get("ChainBullet") in T["pskin"]: pq.append(_proj_cols(T, p["ChainBullet"]))
+    tr |= host_traits(kind, None, pq[len(projs):])
+    for p in pq:   # the areas the projectile spawns on landing
+        for k in ("SpawnAreaEffectObject", "SpawnAreaEffectObject2"):
+            ao = p.get(k) or ""
+            if ao: tr |= host_traits(kind, _area_row(T, ao))
+    return hfx, tr
+
+
+def _gadget_row(S, V, T, tx, cards, acc, b, cid, an, kind):
+    """one gadget card's row (b: the brawler, cid: its card data id, an: its accessories row name, kind: gadget_kind)"""
+    a = acc.get(an, {}); masked = an in S.MASKED
+    if masked and a: kind = S.gadget_kind(a, masked=False)
+    r = cards[("5", an)][1] if ("5", an) in cards else next((c for (m, n), (i, c) in cards.items() if i == cid), {})
+    tid, text = _desc(tx, r)
+    obj = (a.get("CustomObject") or "").split(";")[0]
+    sk, area, projs, summon, areas2, self_st = _gadget_data(S, T, a, kind)
+    it = T["item"].get(obj, {}) if kind == "item" else {}
+    hfx, tr = _gadget_host(T, kind, a, sk, area, projs, summon, areas2, self_st)
+    fl = flags_for(kind, text, a, sk, hfx, sk.get("BehaviorType") == "AimableArea", tr) if kind else []
+    nums = V.values(an, text); sh = host_shield(kind, a)
+    if kind and (number_flag(kind, text, nums, a, sk) or shield_flag(text, nums, sh)): fl.append("number")
+    return {"type": "gadget", "brawler": b, "card": an, "id": cid, "kind": kind, "masked": masked, "tid": tid, "text": text,
+            "numbers": nums, "filled": V.fill(an, text),
+            "values": [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")], "accessory": _pick(a),
+            "data": {"projectile": _pick(projs[0]) if projs else {}, "area": _pick(area), "item": _pick(it), "skill": _pick(sk)},
+            "host_effects": sorted(hfx or ()), "host_numbers": ["%s%% shield" % V.fmt(sh[0]), "%ss" % V.fmt(sh[1])] if sh else [],
+            "host_count": host_count(kind, a, sk) if kind else None, "flags": fl}
+
+
+def _star_row(SA, V, tx, r, cid):
+    """one star power card's row (r: its cards.csv row, cid: its card data id)"""
+    tid, text = _desc(tx, r); nums = V.values(r["Name"], text)
+    vals = [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")]
+    host = star_host(r["Name"], r.get("Type", ""), [_num(v) for v in vals])
+    kind = "live" if r["Name"] in SA.LIVE else ("trait" if r["Name"] in STAR_TRAIT and r["Name"] != "TrickshotDude_unique_2" else "host") if host else "off"
+    hfx, hnums = host or (set(), [])
+    return {"type": "star", "brawler": r["Target"], "card": r["Name"], "id": cid, "kind": kind, "masked": False,
+            "tid": tid, "text": text, "numbers": nums, "filled": V.fill(r["Name"], text), "values": vals,
+            "accessory": {}, "data": {"type": r.get("Type", ""), "projectiles": r.get("Projectiles", "")},
+            "host_effects": sorted(hfx), "host_numbers": [V.fmt(v) + u for v, u, _ in hnums], "host_count": None,
+            "flags": star_flags(text, nums, hfx, hnums) if host else []}
+
+
 def rows():
-    """all card rows (dicts), gadgets then star powers"""
+    """all card rows (dicts), gadgets (`_gadget_row`) then star powers (`_star_row`)"""
     import super_audit as S, star_audit as SA, desc_values as V
+    from nbpc import diversity as D
     T = S._tables(); tx = S._texts()
     acc = {r["Name"]: r for r in _rows("accessories.csv")}
-    cards = {}; k = 0; out = []
-    from nbpc import diversity as D
-    for r in D._rows("cards.csv"):
-        if not r[next(iter(r))]: continue
-        cards[(r.get("MetaType"), r["Name"])] = (23 * 1000000 + k, r); k += 1
-    def desc(r):
-        tid = r.get("OverrideDescription") or ((r.get("TID") or "") + "_DESC"); return tid, tx.get(tid, "")
-    for b, gs in S.all_gadgets().items():
-        for cid, an, kind in gs:
-            a = acc.get(an, {}); masked = an in S.MASKED
-            if masked and a: kind = S.gadget_kind(a, masked=False)
-            r = cards[("5", an)][1] if ("5", an) in cards else next((c for (m, n), (i, c) in cards.items() if i == cid), {})
-            tid, text = desc(r)
-            obj = (a.get("CustomObject") or "").split(";")[0]
-            sk = T["skill"].get(a.get("Skill") or "", {}) if a.get("Skill") else {}
-            area = T["alog"].get(T["askin"].get(a.get("AreaEffect"), {}).get("Logic") or a.get("AreaEffect") or "", {})
-            projs = []
-            pj = lambda p: {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("Logic") or p, {})}   # skin + logic columns
-            if obj in T["pskin"] or obj in T["plog"]: projs = [pj(obj)]
-            if kind == "shot": projs = [pj(p) for p in (sk.get("Projectiles") or "").split(";") if p][:1]
-            if kind == "skill_area":
-                ao = (sk.get("AreaEffectObject") or ""); area = T["alog"].get(T["askin"].get(ao, {}).get("Logic") or ao, {})
-            summon = T["char"].get(obj, {}) if kind == "summon" else None
-            areas2, self_st = [], []
-            if kind == "charge":   # gadget.c CHARGE: the skill (Skill, or activate_skill's CustomObject), its take-off / landing areas
-                sk = S.charge_skill(a) or {}; srow = {r[next(iter(r))]: r for r in S._status_rows()}
-                for k in ("AreaEffectObject", "AreaEffectObject2"):
-                    ao = sk.get(k) or ""
-                    if ao: areas2.append(T["alog"].get(T["askin"].get(ao, {}).get("Logic") or ao, {}))
-                area = areas2[0] if areas2 else {}
-                self_st = [srow.get(x, {}) for x in (sk.get("ActivationSelfStatusEffects") or "").split(";") if x]
-            if kind == "summon":   # the summon's own area (superfix_summon_area)
-                ao = summon.get("AreaEffect") or ""; area = T["alog"].get(T["askin"].get(ao, {}).get("Logic") or ao, {})
-            it = T["item"].get(obj, {}) if kind == "item" else {}
-            hfx = host_effects(kind, area, projs, sk, a, summon, self_st) if kind else None
-            tr = host_traits(kind, area, projs, sk, a, summon)
-            for ar in areas2[1:]: hfx |= host_effects(kind, ar); tr |= host_traits(kind, ar)
-            pq = list(projs)
-            for p in projs:   # a chained projectile (Griff's piggy bank) spawns its own areas
-                if p.get("ChainBullet") in T["plog"] or p.get("ChainBullet") in T["pskin"]: pq.append(pj(p["ChainBullet"]))
-            tr |= host_traits(kind, None, pq[len(projs):])
-            for p in pq:   # the areas the projectile spawns on landing
-                for k in ("SpawnAreaEffectObject", "SpawnAreaEffectObject2"):
-                    ao = p.get(k) or ""
-                    if ao: tr |= host_traits(kind, T["alog"].get(T["askin"].get(ao, {}).get("Logic") or ao, {}))
-            fl = flags_for(kind, text, a, sk, hfx, sk.get("BehaviorType") == "AimableArea", tr) if kind else []
-            nums = V.values(an, text); sh = host_shield(kind, a)
-            if kind and (number_flag(kind, text, nums, a, sk) or shield_flag(text, nums, sh)): fl.append("number")
-            out.append({"type": "gadget", "brawler": b, "card": an, "id": cid, "kind": kind, "masked": masked, "tid": tid, "text": text,
-                        "numbers": nums, "filled": V.fill(an, text),
-                        "values": [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")], "accessory": _pick(a),
-                        "data": {"projectile": _pick(projs[0]) if projs else {}, "area": _pick(area), "item": _pick(it), "skill": _pick(sk)},
-                        "host_effects": sorted(hfx or ()), "host_numbers": ["%s%% shield" % V.fmt(sh[0]), "%ss" % V.fmt(sh[1])] if sh else [],
-                        "host_count": host_count(kind, a, sk) if kind else None, "flags": fl})
-    k = 0
-    for r in D._rows("cards.csv"):
-        if not r[next(iter(r))]: continue
+    named = [r for r in D._rows("cards.csv") if r[next(iter(r))]]   # card data ids count the named cards.csv rows
+    cards = {(r.get("MetaType"), r["Name"]): (23 * 1000000 + k, r) for k, r in enumerate(named)}
+    out = [_gadget_row(S, V, T, tx, cards, acc, b, cid, an, kind) for b, gs in S.all_gadgets().items() for cid, an, kind in gs]
+    for k, r in enumerate(named):
+        cid = 23 * 1000000 + k
         if r.get("MetaType") == "4" and r.get("Target") and (r.get("Disabled") or "").lower() != "true":
-            tid, text = desc(r); nums = V.values(r["Name"], text)
-            vals = [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")]
-            host = star_host(r["Name"], r.get("Type", ""), [_num(v) for v in vals])
-            kind = "live" if r["Name"] in SA.LIVE else ("trait" if r["Name"] in STAR_TRAIT and r["Name"] != "TrickshotDude_unique_2" else "host") if host else "off"
-            hfx, hnums = host or (set(), [])
-            out.append({"type": "star", "brawler": r["Target"], "card": r["Name"], "id": 23 * 1000000 + k, "kind": kind, "masked": False,
-                        "tid": tid, "text": text, "numbers": nums, "filled": V.fill(r["Name"], text), "values": vals,
-                        "accessory": {}, "data": {"type": r.get("Type", ""), "projectiles": r.get("Projectiles", "")},
-                        "host_effects": sorted(hfx), "host_numbers": [V.fmt(v) + u for v, u, _ in hnums], "host_count": None,
-                        "flags": star_flags(text, nums, hfx, hnums) if host else []})
-        k += 1
+            out.append(_star_row(SA, V, tx, r, cid))
     return out
 
 
