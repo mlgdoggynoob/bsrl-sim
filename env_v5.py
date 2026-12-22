@@ -1326,6 +1326,28 @@ def _check():
     assert left == 3 and cub[9] == 4 and cub[0] == 0, (left, cub)
     tiles = np.full((40, 60), 27000000); bush = D.table("tiles.csv")["Forest"][0]; wall = D.table("tiles.csv")["Indestructible"][0]
     tiles[5, 5] = bush; tiles[20:23, 30] = bush; tiles[25, 10] = wall
+    sl, fresh = _check_sliders(players, tiles, bush)
+    _check_ranks(players, NS)
+    _check_finish(players, sl, fresh, NS)
+    _check_aux(players, tiles, bush, NS)
+    _check_shot_reveal(players, tiles, bush, NS)
+    _check_trio(players, tiles, bush, NS)
+    _check_intents(players, tiles, NS)
+    _check_planner(players, tiles, NS)
+    _check_who(NS)
+    _check_gadgets(NS)
+    _check_star_powers()
+    _check_gears()
+    _check_hyper(NS)
+    _check_cond(NS)
+    _check_roster()
+    _check_profiles()
+    print("env_v5 sliders, aux labels, shot reveal, trio 12-player battles, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
+
+
+def _check_sliders(players, tiles, bush):
+    """slider masks, slider_terms per slider and its trackers, gas_margin, the weight samplers, slider_norm -> (the
+    shared slider state, fresh() = a new one)"""
     sl = slider_state(tiles.ravel(), 60, 40, ["Sniper"] * 10, np.random.default_rng(0))
     assert sl["w"].shape == (10, len(SL)) and 0 <= sl["w"].min() and sl["w"].max() <= 2 and sl["range"][0] == 3000
     assert sl["bush"].sum() == 4 and sl["nearcover"][23, 8] and sl["nearcover"][27, 12] and not sl["nearcover"][28, 10]
@@ -1388,6 +1410,11 @@ def _check():
     assert m.min() >= 0 and m.max() <= 2 and 0.08 < exact < 0.13 and 0.08 < sparse < 0.15, (exact, sparse)
     assert (slider_norm("") == 1).all() and slider_norm("measured").shape == (len(SL),)
     dead = players(p0_alive=0, p0_damage_dealt=900); assert not slider_terms(sl, dead)[0].any()
+    return sl, fresh
+
+
+def _check_ranks(players, NS):
+    """player_ranks / team_ranks: solo ranks, a team's best rank once it is out, the estimate when cut short"""
     pl = players(p0_alive=0, p1_eliminated=1, p2_eliminated=1, p3_eliminated=1)          # team placement
     for p, k in ((0, 9), (1, 8), (2, 10), (3, 7)): pl[p].elim_rank = k
     pr, dd = player_ranks(NS(done=0, alive=6, winner=-1, pl=pl))
@@ -1396,6 +1423,11 @@ def _check():
     tr = team_ranks(g, pr, dd, False); assert list(tr[:2]) == [8, 8] and np.isnan(tr[2:5]).all() and tr[5] == 3.5
     assert list(team_ranks(g, pr, dd, True)[:5]) == [8, 8, 3.5, 3.5, 3.5]                     # cut short: p4's estimate
     assert np.array_equal(team_ranks([0] * 10, pr, dd, False), pr)                            # solo: own rank
+
+
+def _check_finish(players, sl, fresh, NS):
+    """Env._finish_step on MAEnv stand-ins: team placement held until the team is out, respawn (no hp gain, dead),
+    the slider reward and episode row sums, norm_from, the aux hit label te"""
     def fake(self, i, r):                                # MAEnv._finish_step stand-in: the final transitions of r.fin
         for p in r.fin: rk = r.pl[p].elim_rank; self._trans.append((16 + p, 1.0, True, {"place": (10 - rk) / 9, "win": 0.0}, rk))
         self.I[i].battle += r.over
@@ -1446,20 +1478,6 @@ def _check():
     try: env._finish_step(0, mk([], 0, p0_damage_taken=800, p0_gas_damage=300))
     finally: MAEnv._finish_step = sup
     assert np.isclose(env._trans[-1][3]["te"], 0.5), env._trans[-1][3]          # aux hit label: enemy damage only
-    _check_aux(players, tiles, bush, NS)
-    _check_shot_reveal(players, tiles, bush, NS)
-    _check_trio(players, tiles, bush, NS)
-    _check_intents(players, tiles, NS)
-    _check_planner(players, tiles, NS)
-    _check_who(NS)
-    _check_gadgets(NS)
-    _check_star_powers()
-    _check_gears()
-    _check_hyper(NS)
-    _check_cond(NS)
-    _check_roster()
-    _check_profiles()
-    print("env_v5 sliders, aux labels, shot reveal, trio 12-player battles, intents, planner hook, identity rows, gadget / hypercharge readiness, star powers, gears, roster ok")
 
 
 def _check_profiles():
