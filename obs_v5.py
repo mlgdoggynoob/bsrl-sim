@@ -294,12 +294,31 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
     (B,) the hypercharge can be activated now (env_v5.Env.hyper; None = 0) -> clean
     obs (every row with an owner known). derived=False: identity, line-of-sight and cube columns left 0 (the noisy build
     computes them itself)"""
+    s, ent, g = self_cols(vec, gadget, hyper), ent_rows(vec), seg_grid(grid, meta)
+    if not derived: return {"self": s, "ent": ent, "grid": g}
+    if who is not None:
+        w = np.asarray(who); ok = (w[..., 1] >= 0) & (ent[..., 0] > 0.5)
+        id_cols(ent, np.where(ok, w[..., 1], -1))
+        cube_cols(ent, cubes_held(ent, w))
+    ent[..., LOS:LOS + 2] = los(ent, g)
+    return {"self": s, "ent": ent, "grid": g}
+
+
+def self_cols(vec, gadget=None, hyper=None):
+    """(B, N_SELF) float32 self block from the state2 vec (from_state2's gadget / hyper)"""
     B = len(vec)
     s = np.zeros((B, N_SELF), np.float32)
     s[:, 0] = vec[:, 0]; s[:, 1] = np.minimum(vec[:, 2], 1.0); s[:, 2] = vec[:, 5] >= 1.0; s[:, 5] = vec[:, 8]
     if gadget is not None: s[:, 3] = np.asarray(gadget, np.float32).reshape(B) >= 0.5
     if hyper is not None: s[:, 4] = np.asarray(hyper, np.float32).reshape(B) >= 0.5   # v5.8: was vec[:, 18] >= 1 (module doc)
     s[:, 6:8] = vec[:, 12:14] * (40 / 300)
+    return s
+
+
+def ent_rows(vec):
+    """(B, N_ENT, F_ENT) float32 entity rows from the state2 vec's four blocks (players + summons, projectiles, power
+    boxes, items): present, class one-hot, dx, dy, velocity, hp, area-effect columns; identity / LOS / cube columns 0"""
+    B = len(vec)
     ent = np.zeros((B, N_ENT, F_ENT), np.float32)
 
     def fill(k0, blk, cls, vel=None, hp=None):
@@ -323,20 +342,19 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
     fill(k, it, np.select([it[..., 3] > 0.5, it[..., 4] < -0.5], [_E("power_cube"), _E("teammate_area_effect")], _E("enemy_area_effect")))
     area = (it[..., 0] > 0.5) & (it[..., 3] < 0.5) & (np.abs(it[..., 4]) > 0.5)
     ent[:, k:k + F.IT_K, RAD:RAD + 4] = area_feats(it[..., 5], it[..., 4]) * area[..., None]
+    return ent
 
+
+def seg_grid(grid, meta):
+    """(B, G, G) uint8 seg class ids from the host grid (B, 6, G, G): the tile's class (_tile_lut), poison over floor,
+    out_of_bounds, UNKNOWN outside the camera view (_cam)"""
     g = _tile_lut()[grid[:, 0]]
     g[(grid[:, 3] > 0) & (g == _S("floor"))] = _S("poison")
     g[grid[:, 4] > 0] = _S("out_of_bounds")
     rx, ry = _cam(meta)
     seen = (np.abs(rx) < F.VIEW_X)[:, None, :] & ((ry > -F.VIEW_UP) & (ry < F.VIEW_DOWN))[:, :, None]
     g[~seen] = UNKNOWN
-    if not derived: return {"self": s, "ent": ent, "grid": g}
-    if who is not None:
-        w = np.asarray(who); ok = (w[..., 1] >= 0) & (ent[..., 0] > 0.5)
-        id_cols(ent, np.where(ok, w[..., 1], -1))
-        cube_cols(ent, cubes_held(ent, w))
-    ent[..., LOS:LOS + 2] = los(ent, g)
-    return {"self": s, "ent": ent, "grid": g}
+    return g
 
 
 # line of sight (v5.6): projectile-blocking classes (BlocksMovement + BlocksProjectiles in tiles.csv: every wall class,
