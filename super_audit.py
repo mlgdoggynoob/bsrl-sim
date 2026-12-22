@@ -213,6 +213,23 @@ def _num(r, k):
     except ValueError: return 0.0
 
 
+def _alog_row(T, nm):
+    """an area name (area_effects_skin row, else an area_effects_logic row of that name) -> its area_effects_logic row, {}"""
+    return T["alog"].get(T["askin"].get(nm, {}).get("Logic") or nm, {})
+
+
+def _plog_row(T, nm):
+    """a projectile name (projectiles_skin row, else a projectiles_logic row of that name) -> its projectiles_logic row, {}"""
+    return T["plog"].get(T["pskin"].get(nm, {}).get("LogicProjectile") or nm, {})
+
+
+@functools.lru_cache(None)
+def _accessories():
+    """accessories.csv rows by Name"""
+    from nbpc import diversity as D
+    return {r["Name"]: r for r in D._rows("accessories.csv") if r.get("Name")}
+
+
 @functools.lru_cache(None)
 def hyper_owner(name):
     """the brawler whose hypercharge card this one gets (hyper.c hyper_card_for): itself when a cards.csv MetaType 6 card
@@ -263,13 +280,13 @@ def expected_skill(sk_name, s):
     """a skills.csv row (name, row) -> expected()'s dict for that skill (a super's, or a gadget's own skill)"""
     T = _tables(); bt = s.get("BehaviorType") or "?"; ex = []; notes = []
     projs = [p for p in (s.get("Projectiles") or "").split(";") if p]
-    pl = [T["plog"].get(T["pskin"].get(p, {}).get("LogicProjectile") or p, {}) for p in projs]
+    pl = [_plog_row(T, p) for p in projs]
     ps = [T["pskin"].get(p, {}) for p in projs]
     areas = [a for a in (s.get("AreaEffectObject"), s.get("AreaEffectObject2")) if a]
     areas += [a for r in ps for a in (r.get("SpawnAreaEffectObject"), r.get("SpawnAreaEffectObject2")) if a]
-    alog = [T["alog"].get(T["askin"].get(a, {}).get("Logic") or a, {}) for a in areas]
+    alog = [_alog_row(T, a) for a in areas]
     chain = [r.get(k) for r in alog for k in ("ChainAreaEffect", "ChainAreaEffect2", "ChainAreaEffect3") if r.get(k)]
-    alog += [T["alog"].get(T["askin"].get(a, {}).get("Logic") or a, {}) for a in chain]   # an area's follow-up area
+    alog += [_alog_row(T, a) for a in chain]   # an area's follow-up area
     summons = [x for x in (s.get("SummonedCharacters") or "").split(";") if x] + [r["SpawnCharacter"] for r in pl if r.get("SpawnCharacter")]
     items = [x for x in [s.get("SpawnedItem")] + [r.get("SpawnItem") for r in ps] if x]
     charge = bt == "Charge"
@@ -406,7 +423,7 @@ def all_gadgets():
     """brawler -> [(cards.csv data id, accessories.csv row name, gadget_kind or None)] of its enabled gadget cards, in card
     order. Card ids count the named cards.csv rows, as env_v5.gadget_cards."""
     from nbpc import diversity as D
-    acc = {r["Name"]: r for r in D._rows("accessories.csv") if r.get("Name")}
+    acc = _accessories()
     out, k = {}, 0
     for r in D._rows("cards.csv"):
         if not r[next(iter(r))]: continue
@@ -447,7 +464,7 @@ def thrown_harms(T, e):
     in flight) and none of its areas has a Damage: the skill's own Damage column then reaches no one (issue #55)"""
     pl = [T["plog"].get(T["pskin"].get(p, {}).get("Logic") or p, {}) for p in e["projectiles"]]
     if not pl or not all(r.get("Indirect") == "true" and _num(r, "Radius") == 0 for r in pl): return True
-    al = [T["alog"].get(T["askin"].get(a, {}).get("Logic") or a, {}) for a in e["areas"]]
+    al = [_alog_row(T, a) for a in e["areas"]]
     return any((_num(r, "Damage") > 0 and r.get("Type") != "Effect") or r.get("Type") in ("Dot", "HotAndDot") for r in al)   # an Effect
     # area (Max's SpeedyRewindArea, a marker) is outside the area apply's type mask: its Damage column hits no one
 
@@ -459,7 +476,7 @@ def fuse_watch(T, proj):
     fuse (Value2 ms; started at once by an enemy within TriggerRangeSubTiles, the audit's target) at 50 ms a tick, + 20
     ticks for the pop's own delay and the step granularity."""
     sk = T["pskin"].get(proj, {}); pl = T["plog"].get(sk.get("LogicProjectile") or proj, {}); ar = sk.get("SpawnAreaEffectObject") or ""
-    it = T["item"].get(T["alog"].get(T["askin"].get(ar, {}).get("Logic") or ar, {}).get("BulletExplosionItem") or "", {})
+    it = T["item"].get(_alog_row(T, ar).get("BulletExplosionItem") or "", {})
     if not it or not it.get("TriggerAreaEffect"): return 0, ""
     return int((_num(pl, "TriggerWithDelayMs") + _num(it, "Value") + _num(it, "Value2")) // 50) + 20, it.get("Name") or "?"
 
@@ -477,13 +494,12 @@ def _expected_gadget(name, slot=0):
     CustomValue6 (Darryl) expects recharge, recharge_hit = CustomValue6 / 4000 of the full super per enemy hit. next: the
     shooter fires its main attack NEXT_T1 ticks after the gadget and again at NEXT_T2 (`follow`), with the target at NEXT_DIST_F
     of the main attack's range; expected per SubType from the first attack (`next_expect`)."""
-    from nbpc import diversity as D
     T = _tables(); card, acc, kind = audit_gadgets(slot)[name]
-    a = {r["Name"]: r for r in D._rows("accessories.csv") if r.get("Name")}[acc]
+    a = _accessories()[acc]
     base = {"skill": acc, "type": "Gadget", "charge": False, "ring": 0.0, "east": False, "steer": False, "cast": 0.0, "card": card,
             "delay": _num(a, "ActivationDelay"), "projectiles": [], "summons": [], "areas": [], "items": [], "notes": [], "gadget_kind": kind}
     if kind == "area":
-        area = a["AreaEffect"]; al = T["alog"].get(T["askin"].get(area, {}).get("Logic") or area, {})
+        area = a["AreaEffect"]; al = _alog_row(T, area)
         ex = ["area"]
         if _num(al, "Damage") > 0 and al.get("Type") == "Damage": ex.append("damage")
         if _num(al, "PushbackStrength") > 0: ex.append("push")
@@ -504,7 +520,7 @@ def _expected_gadget(name, slot=0):
                 "expect": ex, "notes": base["notes"] + notes, "next": nx, "follow": [NEXT_T1, NEXT_T2], "watch": NEXT_WATCH,
                 "dist_f": NEXT_DIST_F, "dist_max": (CORR - 0.5) * TILE}
     if kind == "auto_aim":
-        obj = a["CustomObject"].split(";")[0]; pl = T["plog"].get(T["pskin"].get(obj, {}).get("LogicProjectile") or obj, {})
+        obj = a["CustomObject"].split(";")[0]; pl = _plog_row(T, obj)
         ex = ["projectile", "damage"] + (["push"] if _num(pl, "PushbackStrength") > 0 else [])
         return {**base, "kind": "Gadget: auto_aim", "range": _num(a, "Range") * TILE, "expect": ex, "projectiles": [obj]}
     if kind == "repeat":
@@ -512,7 +528,7 @@ def _expected_gadget(name, slot=0):
         rng = _num(a, "Range") * TILE or (_num(a, "CustomValue4") if a.get("Type") == "spin_shoot" else 0) or 600.0
         out = {**base, "kind": "Gadget: repeat " + a.get("Type", ""), "range": rng, "expect": ["projectile", "heal" if fr else "damage"],
                "projectiles": [obj]}
-        pl = T["plog"].get(T["pskin"].get(obj, {}).get("LogicProjectile") or obj, {})
+        pl = _plog_row(T, obj)
         shots = int(_num(a, "ActiveTicks") // max(1.0, _num(a, "CustomValue1")))
         if pl.get("TravelType") == "8" and _num(pl, "TravelTypeVariable") > 0:   # issue #63: Amber's flames orbit at that radius:
             # the target stands on the ring; watched until one of the |CustomValue3| flames has swept past it (hyper.c
@@ -607,8 +623,6 @@ def move_expect(T, base, a, kind):
     baseline only shows the aim works on a standing shooter: a shot that misses her during the dash would also read 0); damage
     and push for dash SubType 1 (Bonnie's Crash Test: CustomValue4 / CustomValue3), the target DASH_HIT_D along her lane."""
     sk = charge_skill(a) if kind == "charge" else {}
-    srow = lambda nm: {r[next(iter(r))]: r for r in _status_rows()}.get(nm or "", {})
-    alog = lambda nm: T["alog"].get(T["askin"].get(nm, {}).get("Logic") or nm, {})
     ex, notes = ["move", "reach"], []
     if kind == "dash":
         rng = _num(a, "CustomValue1"); reach = rng
@@ -625,10 +639,10 @@ def move_expect(T, base, a, kind):
     if out["areas"]: ex.append("area")
     for nm, where in ((start, "start"), (end, "end")):
         if not nm: continue
-        al = alog(nm); ty = al.get("Type") or ""
+        al = _alog_row(T, nm); ty = al.get("Type") or ""
         if _num(al, "Damage") > 0 and ty in ("Damage", "DamageDrain") and "damage" not in ex: ex.append("damage")
         if _num(al, "PushbackStrength") > 0 and "push" not in ex: ex.append("push")
-        if ty == "StatusEffect" and _num(srow(al.get("StatusEffectSelf")), "Healing") > 0: ex.append("heal"); out["heal_by"] = HEAL_BY
+        if ty == "StatusEffect" and _num(_status_row(al.get("StatusEffectSelf")), "Healing") > 0: ex.append("heal"); out["heal_by"] = HEAL_BY
         if ty == "Stun": ex.append("stun"); out.update(aim_off=90.0, d_fix=DRAIN_D, walk="t", walk_win=STUN_WALK, stun=True)
         if where == "start" and ty != "Stun" and ("damage" in ex or "push" in ex): out["d_fix"] = DRAIN_D   # in the take-off area
         if ty == "DamageDrain": notes.append("not modelled: the drain's heal-back to the shooter (server code)")
@@ -638,7 +652,7 @@ def move_expect(T, base, a, kind):
         if "damage" in ex or "push" in ex: out["d_fix"] = DASH_HIT_D
     if "reload" in (sk.get("BooleanAttributes") or "").lower().split(";") or kind == "dash" and int(_num(a, "SubType")) == 3 and _num(a, "CustomValue3") > 0:
         ex.append("reload"); out.update(prep={"fire": 1, "wait": RELOAD_PREP})
-    if any(_num(srow(x), "ShieldPercent") >= 100 for x in (sk.get("ActivationSelfStatusEffects") or "").split(";") if x):
+    if any(_num(_status_row(x), "ShieldPercent") >= 100 for x in (sk.get("ActivationSelfStatusEffects") or "").split(";") if x):
         ex.append("immune"); out.update(post_hit=IMMUNE_T)
     return {**out, "expect": ex, "notes": base["notes"] + notes}
 
@@ -674,8 +688,7 @@ def summon_expect(T, base, a):
       CustomValue4 % of the shooter's max HP, within SUM_HP_TOL)."""
     obj = a["CustomObject"].split(";")[0]; c = T["char"].get(obj, {}); st_ = int(_num(a, "SubType"))
     n = int(_num(a, "CustomValue1")) if st_ == 5 else 1; R = _num(a, "CustomValue2") if st_ == 5 else 0.0
-    ar = c.get("AreaEffect") or ""; al = T["alog"].get(T["askin"].get(ar, {}).get("Logic") or ar, {})
-    srow = lambda nm: {r[next(iter(r))]: r for r in _status_rows()}.get(nm or "", {})
+    ar = c.get("AreaEffect") or ""; al = _alog_row(T, ar)
     ex = ["summon", "placed"]; notes = []
     out = {**base, "kind": "Gadget: summon SubType %d" % st_, "summons": [obj] * n, "sum_obj": obj, "sum_n": n,
            "place_r": R + SUM_PLACE_SLACK if st_ == 5 else SUM_PLACE_R, "place_min": max(0.0, R - SUM_PLACE_SLACK) if st_ == 5 else 0.0,
@@ -687,9 +700,9 @@ def summon_expect(T, base, a):
     if attacks or (ty in ("Dot", "Damage") and _num(al, "Damage") > 0):
         ex.append("damage"); out["watch"] = 80
         if attacks: out["range"] = 1000.0   # the target within reach of a walking pet (a clone's AutoAttackRange 5 tiles)
-    if ty == "StatusEffect" and _num(srow(al.get("StatusEffectEnemy")), "SpeedReduceAbsolute") > 0:
+    if ty == "StatusEffect" and _num(_status_row(al.get("StatusEffectEnemy")), "SpeedReduceAbsolute") > 0:
         ex.append("slow"); out.update(walk="t", walk_need=-SUM_SLOW_MIN, d_fix=min(_num(al, "Radius") - 150, DIST_MAX))
-    if ty == "StatusEffect" and _num(srow(al.get("StatusEffectAlly") or al.get("StatusEffectSelf")), "SpeedBoostAbsolute") > 0:
+    if ty == "StatusEffect" and _num(_status_row(al.get("StatusEffectAlly") or al.get("StatusEffectSelf")), "SpeedBoostAbsolute") > 0:
         ex.append("speed"); out.update(walk="s", walk_need=SUM_SPEED_MIN, d_fix=min(_num(al, "Radius"), DIST_MAX))
     if ty == "Vision": ex.append("reveal"); out.update(bush=True, reveal_t=REVEAL_T)
     if c.get("UniqueProperty") == "8": ex.append("block"); out.update(post_hit=BLOCK_T)
@@ -718,20 +731,19 @@ def shot_effects(T, out, a):
         HP after the rewind - the lowest HP after that hit, at least REWIND_HEAL x that hit), and reactivate (a second fire 3
         REWIND_AGAIN ticks after the throw; the move comes after it and within REWIND_EARLY ticks), watched REWIND_WATCH ticks."""
     ex, notes = list(out["expect"]), list(out["notes"])
-    st = lambda n: {r[next(iter(r))]: r for r in _status_rows()}.get(n or "", {})
     for sm in out["summons"]:
         c = T["char"].get(sm, {}); ar = c.get("AreaEffect") or ""
-        al = T["alog"].get(T["askin"].get(ar, {}).get("Logic") or ar, {})
+        al = _alog_row(T, ar)
         if _num(c, "HealthPromilleLostPerSecond") > 0 and "decay" not in ex: ex.append("decay")
         ty = al.get("Type")
         if ty == "SmokeScreen": ex.append("hide"); out.update(land=LAND_NEAR, hide_t=HIDE_T, d_fix=HIDE_D)
         elif ty == "ExtraSuperCharge":
             ex.append("boost"); out.update(land=LAND_NEAR, prep={"fire": 1, "wait": BOOST_PREP}, follow=[BOOST_T], boost=True, atk_sd=1.0,
                        d_fix=BOOST_D)
-        elif ty == "StatusEffect" and "levitation" in (st(al.get("StatusEffectAlly")).get("BooleanAttributes") or "").lower():
+        elif ty == "StatusEffect" and "levitation" in (_status_row(al.get("StatusEffectAlly")).get("BooleanAttributes") or "").lower():
             ex.append("float"); out.update(land=LAND_NEAR, post_hit=FLOAT_T, float=True, aim_off=90.0)
     for it in out["items"]:
-        se = st(T["item"].get(it, {}).get("StatusEffectAlly"))
+        se = _status_row(T["item"].get(it, {}).get("StatusEffectAlly"))
         if _num(se, "Healing") > 0:
             if "heal" not in ex: ex.append("heal")
             out.update(pickup=True, post_hit=PICKUP_HIT, watch=80)
@@ -751,6 +763,16 @@ def shot_effects(T, out, a):
 def _status_rows():
     from nbpc import diversity as D
     return [r for r in D._rows("status_effects_logic.csv") if r[next(iter(r))]]
+
+
+@functools.lru_cache(None)
+def _status_named():
+    return {r[next(iter(r))]: r for r in _status_rows()}
+
+
+def _status_row(nm):
+    """a status_effects_logic row by name ({} for none)"""
+    return _status_named().get(nm or "", {})
 
 
 TEXT_OBSERVABLE = ("damage", "push", "heal")     # text_effects names this audit measures (observed()): the rest is "not checked live"
@@ -806,7 +828,7 @@ def next_expect(a):
     elif st == 16: ex += ["pierce", "damage"]
     elif st == 21:
         ex.append("next_area"); nx["area"] = obj
-        al = T["alog"].get(T["askin"].get(obj, {}).get("Logic") or obj, {})
+        al = _alog_row(T, obj)
         if _num(al, "Damage") > 0 and al.get("Type") not in HEAL_TYPES: ex.append("damage")
     elif st == 24: ex.append("pass"); notes.append("heals allies (%s): not visible here (solo players)" % a.get("StatusEffectAlly"))
     elif st == 29: ex += ["damage", "heal"]
@@ -967,26 +989,51 @@ def summon_measures(m, inf, n_end, names, t):
 
 
 # ------------------------------------------------------------------ map spots
+@functools.lru_cache(None)
+def _map_ref(location):
+    """D.map_reference(location), read once (maps.csv is large): (tile data ids, raw rows)"""
+    from nbpc import diversity as D
+    return D.map_reference(location)
+
+
+SPOT_CLEAR = 2   # find_spots: a spot's tile has no blocking tile within this many tiles (a 5 x 5 square)
+
+
+def _box_any(S, r0, r1, c0, c1):
+    """per cell: any blocked tile in rows r0..r1, columns c0..c1 (inclusive index arrays) of the summed-area table S"""
+    return (S[r1 + 1, c1 + 1] - S[r0, c1 + 1] - S[r1 + 1, c0] + S[r0, c0]) > 0
+
+
+def _clear_cells(b, H, W, o):
+    """find_spots' candidates on the padded blocked mask b (map cell (cx, cy) at b[cy + o, cx + o]): [(cx, cy, [(dx, dy) with a
+    clear 3-tile-wide corridor CORR tiles long])] in row-major order, only cells with SPOT_CLEAR tiles free around them and
+    at least two such corridors"""
+    S = np.zeros((b.shape[0] + 1, b.shape[1] + 1), np.int64); S[1:, 1:] = b.cumsum(0).cumsum(1)
+    y, x = np.mgrid[0:H, 0:W]; y = y + o; x = x + o; c = SPOT_CLEAR
+    free = ~_box_any(S, y - c, y + c, x - c, x + c)
+    dirs = ((1, 0), (0, 1), (-1, 0), (0, -1))
+    ok = []
+    for dx, dy in dirs:   # the corridor: CORR tiles along (dx, dy) from the spot, one tile to each side of it
+        r0, r1 = np.minimum(y, y + dy * CORR) - (dx != 0), np.maximum(y, y + dy * CORR) + (dx != 0)
+        c0, c1 = np.minimum(x, x + dx * CORR) - (dy != 0), np.maximum(x, x + dx * CORR) + (dy != 0)
+        ok.append(free & ~_box_any(S, r0, r1, c0, c1))
+    ok = np.stack(ok)
+    cand = []
+    for cy, cx in zip(*np.nonzero(free & (ok.sum(0) >= 2))):
+        cand.append((int(cx), int(cy), [d for d, k in zip(dirs, ok[:, cy, cx]) if k]))
+    return cand
+
+
 def find_spots(location=MAP, n=10, seed=0, tries=400):
     """clear spots on the location's map: [(x, y world units of the shooter, [unit direction vectors with a clear corridor])],
     >= SPACING tiles apart; the A / B halves (first / second n/2) sorted by x so the two phases are far apart"""
     from nbpc import diversity as D
-    ids, rows = D.map_reference(location); H, W = len(rows), len(rows[0])
+    ids, rows = _map_ref(location); H, W = len(rows), len(rows[0])
     blk = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true" or r.get("BlocksProjectiles") == "true"}
     raw = np.array([list(r) for r in rows])
     b = np.isin(ids, list(blk)).reshape(H, W) | np.char.isdigit(raw)   # digits: spawn points and power-cube boxes
     b = np.pad(b, CORR + 2, constant_values=True); o = CORR + 2
-    dirs = ((1, 0), (0, 1), (-1, 0), (0, -1))
-    cand = []
-    for cy in range(H):
-        for cx in range(W):
-            y, x = cy + o, cx + o
-            if b[y - 2:y + 3, x - 2:x + 3].any(): continue
-            ok = []
-            for dx, dy in dirs:
-                xs, ys = sorted((x, x + dx * CORR)), sorted((y, y + dy * CORR))
-                if not b[ys[0] - (dx != 0):ys[1] + 1 + (dx != 0), xs[0] - (dy != 0):xs[1] + 1 + (dy != 0)].any(): ok.append((dx, dy))
-            if len(ok) >= 2: cand.append((cx, cy, ok))
+    cand = _clear_cells(b, H, W, o)
     rng, top = np.random.default_rng(seed), []
     for t in range(tries):
         order = cand if t == 0 else [cand[i] for i in rng.permutation(len(cand))]
@@ -1006,7 +1053,7 @@ TRACK_TILE = "PayloadTrack"   # tiles.csv row that ends projectiles on this host
 @functools.lru_cache(None)
 def _track_map(location=MAP):
     from nbpc import diversity as D
-    ids, rows = D.map_reference(location); H, W = len(rows), len(rows[0])
+    ids, rows = _map_ref(location); H, W = len(rows), len(rows[0])
     tid = D.table("tiles.csv")[TRACK_TILE][0]
     return (np.asarray(ids) == tid).reshape(H, W)
 
@@ -1642,7 +1689,7 @@ def effect_tree(sk_name, s, hyper=False):
 
     def area(n, d=0):
         if not n or ("a", n) in seen or d > 4: return
-        seen.add(("a", n)); lg = T["alog"].get(T["askin"].get(n, {}).get("Logic") or n, {}); out["area"].append((n, lg))
+        seen.add(("a", n)); lg = _alog_row(T, n); out["area"].append((n, lg))
         for k in ("StatusEffectEnemy", "StatusEffectSelf", "StatusEffectAlly"): out["status"].update(sp(lg.get(k)))
         ch = ("OverchargedChainAreaEffect", "OverchargedChainAreaEffect2", "OverchargedChainAreaEffect3")
         for k in ("ChainAreaEffect", "ChainAreaEffect2", "ChainAreaEffect3") + (ch if hyper else ()):
