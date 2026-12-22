@@ -1,19 +1,22 @@
 """ObsV5.build with its per-agent loops vectorised over the batch (train_fast.py workers); same observations for the
-same RNG state: the random draws are obs_v5.ObsV5.build's code unchanged, in the same order.
+same RNG state: the noise frame is ObsV5._detect itself (every random draw, in the same order), only the velocity
+matching and the latency queue differ.
 
     ob = FastObsV5(noise=O.NOISE, seed=0)          # drop-in for obs_v5.ObsV5
     o = ob.build(vec, grid, meta, ids, who=who, gadget=gadget, hyper=hyper)   # who / gadget / hyper as ObsV5.build's
     pv = priv_fast(env, ids)                         # == train_ppo.priv(env, ids)
 
-* velocity matching: one (B, N_ENT, N_ENT) distance block instead of a loop over agents;
-* latency queue: a ring of LAT + 1 frames per agent in preallocated arrays instead of per-agent dict copies.
+* velocity matching: one (B, N_ENT, N_ENT) distance block instead of a loop over agents, computed only on the pairs
+  that may match (both present, same class; inf elsewhere, as ObsV5's);
+* latency queue: a ring of LAT + 1 frames per agent in preallocated arrays instead of per-agent dict copies;
+* identity draws: kept per slot as obs_v5.id_arrays lays them out (no per-build stacking of the episode tuples).
 Per-agent state lives in slots (one per entry of ObsV5.ep, freed with its eviction rule).
 
     python -m fast_obs      # self-check vs ObsV5 on synthetic batches (no game); real batches: test_fast.py
 """
 import numpy as np
 import obs_v5 as O
-from obs_v5 import smooth_vel, N_ENT, F_ENT, XY, VEL, G, ENT, from_state2, hud_mask, UNKNOWN, SEG, DROP_CLS, BLEED_ROW, _TALL_M, _BLEED_CLS, _S, RAD, _AREA_C, F as FAIR
+from obs_v5 import smooth_vel, N_ENT, F_ENT, XY, VEL, G, ENT, from_state2, F as FAIR
 
 
 class FastObsV5(O.ObsV5):
@@ -27,6 +30,9 @@ class FastObsV5(O.ObsV5):
         self.pest = np.zeros((cap, N_ENT, 2), np.float32); self.page = np.zeros((cap, N_ENT), np.int64)   # obs_v5.smooth_vel
         self.ring = {"self": np.zeros((cap, R, O.N_SELF), np.float32), "ent": np.zeros((cap, R, N_ENT, F_ENT), np.float32),
                      "grid": np.zeros((cap, R, G, G), np.uint8)}
+        # the identity draws (obs_v5.id_draws) per slot, as obs_v5.id_arrays lays them out
+        self.ida = {k: np.zeros(cap, np.float32) for k in _ID_F32}
+        self.ida.update({k: np.zeros((cap, 16), np.float64) for k in ("uk", "uw", "uc")}, pick=np.zeros((cap, 16), np.int64))
 
     def _episode(self, aid):
         """ObsV5._episode (same draws, same eviction; e[9] = the identity draws) + a state slot as e[10]; evicted slots
@@ -37,75 +43,42 @@ class FastObsV5(O.ObsV5):
             e = self.ep[aid] = [r.uniform(*n["jitter"]), r.uniform(*n["drop"]), r.uniform(*n["fp"]), r.uniform(*n["seg"]),
                                 int(r.integers(n["latency"][0], n["latency"][1] + 1)), None, None, r.uniform(*n.get("bleed", (0, 0))),
                                 r.uniform(*n.get("drop_cls", (0, 0))), O.id_draws(n, r), self.free.pop(), r.uniform(*n.get("vel", (0, 0)))]
-            self.t[e[10]] = 0; self.has[e[10]] = False
+            sl = e[10]; self.t[sl] = 0; self.has[sl] = False
+            for k, v in O.id_arrays([e[9]]).items(): self.ida[k][sl] = v[0]
             if len(self.ep) > 4096:   # shortcut (ObsV5's): ended episodes are never reported here, so drop the oldest half
                 for k in list(self.ep)[:2048]: self.unfree.append(self.ep.pop(k)[10])
         return e
+
+    def _id_arrays(self, eps):
+        """ObsV5._id_arrays read from the slot arrays"""
+        sl = np.array([e[10] for e in eps], np.int64)
+        return {k: v[sl] for k, v in self.ida.items()}
 
     def build(self, vec, grid, meta, ids, cmd=None, who=None, gadget=None, hyper=None):
         o = from_state2(vec, grid, meta, who, derived=self.noise is None or not len(ids), gadget=gadget, hyper=hyper)
         if self.noise is None or not len(ids):
             return o
-        r, B = self.rng, len(ids)
-        err = np.zeros((B, 2), np.float32)
-        if cmd is not None:   # = ObsV5.build: own velocity = commanded move, entity velocities carry its error
-            err = (np.asarray(cmd, np.float32) - o["self"][:, 6:8]).astype(np.float32); o["self"][:, 6:8] = cmd
+        err = self._cmd(o, cmd)
         eps = [self._episode(int(a)) for a in ids]
-        # ---- unchanged from ObsV5.build (the random draws, in order)
-        jit, drop, fp, seg = (np.array([e[i] for e in eps], np.float32) for i in range(4))
-        ent, g = o["ent"], o["grid"]
-        here = ent[..., 0] > 0.5
-        false = ~here & (r.random(here.shape) < fp[:, None])
-        dcf = np.array([e[8] for e in eps], np.float32)
-        pd = drop[:, None] + DROP_CLS[ent[..., 1:1 + len(ENT)].argmax(-1)] * dcf[:, None]
-        if self.noise.get("crops"):   # two-model: a projectile outside every crop is never seen
-            pd = np.where(np.isin(ent[..., 1:1 + len(ENT)].argmax(-1), O._PJ_C) & ~O.crop_seen(ent, who), 1.0, pd)
-        ent[here & (r.random(here.shape) < pd)] = 0.0
-        nse = r.normal(size=(B, N_ENT, 2)).astype(np.float32) * jit[:, None, None] * ent[..., :1]
-        ent[..., XY:XY + 2] += nse
-        rj = r.normal(size=(B, N_ENT)).astype(np.float32) * jit[:, None] * (ent[..., RAD] > 0)   # radius from the drawn ring:
-        ent[..., RAD] = np.maximum(ent[..., RAD] + rj, 0.0)                                       # the centre's sigma (not measured)
-        n = int(false.sum())
-        if n:
-            row = np.zeros((n, F_ENT), np.float32); row[:, 0] = 1.0
-            fc = r.integers(len(ENT), size=n); row[np.arange(n), 1 + fc] = 1.0
-            row[:, XY] = r.uniform(-1.5, 1.5, n); row[:, XY + 1] = r.uniform(-FAIR.VIEW_UP, FAIR.VIEW_DOWN, n) / FAIR.R
-            row[:, O.HP] = r.random(n)
-            row[:, O.RAD] = np.isin(fc, _AREA_C) * r.uniform(0.1, 0.5, n)   # a false area effect: a 300-1500 radius, no kind
-            ent[false] = row
-        hud = hud_mask(meta, r); g[hud] = UNKNOWN
-        bl = np.array([e[7] for e in eps], np.float32)
-        front = np.full_like(g, UNKNOWN); front[:, :-1] = g[:, 1:]
-        bleed = ~_TALL_M[g] & (g != _S("out_of_bounds")) & (g != UNKNOWN) & _TALL_M[front]
-        bleed &= r.random(g.shape) < BLEED_ROW[None, :, None] * _BLEED_CLS[front] * bl[:, None, None]
-        g[bleed] = front[bleed]
-        wrong = (g != UNKNOWN) & (r.random(g.shape) < seg[:, None, None])
-        g[wrong] = r.integers(len(SEG), size=int(wrong.sum()))
-        link = r.random((B, N_ENT))                       # identity (v5.6) and power cubes (v5.10): ObsV5.build's, already batched
-        cu = r.random((B, N_ENT, 2))
-        if who is None: ent[..., O.ID0:O.ID0 + O.N_ID] = 0.0; ent[..., O.CUB:O.CUB + 2] = 0.0; ent[..., O.CLS:O.F_ENT] = 0.0
-        else:
-            wh = np.where(here[..., None], who, -1)
-            O.noisy_id(ent, wh, [e[9] for e in eps], link); O.noisy_cubes(ent, wh, [e[9] for e in eps], cu)
-        ent[..., O.LOS:O.LOS + 2] = O.los(ent, g)
+        nse = self._detect(o, meta, who, eps)             # ObsV5's noise frame (the same draws, in order)
+        ent, r, B = o["ent"], self.rng, len(ids)
         # ---- velocity (vectorised): difference of two noisy detections, 0 for one not matched to the last decision
         sl = np.array([e[10] for e in eps], np.int64)
         on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
         move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)
         pon, pcls, pxy, pn = self.pon[sl], self.pcls[sl], self.pxy[sl], self.pn[sl]
+        pair = on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None])   # (B, row, last row) may match
         if self.noise.get("crops"):   # = ObsV5.build two-model: learned motion, one-to-one matching on back-shifted rows
             vsg = np.array([e[11] for e in eps], np.float32)
             raw = (ent[..., VEL:VEL + 2] + r.normal(size=(B, N_ENT, 2)).astype(np.float32) * vsg[:, None, None] + err[:, None]) * on[..., None]
             back = ent[..., XY:XY + 2] - (raw - o["self"][:, None, 6:8]) * (self.ticks / 10)
-            d = np.linalg.norm(back[:, :, None] - pxy[:, None], axis=3)
-            d[~(on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None]))] = np.inf
-            j = d.argmin(2); m = O.one_to_one(d.min(2), j, self.GATE) & self.has[sl][:, None]
+            d = _pair_dist(pair, back, pxy)
+            j = d.argmin(2); m = O.one_to_one(_at(d, j), j, self.GATE) & self.has[sl][:, None]
             pe = np.where(m[..., None], np.take_along_axis(self.pest[sl], j[..., None], 1), raw)
             v, age = smooth_vel(raw, on, pe, np.where(m, np.take_along_axis(self.page[sl], j, 1), 0))
         else:
-            d = np.linalg.norm(ent[:, :, None, XY:XY + 2] - move[:, :, None] - pxy[:, None], axis=3)
-            d[~(on[:, :, None] & pon[:, None] & (cls[:, :, None] == pcls[:, None]))] = np.inf
-            m = (d.min(2) < self.GATE) & self.has[sl][:, None]; j = d.argmin(2)
+            d = _pair_dist(pair, ent[..., XY:XY + 2] - move, pxy)
+            j = d.argmin(2); m = (_at(d, j) < self.GATE) & self.has[sl][:, None]
             pj = np.take_along_axis(pn, j[..., None], 1)
             raw = ent[..., VEL:VEL + 2] + (nse - pj) * (10 / self.ticks) + err[:, None]
             v, age = smooth_vel(raw, m, np.take_along_axis(self.pest[sl], j[..., None], 1), np.take_along_axis(self.page[sl], j, 1))
@@ -120,6 +93,24 @@ class FastObsV5(O.ObsV5):
         self.t[sl] = t + 1
         if self.unfree: self.free += self.unfree; self.unfree = []
         return o
+
+
+_ID_F32 = ("pk_en", "pk_m", "pw", "ppj", "pk_c", "pm_c")   # the scalar identity draws (float32 per slot)
+
+
+def _at(d, j):
+    """d (B, N, N) at the last-axis index j (B, N): with j = d.argmin(2) this is d.min(2) without a second pass"""
+    return np.take_along_axis(d, j[..., None], 2)[..., 0]
+
+
+def _pair_dist(pair, a, b):
+    """(B, N, N) float32 |a[:, i] - b[:, k]| where pair[:, i, k], inf elsewhere: ObsV5.build's match distance over the
+    (x, y) difference (obs_v5._hypot: the same float32 ops), computed only on the pairs that may match"""
+    d = np.full(pair.shape, np.inf, np.float32)
+    bi, i, k = np.nonzero(pair)
+    if len(bi):
+        d[bi, i, k] = O._hypot(a[bi, i] - b[bi, k])
+    return d
 
 
 def priv_fast(env, ids):
