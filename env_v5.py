@@ -657,6 +657,11 @@ QUIET_KINDS = ("move_to", "hold", "farm", "regroup", "hide")
 _SK, _SNK, _SAK = (tuple(pre + m for m in SL) for pre in ("s_", "sn_", "sa_"))   # the slider term keys
 
 
+SNAP2_MAGIC = 0x4e423253   # "NB2S": the host's snap2 dump (state_ints): [3, 4, 5] = players / characters / projectiles
+SNAP2_PL, SNAP2_CH, SNAP2_PJ = 8, 23, 18   # ints per player / character / projectile row of the dump
+POWER_BOX = 16000120       # characters.csv data id of the Showdown power box (a character, never a brawler row)
+
+
 @functools.lru_cache(4096)
 def _hero_rows(chrs):
     """(16,) int64 obs_v5.id_row of a battle's tag brawlers, -1 past them (Env.who; copy before changing it)"""
@@ -730,38 +735,44 @@ class Env(MAEnv):
         for bat in np.unique(ids >> 4):
             s = by.get(int(bat)); rows = np.flatnonzero((ids >> 4) == bat)
             a = np.asarray(s.inst.state_i32) if s is not None else None
-            if a is None or a[0] != 0x4e423253 or not 0 < a[3] <= 16: continue   # no dump (e.g. an older host)
-            npl, nch, npj = int(a[3]), int(a[4]), int(a[5]); k0 = 8 + npl * 8
-            pl = a[8:k0].reshape(npl, 8); ch = a[k0:k0 + nch * 23].reshape(nch, 23); pj = a[k0 + nch * 23:k0 + nch * 23 + npj * 18].reshape(npj, 18)
-            team = np.full(16, -999, np.int64); bid = np.full(16, -1, np.int64); ok = (pl[:, 0] >= 0) & (pl[:, 0] < 16)
-            team[pl[ok, 0]] = pl[ok, 1]
-            bid[pl[ok, 0]] = np.where((pl[ok, 3] != 0) & (pl[ok, 3] != -2 ** 31), pl[ok, 3], pl[ok, 2])
-            own = ch[:, 2]; br = (ch[:, 18] == 0) & (own >= 0) & (own < 16) & (ch[:, 0] == bid[_clamp(own, 0, 15)])
-            hero = _hero_rows(tuple((s.cfg.get("tag") or {}).get("chr") or [""] * SOLO_N)).copy()
-            held = np.full(16, -1, np.int64)               # cubes per player: the HUD numbers of this poll (_hud)
-            if getattr(s, "hud", None): held[:len(s.hud[0])] = s.hud[0][:16]
-            for o_, c_ in zip(own[br].tolist(), ch[br, 1].tolist()):   # the character on the map names the brawler
-                r_ = O.id_row_of_data(c_)
-                if r_ >= 0: hero[o_] = r_
-            p = ids[rows] & 15; mine = br[None, :] & (own[None, :] == p[:, None])   # my brawler's dump row (the encoder's origin)
-            has = mine.any(1); mi = np.where(has, mine.argmax(1), 0) if nch else np.zeros(len(p), np.int64)
-            mx, my = ch[mi, 3].astype(np.float64), ch[mi, 4].astype(np.float64)
-            f32 = lambda c, m: ((c[None].astype(np.float64) - m[:, None]) / FAIR.R).astype(np.float32)   # encode.c's dx, dy
-            v = vec[rows]
-            for blk, K, Fn, cand, cx, cy, co in ((0, FAIR.EN_K, FAIR.EN_F, br & (ch[:, 6] > 0) & (ch[:, 1] != 16000120), ch[:, 3], ch[:, 4], own),
-                                                 (FAIR.EN_K, FAIR.PJ_K, FAIR.PJ_F, (pj[:, 2] >= 0) & (pj[:, 2] < 16), pj[:, 3], pj[:, 4], pj[:, 2])):
-                off = FAIR.EN0 if blk == 0 else FAIR.PJ0; e = v[:, off:off + K * Fn].reshape(len(rows), K, Fn)
-                if not cand.any(): continue
-                dx, dy = f32(cx[cand], mx), f32(cy[cand], my); oc = co[cand].astype(np.int64)
-                hit = (e[:, :, 1, None] == dx[:, None]) & (e[:, :, 2, None] == dy[:, None]) & (oc[None, None] != p[:, None, None]) if blk == 0 else \
-                      (e[:, :, 1, None] == dx[:, None]) & (e[:, :, 2, None] == dy[:, None])
-                hit &= (e[:, :, :1] > 0.5) & has[:, None, None]
-                if blk == 0: hit &= e[:, :, 14:15] < 0.5         # summons stay unknown
-                got = hit.any(2); q = oc[hit.argmax(2)]
-                side = np.where(q == p[:, None], O.WHO_ME, np.where(team[q] == team[p][:, None], O.WHO_MATE, O.WHO_FOE))
-                w = np.stack([q, hero[q], side, held[q]], -1); w[~got] = -1
-                out[rows, blk:blk + K] = w
+            if a is None or a[0] != SNAP2_MAGIC or not 0 < a[3] <= 16: continue   # no dump (e.g. an older host)
+            self._who_battle(s, a, ids[rows] & 15, vec[rows], out, rows)
         return out
+
+    @staticmethod
+    def _who_battle(s, a, p, v, out, rows):
+        """who() of one battle: a = its snap2 dump, p = the players of its observation rows v; writes out[rows]"""
+        npl, nch, npj = int(a[3]), int(a[4]), int(a[5]); k0 = 8 + npl * SNAP2_PL
+        pl = a[8:k0].reshape(npl, SNAP2_PL); ch = a[k0:k0 + nch * SNAP2_CH].reshape(nch, SNAP2_CH)
+        pj = a[k0 + nch * SNAP2_CH:k0 + nch * SNAP2_CH + npj * SNAP2_PJ].reshape(npj, SNAP2_PJ)
+        team = np.full(16, -999, np.int64); bid = np.full(16, -1, np.int64); ok = (pl[:, 0] >= 0) & (pl[:, 0] < 16)
+        team[pl[ok, 0]] = pl[ok, 1]
+        bid[pl[ok, 0]] = np.where((pl[ok, 3] != 0) & (pl[ok, 3] != -2 ** 31), pl[ok, 3], pl[ok, 2])   # the controlled character, else its own
+        own = ch[:, 2]; br = (ch[:, 18] == 0) & (own >= 0) & (own < 16) & (ch[:, 0] == bid[_clamp(own, 0, 15)])
+        hero = _hero_rows(tuple((s.cfg.get("tag") or {}).get("chr") or [""] * SOLO_N)).copy()
+        held = np.full(16, -1, np.int64)                   # cubes per player: the HUD numbers of this poll (_hud)
+        if getattr(s, "hud", None): held[:len(s.hud[0])] = s.hud[0][:16]
+        for o_, c_ in zip(own[br].tolist(), ch[br, 1].tolist()):   # the character on the map names the brawler
+            r_ = O.id_row_of_data(c_)
+            if r_ >= 0: hero[o_] = r_
+        mine = br[None, :] & (own[None, :] == p[:, None])  # my brawler's dump row (the encoder's origin)
+        has = mine.any(1); mi = np.where(has, mine.argmax(1), 0) if nch else np.zeros(len(p), np.int64)
+        mx, my = ch[mi, 3].astype(np.float64), ch[mi, 4].astype(np.float64)
+        f32 = lambda c, m: ((c[None].astype(np.float64) - m[:, None]) / FAIR.R).astype(np.float32)   # encode.c's dx, dy
+        for blk, K, Fn, cand, cx, cy, co in ((0, FAIR.EN_K, FAIR.EN_F, br & (ch[:, 6] > 0) & (ch[:, 1] != POWER_BOX), ch[:, 3], ch[:, 4], own),
+                                             (FAIR.EN_K, FAIR.PJ_K, FAIR.PJ_F, (pj[:, 2] >= 0) & (pj[:, 2] < 16), pj[:, 3], pj[:, 4], pj[:, 2])):
+            off = FAIR.EN0 if blk == 0 else FAIR.PJ0; e = v[:, off:off + K * Fn].reshape(len(rows), K, Fn)
+            if not cand.any(): continue
+            on = (e[:, :, 0] > 0.5) & has[:, None]         # listed rows of a viewer whose brawler is in the dump
+            if blk == 0: on &= e[:, :, 14] < 0.5           # summons stay unknown
+            if not on.any(): continue                      # nothing to match: the block stays -1
+            dx, dy = f32(cx[cand], mx), f32(cy[cand], my); oc = co[cand].astype(np.int64)
+            hit = (e[:, :, 1, None] == dx[:, None]) & (e[:, :, 2, None] == dy[:, None]) & on[:, :, None]
+            if blk == 0: hit &= oc[None, None] != p[:, None, None]   # my own brawler is never a row
+            got = hit.any(2); q = oc[hit.argmax(2)]
+            side = np.where(q == p[:, None], O.WHO_ME, np.where(team[q] == team[p][:, None], O.WHO_MATE, O.WHO_FOE))
+            w = np.stack([q, hero[q], side, held[q]], -1); w[~got] = -1
+            out[rows, blk:blk + K] = w
 
     def _send_step(self, i, acts):
         s = self.I[i]; s.wc = None; s.nstep = getattr(s, "nstep", 0) + 1; self._map_now = s.nstep % self.MAP_EVERY == 0
