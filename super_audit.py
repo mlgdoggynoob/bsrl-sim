@@ -1666,9 +1666,6 @@ def markdown(rows, hyper=False):
 # The game's own text for each hypercharge (texts.csv <card TID>_DESC, the brawler's cards.csv MetaType 6 card) turned into
 # checkable claims, each checked against the tables (the normal super's effect rows vs the hypercharged super's) and, where a
 # claim maps to a field the live audits record, against super_audit_hyper.json vs super_audit.json. Offline: no host.
-HDESC_FEATURES = ("count", "split", "radius", "speed", "range", "duration", "homing", "boomerang", "pierce", "bounce", "destroys",
-                  "pull", "push", "slow", "stun", "silence", "fear", "shield", "invisible", "heal", "damage", "dot", "hp", "spray",
-                  "new_area", "other")
 # claim keywords, first match per feature: (feature, regex on the lower-cased text, tags stripped, VALUEn filled in)
 HDESC_KEYS = (
     ("count", r"more (bombs|rats|mines)|instead of|\b(\d+|two|three) (mines|jars|cannonballs|big brews|hurricanes|different "
@@ -2025,11 +2022,24 @@ def hyper_desc_main(out, live):
 
 
 # ------------------------------------------------------------------ self-check
-def _check():
-    # classification on synthetic measurements
-    base = dict(spawned=True, filled=True, consumed=True, damage=0, move=0, push=0, heal=0, pre_damaged=True, projectiles=[],
-                summons=[], areas=[], items=[], changed=False, leaping=False, foreign_near=False)
-    m = lambda **k: dict(base, **k)
+CHECK_BASE = dict(spawned=True, filled=True, consumed=True, damage=0, move=0, push=0, heal=0, pre_damaged=True, projectiles=[],
+                  summons=[], areas=[], items=[], changed=False, leaping=False, foreign_near=False)
+
+
+def _cm(**k):
+    """a synthetic measurement for the self-check: CHECK_BASE with k over it"""
+    return dict(CHECK_BASE, **k)
+
+
+def _gadget_census():
+    """(kind -> count of the enabled gadget cards, accessories row name -> kind)"""
+    gs = all_gadgets()
+    return collections.Counter(k for g in gs.values() for _, _, k in g), {n: k for g in gs.values() for _, n, k in g}
+
+
+def _check_judging():
+    """classification, descriptions, next-attack reading, hypercharge claims and the live comparison on synthetic data"""
+    m = _cm
     assert classify(m(), ["damage"])[0] == "no_effect"
     assert classify(m(push=300, pull=300), ["pull"])[0] == "works" and classify(m(push=780), ["pull"])[:2] == ("partial", ["pull"])   # El Primo hyper: a push is not a pull
     assert classify(m(consumed=False, damage=500), ["damage"])[0] == "not_fired"
@@ -2119,6 +2129,214 @@ def _check():
     assert "heal" not in observed(m(heal=300, heal_min=480)) and "heal" in observed(m(heal=600, heal_min=480))
     assert "reactivate" in observed(m(again_n=16, move_n=18)) and "reactivate" not in observed(m(again_n=16, move_n=62))
     assert "reactivate" not in observed(m(again_n=16, move_n=10)) and "reactivate" not in observed(m(again_n=16))
+
+
+def _check_supers(hs):
+    """the supers, hypercharged supers and main attacks the tables give; the hypercharge description claims"""
+    import env_v5
+    inf = {h: expected(h) for h in hs}
+    b = inf["BullDude"]
+    assert b["type"] == "Charge" and b["kind"] == "Charge 1" and {"move", "damage", "push"} <= set(b["expect"]) and b["range"] == 3300, b
+    assert {"projectile", "summon"} <= set(inf["Shaman"]["expect"]) and "damage" not in inf["Shaman"]["expect"]
+    assert inf["Sniper"]["expect"] == ["move", "item"], inf["Sniper"]            # leap: bombs at the start, no target damage
+    assert {"projectile", "area", "damage"} <= set(inf["TntDude"]["expect"])
+    assert "heal" in inf["DeadMariachi"]["expect"] and inf["Rosa"]["expect"] == [] and "change" in inf["CannonGirlSmall"]["expect"]
+    assert inf["MechaDude"]["skill"] == "MechaDudeBigUlti" and "damage" in inf["MechaDude"]["expect"]   # Meg starts in her mech
+    assert all(i["range"] > 0 and i["skill"] for i in inf.values())
+    assert inf["Gladiator"]["expect"] == ["move", "area"] and any("EdgeCrossing" in x for x in inf["Gladiator"]["notes"]), inf["Gladiator"]
+    assert inf["ShieldTank"]["post_hit"] == POST_HIT_SHIELD and inf["BullDude"]["post_hit"] == 0
+    iid = {r[next(iter(r))]: 18000000 + i for i, r in enumerate(_tables()["rows"][18])}
+    assert is_trap(iid["Mine"]) and is_trap(iid["OverchargedMine"]) and not is_trap(iid["BoxOfMines"]) and not is_trap(iid["ClusterMine"])
+    assert "MechaDudeBig" in inf and len(env_v5.forms()) == 9 and "MechaDudeBig" not in env_v5.heroes()   # forms audited, never picked
+    assert display("BullDude") == "Bull" and data_name(16000000 + list(_tables()["char"]).index("BullDude")) == "BullDude"
+    hy = {h: expected(h, hyper=True) for h in ("Jester", "Beamer", "Twins", "Skater", "Domain", "Dancer", "MechaDudeBig", "ShotgunGirl", "PowerLeveler")}
+    lh = expected("Luchador", hyper=True)   # El Primo's hypercharged landing pulls
+    assert "pull" in lh["expect"] and "push" not in lh["expect"] and "push" in inf["Luchador"]["expect"], lh["expect"]
+    assert hy["Jester"]["skill"] == "JesterOverchargedUlti" and "ChesterOverchargedUltiProjectile" in hy["Jester"]["hyper_names"]
+    assert {"TwinsHCUltiProjectile", "TwinsPetHyper"} <= set(hy["Twins"]["hyper_names"]) and hy["Twins"]["own_skill"]
+    assert hy["Skater"]["hyper_names"] == ["SkaterUltiLandingOvercharged"] and "hyper" in hy["Skater"]["expect"]
+    assert hy["Domain"]["hyper_names"] == [] and "hyper" not in hy["Domain"]["expect"] and "hyper_cast" in hy["Domain"]["expect"]
+    assert hy["PowerLeveler"]["skill"] == "PowerLevelerUltiOvercharged" and not hy["PowerLeveler"]["own_skill"]
+    assert hy["ShotgunGirl"]["skill"] == "ShotgunGirlUlti" and "hyper_cast" in hy["ShotgunGirl"]["expect"]
+    assert "hyper_cast" not in inf["Jester"]["expect"]
+    at = {h: expected(h, attack=True) for h in ("ShotgunGirl", "TntDude", "Undertaker", "MechaDude", "Rock")}   # --attack: WeaponSkill
+    assert at["ShotgunGirl"]["skill"] == "ShotgunGirlWeapon" and at["ShotgunGirl"]["expect"] == ["projectile", "damage"], at["ShotgunGirl"]
+    assert at["TntDude"]["throw"] and not at["ShotgunGirl"]["throw"] and {"move", "damage"} <= set(at["Undertaker"]["expect"])
+    assert at["MechaDude"]["skill"] == _tables()["char"]["MechaDudeBig"]["WeaponSkill"] and at["Rock"]["expect"] == [], at["Rock"]
+    assert hyper_owner("Sniper") == "Sniper" and hyper_owner("MechaDudeBig") == "MechaDude" and hyper_owner("GeishaTransformed") == "Geisha"
+    assert hyper_owner("FutureGirl") is None and hyper_owner("KatanaKid") is None and hyper_owner("SuperNovaCactus") is None
+    assert expected("FutureGirl", hyper=True).get("no_hyper") and "hyper_cast" not in expected("FutureGirl", hyper=True)["expect"]
+    assert not expected("GeishaTransformed", hyper=True).get("no_hyper") and "hyper_cast" in expected("GeishaTransformed", hyper=True)["expect"]
+    assert hyper_desc("Sniper").startswith("Piper drops even more bombs") and hyper_desc("Knight") == "Little Helper spawns 5 more rats!"
+    cc = {c["feature"]: c for c in check_claims("Sniper")}   # box Value 4 -> 6; the speed and the terrain are the card's own code
+    assert cc["count"]["data"] == "data_ok" and "4 -> 6" in cc["count"]["why"] and cc["speed"]["data"] == "no_data" and cc["destroys"]["card"]
+    assert [c["data"] for c in check_claims("ElectroSniper")] == ["data_ok"]   # TravelType 4
+    k = check_claims("Knight")[0]; assert k["data"] == "data_ok" and k["card"], k   # overcharge_more_pets 5: no row change
+    assert {c["feature"]: c["data"] for c in check_claims("Luchador")}["pull"] == "data_ok"   # OverchargedChargePushback -100
+    assert all(c["data"] in ("data_ok", "data_contradicts", "no_data") for b in env_v5.hyper_brawlers() for c in check_claims(b))
+
+
+def _check_gadgets():
+    """the gadget kinds (gadget.c's coverage), the area / shot / repeat / next rows and issue #64's shot effects"""
+    m = _cm
+    ag = area_gadgets()   # --gadget: the host's AREA gadgets, Rosa's WallSpawn left out
+    assert {"Barkeep", "DeadMariachi", "Ghost", "Domain", "Meeple", "KickerDude"} <= set(ag) and "Rosa" not in ag, sorted(ag)
+    assert all(c // 1000000 == 23 for c, _ in ag.values())
+    eb = expected_gadget("ClusterBombDude")   # Tick's: the host also gives the 50 % shield, which observed() cannot see
+    assert "ClusterBombDude" in ag and eb["skill"] == "ClusterBombDude_Explosion" and {"area", "damage", "push"} <= set(eb["expect"]) and eb["delay"] == 20, eb
+    assert expected_gadget("DeadMariachi")["expect"] == ["area", "heal"] and expected_gadget("Ghost")["expect"] == ["area"]
+    kinds, nk = _gadget_census()   # gadget.c's coverage of the enabled cards
+    assert sum(kinds.values()) == 213 and kinds["shot"] == 33 and kinds["repeat"] == 8 and "spin" not in kinds, kinds
+    dr, fa, be, am = (_expected_gadget(n, k) for n, k in (("BarrelBot", 0), ("KickerDude", 0), ("BeeSniper", 1), ("FireDude", 0)))   # issue #63
+    assert dr["expect"] == ["projectile", "damage", "recharge"] and dr["recharge_hit"] == 0.25 and "watch" not in dr, dr
+    assert fa["watch"] == 108 and "recharge" not in fa["expect"], fa   # 7 x 2 ticks + (900 + 800 + 2000) / 50 + 20
+    assert be["watch"] == 113 and "dist_f" not in be, be               # 4 x 4 ticks + SteerLifeTime 97
+    assert am["range"] == 800 and am["dist_f"] == (1.0, 1.0) and am["on_ring"] and am["watch"] == 100, am
+    assert expected("ClusterBombDude", attack=True)["watch"] == 94 and "watch" not in expected("ShotgunGirl", attack=True)   # 900 + 800 + 2000 ms
+    assert classify(m(damage=600, projectiles=["P"], recharge=1000, recharge_need=900), dr["expect"])[0] == "works"
+    assert classify(m(damage=600, projectiles=["P"], recharge=0, recharge_need=900), dr["expect"])[:2] == ("partial", ["recharge"])
+    assert kinds["item"] == 2 and kinds["heal_now"] == 2 and kinds["super"] == 2 and kinds["skill_area"] == 2, kinds   # Gale's WindWall: item
+    assert kinds["next"] == 16 and kinds["status"] == 13 and kinds["shield"] == 2, kinds   # issue #46 batches 1-2
+    assert nk["FishTank_Slow"] is None and nk["FishTank_Shield"] == "shield", nk   # issue #46 review: Hank's slow masked
+    assert nk["CrossBomber_Burst"] is None and nk["StickyBomb_Range"] == "next" and nk["Silencer_BigProjectiles"] == "next" and nk["Whirlwind_Fly"] is None, nk
+    sk = expected_gadget("Skater", 1)   # slot 0 is Ollie's jump (DASH) since issue #46 batch 4
+    assert sk["gadget_kind"] == "next" and sk["expect"][:3] == ["next_proj", "damage", "once"] and sk["follow"] == [NEXT_T1, NEXT_T2], sk
+    assert "push" not in expected_gadget("JetpackGirl", 1)["expect"] and "recoil" in expected_gadget("JetpackGirl", 1)["expect"]
+    assert expected_gadget("SnakeOil")["next"] == {"sub": 14, "n": 3} and expected_gadget("Reviver")["next"]["area"] == "ReviverDamageAreaDoubleHeal"
+    assert "damage" not in _expected_gadget("Reviver")["expect"] and "damage" in _expected_gadget("Reviver", 1)["expect"]
+    assert nk["FishTank_Shield"] == nk["IceDude_Freeze"] == "shield" and nk["ClusterBombDude_Explosion"] == "area", nk
+    assert nk["ShieldTank_Heal"] == "area" and nk["RopeDude_WeakUlti"] == "super" and nk["Sandstorm_Sleep"] == "status", nk
+    assert nk["Samurai_OneAttackOnly"] is None and nk["Crab_DoubleTokens"] is None and nk["Digger_Treasure"] == "status", nk
+    assert expected_gadget("ShieldTank")["expect"][:2] == ["area", "heal"] and "ShieldTank" in area_gadgets()
+    assert audit_gadgets(0)["Gunslinger"][1] == "Gunslinger_Reload" and audit_gadgets(1)["Gunslinger"][1] == "Gunslinger_BigBullet"
+    assert expected_gadget("Gunslinger")["expect"][:1] == ["projectile"] and expected_gadget("Gunslinger")["gadget_kind"] == "shot"
+    assert audit_gadgets(0)["HookDude"][2] == "repeat"   # Gene's homing hand: repeat (#54 redo)
+    assert not {"BowDude_Totem", "Speedy_Rewind", "HammerDude_Pull", "AssaultShotgun_Bomb", "Ninja_InvisibleArea", "Gladiator_Amp",
+                "MagicalGirl_FlyArea"} & set(MASKED)   # issue #64
+    bo, le, st, da, mx, fr = (_expected_gadget(n, k) for n, k in (("BowDude", 0), ("Ninja", 1), ("MagicalGirl", 0), ("Gladiator", 0),
+                                                                 ("Speedy", 1), ("HammerDude", 1)))
+    assert {"summon", "decay", "boost"} <= set(bo["expect"]) and bo["land"] == LAND_NEAR and bo["follow"] == [BOOST_T], bo
+    assert "heal" not in expected_gadget("BowDude")["expect"] and "heal" not in expected_gadget("Ninja", 1)["expect"]   # "health" is no heal
+    assert "hide" in le["expect"] and le["d_fix"] == HIDE_D and le["hide_t"] == HIDE_T, le
+    assert "float" in st["expect"] and st["post_hit"] == FLOAT_T and st["aim_off"] == 90, st
+    assert {"item", "heal"} <= set(da["expect"]) and da["pickup"] and da["post_hit"] == PICKUP_HIT, da
+    assert {"move", "heal", "reactivate"} <= set(mx["expect"]) and "damage" not in mx["expect"] and mx["rewind"], mx
+    assert mx["again"] == REWIND_AGAIN and REWIND_AGAIN + REWIND_EARLY < 60 and not any("reactivation" in x for x in mx["notes"]), mx
+    assert "pull" in fr["expect"] and "damage" in fr["expect"], fr
+
+
+def _check_summons():
+    """issue #46 batch 3b: the SUMMON rows, Rico's container, the summon measures (Penny's barrel, Rico's burst)"""
+    m = _cm
+    kinds, nk = _gadget_census()
+    # issue #46 batch 3b: SUMMON (9 rows, each its brawler's first audited gadget) and Rico's container shot
+    assert kinds["summon"] == 9 and nk["TrickshotDude_ShootAround"] == "shot" and nk["Crab_DoubleTokens"] is None, kinds
+    assert audit_gadgets(0)["Ninja"][1] == "Ninja_Fake" and audit_gadgets(1)["Ninja"][1] == "Ninja_InvisibleArea"
+    assert audit_gadgets(0)["TrickshotDude"][1] == "TrickshotDude_ShootAround" and audit_gadgets(1)["TrickshotDude"][1] == "TrickshotDude_BounceHeal"
+    sx = {n: _expected_gadget(n) for n in ("ArtilleryDude", "BeeSniper", "CrossBomber", "JetpackGirl", "Roller", "BlackHole",
+                                           "Cocooner", "Ruffs", "Ninja", "TrickshotDude")}
+    assert sx["ArtilleryDude"]["expect"] == ["summon", "placed", "block"] and sx["ArtilleryDude"]["post_hit"] == BLOCK_T, sx["ArtilleryDude"]
+    assert sx["BeeSniper"]["expect"] == ["summon", "placed", "area", "decay", "slow"] and sx["BeeSniper"]["walk"] == "t", sx["BeeSniper"]
+    assert sx["CrossBomber"]["expect"] == ["summon", "placed", "area", "decay", "reveal"] and sx["CrossBomber"]["bush"], sx["CrossBomber"]
+    assert sx["JetpackGirl"]["expect"] == ["summon", "placed", "area", "decay", "damage"], sx["JetpackGirl"]
+    assert sx["Roller"]["expect"] == ["summon", "placed", "area", "decay", "speed"] and sx["Roller"]["walk"] == "s", sx["Roller"]
+    assert sx["BlackHole"]["expect"] == ["summon", "placed", "damage", "expire"] and sx["BlackHole"]["life"] == 120, sx["BlackHole"]
+    assert sx["BlackHole"]["sum_n"] == 3 and sx["BlackHole"]["place_r"] == 400 + SUM_PLACE_SLACK and sx["BlackHole"]["watch"] == 144
+    assert sx["Cocooner"]["expect"] == ["summon", "placed", "decay", "damage"] and sx["Cocooner"]["sum_n"] == 3, sx["Cocooner"]
+    assert sx["Ruffs"]["expect"] == ["summon", "placed", "cover_hp"] and sx["Ruffs"]["cover_pct"] == 40, sx["Ruffs"]
+    assert sx["Ninja"]["expect"] == ["summon", "placed", "damage"] and sx["Ninja"]["sum_n"] == 1, sx["Ninja"]
+    assert "burst" in sx["TrickshotDude"]["expect"] and sx["TrickshotDude"]["burst"] == ("TrickshotDudeGadgetProjectile", 8), sx["TrickshotDude"]
+    assert "TrickshotDudeGadgetSkillContainer" in sx["TrickshotDude"]["summons"] and "damage" not in sx["TrickshotDude"]["expect"]
+    mm = lambda **k: m(**k)
+    assert classify(mm(summons=["S"], placed=True, walk_v=350.0, walk_v0=770, walk_need=-SUM_SLOW_MIN), ["summon", "placed", "slow"])[0] == "works"
+    assert classify(mm(summons=["S"], placed=True, walk_v=700.0, walk_v0=770, walk_need=-SUM_SLOW_MIN), ["summon", "placed", "slow"])[1] == ["slow"]
+    assert "speed" in observed(mm(walk_v=920.0, walk_v0=720, walk_need=SUM_SPEED_MIN)) and "speed" not in observed(mm(walk_v=760.0, walk_v0=720, walk_need=SUM_SPEED_MIN))
+    assert "reveal" in observed(mm(rseen0=False, rseen1=True)) and "reveal" not in observed(mm(rseen0=True, rseen1=True))
+    ms = dict(x0=0, y0=0, aim=0.0, max_hp=6000, sum={1: ["RuffsCover", 400, 0, 2400, 2400, 2, 50], 2: ["RuffsCover", 328, 229, 2400, 2400, 2, 50],
+                                                     3: ["RuffsCover", 328, -229, 2390, 2390, 2, 50]}, s=0)
+    summon_measures(ms, sx["Ruffs"], 50, None, 5); assert ms["placed"] and ms["cover_hp"] and ms["cover_want"] == 2400, ms
+    ms["aim"] = 180.0; summon_measures(ms, sx["Ruffs"], 50, None, 5); assert not ms["placed"] and abs(ms["placed_bear"]) == 180, ms   # arc away
+    m0 = dict(x0=0, y0=0, aim=0.0, max_hp=6000, sum={k: [sx["Cocooner"]["sum_obj"], 0, 0, 700, 700, 2, 50] for k in (1, 2, 3)}, s=0)
+    summon_measures(m0, sx["Cocooner"], 50, None, 5); assert not m0["placed"] and m0["placed_near"] == 0, m0   # a 0 u ring
+    m0["sum"] = {1: [sx["Cocooner"]["sum_obj"], 400, 0, 700, 700, 2, 50], 2: [sx["Cocooner"]["sum_obj"], -200, 346, 700, 700, 2, 50], 3: [sx["Cocooner"]["sum_obj"], -200, -346, 700, 700, 2, 50]}
+    summon_measures(m0, sx["Cocooner"], 50, None, 5); assert m0["placed"] and "placed_bear" not in m0, m0
+    mt = dict(x0=0, y0=0, max_hp=6000, sum={1: ["BlackHolePetGadget", 400, 0, 540, 540, 2, 122]}, s=0)
+    summon_measures(mt, sx["BlackHole"], 144, None, 5); assert not mt["placed"] and mt["expire"], mt   # 1 of 3
+    mt["sum"][1][6] = 140; summon_measures(mt, sx["BlackHole"], 144, None, 5); assert not mt["expire"], mt
+    mb = dict(x0=0, y0=0, max_hp=6000, sum={1: ["SpeedBooster", 100, 0, 1000, 900, 2, 50]}, s=0, walk_tr=[(6, 0, 0), (8, 90, 0), (22, 736, 0)])
+    summon_measures(mb, sx["Roller"], 50, None, 5); assert mb["walk_v0"] == 770 and abs(mb["walk_v"] - 920) < 1 and "speed" in observed(mb), mb   # FILLER
+    assert kinds["auto_aim"] == 1 and audit_gadgets(0)["Sniper"][1:] == ("Sniper_HandGun", "auto_aim"), kinds
+    pa = expected_gadget("Sniper")
+    assert pa["expect"] == ["projectile", "damage", "push"] and pa["range"] == 2100 and pa["projectiles"] == ["PiperHandgunProjectile"], pa
+    assert audit_gadgets(1)["Barkeep"][1] == "Barkeep_HealPotion" and expected_gadget("ElectroSniper")["expect"][:1] == ["item"]
+    eh = _expected_gadget("Barkeep", 1)   # the potion: TargetFriends -> a heal, range Range 10 tiles
+    assert eh["gadget_kind"] == "repeat" and eh["expect"] == ["projectile", "heal"] and eh["range"] == 3000, eh
+    ed = _expected_gadget("TntDude")   # Dynamike's spin: no Range -> CustomValue4
+    assert ed["expect"] == ["projectile", "damage"] and ed["range"] == 700 and ed["projectiles"] == ["TntDudeProjectile"], ed
+    assert expected_gadget("BullDude", 1)["gadget_kind"] == "skill_area" and "area" in expected_gadget("BullDude", 1)["expect"]
+    eg = expected_gadget("ElectroSniper")   # text effects: damage the data did not give goes to text_expect, the unmeasurable to notes
+    assert eg["text_expect"] == ["damage"] and "damage" in eg["expect"] and any("slow" in x for x in eg["notes"]), eg
+    assert expected_gadget("DeadMariachi")["text_expect"] == [] and any("not checked live" in x and "slow" in x for x in expected_gadget("Ghost")["notes"])
+    assert any("slow, stun" in x for x in expected_gadget("BullDude", 1)["notes"])
+    assert eg.get("walk_in") and audit_gadgets(0)["Blower"][1:] == ("Blower_Stopper", "item")   # item gadgets: the target walks in
+    fg = expected_gadget("FutureGirl", 1)   # Wendy's grenade: thrown, its areas deal no damage -> its skill's Damage is not expected
+    assert "damage" not in fg["expect"] and any("thrown" in x for x in fg["notes"]), fg
+    assert "damage" in expected_gadget("AssaultShotgun")["expect"]   # Griff's coins land on a damage area: still expected
+    assert expected_gadget("Samurai")["expect"] == ["heal"] and "Splitter" not in audit_gadgets(0)
+    mk = dict(x0=0, y0=0, max_hp=3000, sum={1: ["ArtilleryDudeGadgetBarrel", 0, 50, 1500, 900, 2, 50]}, s=0, post_hit=1200)
+    sk_ = sx["ArtilleryDude"]["sum_obj"]; mk["sum"][1][0] = sk_
+    summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert mk["block"] and mk["block_hp"] == [1500, 900], mk   # Penny
+    mk["sum"][1][4] = 1500; summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert not mk["block"], mk   # untouched barrel
+    mk["sum"][1][4] = 900; mk.pop("post_hit"); summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert not mk["block"], mk   # no shot
+    bn, bk = sx["TrickshotDude"]["burst"]; mu = dict(projectiles={k: bn for k in range(bk)})
+    burst_measures(mu, sx["TrickshotDude"]); assert mu["burst"] and mu["burst_n"] == 8 and "burst" in observed(mu), mu   # Rico
+    mu["projectiles"] = {k: (bn if k < bk - 1 else "TrickshotDudeGadgetSkillProjectile") for k in range(bk + 2)}
+    burst_measures(mu, sx["TrickshotDude"]); assert not mu["burst"] and mu["burst_n"] == bk - 1, mu   # the gadget's own shot not counted
+
+
+def _check_moves():
+    """issue #46 batch 4: the CHARGE and DASH rows and their measures"""
+    kinds, nk = _gadget_census()
+    # issue #46 batch 4: CHARGE (7 rows) and the DASH rows, each its brawler's first audited gadget
+    assert kinds["charge"] == 7 and kinds["dash"] == 7 and nk["InsectMan_Fly"] == "charge" and nk["Maisie_Dash"] == "dash", kinds
+    assert audit_gadgets(0)["Speedy"][1] == "Speedy_Dash" and audit_gadgets(1)["Speedy"][1] == "Speedy_Rewind"
+    assert audit_gadgets(1)["ShotgunGirl"][1] == "ShotgunGirl_Focus" and audit_gadgets(0)["Crab"][1] == "Crab_Dash"
+    cx = {n: _expected_gadget(n) for n in ("Rock", "RocketGirl", "Mender", "Speedy", "ShotgunGirl", "FutureGirl", "InsectMan", "Maisie", "Crab")}
+    assert cx["Rock"]["expect"] == ["move", "reach", "area", "damage"] and cx["Rock"]["reach"] == "aim", cx["Rock"]
+    assert cx["RocketGirl"]["expect"] == ["move", "reach", "area", "damage", "push"] and cx["RocketGirl"]["d_fix"] == DRAIN_D, cx["RocketGirl"]
+    assert cx["Mender"]["expect"] == ["move", "reach", "area", "heal"] and cx["Mender"]["reach"] == 1300 and cx["Mender"]["heal_by"] == HEAL_BY
+    assert cx["Speedy"]["expect"] == ["move", "reach", "immune"] and cx["Speedy"]["post_hit"] == IMMUNE_T, cx["Speedy"]
+    assert cx["ShotgunGirl"]["expect"] == ["move", "reach", "reload"] and cx["ShotgunGirl"]["reach"] == 800, cx["ShotgunGirl"]
+    assert cx["FutureGirl"]["expect"] == ["move", "reach"] and cx["FutureGirl"]["reach"] == 1500, cx["FutureGirl"]
+    assert cx["InsectMan"]["expect"] == ["move", "reach", "area", "damage"] and cx["InsectMan"]["reach"] == 1800 and cx["InsectMan"]["d_fix"] == DRAIN_D
+    assert cx["Maisie"]["expect"] == ["move", "reach", "area", "stun"] and cx["Maisie"]["walk_win"] == STUN_WALK and cx["Maisie"]["aim_off"] == 90
+    cg = _expected_gadget("CannonGirl")   # Crash Test: hits and knocks back the enemy in her lane
+    assert cg["expect"] == ["move", "reach", "damage", "push"] and cg["d_fix"] == DASH_HIT_D and cg["reach"] == 600, cg
+    assert cx["Crab"]["expect"] == ["move", "reach", "reload"] and cx["Crab"]["reach"] == 1000 and "reload" not in _expected_gadget("Digger")["expect"]
+    mr = dict(move=700, super_dist=0.6, ammo0=1500, ammo_early=3000, pre_hit=900, post_hit=0, hp0=3000, hp_max_by=3900)
+    move_measures(mr, {**cx["Rock"], "expect": ["move", "reload", "immune"]}, None, 5)
+    assert mr["reach_want"] == 720 and mr["reach"] and "reload" in observed(mr) and "immune" in observed(mr), mr
+    mh = dict(move=1300, super_dist=1.0, ammo0=3000, hp0=3000, hp_max_by=5500, pre_damaged=True, spawned=True, consumed=True)
+    move_measures(mh, cx["Mender"], None, 5); assert mh["heal"] == 2500 and "heal" in observed(mh), mh   # Glowy: hp_max_by - hp0
+    mh.pop("hp_max_by"); move_measures(mh, cx["Mender"], None, 5); assert mh["heal"] == 0 and "heal" not in observed(mh), mh
+    mr = dict(move=400, super_dist=1.0, ammo0=1500, walk_tr=[(3, 0, 0), (11, 10, 0)])
+    move_measures(mr, cx["Maisie"], None, 5); assert not mr["reach"] and "stun" in observed(mr), mr
+    mr["walk_tr"] = [(3, 0, 0), (11, 250, 0)]; move_measures(mr, cx["Maisie"], None, 5); assert "stun" not in observed(mr), mr
+
+
+def _check_spots():
+    """the clear spots on MAP and the PayloadTrack lanes"""
+    sp = find_spots(MAP)
+    assert len(sp) == 10 and all(len(d) >= 2 for _, _, d in sp), len(sp)
+    assert min(max(abs(a[0] - c[0]), abs(a[1] - c[1])) for i, a in enumerate(sp) for c in sp[i + 1:]) >= SPACING * TILE
+    assert expected("Baseball")["track"] and expected("Baseball", True)["track"] and expected("ShieldTank")["track"]
+    assert not expected("TrickshotDude")["track"] and not expected("ShotgunGirl")["track"]
+    assert track_free(1950, 4650, 0, 1) == 0 and track_free(3450, 750, 1, 0) == CORR + 2   # Bibi's ball: on / clear of the track
+    assert track_spots(sp[:5], DIST_MAX) and track_spots(sp[5:], DIST_MAX)   # each phase has a spot for it
+
+
+def _check():
+    _check_judging()
     n_tab = 0
     try:                                                     # the tables (game files from setup.sh), when present
         import env_v5
@@ -2126,186 +2344,8 @@ def _check():
     except Exception as e:
         print("super_audit: game tables not available (%s): table checks skipped" % type(e).__name__)
     else:
-        inf = {h: expected(h) for h in hs}; n_tab = len(hs)
-        b = inf["BullDude"]
-        assert b["type"] == "Charge" and b["kind"] == "Charge 1" and {"move", "damage", "push"} <= set(b["expect"]) and b["range"] == 3300, b
-        assert {"projectile", "summon"} <= set(inf["Shaman"]["expect"]) and "damage" not in inf["Shaman"]["expect"]
-        assert inf["Sniper"]["expect"] == ["move", "item"], inf["Sniper"]            # leap: bombs at the start, no target damage
-        assert {"projectile", "area", "damage"} <= set(inf["TntDude"]["expect"])
-        assert "heal" in inf["DeadMariachi"]["expect"] and inf["Rosa"]["expect"] == [] and "change" in inf["CannonGirlSmall"]["expect"]
-        assert inf["MechaDude"]["skill"] == "MechaDudeBigUlti" and "damage" in inf["MechaDude"]["expect"]   # Meg starts in her mech
-        assert all(i["range"] > 0 and i["skill"] for i in inf.values())
-        assert inf["Gladiator"]["expect"] == ["move", "area"] and any("EdgeCrossing" in x for x in inf["Gladiator"]["notes"]), inf["Gladiator"]
-        assert inf["ShieldTank"]["post_hit"] == POST_HIT_SHIELD and inf["BullDude"]["post_hit"] == 0
-        iid = {r[next(iter(r))]: 18000000 + i for i, r in enumerate(_tables()["rows"][18])}
-        assert is_trap(iid["Mine"]) and is_trap(iid["OverchargedMine"]) and not is_trap(iid["BoxOfMines"]) and not is_trap(iid["ClusterMine"])
-        assert "MechaDudeBig" in inf and len(env_v5.forms()) == 9 and "MechaDudeBig" not in env_v5.heroes()   # forms audited, never picked
-        assert display("BullDude") == "Bull" and data_name(16000000 + list(_tables()["char"]).index("BullDude")) == "BullDude"
-        hy = {h: expected(h, hyper=True) for h in ("Jester", "Beamer", "Twins", "Skater", "Domain", "Dancer", "MechaDudeBig", "ShotgunGirl", "PowerLeveler")}
-        lh = expected("Luchador", hyper=True)   # El Primo's hypercharged landing pulls
-        assert "pull" in lh["expect"] and "push" not in lh["expect"] and "push" in inf["Luchador"]["expect"], lh["expect"]
-        assert hy["Jester"]["skill"] == "JesterOverchargedUlti" and "ChesterOverchargedUltiProjectile" in hy["Jester"]["hyper_names"]
-        assert {"TwinsHCUltiProjectile", "TwinsPetHyper"} <= set(hy["Twins"]["hyper_names"]) and hy["Twins"]["own_skill"]
-        assert hy["Skater"]["hyper_names"] == ["SkaterUltiLandingOvercharged"] and "hyper" in hy["Skater"]["expect"]
-        assert hy["Domain"]["hyper_names"] == [] and "hyper" not in hy["Domain"]["expect"] and "hyper_cast" in hy["Domain"]["expect"]
-        assert hy["PowerLeveler"]["skill"] == "PowerLevelerUltiOvercharged" and not hy["PowerLeveler"]["own_skill"]
-        assert hy["ShotgunGirl"]["skill"] == "ShotgunGirlUlti" and "hyper_cast" in hy["ShotgunGirl"]["expect"]
-        assert "hyper_cast" not in inf["Jester"]["expect"]
-        at = {h: expected(h, attack=True) for h in ("ShotgunGirl", "TntDude", "Undertaker", "MechaDude", "Rock")}   # --attack: WeaponSkill
-        assert at["ShotgunGirl"]["skill"] == "ShotgunGirlWeapon" and at["ShotgunGirl"]["expect"] == ["projectile", "damage"], at["ShotgunGirl"]
-        assert at["TntDude"]["throw"] and not at["ShotgunGirl"]["throw"] and {"move", "damage"} <= set(at["Undertaker"]["expect"])
-        assert at["MechaDude"]["skill"] == _tables()["char"]["MechaDudeBig"]["WeaponSkill"] and at["Rock"]["expect"] == [], at["Rock"]
-        assert hyper_owner("Sniper") == "Sniper" and hyper_owner("MechaDudeBig") == "MechaDude" and hyper_owner("GeishaTransformed") == "Geisha"
-        assert hyper_owner("FutureGirl") is None and hyper_owner("KatanaKid") is None and hyper_owner("SuperNovaCactus") is None
-        assert expected("FutureGirl", hyper=True).get("no_hyper") and "hyper_cast" not in expected("FutureGirl", hyper=True)["expect"]
-        assert not expected("GeishaTransformed", hyper=True).get("no_hyper") and "hyper_cast" in expected("GeishaTransformed", hyper=True)["expect"]
-        assert hyper_desc("Sniper").startswith("Piper drops even more bombs") and hyper_desc("Knight") == "Little Helper spawns 5 more rats!"
-        cc = {c["feature"]: c for c in check_claims("Sniper")}   # box Value 4 -> 6; the speed and the terrain are the card's own code
-        assert cc["count"]["data"] == "data_ok" and "4 -> 6" in cc["count"]["why"] and cc["speed"]["data"] == "no_data" and cc["destroys"]["card"]
-        assert [c["data"] for c in check_claims("ElectroSniper")] == ["data_ok"]   # TravelType 4
-        k = check_claims("Knight")[0]; assert k["data"] == "data_ok" and k["card"], k   # overcharge_more_pets 5: no row change
-        assert {c["feature"]: c["data"] for c in check_claims("Luchador")}["pull"] == "data_ok"   # OverchargedChargePushback -100
-        assert all(c["data"] in ("data_ok", "data_contradicts", "no_data") for b in env_v5.hyper_brawlers() for c in check_claims(b))
-        ag = area_gadgets()   # --gadget: the host's AREA gadgets, Rosa's WallSpawn left out
-        assert {"Barkeep", "DeadMariachi", "Ghost", "Domain", "Meeple", "KickerDude"} <= set(ag) and "Rosa" not in ag, sorted(ag)
-        assert all(c // 1000000 == 23 for c, _ in ag.values())
-        eb = expected_gadget("ClusterBombDude")   # Tick's: the host also gives the 50 % shield, which observed() cannot see
-        assert "ClusterBombDude" in ag and eb["skill"] == "ClusterBombDude_Explosion" and {"area", "damage", "push"} <= set(eb["expect"]) and eb["delay"] == 20, eb
-        assert expected_gadget("DeadMariachi")["expect"] == ["area", "heal"] and expected_gadget("Ghost")["expect"] == ["area"]
-        kinds = collections.Counter(k for gs in all_gadgets().values() for _, _, k in gs)   # gadget.c's coverage of the enabled cards
-        assert sum(kinds.values()) == 213 and kinds["shot"] == 33 and kinds["repeat"] == 8 and "spin" not in kinds, kinds
-        dr, fa, be, am = (_expected_gadget(n, k) for n, k in (("BarrelBot", 0), ("KickerDude", 0), ("BeeSniper", 1), ("FireDude", 0)))   # issue #63
-        assert dr["expect"] == ["projectile", "damage", "recharge"] and dr["recharge_hit"] == 0.25 and "watch" not in dr, dr
-        assert fa["watch"] == 108 and "recharge" not in fa["expect"], fa   # 7 x 2 ticks + (900 + 800 + 2000) / 50 + 20
-        assert be["watch"] == 113 and "dist_f" not in be, be               # 4 x 4 ticks + SteerLifeTime 97
-        assert am["range"] == 800 and am["dist_f"] == (1.0, 1.0) and am["on_ring"] and am["watch"] == 100, am
-        assert expected("ClusterBombDude", attack=True)["watch"] == 94 and "watch" not in expected("ShotgunGirl", attack=True)   # 900 + 800 + 2000 ms
-        assert classify(m(damage=600, projectiles=["P"], recharge=1000, recharge_need=900), dr["expect"])[0] == "works"
-        assert classify(m(damage=600, projectiles=["P"], recharge=0, recharge_need=900), dr["expect"])[:2] == ("partial", ["recharge"])
-        assert kinds["item"] == 2 and kinds["heal_now"] == 2 and kinds["super"] == 2 and kinds["skill_area"] == 2, kinds   # Gale's WindWall: item
-        assert kinds["next"] == 16 and kinds["status"] == 13 and kinds["shield"] == 2, kinds   # issue #46 batches 1-2
-        nk = {n: k for gs in all_gadgets().values() for _, n, k in gs}
-        assert nk["FishTank_Slow"] is None and nk["FishTank_Shield"] == "shield", nk   # issue #46 review: Hank's slow masked
-        assert nk["CrossBomber_Burst"] is None and nk["StickyBomb_Range"] == "next" and nk["Silencer_BigProjectiles"] == "next" and nk["Whirlwind_Fly"] is None, nk
-        sk = expected_gadget("Skater", 1)   # slot 0 is Ollie's jump (DASH) since issue #46 batch 4
-        assert sk["gadget_kind"] == "next" and sk["expect"][:3] == ["next_proj", "damage", "once"] and sk["follow"] == [NEXT_T1, NEXT_T2], sk
-        assert "push" not in expected_gadget("JetpackGirl", 1)["expect"] and "recoil" in expected_gadget("JetpackGirl", 1)["expect"]
-        assert expected_gadget("SnakeOil")["next"] == {"sub": 14, "n": 3} and expected_gadget("Reviver")["next"]["area"] == "ReviverDamageAreaDoubleHeal"
-        assert "damage" not in _expected_gadget("Reviver")["expect"] and "damage" in _expected_gadget("Reviver", 1)["expect"]
-        assert nk["FishTank_Shield"] == nk["IceDude_Freeze"] == "shield" and nk["ClusterBombDude_Explosion"] == "area", nk
-        assert nk["ShieldTank_Heal"] == "area" and nk["RopeDude_WeakUlti"] == "super" and nk["Sandstorm_Sleep"] == "status", nk
-        assert nk["Samurai_OneAttackOnly"] is None and nk["Crab_DoubleTokens"] is None and nk["Digger_Treasure"] == "status", nk
-        assert expected_gadget("ShieldTank")["expect"][:2] == ["area", "heal"] and "ShieldTank" in area_gadgets()
-        assert audit_gadgets(0)["Gunslinger"][1] == "Gunslinger_Reload" and audit_gadgets(1)["Gunslinger"][1] == "Gunslinger_BigBullet"
-        assert expected_gadget("Gunslinger")["expect"][:1] == ["projectile"] and expected_gadget("Gunslinger")["gadget_kind"] == "shot"
-        assert audit_gadgets(0)["HookDude"][2] == "repeat"   # Gene's homing hand: repeat (#54 redo)
-        assert not {"BowDude_Totem", "Speedy_Rewind", "HammerDude_Pull", "AssaultShotgun_Bomb", "Ninja_InvisibleArea", "Gladiator_Amp",
-                    "MagicalGirl_FlyArea"} & set(MASKED)   # issue #64
-        bo, le, st, da, mx, fr = (_expected_gadget(n, k) for n, k in (("BowDude", 0), ("Ninja", 1), ("MagicalGirl", 0), ("Gladiator", 0),
-                                                                     ("Speedy", 1), ("HammerDude", 1)))
-        assert {"summon", "decay", "boost"} <= set(bo["expect"]) and bo["land"] == LAND_NEAR and bo["follow"] == [BOOST_T], bo
-        assert "heal" not in expected_gadget("BowDude")["expect"] and "heal" not in expected_gadget("Ninja", 1)["expect"]   # "health" is no heal
-        assert "hide" in le["expect"] and le["d_fix"] == HIDE_D and le["hide_t"] == HIDE_T, le
-        assert "float" in st["expect"] and st["post_hit"] == FLOAT_T and st["aim_off"] == 90, st
-        assert {"item", "heal"} <= set(da["expect"]) and da["pickup"] and da["post_hit"] == PICKUP_HIT, da
-        assert {"move", "heal", "reactivate"} <= set(mx["expect"]) and "damage" not in mx["expect"] and mx["rewind"], mx
-        assert mx["again"] == REWIND_AGAIN and REWIND_AGAIN + REWIND_EARLY < 60 and not any("reactivation" in x for x in mx["notes"]), mx
-        assert "pull" in fr["expect"] and "damage" in fr["expect"], fr
-        # issue #46 batch 3b: SUMMON (9 rows, each its brawler's first audited gadget) and Rico's container shot
-        assert kinds["summon"] == 9 and nk["TrickshotDude_ShootAround"] == "shot" and nk["Crab_DoubleTokens"] is None, kinds
-        assert audit_gadgets(0)["Ninja"][1] == "Ninja_Fake" and audit_gadgets(1)["Ninja"][1] == "Ninja_InvisibleArea"
-        assert audit_gadgets(0)["TrickshotDude"][1] == "TrickshotDude_ShootAround" and audit_gadgets(1)["TrickshotDude"][1] == "TrickshotDude_BounceHeal"
-        sx = {n: _expected_gadget(n) for n in ("ArtilleryDude", "BeeSniper", "CrossBomber", "JetpackGirl", "Roller", "BlackHole",
-                                               "Cocooner", "Ruffs", "Ninja", "TrickshotDude")}
-        assert sx["ArtilleryDude"]["expect"] == ["summon", "placed", "block"] and sx["ArtilleryDude"]["post_hit"] == BLOCK_T, sx["ArtilleryDude"]
-        assert sx["BeeSniper"]["expect"] == ["summon", "placed", "area", "decay", "slow"] and sx["BeeSniper"]["walk"] == "t", sx["BeeSniper"]
-        assert sx["CrossBomber"]["expect"] == ["summon", "placed", "area", "decay", "reveal"] and sx["CrossBomber"]["bush"], sx["CrossBomber"]
-        assert sx["JetpackGirl"]["expect"] == ["summon", "placed", "area", "decay", "damage"], sx["JetpackGirl"]
-        assert sx["Roller"]["expect"] == ["summon", "placed", "area", "decay", "speed"] and sx["Roller"]["walk"] == "s", sx["Roller"]
-        assert sx["BlackHole"]["expect"] == ["summon", "placed", "damage", "expire"] and sx["BlackHole"]["life"] == 120, sx["BlackHole"]
-        assert sx["BlackHole"]["sum_n"] == 3 and sx["BlackHole"]["place_r"] == 400 + SUM_PLACE_SLACK and sx["BlackHole"]["watch"] == 144
-        assert sx["Cocooner"]["expect"] == ["summon", "placed", "decay", "damage"] and sx["Cocooner"]["sum_n"] == 3, sx["Cocooner"]
-        assert sx["Ruffs"]["expect"] == ["summon", "placed", "cover_hp"] and sx["Ruffs"]["cover_pct"] == 40, sx["Ruffs"]
-        assert sx["Ninja"]["expect"] == ["summon", "placed", "damage"] and sx["Ninja"]["sum_n"] == 1, sx["Ninja"]
-        assert "burst" in sx["TrickshotDude"]["expect"] and sx["TrickshotDude"]["burst"] == ("TrickshotDudeGadgetProjectile", 8), sx["TrickshotDude"]
-        assert "TrickshotDudeGadgetSkillContainer" in sx["TrickshotDude"]["summons"] and "damage" not in sx["TrickshotDude"]["expect"]
-        mm = lambda **k: m(**k)
-        assert classify(mm(summons=["S"], placed=True, walk_v=350.0, walk_v0=770, walk_need=-SUM_SLOW_MIN), ["summon", "placed", "slow"])[0] == "works"
-        assert classify(mm(summons=["S"], placed=True, walk_v=700.0, walk_v0=770, walk_need=-SUM_SLOW_MIN), ["summon", "placed", "slow"])[1] == ["slow"]
-        assert "speed" in observed(mm(walk_v=920.0, walk_v0=720, walk_need=SUM_SPEED_MIN)) and "speed" not in observed(mm(walk_v=760.0, walk_v0=720, walk_need=SUM_SPEED_MIN))
-        assert "reveal" in observed(mm(rseen0=False, rseen1=True)) and "reveal" not in observed(mm(rseen0=True, rseen1=True))
-        ms = dict(x0=0, y0=0, aim=0.0, max_hp=6000, sum={1: ["RuffsCover", 400, 0, 2400, 2400, 2, 50], 2: ["RuffsCover", 328, 229, 2400, 2400, 2, 50],
-                                                         3: ["RuffsCover", 328, -229, 2390, 2390, 2, 50]}, s=0)
-        summon_measures(ms, sx["Ruffs"], 50, None, 5); assert ms["placed"] and ms["cover_hp"] and ms["cover_want"] == 2400, ms
-        ms["aim"] = 180.0; summon_measures(ms, sx["Ruffs"], 50, None, 5); assert not ms["placed"] and abs(ms["placed_bear"]) == 180, ms   # arc away
-        m0 = dict(x0=0, y0=0, aim=0.0, max_hp=6000, sum={k: [sx["Cocooner"]["sum_obj"], 0, 0, 700, 700, 2, 50] for k in (1, 2, 3)}, s=0)
-        summon_measures(m0, sx["Cocooner"], 50, None, 5); assert not m0["placed"] and m0["placed_near"] == 0, m0   # a 0 u ring
-        m0["sum"] = {1: [sx["Cocooner"]["sum_obj"], 400, 0, 700, 700, 2, 50], 2: [sx["Cocooner"]["sum_obj"], -200, 346, 700, 700, 2, 50], 3: [sx["Cocooner"]["sum_obj"], -200, -346, 700, 700, 2, 50]}
-        summon_measures(m0, sx["Cocooner"], 50, None, 5); assert m0["placed"] and "placed_bear" not in m0, m0
-        mt = dict(x0=0, y0=0, max_hp=6000, sum={1: ["BlackHolePetGadget", 400, 0, 540, 540, 2, 122]}, s=0)
-        summon_measures(mt, sx["BlackHole"], 144, None, 5); assert not mt["placed"] and mt["expire"], mt   # 1 of 3
-        mt["sum"][1][6] = 140; summon_measures(mt, sx["BlackHole"], 144, None, 5); assert not mt["expire"], mt
-        mb = dict(x0=0, y0=0, max_hp=6000, sum={1: ["SpeedBooster", 100, 0, 1000, 900, 2, 50]}, s=0, walk_tr=[(6, 0, 0), (8, 90, 0), (22, 736, 0)])
-        summon_measures(mb, sx["Roller"], 50, None, 5); assert mb["walk_v0"] == 770 and abs(mb["walk_v"] - 920) < 1 and "speed" in observed(mb), mb   # FILLER
-        assert kinds["auto_aim"] == 1 and audit_gadgets(0)["Sniper"][1:] == ("Sniper_HandGun", "auto_aim"), kinds
-        pa = expected_gadget("Sniper")
-        assert pa["expect"] == ["projectile", "damage", "push"] and pa["range"] == 2100 and pa["projectiles"] == ["PiperHandgunProjectile"], pa
-        assert audit_gadgets(1)["Barkeep"][1] == "Barkeep_HealPotion" and expected_gadget("ElectroSniper")["expect"][:1] == ["item"]
-        eh = _expected_gadget("Barkeep", 1)   # the potion: TargetFriends -> a heal, range Range 10 tiles
-        assert eh["gadget_kind"] == "repeat" and eh["expect"] == ["projectile", "heal"] and eh["range"] == 3000, eh
-        ed = _expected_gadget("TntDude")   # Dynamike's spin: no Range -> CustomValue4
-        assert ed["expect"] == ["projectile", "damage"] and ed["range"] == 700 and ed["projectiles"] == ["TntDudeProjectile"], ed
-        assert expected_gadget("BullDude", 1)["gadget_kind"] == "skill_area" and "area" in expected_gadget("BullDude", 1)["expect"]
-        eg = expected_gadget("ElectroSniper")   # text effects: damage the data did not give goes to text_expect, the unmeasurable to notes
-        assert eg["text_expect"] == ["damage"] and "damage" in eg["expect"] and any("slow" in x for x in eg["notes"]), eg
-        assert expected_gadget("DeadMariachi")["text_expect"] == [] and any("not checked live" in x and "slow" in x for x in expected_gadget("Ghost")["notes"])
-        assert any("slow, stun" in x for x in expected_gadget("BullDude", 1)["notes"])
-        assert eg.get("walk_in") and audit_gadgets(0)["Blower"][1:] == ("Blower_Stopper", "item")   # item gadgets: the target walks in
-        fg = expected_gadget("FutureGirl", 1)   # Wendy's grenade: thrown, its areas deal no damage -> its skill's Damage is not expected
-        assert "damage" not in fg["expect"] and any("thrown" in x for x in fg["notes"]), fg
-        assert "damage" in expected_gadget("AssaultShotgun")["expect"]   # Griff's coins land on a damage area: still expected
-        assert expected_gadget("Samurai")["expect"] == ["heal"] and "Splitter" not in audit_gadgets(0)
-        # issue #46 batch 4: CHARGE (7 rows) and the DASH rows, each its brawler's first audited gadget
-        assert kinds["charge"] == 7 and kinds["dash"] == 7 and nk["InsectMan_Fly"] == "charge" and nk["Maisie_Dash"] == "dash", kinds
-        assert audit_gadgets(0)["Speedy"][1] == "Speedy_Dash" and audit_gadgets(1)["Speedy"][1] == "Speedy_Rewind"
-        assert audit_gadgets(1)["ShotgunGirl"][1] == "ShotgunGirl_Focus" and audit_gadgets(0)["Crab"][1] == "Crab_Dash"
-        cx = {n: _expected_gadget(n) for n in ("Rock", "RocketGirl", "Mender", "Speedy", "ShotgunGirl", "FutureGirl", "InsectMan", "Maisie", "Crab")}
-        assert cx["Rock"]["expect"] == ["move", "reach", "area", "damage"] and cx["Rock"]["reach"] == "aim", cx["Rock"]
-        assert cx["RocketGirl"]["expect"] == ["move", "reach", "area", "damage", "push"] and cx["RocketGirl"]["d_fix"] == DRAIN_D, cx["RocketGirl"]
-        assert cx["Mender"]["expect"] == ["move", "reach", "area", "heal"] and cx["Mender"]["reach"] == 1300 and cx["Mender"]["heal_by"] == HEAL_BY
-        assert cx["Speedy"]["expect"] == ["move", "reach", "immune"] and cx["Speedy"]["post_hit"] == IMMUNE_T, cx["Speedy"]
-        assert cx["ShotgunGirl"]["expect"] == ["move", "reach", "reload"] and cx["ShotgunGirl"]["reach"] == 800, cx["ShotgunGirl"]
-        assert cx["FutureGirl"]["expect"] == ["move", "reach"] and cx["FutureGirl"]["reach"] == 1500, cx["FutureGirl"]
-        assert cx["InsectMan"]["expect"] == ["move", "reach", "area", "damage"] and cx["InsectMan"]["reach"] == 1800 and cx["InsectMan"]["d_fix"] == DRAIN_D
-        assert cx["Maisie"]["expect"] == ["move", "reach", "area", "stun"] and cx["Maisie"]["walk_win"] == STUN_WALK and cx["Maisie"]["aim_off"] == 90
-        cg = _expected_gadget("CannonGirl")   # Crash Test: hits and knocks back the enemy in her lane
-        assert cg["expect"] == ["move", "reach", "damage", "push"] and cg["d_fix"] == DASH_HIT_D and cg["reach"] == 600, cg
-        assert cx["Crab"]["expect"] == ["move", "reach", "reload"] and cx["Crab"]["reach"] == 1000 and "reload" not in _expected_gadget("Digger")["expect"]
-        mr = dict(move=700, super_dist=0.6, ammo0=1500, ammo_early=3000, pre_hit=900, post_hit=0, hp0=3000, hp_max_by=3900)
-        move_measures(mr, {**cx["Rock"], "expect": ["move", "reload", "immune"]}, None, 5)
-        assert mr["reach_want"] == 720 and mr["reach"] and "reload" in observed(mr) and "immune" in observed(mr), mr
-        mh = dict(move=1300, super_dist=1.0, ammo0=3000, hp0=3000, hp_max_by=5500, pre_damaged=True, spawned=True, consumed=True)
-        move_measures(mh, cx["Mender"], None, 5); assert mh["heal"] == 2500 and "heal" in observed(mh), mh   # Glowy: hp_max_by - hp0
-        mh.pop("hp_max_by"); move_measures(mh, cx["Mender"], None, 5); assert mh["heal"] == 0 and "heal" not in observed(mh), mh
-        mk = dict(x0=0, y0=0, max_hp=3000, sum={1: ["ArtilleryDudeGadgetBarrel", 0, 50, 1500, 900, 2, 50]}, s=0, post_hit=1200)
-        sk_ = sx["ArtilleryDude"]["sum_obj"]; mk["sum"][1][0] = sk_
-        summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert mk["block"] and mk["block_hp"] == [1500, 900], mk   # Penny
-        mk["sum"][1][4] = 1500; summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert not mk["block"], mk   # untouched barrel
-        mk["sum"][1][4] = 900; mk.pop("post_hit"); summon_measures(mk, sx["ArtilleryDude"], 50, None, 5); assert not mk["block"], mk   # no shot
-        bn, bk = sx["TrickshotDude"]["burst"]; mu = dict(projectiles={k: bn for k in range(bk)})
-        burst_measures(mu, sx["TrickshotDude"]); assert mu["burst"] and mu["burst_n"] == 8 and "burst" in observed(mu), mu   # Rico
-        mu["projectiles"] = {k: (bn if k < bk - 1 else "TrickshotDudeGadgetSkillProjectile") for k in range(bk + 2)}
-        burst_measures(mu, sx["TrickshotDude"]); assert not mu["burst"] and mu["burst_n"] == bk - 1, mu   # the gadget's own shot not counted
-        mr = dict(move=400, super_dist=1.0, ammo0=1500, walk_tr=[(3, 0, 0), (11, 10, 0)])
-        move_measures(mr, cx["Maisie"], None, 5); assert not mr["reach"] and "stun" in observed(mr), mr
-        mr["walk_tr"] = [(3, 0, 0), (11, 250, 0)]; move_measures(mr, cx["Maisie"], None, 5); assert "stun" not in observed(mr), mr
-        sp = find_spots(MAP)
-        assert len(sp) == 10 and all(len(d) >= 2 for _, _, d in sp), len(sp)
-        assert min(max(abs(a[0] - c[0]), abs(a[1] - c[1])) for i, a in enumerate(sp) for c in sp[i + 1:]) >= SPACING * TILE
-        assert expected("Baseball")["track"] and expected("Baseball", True)["track"] and expected("ShieldTank")["track"]
-        assert not expected("TrickshotDude")["track"] and not expected("ShotgunGirl")["track"]
-        assert track_free(1950, 4650, 0, 1) == 0 and track_free(3450, 750, 1, 0) == CORR + 2   # Bibi's ball: on / clear of the track
-        assert track_spots(sp[:5], DIST_MAX) and track_spots(sp[5:], DIST_MAX)   # each phase has a spot for it
+        n_tab = len(hs)
+        _check_supers(hs); _check_gadgets(); _check_summons(); _check_moves(); _check_spots()
     print("super_audit ok: classification%s" % (", tables of %d brawlers and forms, %d spots on %s" % (n_tab, 10, MAP) if n_tab else ""))
 
 
