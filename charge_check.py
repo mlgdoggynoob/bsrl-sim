@@ -40,9 +40,10 @@ timed spawn protection.
 Wall lanes come from the map reference (tiles.csv BlocksMovement / IsDestructible; spawn digits count as blocked).
 python -m charge_check            python -m charge_check --only colette            python -m charge_check --check   (no host:
 the lane finder and the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
+import check_scene as CS
 
 TILE = SA.TILE
 LANE_OPEN_BEFORE, LANE_OPEN_AFTER = 3, 4   # Bull: open tiles before the wall, open tiles after it
@@ -72,6 +73,21 @@ COL_TOL = 2                                # ... each hit within this many HP of
 COL_WALL_K = 6                             # ... the wall run: the first unbreakable tile this many tiles ahead
 COL_WALL_TOL = 300                         # ... she stops within this of the wall's face (her radius, the mover's step)
 COL_WATCH = 70                             # ... ticks watched after the fire (3300 u out and back at 4000 u/s ~ 34 ticks)
+BULL_TARGET_K = 6                          # Bull: target 9 stands on lane tile 6 (past the wall at LANE_OPEN_BEFORE)
+BULL_REACH = 7                             # ... his charge is aimed this many tiles down the lane (its last tile)
+PRIMO_PAST = 100                           # El Primo: target 8 stands this far past the landing tile's centre (his aim too)
+DAMIAN_TGT = 1200                          # Damian: target 7 this far ahead of him
+DAMIAN_AIM = 1500                          # ... his charge is aimed this far
+ARENA_R = 1500                             # ... his arena's edge from its centre (where his charge ended)
+EDGE_STEPS = 10                            # ... steps (1 s) the knockback gets
+PAINT_D = 900                              # Berry: target 9 this far ahead of him, Crow this far behind
+CROW_AIM = 1000                            # ... Crow's super is aimed this far (onto Berry)
+MEG_SHELL_D = 350                          # Meg: the Shellys stand this far in front of her,
+MEG_SHELL_GAP = 150                        # ... this far apart
+RT = 6                                     # R-T's player
+SHELLS = (7, 8, 9)                         # the targets that super R-T's legs
+COL_TGT = 3                                # Colette: target 1 (later 2) this many tiles in front of her
+MAP_SAME = 0.9                             # the live map equals the map reference on at least this share of tiles
 NAMES = ["BullDude", "Luchador", "Gladiator", "Painter", "Crow", "MechaDude", "Splitter"]   # shooters 0-6; Crow hurts Berry
 TARGET = SA.FILLER
 
@@ -316,30 +332,20 @@ def judge_paint(target_loss, heal, pre_damaged):
 
 
 # ------------------------------------------------------------------ live
-class Run:
+class Run(CS.Scene):
+    """the scenes' runner (check_scene.Scene) with a forced storm ring on every step (None: the battle's own)"""
     def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
+        super().__init__(inst)
         self.storm = None   # forced storm ring (R-T's storm part)
 
-    def step(self, acts=None, ticks=2, map_=False):
-        P = self.P; a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=P.F_STATE | (P.F_MAP if map_ else 0), native_mask=0, storm=self.storm)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
+    def step_args(self):
+        return {"storm": self.storm}
 
     def fire(self, s, aim, sd, watch=WATCH):
-        self.inst.setup(super_fill=[s]); self.step(ticks=1)
-        r = self.step({s: (-1, 2, aim, sd)}, 1); n = 1
+        """player s's super (filled first) at aim / super_dist sd, then 2-tick steps until watch ticks -> the last response"""
+        r = self.cast(s, aim, sd); n = 1
         while n < watch: r = self.step(); n += 2
         return r
-
-    def tiles(self):
-        r = self.step(map_=True); return self.inst.map_tiles().reshape(r.map_h, r.map_w)
 
 
 def _form(inst, i):
@@ -361,24 +367,275 @@ def _linked_logs(inst):
     except (OSError, AttributeError, TypeError): return -1
 
 
-def colette(inst, seed, spots, big=None):
-    """scene 7 (its own battle): Colette (player 0) supers through target 1 three tiles in front of her and back; then two
-    shots at target 1. big: a brawler name for target 1 in place of the filler (a high max HP shows the percent part)
-    -> [problems]"""
+def _kills(r):
+    """kills credited on this step, all players (NbePlayer.kills: per step)"""
+    return sum(int(p.kills) for p in r.pl)
+
+
+def map_matches(R, shape):
+    """exit when the live map is not the map reference (a host built for another map version)"""
     from nbpc import diversity as D
-    names = ["Percenter", big or TARGET] + [TARGET] * 8
-    inst.reset(93700000 + seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=names))
-    R = Run(inst); R.step(ticks=10)
-    sx, sy, dirs = spots[0]; dx, dy = dirs[0]; aim = float(np.degrees(np.arctan2(dy, dx)))
-    pos = {i: spots[i][:2] for i in range(10)}; pos.update({0: (sx, sy), 1: (sx + dx * 3 * TILE, sy + dy * 3 * TILE)})
-    r = R.place(pos); x0, y0 = r.pl[0].x, r.pl[0].y; hp = int(r.pl[1].hp); mx = int(r.pl[1].max_hp)
-    inst.setup(super_fill=[0]); R.step(ticks=1)
-    r = R.step({0: (-1, 2, aim, 1.0)}, 1)
-    hits, before, out, path = [], [], 0.0, []
+    ref = np.asarray(D.map_reference(SA.MAP)[0]).reshape(shape); live = R.tiles()
+    same = float(np.mean(live == ref)) if live.shape == ref.shape else 0.0
+    if same < MAP_SAME: sys.exit("charge_check: the live map does not match the map reference (%.0f %% equal)" % (100 * same))
+
+
+def bull(R, lane, info, blocks):
+    """scene 1: Bull (player 0) charges down the wall lane, target 9 past the wall -> [problems]"""
+    x, y, dx, dy = lane; sx, sy = centre(x, y); wx, wy = x + LANE_OPEN_BEFORE * dx, y + LANE_OPEN_BEFORE * dy
+    tx, ty = centre(x + BULL_TARGET_K * dx, y + BULL_TARGET_K * dy)
+    R.place({0: (sx, sy), 9: (tx, ty)})
+    before = int(R.tiles()[wy, wx]); aim = CS.aim_of(dx, dy)
+    r = R.fire(0, aim, min(1.0, (BULL_REACH * TILE) / info["BullDude"]["range"]))
+    prog = ((r.pl[0].x - sx) * dx + (r.pl[0].y - sy) * dy) / TILE if r.pl[0].alive else None
+    return judge_wall(before, int(R.tiles()[wy, wx]), 0, prog, LANE_OPEN_BEFORE, blocks)
+
+
+def primo(R, land, info, blocks):
+    """scene 2: El Primo (player 1) leaps PRIMO_RUN tiles onto the landing tile next to a wall, target 8 there -> [problems]"""
+    x, y, dx, dy = land; lx, ly = centre(x, y); sx, sy = lx - PRIMO_RUN * TILE * dx, ly - PRIMO_RUN * TILE * dy
+    R.place({1: (sx, sy), 8: (lx + PRIMO_PAST * dx, ly + PRIMO_PAST * dy)})
+    before = int(R.tiles()[y + dy, x + dx]); aim = CS.aim_of(dx, dy)
+    R.fire(1, aim, min(1.0, (PRIMO_RUN * TILE + PRIMO_PAST) / info["Luchador"]["range"]))
+    return judge_wall(before, int(R.tiles()[y + dy, x + dx]), 0, None, 0, blocks)
+
+
+def damian(R, spots, info):
+    """scene 3: Damian (player 2, spot 0, corridor 0) charges at target 7; the target then goes EDGE_IN inside the arena's
+    edge -> [problems]"""
+    (sx, sy, dirs) = spots[0]; dx, dy = dirs[0]; tx, ty = sx + dx * DAMIAN_TGT, sy + dy * DAMIAN_TGT
+    R.place({2: (sx, sy), 7: (tx, ty)})
+    r = R.fire(2, CS.aim_of(dx, dy), min(1.0, DAMIAN_AIM / info["Gladiator"]["range"]), watch=20)
+    cx, cy = r.pl[2].x, r.pl[2].y
+    R.place({7: (cx - dx * (ARENA_R - EDGE_IN), cy - dy * (ARENA_R - EDGE_IN)), 2: (cx, cy)})
+    d_put = float(ARENA_R - EDGE_IN)   # the push starts within the placement steps, so the requested distance counts
+    for _ in range(EDGE_STEPS): r = R.step()
+    return judge_edge(d_put, float(np.hypot(r.pl[7].x - cx, r.pl[7].y - cy)))
+
+
+def berry_paint(R, spots, info):
+    """scene 4: Berry (player 3, spot 1), hurt by Crow's (4) super first, paints a lane through target 9, then walks back
+    into it -> [problems]"""
+    (sx, sy, dirs) = spots[1]; dx, dy = dirs[0]; tx, ty = sx + dx * PAINT_D, sy + dy * PAINT_D; aim = CS.aim_of(dx, dy)
+    # pre-damage: Crow's super lands on Berry from PAINT_D behind him (a normal attack does not land in this harness)
+    R.place({3: (sx, sy), 9: (tx, ty), 4: (sx - dx * PAINT_D, sy - dy * PAINT_D)})   # target 9: 7 still carries Damian's arena side
+    R.fire(4, aim, min(1.0, CROW_AIM / info["Crow"]["range"]), watch=24)
+    r = R.place({4: spots[4][:2]}); pre = r.pl[3].alive and r.pl[3].hp < r.pl[3].max_hp
+    r = R.fire(3, aim, 1.0, watch=18)   # the charge is over (2500 u at 3000 u/s ~ 17 ticks)
+    thp = r.pl[9].hp; hp_low = r.pl[3].hp
+    back = int(round(((aim + 180) % 360) / 22.5)) % 16
+    for _ in range(5): r = R.step({3: (back, 0, 0.0, 0.0)})   # Berry walks back into his paint
+    for _ in range(10): r = R.step(); hp_low = min(hp_low, r.pl[3].hp)
+    print("charge_check: Berry hp %d -> %d after his paint, target lost %d after the charge" % (hp_low, r.pl[3].hp, thp - r.pl[9].hp), flush=True)
+    bad = judge_paint(thp - r.pl[9].hp if r.pl[9].alive else thp, r.pl[3].hp - hp_low, pre)
+    R.place({9: spots[9][:2]})
+    if not pre: print("charge_check: Berry's pre-damage missed: heal not checked", flush=True)
+    return bad
+
+
+def meg_eject(R, spots):
+    """scene 5: Meg (5, her own spot): Shellys 7-9 stand MEG_SHELL_D in front of her, side by side, and super her until the
+    mech breaks; then her own super -> [problems]"""
+    inst = R.inst; meg, att = 5, (7, 8, 9); (sx, sy, dirs) = spots[meg]; dx, dy = dirs[0]
+    pos = {meg: (sx, sy)}
+    for k, q in enumerate(att): pos[q] = (sx + dx * MEG_SHELL_D + (k - 1) * dy * MEG_SHELL_GAP, sy + dy * MEG_SHELL_D + (k - 1) * dx * MEG_SHELL_GAP)
+    r = R.place(pos); cid0 = r.pl[meg].char_id; back = (CS.aim_of(dx, dy) + 180) % 360
+    for _ in range(EJECT_ROUNDS):
+        inst.setup(super_fill=list(att)); R.step(ticks=1)
+        r = R.step({q: (-1, 2, back, 0.15) for q in att}, 1)
+        for _ in range(6):
+            r = R.step()
+            if not r.pl[meg].alive or r.pl[meg].char_id != cid0: break
+        if not r.pl[meg].alive or r.pl[meg].char_id != cid0: break
+    R.place({q: spots[q][:2] for q in att})   # the Shellys leave: small Meg is not hit again
+    p = r.pl[meg]; after = (bool(p.alive), bool(p.eliminated), int(p.char_id), _form(inst, meg), int(p.hp), int(p.max_hp), int(p.super_charge))
+    print("charge_check: Meg after her mech broke: alive %d out %d brawler %d %s %d/%d HP super %d" % after, flush=True)
+    remech = None
+    if after[0] and after[3] == "MechaDude":
+        for _ in range(REMECH_TRIES):   # the eject's protection can swallow a fire: fill and fire again
+            R.fire(meg, back, 0.5, watch=30); remech = _form(inst, meg)
+            if remech != "MechaDude": break
+    return judge_eject(cid0, after, remech)
+
+
+class _RT:
+    """R-T (player RT) on his own spot: the spot, his corridor's direction, its aim and move_dir"""
+    def __init__(self, spots):
+        self.spots = spots; self.sx, self.sy, dirs = spots[RT]; self.dx, self.dy = dirs[0]; self.aim = CS.aim_of(self.dx, self.dy)
+        self.fwd = int(round((self.aim % 360) / 22.5)) % 16
+
+
+def _rt_walk(R, t):
+    """R-T's head walks 10 steps forward -> the distance (u)"""
+    x0 = _parts(R.inst, RT)["Splitter"][:2]
+    for _ in range(10): R.step({RT: (t.fwd, 0, 0.0, 0.0)})
+    x1 = _parts(R.inst, RT)["Splitter"][:2]; return float(np.hypot(x1[0] - x0[0], x1[1] - x0[1]))
+
+
+def rt_split(R, t):
+    """scene 6, the split on his spot: whole walk, split, split walk, Eat Static from head and legs, hurt, rejoin -> (the legs at
+    the split (None: no split), whole walk, split walk, hits, rejoin) as judge_split takes them"""
+    inst, dx, dy, aim = R.inst, t.dx, t.dy, t.aim
+    R.place({RT: (t.sx, t.sy)}); d_whole = _rt_walk(R, t)
+    R.place({RT: (t.sx, t.sy)}); R.fire(RT, (aim + 180) % 360, 0.5, watch=10)
+    legs0 = _parts(inst, RT).get("SplitterLegs"); d_split = _rt_walk(R, t) if legs0 else 0.0
+    hits = (0, 0)
+    if legs0:
+        h, L = _parts(inst, RT)["Splitter"], _parts(inst, RT)["SplitterLegs"]
+        r = R.place({8: (h[0] + dx * 400, h[1] + dy * 400), 9: (L[0] - dx * 400, L[1] - dy * 400)}); hp8, hp9 = r.pl[8].hp, r.pl[9].hp
+        R.step({RT: (-1, 1, aim, 0.5)}, 1)
+        for _ in range(15): r = R.step()
+        hits = (hp8 - r.pl[8].hp, hp9 - r.pl[9].hp)
+        h = _parts(inst, RT)["Splitter"]
+        R.place({8: (h[0] + dx * 300, h[1] + dy * 300), 9: t.spots[9][:2]})
+        R.fire(8, (aim + 180) % 360, 0.3, watch=10)
+        r = R.place({8: t.spots[8][:2]}); hp_hurt = r.pl[RT].hp; L = _parts(inst, RT).get("SplitterLegs")
+        R.fire(RT, aim, 0.5, watch=6)
+        r = R.step(); p = _parts(inst, RT); h = p["Splitter"]
+        at = float(np.hypot(h[0] - L[0], h[1] - L[1])) if L else 1e9
+        rejoin = (at, "SplitterLegs" in p, r.pl[RT].hp - hp_hurt, hp_hurt < r.pl[RT].max_hp)
+    else: rejoin = (1e9, True, 0, True)
+    print("charge_check: R-T walk %.0f whole, %.0f split; Eat Static head %d legs %d; rejoin %.0f u from the legs, legs left %d, "
+          "heal %d" % (d_whole, d_split, hits[0], hits[1], rejoin[0], rejoin[1], rejoin[2]), flush=True)
+    return legs0, d_whole, d_split, hits, rejoin
+
+
+def rt_water(R, legs0):
+    """scene 6, the water: whole and split walks east from a shore tile, then a super rejoins -> judge_water's input"""
+    from nbpc import diversity as D
+    inst = R.inst; water, wat = None, find_water(D.map_reference(SA.MAP)[1])
+    if legs0 and wat:
+        wx, wy = centre(*wat); shore = (wat[0] + 1) * TILE
+        def east():
+            for _ in range(10): R.step({RT: (0, 0, 0.0, 0.0)})
+            return _parts(inst, RT)["Splitter"][0] - shore
+        R.place({RT: (wx, wy)}); e_whole = east()
+        R.place({RT: (wx, wy)}); R.fire(RT, 180.0, 0.5, watch=10)
+        e_split = east() if "SplitterLegs" in _parts(inst, RT) else -1e9
+        if "SplitterLegs" in _parts(inst, RT): R.fire(RT, 0.0, 0.5, watch=6)   # rejoin: back on the shore
+        water = (float(e_whole), float(e_split), "SplitterLegs" in _parts(inst, RT))
+        print("charge_check: R-T at the water (tile %s): whole %.0f u past the shore, split head %.0f u; after the rejoin legs %s"
+              % ((wat,) + water), flush=True)
+    elif not wat: print("charge_check: no water band on %s" % SA.MAP, flush=True)
+    return water
+
+
+def rt_linked(R, t, legs0):
+    """scene 6, the linked death: split on his spot, walk away, three Shellys beside the legs super them -> judge_linked's
+    input"""
+    inst, dx, dy = R.inst, t.dx, t.dy
+    linked = (False, True, False, 0, 0, 0, 0)
+    if not legs0: return linked
+    ex, ey = -dy, dx   # the Shellys stand beside the legs, square to the head's way: their shells pass away from him
+    R.place({RT: (t.sx, t.sy)}); R.fire(RT, (t.aim + 180) % 360, 0.5, watch=10)
+    L = _parts(inst, RT).get("SplitterLegs")
+    if not L:
+        print("charge_check: R-T split again: no legs", flush=True); return linked
+    for _ in range(SPLIT_AWAY_STEPS): r = R.step({RT: (t.fwd, 0, 0.0, 0.0)})
+    hp_head = r.pl[RT].hp   # the head's HP from here on: a drop while the legs stand is a shell on him
+    # 350 u off the legs, 400 u apart (150 u apart their supers hit each other), each aiming at the legs
+    pos = {q: (L[0] + ex * 350 + (k - 1) * dx * 400, L[1] + ey * 350 + (k - 1) * dy * 400) for k, q in enumerate(SHELLS)}
+    r = R.place(pos); at = {q: float(np.degrees(np.arctan2(L[1] - y, L[0] - x))) for q, (x, y) in pos.items()}
+    up0 = [q for q in range(10) if q != RT and r.pl[q].hp > 0]   # by HP: a target out earlier stands again after R.place
+    kills = 0
+    head_hit = False; legs_up = lambda: "SplitterLegs" in _parts(inst, RT)
+    logs0 = _linked_logs(inst)
+    rate = [0, 0]   # the Shellys' super charge rise and damage dealt on steps without a kill (charge per damage)
+    rise = allowed = 0; hp_prev = r.pl[RT].hp
+    def watch(r0, r):
+        nonlocal kills, rise, allowed, hp_prev
+        k = [q for q in SHELLS if r.pl[q].kills]; kills += _kills(r)
+        for q in SHELLS:
+            dc, dd = int(r.pl[q].super_charge) - int(r0.pl[q].super_charge), int(r.pl[q].damage_dealt)
+            if q in k:   # the kill step: the head's HP (his linked hit) is in dealt, not in what may charge
+                rise = dc; allowed = int(np.ceil(max(dd - hp_prev, 0) * rate[0] / max(rate[1], 1) * 1.25)) + 2
+            elif dc >= 0 and dd > 0: rate[0] += dc; rate[1] += dd
+        hp_prev = r.pl[RT].hp
+    for _ in range(EJECT_ROUNDS):
+        inst.setup(super_fill=list(SHELLS)); r0 = R.step(ticks=1); kills += _kills(r0)
+        r = R.step({q: (-1, 2, at[q], 0.15) for q in SHELLS}, 1); kills += _kills(r)
+        for _ in range(6):
+            r0, r = r, R.step(); watch(r0, r); up = legs_up()
+            head_hit |= up and r.pl[RT].hp < hp_head   # a shell on the head itself: not a linked death
+            if not up or not r.pl[RT].alive: break
+        if not up or not r.pl[RT].alive: break
+    for _ in range(8): r0, r = r, R.step(); watch(r0, r)   # shells in flight land, a death shows a step late
+    died = sum(r.pl[q].hp <= 0 for q in up0)
+    linked = (not legs_up() and not head_hit, bool(r.pl[RT].alive), bool(r.pl[RT].eliminated), kills - died,
+              _linked_logs(inst) - logs0, rise, allowed)
+    print("charge_check: R-T legs broken by Shelly supers: broke %d (head hit directly %d), alive %d, out %d, kills credited %d"
+          " (all %d, other deaths %d; Shellys 7-9 hp %s); linked deaths logged %d; killer's super charge +%d (allowed %d)"
+          % ((linked[0], head_hit) + linked[1:4] + (kills, died, [int(r.pl[q].hp) for q in SHELLS]) + linked[4:]), flush=True)
+    return linked
+
+
+def rt_storm(R, spots, shape, names, seed):
+    """scene 6b (second battle, storm on): R-T splits on the spot nearest the map edge, his head goes deep inside, a forced
+    storm ring covers only the legs -> [problems]"""
+    inst = R.inst; CS.reset(inst, 93600000 + seed, CS.div(names), gas=1)
+    R.step(ticks=CS.SETTLE); H, W = shape
+    marg = lambda x, y: min(int(x // TILE), int(y // TILE), W - 1 - int(x // TILE), H - 1 - int(y // TILE))
+    order = sorted(range(10), key=lambda k: marg(*spots[k][:2])); edge, deep = spots[order[0]][:2], spots[order[-1]][:2]
+    pos = {q: (deep[0] + (k % 4 - 1.5) * 200, deep[1] + (k // 4) * 200 + 600) for k, q in enumerate(q for q in range(10) if q != RT)}
+    pos[RT] = edge; R.place(pos); R.fire(RT, 0.0, 0.5, watch=10)
+    L = _parts(inst, RT).get("SplitterLegs")
+    if not L: return ["no SplitterLegs after the super"]
+    R.place({RT: deep}); R.storm = marg(L[0], L[1]) + 1   # the ring covers tiles with a margin below it
+    hps, kills = [_parts(inst, RT).get("SplitterLegs", (0, 0, 0))[2]], 0
+    for _ in range(STORM_SECS):
+        for _ in range(10): r = R.step(); kills += _kills(r)
+        hps.append(_parts(inst, RT).get("SplitterLegs", (0, 0, 0))[2])
+        if not hps[-1]: break
+    for _ in range(4): r = R.step(); kills += _kills(r)   # the head's elimination shows a step late
+    storm = (L[2], hps, bool(r.pl[RT].alive), bool(r.pl[RT].eliminated), bool(r.pl[RT].elim_gas), kills)
+    print("charge_check: R-T legs in the storm (ring %d, legs margin %d, head margin %d): legs hp %s; alive %d out %d by gas %d, kills %d"
+          % (R.storm, marg(L[0], L[1]), marg(r.pl[RT].x, r.pl[RT].y), hps, storm[2], storm[3], storm[4], kills), flush=True)
+    R.storm = None
+    return judge_storm(storm)
+
+
+def bonnie_hop(R, spots, seed):
+    """scene 7 (third battle: Bonnie and fillers): her launch over a wall line (find_hop) onto an enemy -> [problems]"""
+    hop = find_hop(grid(digits_open=True))
+    if not hop: return [f"{SA.MAP}: no wall to launch over"]
+    CS.reset(R.inst, 93700000 + seed, CS.div(["CannonGirl"] + [TARGET] * 9))
+    R.step(ticks=CS.SETTLE); R.place(CS.home(spots))
+    x, y, dx, dy = hop; sx, sy = centre(x, y); ax, ay = centre(x + HOP_LAND * dx, y + HOP_LAND * dy)
+    r = R.place({0: (sx, sy), 1: (ax + HOP_ENEMY * dx, ay + HOP_ENEMY * dy)}); hp1 = r.pl[1].hp
+    rng = SA.expected("CannonGirl")["range"]
+    r = R.cast(0, CS.aim_of(dx, dy), min(1.0, HOP_LAND * TILE / rng)); path = [(r.pl[0].x, r.pl[0].y)]; n = 1
+    while n < HOP_WATCH: r = R.step(); path.append((r.pl[0].x, r.pl[0].y)); n += 2
+    loss = hp1 - r.pl[1].hp if r.pl[1].alive else hp1
+    print("charge_check: Bonnie hop from tile (%d,%d) dir (%d,%d): landed at %.0f,%.0f (aim %.0f,%.0f), enemy lost %d, path %s"
+          % (x, y, dx, dy, path[-1][0], path[-1][1], ax, ay, loss, [(int(px), int(py)) for px, py in path]), flush=True)
+    return judge_hop(path, (sx, sy), (ax, ay), loss)
+
+
+def _dash_path(R, r, x0, y0, each=None):
+    """Colette's dash: COL_WATCH 1-tick steps from response r -> (the farthest she got from (x0, y0), her distance by tick,
+    the last response); each(r) reads each response first"""
+    out, path = 0.0, []
     for t in range(COL_WATCH):
-        if int(r.pl[1].hp) < hp: hits.append(hp - int(r.pl[1].hp)); before.append(hp)
-        hp = int(r.pl[1].hp); d = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); out = max(out, d); path.append(int(d))
+        if each: each(r)
+        d = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); out = max(out, d); path.append(int(d))
         r = R.step(ticks=1)
+    return out, path, r
+
+
+def colette(inst, seed, spots, big=None):
+    """scene 8 (its own battle): Colette (player 0) supers through target 1 three tiles in front of her and back; then at a
+    wall; then two shots at target 2. big: a brawler name for target 1 in place of the filler (a high max HP shows the
+    percent part) -> [problems]"""
+    names = ["Percenter", big or TARGET] + [TARGET] * 8
+    R = CS.battle(inst, 93700000 + seed, CS.div(names), Run)
+    sx, sy, dirs = spots[0]; dx, dy = dirs[0]; aim = CS.aim_of(dx, dy)
+    pos = CS.home(spots); pos.update({0: (sx, sy), 1: (sx + dx * COL_TGT * TILE, sy + dy * COL_TGT * TILE)})
+    r = R.place(pos); x0, y0 = r.pl[0].x, r.pl[0].y; hp = [int(r.pl[1].hp)]; mx = int(r.pl[1].max_hp)
+    hits, before = [], []
+    def hit(r):   # the target's HP drops, each with the HP it had before
+        if int(r.pl[1].hp) < hp[0]: hits.append(hp[0] - int(r.pl[1].hp)); before.append(hp[0])
+        hp[0] = int(r.pl[1].hp)
+    out, path, r = _dash_path(R, R.cast(0, aim, 1.0), x0, y0, hit)
     home = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); want = colette_hit(mx)
     print("charge_check: Colette's super through %s (max HP %d): hits %s (want 2 x %d), out %.0f u, ends %.0f u from her start;"
           " distance by tick %s" % (names[1], mx, hits, want, out, home, path), flush=True)
@@ -387,19 +644,16 @@ def colette(inst, seed, spots, big=None):
     lane = find_wall_lane(grid(spawns=False, water=True))   # a spawn digit or water is no wall
     if not lane: bad.append("no lane with a wall %d tiles ahead on %s" % (COL_WALL_K, SA.MAP))
     else:
-        wx, wy, wdx, wdy = lane; cx, cy = centre(wx, wy); waim = float(np.degrees(np.arctan2(wdy, wdx)))
+        wx, wy, wdx, wdy = lane; cx, cy = centre(wx, wy)
         r = R.place({0: (cx, cy)}); x0, y0 = r.pl[0].x, r.pl[0].y
-        inst.setup(super_fill=[0]); R.step(ticks=1)
-        r = R.step({0: (-1, 2, waim, 1.0)}, 1); out, path = 0.0, []
-        for t in range(COL_WATCH):
-            d = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); out = max(out, d); path.append(int(d)); r = R.step(ticks=1)
+        out, path, r = _dash_path(R, R.cast(0, CS.aim_of(wdx, wdy), 1.0), x0, y0)
         home = float(np.hypot(r.pl[0].x - x0, r.pl[0].y - y0)); wall = (COL_WALL_K - 0.5) * TILE
         print("charge_check: Colette's super at a wall %.0f u ahead (tile %d,%d dir %d,%d): out %.0f u, ends %.0f u from her"
               " start; distance by tick %s" % (wall, wx, wy, wdx, wdy, out, home, path), flush=True)
         bad += judge_colette_wall(out, home, wall)
     # her shots (informational): 39 % of the target's current HP, at least Damage x2, in the live game; target 2 (target 1
     # is dead after the super)
-    r = R.place({0: (sx, sy), 2: (sx + dx * 3 * TILE, sy + dy * 3 * TILE)}); shots = []
+    r = R.place({0: (sx, sy), 2: (sx + dx * COL_TGT * TILE, sy + dy * COL_TGT * TILE)}); shots = []
     for _ in range(2):
         hp0 = int(r.pl[2].hp); r = R.step({0: (-1, 1, aim, 0.0)}, 1)
         for _ in range(12): r = R.step()
@@ -410,239 +664,54 @@ def colette(inst, seed, spots, big=None):
     return bad
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the lane finder and the judging (no host)")
+def _line(k, v):
+    """charge_check's report line: the scene padded to 22, then ok or FAIL with its problems"""
+    return "%-22s %s" % (k, "ok" if not v else "FAIL: " + "; ".join(v))
+
+
+def _args(ap):
     ap.add_argument("--only", choices=["colette"], help="run one scene alone (its own battle)")
     ap.add_argument("--colette-target", default=None, help="Colette's scene: target 1's brawler (default the filler)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments, e.g. '--native-charge 2'")
-    a = ap.parse_args()
+
+
+def main():
+    a = CS.parser(__doc__, "self-check of the lane finder and the judging (no host)",
+                  "extra game host arguments, e.g. '--native-charge 2'", _args).parse_args()
     if a.check: return _check()
     from nbpc import diversity as D
-    from nbpc.instance import Instance
     if a.only == "colette":
-        inst = Instance(0, tag="cc", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-        print("charge_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+        inst, secs = CS.boot("cc", a.host_args)
+        print("charge_check: host ready in %.0f s" % secs, flush=True)
         try: bad = colette(inst, a.seed, SA.find_spots(SA.MAP), a.colette_target)
         finally: inst.close()
-        print("%-22s %s" % ("Colette out and back", "ok" if not bad else "FAIL: " + "; ".join(bad)))
-        sys.exit(1 if bad else 0)
+        CS.report({"Colette out and back": bad}, line=_line)
     g = grid(); lane, land = find_lane(g), find_landing(g)
     if not lane or not land: sys.exit(f"{SA.MAP}: no wall lane ({lane}) or landing ({land}) on the map")
     spots = SA.find_spots(SA.MAP)
     blocks = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true"}
     info = {n: SA.expected(n) for n in NAMES}
-    inst = Instance(0, tag="cc", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("charge_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst, secs = CS.boot("cc", a.host_args)
+    print("charge_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
         names = NAMES + [TARGET] * (10 - len(NAMES))   # shooters 0-6, targets 7-9
-        inst.reset(93500000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=names))
-        R = Run(inst); R.step(ticks=10)
-        ref = np.asarray(D.map_reference(SA.MAP)[0]).reshape(g.shape); live = R.tiles()
-        same = float(np.mean(live == ref)) if live.shape == ref.shape else 0.0
-        if same < 0.9: sys.exit("charge_check: the live map does not match the map reference (%.0f %% equal)" % (100 * same))
-        R.place({i: spots[i][:2] for i in range(10)})   # everyone on a clear spot of their own; a scene moves only its pair
-
-        # 1. Bull's lane
-        x, y, dx, dy = lane; sx, sy = centre(x, y); wx, wy = x + 3 * dx, y + 3 * dy; tx, ty = centre(x + 6 * dx, y + 6 * dy)
-        R.place({0: (sx, sy), 9: (tx, ty)})
-        before = int(R.tiles()[wy, wx]); aim = float(np.degrees(np.arctan2(dy, dx)))
-        r = R.fire(0, aim, min(1.0, (7 * TILE) / info["BullDude"]["range"]))
-        prog = ((r.pl[0].x - sx) * dx + (r.pl[0].y - sy) * dy) / TILE if r.pl[0].alive else None
-        fails["Bull wall lane"] = judge_wall(before, int(R.tiles()[wy, wx]), 0, prog, 3, blocks)
-
-        # 2. El Primo's landing
-        x, y, dx, dy = land; lx, ly = centre(x, y); sx, sy = lx - PRIMO_RUN * TILE * dx, ly - PRIMO_RUN * TILE * dy
-        R.place({1: (sx, sy), 8: (lx + 100 * dx, ly + 100 * dy)})
-        before = int(R.tiles()[y + dy, x + dx]); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.fire(1, aim, min(1.0, (PRIMO_RUN * TILE + 100) / info["Luchador"]["range"]))
-        fails["El Primo landing wall"] = judge_wall(before, int(R.tiles()[y + dy, x + dx]), 0, None, 0, blocks)
-
-        # 3. Damian's arena edge (spot 0, corridor 0)
-        (sx, sy, dirs) = spots[0]; dx, dy = dirs[0]; tx, ty = sx + dx * 1200, sy + dy * 1200
-        R.place({2: (sx, sy), 7: (tx, ty)})
-        r = R.fire(2, float(np.degrees(np.arctan2(dy, dx))), min(1.0, 1500 / info["Gladiator"]["range"]), watch=20)
-        cx, cy = r.pl[2].x, r.pl[2].y
-        R.place({7: (cx - dx * (1500 - EDGE_IN), cy - dy * (1500 - EDGE_IN)), 2: (cx, cy)})
-        d_put = 1500.0 - EDGE_IN   # the push starts within the placement steps, so the requested distance counts
-        for _ in range(10): r = R.step()
-        fails["Damian arena edge"] = judge_edge(d_put, float(np.hypot(r.pl[7].x - cx, r.pl[7].y - cy)))
-
-        # 4. Berry's paint (spot 1)
-        (sx, sy, dirs) = spots[1]; dx, dy = dirs[0]; tx, ty = sx + dx * 900, sy + dy * 900; aim = float(np.degrees(np.arctan2(dy, dx)))
-        # pre-damage: Crow's super lands on Berry from 900 u behind him (a normal attack does not land in this harness)
-        R.place({3: (sx, sy), 9: (tx, ty), 4: (sx - dx * 900, sy - dy * 900)})   # target 9: 7 still carries Damian's arena side
-        R.fire(4, aim, min(1.0, 1000 / info["Crow"]["range"]), watch=24)
-        r = R.place({4: spots[4][:2]}); pre = r.pl[3].alive and r.pl[3].hp < r.pl[3].max_hp
-        r = R.fire(3, aim, 1.0, watch=18)   # the charge is over (2500 u at 3000 u/s ~ 17 ticks)
-        thp = r.pl[9].hp; hp_low = r.pl[3].hp
-        back = int(round(((aim + 180) % 360) / 22.5)) % 16
-        for _ in range(5): r = R.step({3: (back, 0, 0.0, 0.0)})   # Berry walks back into his paint
-        for _ in range(10): r = R.step(); hp_low = min(hp_low, r.pl[3].hp)
-        print("charge_check: Berry hp %d -> %d after his paint, target lost %d after the charge" % (hp_low, r.pl[3].hp, thp - r.pl[9].hp), flush=True)
-        fails["Berry paint"] = judge_paint(thp - r.pl[9].hp if r.pl[9].alive else thp, r.pl[3].hp - hp_low, pre)
-        R.place({9: spots[9][:2]})
-        if not pre: print("charge_check: Berry's pre-damage missed: heal not checked", flush=True)
-
-        # 5. Meg's eject (her own spot): Shellys 7-9 stand 350 u in front of her, side by side, and super her until the mech breaks
-        meg, att = 5, (7, 8, 9); (sx, sy, dirs) = spots[meg]; dx, dy = dirs[0]
-        pos = {meg: (sx, sy)}
-        for k, q in enumerate(att): pos[q] = (sx + dx * 350 + (k - 1) * dy * 150, sy + dy * 350 + (k - 1) * dx * 150)
-        r = R.place(pos); cid0 = r.pl[meg].char_id; back = (float(np.degrees(np.arctan2(dy, dx))) + 180) % 360
-        for _ in range(EJECT_ROUNDS):
-            inst.setup(super_fill=list(att)); R.step(ticks=1)
-            r = R.step({q: (-1, 2, back, 0.15) for q in att}, 1)
-            for _ in range(6):
-                r = R.step()
-                if not r.pl[meg].alive or r.pl[meg].char_id != cid0: break
-            if not r.pl[meg].alive or r.pl[meg].char_id != cid0: break
-        R.place({q: spots[q][:2] for q in att})   # the Shellys leave: small Meg is not hit again
-        p = r.pl[meg]; after = (bool(p.alive), bool(p.eliminated), int(p.char_id), _form(inst, meg), int(p.hp), int(p.max_hp), int(p.super_charge))
-        print("charge_check: Meg after her mech broke: alive %d out %d brawler %d %s %d/%d HP super %d" % after, flush=True)
-        remech = None
-        if after[0] and after[3] == "MechaDude":
-            for _ in range(REMECH_TRIES):   # the eject's protection can swallow a fire: fill and fire again
-                R.fire(meg, back, 0.5, watch=30); remech = _form(inst, meg)
-                if remech != "MechaDude": break
-        fails["Meg eject"] = judge_eject(cid0, after, remech)
-
-        # 6. R-T's split (his own spot): whole walk, split, split walk, Eat Static from head and legs, hurt, rejoin
-        rt = 6; (sx, sy, dirs) = spots[rt]; dx, dy = dirs[0]; aim = float(np.degrees(np.arctan2(dy, dx)))
-        fwd = int(round((aim % 360) / 22.5)) % 16
-        def walk():
-            x0 = _parts(inst, rt)["Splitter"][:2]
-            for _ in range(10): R.step({rt: (fwd, 0, 0.0, 0.0)})
-            x1 = _parts(inst, rt)["Splitter"][:2]; return float(np.hypot(x1[0] - x0[0], x1[1] - x0[1]))
-        R.place({rt: (sx, sy)}); d_whole = walk()
-        R.place({rt: (sx, sy)}); R.fire(rt, (aim + 180) % 360, 0.5, watch=10)
-        legs0 = _parts(inst, rt).get("SplitterLegs"); d_split = walk() if legs0 else 0.0
-        hits = (0, 0)
-        if legs0:
-            h, L = _parts(inst, rt)["Splitter"], _parts(inst, rt)["SplitterLegs"]
-            r = R.place({8: (h[0] + dx * 400, h[1] + dy * 400), 9: (L[0] - dx * 400, L[1] - dy * 400)}); hp8, hp9 = r.pl[8].hp, r.pl[9].hp
-            R.step({rt: (-1, 1, aim, 0.5)}, 1)
-            for _ in range(15): r = R.step()
-            hits = (hp8 - r.pl[8].hp, hp9 - r.pl[9].hp)
-            h = _parts(inst, rt)["Splitter"]
-            R.place({8: (h[0] + dx * 300, h[1] + dy * 300), 9: spots[9][:2]})
-            R.fire(8, (aim + 180) % 360, 0.3, watch=10)
-            r = R.place({8: spots[8][:2]}); hp_hurt = r.pl[rt].hp; L = _parts(inst, rt).get("SplitterLegs")
-            R.fire(rt, aim, 0.5, watch=6)
-            r = R.step(); p = _parts(inst, rt); h = p["Splitter"]
-            at = float(np.hypot(h[0] - L[0], h[1] - L[1])) if L else 1e9
-            rejoin = (at, "SplitterLegs" in p, r.pl[rt].hp - hp_hurt, hp_hurt < r.pl[rt].max_hp)
-        else: rejoin = (1e9, True, 0, True)
-        print("charge_check: R-T walk %.0f whole, %.0f split; Eat Static head %d legs %d; rejoin %.0f u from the legs, legs left %d, "
-              "heal %d" % (d_whole, d_split, hits[0], hits[1], rejoin[0], rejoin[1], rejoin[2]), flush=True)
-        # water: whole and split walks east from a shore tile, then a super rejoins
-        water, wat = None, find_water(D.map_reference(SA.MAP)[1])
-        if legs0 and wat:
-            wx, wy = centre(*wat); shore = (wat[0] + 1) * TILE
-            def east():
-                for _ in range(10): R.step({rt: (0, 0, 0.0, 0.0)})
-                return _parts(inst, rt)["Splitter"][0] - shore
-            R.place({rt: (wx, wy)}); e_whole = east()
-            R.place({rt: (wx, wy)}); R.fire(rt, 180.0, 0.5, watch=10)
-            e_split = east() if "SplitterLegs" in _parts(inst, rt) else -1e9
-            if "SplitterLegs" in _parts(inst, rt): R.fire(rt, 0.0, 0.5, watch=6)   # rejoin: back on the shore
-            water = (float(e_whole), float(e_split), "SplitterLegs" in _parts(inst, rt))
-            print("charge_check: R-T at the water (tile %s): whole %.0f u past the shore, split head %.0f u; after the rejoin legs %s"
-                  % ((wat,) + water), flush=True)
-        elif not wat: print("charge_check: no water band on %s" % SA.MAP, flush=True)
-        # linked death: split on his spot, walk away, three Shellys beside the legs super them
-        linked = (False, True, False, 0, 0, 0, 0)
-        if legs0:
-            ex, ey = -dy, dx   # the Shellys stand beside the legs, square to the head's way: their shells pass away from him
-            R.place({rt: (sx, sy)}); R.fire(rt, (aim + 180) % 360, 0.5, watch=10)
-            L = _parts(inst, rt).get("SplitterLegs")
-            if L:
-                for _ in range(SPLIT_AWAY_STEPS): r = R.step({rt: (fwd, 0, 0.0, 0.0)})
-                hp_head = r.pl[rt].hp   # the head's HP from here on: a drop while the legs stand is a shell on him
-                # 350 u off the legs, 400 u apart (150 u apart their supers hit each other), each aiming at the legs
-                pos = {q: (L[0] + ex * 350 + (k - 1) * dx * 400, L[1] + ey * 350 + (k - 1) * dy * 400) for k, q in enumerate((7, 8, 9))}
-                r = R.place(pos); at = {q: float(np.degrees(np.arctan2(L[1] - y, L[0] - x))) for q, (x, y) in pos.items()}
-                up0 = [q for q in range(10) if q != rt and r.pl[q].hp > 0]   # by HP: a target out earlier stands again after R.place
-                kills = 0; kl = lambda r: sum(int(p.kills) for p in r.pl)   # NbePlayer.kills: per step
-                head_hit = False; legs_up = lambda: "SplitterLegs" in _parts(inst, rt)
-                logs0 = _linked_logs(inst)
-                rate = [0, 0]   # the Shellys' super charge rise and damage dealt on steps without a kill (charge per damage)
-                rise = allowed = 0; hp_prev = r.pl[rt].hp
-                def watch(r0, r):
-                    nonlocal kills, rise, allowed, hp_prev
-                    k = [q for q in (7, 8, 9) if r.pl[q].kills]; kills += kl(r)
-                    for q in (7, 8, 9):
-                        dc, dd = int(r.pl[q].super_charge) - int(r0.pl[q].super_charge), int(r.pl[q].damage_dealt)
-                        if q in k:   # the kill step: the head's HP (his linked hit) is in dealt, not in what may charge
-                            rise = dc; allowed = int(np.ceil(max(dd - hp_prev, 0) * rate[0] / max(rate[1], 1) * 1.25)) + 2
-                        elif dc >= 0 and dd > 0: rate[0] += dc; rate[1] += dd
-                    hp_prev = r.pl[rt].hp
-                for _ in range(EJECT_ROUNDS):
-                    inst.setup(super_fill=[7, 8, 9]); r0 = R.step(ticks=1); kills += kl(r0)
-                    r = R.step({q: (-1, 2, at[q], 0.15) for q in (7, 8, 9)}, 1); kills += kl(r)
-                    for _ in range(6):
-                        r0, r = r, R.step(); watch(r0, r); up = legs_up()
-                        head_hit |= up and r.pl[rt].hp < hp_head   # a shell on the head itself: not a linked death
-                        if not up or not r.pl[rt].alive: break
-                    if not up or not r.pl[rt].alive: break
-                for _ in range(8): r0, r = r, R.step(); watch(r0, r)   # shells in flight land, a death shows a step late
-                died = sum(r.pl[q].hp <= 0 for q in up0)
-                linked = (not legs_up() and not head_hit, bool(r.pl[rt].alive), bool(r.pl[rt].eliminated), kills - died,
-                          _linked_logs(inst) - logs0, rise, allowed)
-                print("charge_check: R-T legs broken by Shelly supers: broke %d (head hit directly %d), alive %d, out %d, kills credited %d"
-                      " (all %d, other deaths %d; Shellys 7-9 hp %s); linked deaths logged %d; killer's super charge +%d (allowed %d)"
-                      % ((linked[0], head_hit) + linked[1:4] + (kills, died, [int(r.pl[q].hp) for q in (7, 8, 9)]) + linked[4:]), flush=True)
-            else: print("charge_check: R-T split again: no legs", flush=True)
+        R = CS.battle(inst, 93500000 + a.seed, CS.div(names), Run)
+        map_matches(R, g.shape)
+        R.place(CS.home(spots))   # everyone on a clear spot of their own; a scene moves only its pair
+        fails["Bull wall lane"] = bull(R, lane, info, blocks)
+        fails["El Primo landing wall"] = primo(R, land, info, blocks)
+        fails["Damian arena edge"] = damian(R, spots, info)
+        fails["Berry paint"] = berry_paint(R, spots, info)
+        fails["Meg eject"] = meg_eject(R, spots)
+        t = _RT(spots); legs0, d_whole, d_split, hits, rejoin = rt_split(R, t)
+        water, linked = rt_water(R, legs0), rt_linked(R, t, legs0)
         fails["R-T split"] = judge_split(legs0 is not None, d_whole, d_split, hits, rejoin) + judge_water(water) + judge_linked(linked)
-
-        # 6b. R-T's legs in the storm (second battle, storm on): split on the spot nearest the map edge, the head deep inside,
-        # a forced storm ring over the legs only
-        inst.reset(93600000 + a.seed, gas=1, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=names))
-        R.step(ticks=10); H, W = g.shape
-        marg = lambda x, y: min(int(x // TILE), int(y // TILE), W - 1 - int(x // TILE), H - 1 - int(y // TILE))
-        order = sorted(range(10), key=lambda k: marg(*spots[k][:2])); edge, deep = spots[order[0]][:2], spots[order[-1]][:2]
-        pos = {q: (deep[0] + (k % 4 - 1.5) * 200, deep[1] + (k // 4) * 200 + 600) for k, q in enumerate(q for q in range(10) if q != rt)}
-        pos[rt] = edge; R.place(pos); R.fire(rt, 0.0, 0.5, watch=10)
-        L = _parts(inst, rt).get("SplitterLegs"); storm = None; kl = lambda r: sum(int(p.kills) for p in r.pl)
-        if L:
-            R.place({rt: deep}); R.storm = marg(L[0], L[1]) + 1   # the ring covers tiles with a margin below it
-            hps, kills = [_parts(inst, rt).get("SplitterLegs", (0, 0, 0))[2]], 0
-            for _ in range(STORM_SECS):
-                for _ in range(10): r = R.step(); kills += kl(r)
-                hps.append(_parts(inst, rt).get("SplitterLegs", (0, 0, 0))[2])
-                if not hps[-1]: break
-            for _ in range(4): r = R.step(); kills += kl(r)   # the head's elimination shows a step late
-            storm = (L[2], hps, bool(r.pl[rt].alive), bool(r.pl[rt].eliminated), bool(r.pl[rt].elim_gas), kills)
-            print("charge_check: R-T legs in the storm (ring %d, legs margin %d, head margin %d): legs hp %s; alive %d out %d by gas %d, kills %d"
-                  % (R.storm, marg(L[0], L[1]), marg(r.pl[rt].x, r.pl[rt].y), hps, storm[2], storm[3], storm[4], kills), flush=True)
-            R.storm = None
-        fails["R-T legs in the storm"] = judge_storm(storm) if storm else ["no SplitterLegs after the super"]
-
-        # 7. Bonnie's launch over a wall (third battle: Bonnie and fillers)
-        hop = find_hop(grid(digits_open=True))
-        if hop:
-            inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=["CannonGirl"] + [TARGET] * 9))
-            R.step(ticks=10); R.place({i: spots[i][:2] for i in range(10)})
-            x, y, dx, dy = hop; sx, sy = centre(x, y); ax, ay = centre(x + HOP_LAND * dx, y + HOP_LAND * dy)
-            r = R.place({0: (sx, sy), 1: (ax + HOP_ENEMY * dx, ay + HOP_ENEMY * dy)}); hp1 = r.pl[1].hp
-            inst.setup(super_fill=[0]); R.step(ticks=1)
-            rng = SA.expected("CannonGirl")["range"]; aim = float(np.degrees(np.arctan2(dy, dx)))
-            r = R.step({0: (-1, 2, aim, min(1.0, HOP_LAND * TILE / rng))}, 1); path = [(r.pl[0].x, r.pl[0].y)]; n = 1
-            while n < HOP_WATCH: r = R.step(); path.append((r.pl[0].x, r.pl[0].y)); n += 2
-            loss = hp1 - r.pl[1].hp if r.pl[1].alive else hp1
-            print("charge_check: Bonnie hop from tile (%d,%d) dir (%d,%d): landed at %.0f,%.0f (aim %.0f,%.0f), enemy lost %d, path %s"
-                  % (x, y, dx, dy, path[-1][0], path[-1][1], ax, ay, loss, [(int(px), int(py)) for px, py in path]), flush=True)
-            fails["Bonnie hop over a wall"] = judge_hop(path, (sx, sy), (ax, ay), loss)
-        else: fails["Bonnie hop over a wall"] = [f"{SA.MAP}: no wall to launch over"]
+        fails["R-T legs in the storm"] = rt_storm(R, spots, g.shape, names, a.seed)
+        fails["Bonnie hop over a wall"] = bonnie_hop(R, spots, a.seed)
         fails["Colette out and back"] = colette(inst, a.seed, spots, a.colette_target)   # 8. (a fourth battle)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print("%-22s %s" % (k, "ok" if not v else "FAIL: " + "; ".join(v))); bad += bool(v)
-    print("charge_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CS.report(fails, "charge_check", _line)
 
 
 def _check():
