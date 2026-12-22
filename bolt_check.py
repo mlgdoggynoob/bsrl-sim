@@ -13,10 +13,11 @@ super_audit.MAP (storm off, every native AI off), Bolt is player 0, Shellys (sup
      standing still (printed: % of the bar per second).
 Numbers: base 540 (characters.csv Speed), top 900 (Brawler_Rock Values[0]), ram 540..760 at power 1 (x2 at power 11).
 python -m bolt_check            python -m bolt_check --check   (no host: the lane finder and the judging rules)"""
-import argparse, sys, time
+import sys
 import numpy as np
 import super_audit as SA
 import charge_check as CC
+import check_scene as CS
 
 TILE = SA.TILE
 LANE = 20                 # open tiles (and their side tiles) in a row needed for the runs (the ramp is 8 tiles)
@@ -31,7 +32,8 @@ SLOW_AT = 1.5             # tiles ahead the slow target stands
 SUPER_MIN = 1.5           # first half second after the super / base (900 x 1.2 / 540 = 2.0; 1.2 without the ramp)
 VENT_MIN = 1.5            # vent damage / slow ram damage (the vent's DamageBoostPercent 100 doubles it)
 AVOID = 3                 # tiles kept between the lane and the parked Shellys
-DIRS = {(1, 0): 0, (0, 1): 4, (-1, 0): 8, (0, -1): 12}   # unit step -> move_dir (16 directions, pi / 8 each)
+DIRS = CS.DIRS            # unit step -> move_dir (16 directions, pi / 8 each)
+DT = 0.1                  # seconds a step of 2 ticks of 50 ms lasts
 NAMES = ["Rock"] + [SA.FILLER] * 9
 
 
@@ -101,81 +103,97 @@ def _check():
     print("bolt_check --check: ok")
 
 
+def _drive(R, md, n, along=None):
+    """n steps driving Bolt (player 0) toward move_dir md -> (the last response, his progress along the lane after each)"""
+    xs = []
+    for _ in range(n):
+        r = R.step({0: (md, 0, 0.0, 0.0)})
+        if along: xs.append(along(r.pl[0]))
+    return r, xs
+
+
+def ramp(R, L, park):
+    """1. the ramp run from lane tile 0 -> (problems, super charge gained, his super bar)"""
+    R.place({**park, 0: L.at(0)})
+    r = R.step(); xs = [L.along(r.pl[0])]; c0 = r.pl[0].super_charge; mx = max(1, r.pl[0].super_max)
+    r, run = _drive(R, L.md, RUN_STEPS, L.along); xs += run
+    f, l = speeds(xs, DT); c_move = r.pl[0].super_charge - c0
+    print("bolt_check: ramp run %.0f u: first 0.5 s %.0f u/s, last 1 s %.0f u/s; super charge +%d / %d" % (xs[-1] - xs[0], f, l, c_move, mx), flush=True)
+    return judge_ramp(f, l), c_move, mx
+
+
+def stop(R, L):
+    """2. stand still, then drive on (back along the lane: room for half a second) -> [problems]"""
+    for _ in range(STOP_STEPS): r = R.step()
+    back = (L.md + 8) % 16; xs = [-L.along(r.pl[0])]
+    r, run = _drive(R, back, 5, lambda p: -L.along(p)); xs += run
+    f2 = (xs[5] - xs[0]) / (5 * DT)
+    print("bolt_check: after a stop: %.0f u/s" % f2, flush=True)
+    return judge_stop(f2)
+
+
+def trait(R, L, park, c_move, mx):
+    """6. the trait standing still (as long as the run), printed beside the run's (measured, not judged)"""
+    r = R.place({**park, 0: L.at(0)}); c1 = r.pl[0].super_charge
+    for _ in range(RUN_STEPS): r = R.step()
+    c_still = r.pl[0].super_charge - c1
+    print("bolt_check: trait: moving %.1f %% of the bar / s, standing %.1f %% / s" % (100 * c_move / mx / (RUN_STEPS * DT), 100 * c_still / mx / (RUN_STEPS * DT)), flush=True)
+
+
+def rams(R, L, park):
+    """3. Shelly 1 far ahead (top speed), then Shelly 2 right after a start (low speed) -> (problems, the low-speed ram)"""
+    r = R.place({**park, 0: L.at(0), 1: L.at(FAST_AT)}); hp = r.pl[1].hp
+    r, _ = _drive(R, L.md, RAM_STEPS)
+    fast = hp - r.pl[1].hp
+    r = R.place({**park, 0: L.at(0), 2: L.at(SLOW_AT)}); hp = r.pl[2].hp
+    r, _ = _drive(R, L.md, 8)
+    slow = hp - r.pl[2].hp
+    print("bolt_check: ram damage at top speed %d, at low speed %d" % (fast, slow), flush=True)
+    return judge_ram(fast, slow), slow
+
+
+def vent(R, L, park, slow):
+    """4. the vent next to Shelly 3 (standing still: no ram) -> [problems]"""
+    r = R.place({**park, 0: L.at(0), 3: L.at(0.5)}); hp = r.pl[3].hp
+    r = R.step({0: (-1, 1, L.aim, 1.0)})
+    for _ in range(4): r = R.step()
+    vent = hp - r.pl[3].hp
+    print("bolt_check: vent damage %d" % vent, flush=True)
+    return judge_vent(vent, slow)
+
+
+def overdrive(R, L, park):
+    """5. Overdrive from a standstill, then drive -> [problems]"""
+    R.place({**park, 0: L.at(0)})
+    r = R.cast(0, L.aim, 1.0); xs = [L.along(r.pl[0])]
+    r, run = _drive(R, L.md, 5, L.along); xs += run
+    fs = (xs[5] - xs[0]) / (5 * DT)
+    print("bolt_check: after the super: %.0f u/s" % fs, flush=True)
+    return judge_super(fs)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the lane finder and the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CS.parser(__doc__, "self-check of the lane finder and the judging (no host)").parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     g = CC.grid(); spots = SA.find_spots(SA.MAP)
     lane = find_lane(g, avoid=[(int(sx // TILE), int(sy // TILE)) for sx, sy, _ in spots[1:]])
     if not lane: sys.exit(f"{SA.MAP}: no open lane of {LANE} tiles")
-    x0, y0, dx, dy = lane; md = DIRS[(dx, dy)]
-    at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)   # lane tile k's centre (k may be fractional)
-    along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
-    inst = Instance(0, tag="bolt", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("bolt_check: host ready in %.0f s, lane %s" % (time.time() - t0, lane), flush=True)
-    fails, dt = {}, 0.1   # a step is 2 ticks of 50 ms
+    L = CS.Lane(*lane)
+    inst, secs = CS.boot("bolt", a.host_args)
+    print("bolt_check: host ready in %.0f s, lane %s" % (secs, lane), flush=True)
+    fails = {}
     try:
-        inst.reset(93700000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
-        R = CC.Run(inst); R.step(ticks=10)
+        R = CS.battle(inst, 93700000 + a.seed, CS.div(NAMES), CC.Run)
         park = {i: spots[i][:2] for i in range(1, 10)}   # the Shellys off the lane
-        R.place({**park, 0: at(0)})
-
-        # 1. ramp + 6. trait while moving
-        r = R.step(); xs = [along(r.pl[0])]; c0 = r.pl[0].super_charge; mx = max(1, r.pl[0].super_max)
-        for _ in range(RUN_STEPS): r = R.step({0: (md, 0, 0.0, 0.0)}); xs.append(along(r.pl[0]))
-        f, l = speeds(xs, dt); c_move = r.pl[0].super_charge - c0
-        print("bolt_check: ramp run %.0f u: first 0.5 s %.0f u/s, last 1 s %.0f u/s; super charge +%d / %d" % (xs[-1] - xs[0], f, l, c_move, mx), flush=True)
-        fails["ramp"] = judge_ramp(f, l)
-
-        # 2. stop: stand still, then drive on (back along the lane: room for half a second)
-        for _ in range(STOP_STEPS): r = R.step()
-        back = (md + 8) % 16; xs = [-along(r.pl[0])]
-        for _ in range(5): r = R.step({0: (back, 0, 0.0, 0.0)}); xs.append(-along(r.pl[0]))
-        f2 = (xs[5] - xs[0]) / (5 * dt)
-        print("bolt_check: after a stop: %.0f u/s" % f2, flush=True)
-        fails["stop"] = judge_stop(f2)
-
-        # 6. trait standing still (as long as the run)
-        r = R.place({**park, 0: at(0)}); c1 = r.pl[0].super_charge
-        for _ in range(RUN_STEPS): r = R.step()
-        c_still = r.pl[0].super_charge - c1
-        print("bolt_check: trait: moving %.1f %% of the bar / s, standing %.1f %% / s" % (100 * c_move / mx / (RUN_STEPS * dt), 100 * c_still / mx / (RUN_STEPS * dt)), flush=True)
-
-        # 3. rams: Shelly 1 far ahead (top speed), then Shelly 2 right after a start (low speed)
-        r = R.place({**park, 0: at(0), 1: at(FAST_AT)}); hp = r.pl[1].hp
-        for _ in range(RAM_STEPS): r = R.step({0: (md, 0, 0.0, 0.0)})
-        fast = hp - r.pl[1].hp
-        r = R.place({**park, 0: at(0), 2: at(SLOW_AT)}); hp = r.pl[2].hp
-        for _ in range(8): r = R.step({0: (md, 0, 0.0, 0.0)})
-        slow = hp - r.pl[2].hp
-        print("bolt_check: ram damage at top speed %d, at low speed %d" % (fast, slow), flush=True)
-        fails["ram"] = judge_ram(fast, slow)
-
-        # 4. vent next to Shelly 3 (standing still: no ram)
-        r = R.place({**park, 0: at(0), 3: at(0.5)}); hp = r.pl[3].hp
-        r = R.step({0: (-1, 1, float(np.degrees(np.arctan2(dy, dx))), 1.0)})
-        for _ in range(4): r = R.step()
-        vent = hp - r.pl[3].hp
-        print("bolt_check: vent damage %d" % vent, flush=True)
-        fails["vent"] = judge_vent(vent, slow)
-
-        # 5. super: Overdrive from a standstill, then drive
-        r = R.place({**park, 0: at(0)}); inst.setup(super_fill=[0]); R.step(ticks=1)
-        r = R.step({0: (-1, 2, float(np.degrees(np.arctan2(dy, dx))), 1.0)}, 1); xs = [along(r.pl[0])]
-        for _ in range(5): r = R.step({0: (md, 0, 0.0, 0.0)}); xs.append(along(r.pl[0]))
-        fs = (xs[5] - xs[0]) / (5 * dt)
-        print("bolt_check: after the super: %.0f u/s" % fs, flush=True)
-        fails["super"] = judge_super(fs)
+        fails["ramp"], c_move, mx = ramp(R, L, park)
+        fails["stop"] = stop(R, L)
+        trait(R, L, park, c_move, mx)
+        fails["ram"], slow = rams(R, L, park)
+        fails["vent"] = vent(R, L, park, slow)
+        fails["super"] = overdrive(R, L, park)
     finally:
         inst.close()
-    bad = {k: v for k, v in fails.items() if v}
-    for k, v in fails.items(): print("bolt_check: %-6s %s" % (k, "ok" if not v else "FAIL " + "; ".join(v)))
-    sys.exit(1 if bad else 0)
+    CS.report(fails, line=lambda k, v: "bolt_check: %-6s %s" % (k, "ok" if not v else "FAIL " + "; ".join(v)))
 
 
 if __name__ == "__main__":
