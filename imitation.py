@@ -106,11 +106,19 @@ class Dataset:
         idx = np.where(pos < en[:, None], pos, -1); tm = (idx >= t[:, None]) & (idx >= 0)
         return idx, tm.astype(np.float32)
 
+    def _pad(self, k):
+        """the value of a padding row of key k: row 0 (where idx -1 gathers from) times False, as the masked product
+        a[k][r] * ok gives it (a float16 row keeps its signs: -0.0; float16 products are slow, so only this row is
+        multiplied)"""
+        return self.a[k][0] * False
+
     def batch(self, idx, tmask):
         """numpy tensors of windows (n, W, ...): s, ent, grid (padding rows = 0), act (n, W, 4), w = label weight x tmask
         (n, W): 0 on context / padding rows and on rows whose fire class is masked"""
-        r = np.maximum(idx, 0); ok = (idx >= 0)
-        b = {k: self.a[k][r] * ok.reshape(ok.shape + (1,) * (self.a[k].ndim - 1)) for k in ("s", "ent", "grid", "act")}
+        r = np.maximum(idx, 0); ok = (idx >= 0); pad = ~ok; b = {}
+        for k in ("s", "ent", "grid", "act"):
+            b[k] = np.take(self.a[k], r, axis=0)
+            if pad.any(): b[k][pad] = self._pad(k)
         b["w"] = self.a["w"][r] * tmask * ok * ~illegal_fire(b["s"].reshape(-1, O.N_S), b["act"].reshape(-1, 4)).reshape(ok.shape)
         return b
 

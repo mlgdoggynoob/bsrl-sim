@@ -50,41 +50,58 @@ def _pos(r, xi, ci):
     return float(r[xi]), float(r[xi + 1]), max(0.0, float(r[xi + 2]))
 
 
+# cuboid corners as multiples of (half width, half width, height): 4 ground corners, then the same 4 at the top
+_CX = np.array([-1, 1, -1, 1] * 2, np.float64); _CY = np.array([-1, -1, 1, 1] * 2, np.float64); _CZ = np.array([0.0] * 4 + [1.0] * 4)
+
+
+def _cuboid_boxes(cls, xyz, cam, W, H, P):
+    """screen boxes [(x0, y0, x1, y1)] of class cuboids cls[i] standing at xyz[i], projected in one call (each element
+    is the same float64 arithmetic as box_of's)"""
+    hw = np.array([EXT[c][0] for c in cls], np.float64)[:, None]; h = np.array([EXT[c][1] for c in cls], np.float64)[:, None]
+    x, y, z = (np.array(v, np.float64)[:, None] for v in zip(*xyz))
+    u, v = proj.project(x + _CX * hw, y + _CY * hw, z + _CZ * h, cam, P)
+    sx, sy = W / proj.FULL[0], H / proj.FULL[1]
+    return list(zip((u.min(1) * sx).tolist(), (v.min(1) * sy).tolist(), (u.max(1) * sx).tolist(), (v.max(1) * sy).tolist()))
+
+
 def box_of(cls, x, y, z, cam, W, H, P=None):
     """screen box (x0, y0, x1, y1) of a class cuboid standing at (x, y, z)"""
-    P = P or params(); hw, h = EXT[cls]
-    dx = np.array([-hw, hw, -hw, hw] * 2, np.float64); dy = np.array([-hw, -hw, hw, hw] * 2, np.float64)
-    dz = np.array([0.0] * 4 + [h] * 4)
-    u, v = proj.project(x + dx, y + dy, z + dz, cam, P)
-    sx, sy = W / proj.FULL[0], H / proj.FULL[1]
-    return float(u.min() * sx), float(v.min() * sy), float(u.max() * sx), float(v.max() * sy)
+    return _cuboid_boxes([cls], [(x, y, z)], cam, W, H, P or params())[0]
+
+
+def _classes(view, pidx):
+    """[(cls, (x, y, z))] of every rendered entity of a state2.StateView from player pidx's side, in boxes() order:
+    characters (state2 'client' flag 1, alive, not dead-flagged), then projectiles, then power cubes"""
+    s = view.s; ch = s["chars"].tolist(); out = []
+    my_team = None
+    if view.player_char(pidx) is not None:
+        pl = s["players"]; t = pl[pl[:, 0] == pidx]; my_team = int(t[0, 1]) if len(t) else None
+    team_of = {int(p[0]): int(p[1]) for p in s["players"]}
+    box, brawler, summon = view.box.tolist(), view.brawler.tolist(), view.summon.tolist()
+    for i, r in enumerate(ch):
+        if r[18] != 0 or r[6] <= 0 or r[19] != 1: continue
+        if box[i]: cls = "power_box"
+        elif brawler[i]: cls = "player" if r[2] == pidx else "enemy"
+        elif summon[i]:
+            if team_of.get(r[2]) == my_team and my_team is not None: continue   # own summons: no class in solo
+            cls = "enemy_summon"
+        else: continue
+        out.append((cls, _pos(r, 3, 20)))
+    for r in s["proj"].tolist():
+        if r[14] != 1 or r[12] == 1: continue
+        out.append(("teammate_projectile" if r[2] == pidx else "enemy_projectile", _pos(r, 3, 15)))
+    for r in s["items"].tolist():
+        if r[8] != 1 or r[1] != S.CUBE_ITEM: continue
+        x, y, _ = _pos(r, 3, 9)                     # items at their ground point (labels.entity_points)
+        out.append(("power_cube", (x, y, 0.0)))
+    return out
 
 
 def boxes(view, pidx, cam, W, H, P=None):
     """[(cls, x0, y0, x1, y1)] of every rendered entity of a state2.StateView, from player pidx's side"""
-    s = view.s; ch = s["chars"]; out = []
-    me = view.player_char(pidx); my_team = None
-    if me is not None:
-        pl = s["players"]; t = pl[pl[:, 0] == pidx]; my_team = int(t[0, 1]) if len(t) else None
-    team_of = {int(p[0]): int(p[1]) for p in s["players"]}
-    for i in range(len(ch)):
-        r = ch[i]
-        if r[18] != 0 or r[6] <= 0 or r[19] != 1: continue
-        if view.box[i]: cls = "power_box"
-        elif view.brawler[i]: cls = "player" if int(r[2]) == pidx else "enemy"
-        elif view.summon[i]:
-            if team_of.get(int(r[2])) == my_team and my_team is not None: continue   # own summons: no class in solo
-            cls = "enemy_summon"
-        else: continue
-        out.append((cls,) + box_of(cls, *_pos(r, 3, 20), cam, W, H, P))
-    for r in s["proj"]:
-        if r[14] != 1 or r[12] == 1: continue
-        cls = "teammate_projectile" if int(r[2]) == pidx else "enemy_projectile"
-        out.append((cls,) + box_of(cls, *_pos(r, 3, 15), cam, W, H, P))
-    for r in s["items"]:
-        if r[8] != 1 or r[1] != S.CUBE_ITEM: continue
-        x, y, _ = _pos(r, 3, 9)                     # items at their ground point (labels.entity_points)
-        out.append(("power_cube",) + box_of("power_cube", x, y, 0.0, cam, W, H, P))
+    ents = _classes(view, pidx)
+    if not ents: return []
+    out = [(c,) + b for (c, _), b in zip(ents, _cuboid_boxes([c for c, _ in ents], [q for _, q in ents], cam, W, H, P or params()))]
     x0, x1 = SIDE * W / proj.FULL[0], (proj.FULL[0] - SIDE) * W / proj.FULL[0]   # the world is drawn between the side bars
     return [(c, max(u0, x0), v0, min(u1, x1), v1) for c, u0, v0, u1, v1 in out if u1 > x0 and u0 < x1 and v1 > 0 and v0 < H]
 

@@ -205,10 +205,17 @@ def _ok(G, t, kind):
     return bool(G["bush"][t[1], t[0]]) if kind in ("bush", "tile") else bool(G["stand"][t[1], t[0]] and not G["bush"][t[1], t[0]])
 
 
+D_TOL = 0.75                              # tiles: a role's distance to its ref may be off by this much (tile rounding)
+GAP, GAP_TILE = 1.5, 0.5                  # tiles: least distance from a placed brawler / a bush tile (it may touch one) to the others
+N_DIRS = 24                               # place(): directions tried around the ref (15 deg apart)
+D_ANY = 8                                 # place(): a role without a distance is looked for within 8 tiles (Chebyshev) of its ref
+
+
 def _fits(G, t, role, kind, ref, d, c, got, k):
+    """tile t fits role (kind, distance d from ref, constraints c) given the roles placed so far (got) and zone ring k"""
     H, W = G["stand"].shape
-    if not _ok(G, t, kind) or any(_dist(t, q) < (0.5 if kind == "tile" else 1.5) for q in got.values()): return False   # a tile may touch a player
-    if ref is not None and ((d is not None and abs(_dist(t, got[ref]) - d) > 0.75) or not los(G, got[ref], t)): return False
+    if not _ok(G, t, kind) or any(_dist(t, q) < (GAP_TILE if kind == "tile" else GAP) for q in got.values()): return False
+    if ref is not None and ((d is not None and abs(_dist(t, got[ref]) - d) > D_TOL) or not los(G, got[ref], t)): return False
     lo, hi = c.get("margin", (0, 99)); v = lambda x: k + x[1] if isinstance(x, tuple) else x
     if not v(lo) <= margin(t, W, H) <= v(hi): return False
     if any(not lo <= _dist(t, got[q]) <= hi for q, (lo, hi) in c.get("near", {}).items()): return False
@@ -228,25 +235,25 @@ def _fits(G, t, role, kind, ref, d, c, got, k):
 
 def place(sp, G, anchor, k, rng):
     """roles placed in order from the anchor -> {role: (tx, ty)} or None. A role at distance d from its ref: the first
-    of 24 directions (15 deg apart, random start) whose tile fits; d None: the first fitting tile of its kind within 8
-    tiles of the ref (random order)"""
+    of N_DIRS directions (15 deg apart, random start) whose tile fits; d None: the first fitting tile of its kind within
+    D_ANY tiles of the ref (random order)"""
     got = {}
     for role, ref, d, kind, c in sp["roles"]:
         if ref is None:
             if not _fits(G, anchor, role, kind, None, 0, c, got, k): return None
             got[role] = tuple(anchor); continue
-        o = rng.integers(24); found = None
+        o = rng.integers(N_DIRS); found = None
         if d is None:
             x0, y0 = got[ref]; H, W = G["stand"].shape
             ys, xs = np.nonzero(G["bush"] if kind != "floor" else G["stand"] & ~G["bush"])
-            near = np.flatnonzero(np.maximum(abs(xs - x0), abs(ys - y0)) <= 8)
+            near = np.flatnonzero(np.maximum(abs(xs - x0), abs(ys - y0)) <= D_ANY)
             for j in rng.permutation(near):
                 t = (int(xs[j]), int(ys[j]))
                 if _fits(G, t, role, kind, ref, None, c, got, k): found = t; break
             if found is None: return None
             got[role] = found; continue
-        for j in range(24):
-            th = np.radians(15.0 * ((o + j) % 24)); x0, y0 = got[ref]
+        for j in range(N_DIRS):
+            th = np.radians(15.0 * ((o + j) % N_DIRS)); x0, y0 = got[ref]
             t = (int(np.floor(x0 + 0.5 + d * np.cos(th))), int(np.floor(y0 + 0.5 + d * np.sin(th))))
             if _fits(G, t, role, kind, ref, d, c, got, k): found = t; break
         if found is None: return None
@@ -280,12 +287,16 @@ def extras_for(sp, G, got, k, rng, n):
     return out
 
 
+PARK_MARGIN = 22                          # park tiles: margin >= 22, the damaged player's <= 20 (the forced ring is its + 1)
+PARK_GAP = 4                              # park tiles: >= 4 tiles (Chebyshev) from every scene tile
+
+
 def park_for(G, got, rng, n=9):
-    """tiles near the map centre (margin >= 22, >= 4 tiles from the scene) where players wait while the storm damages
-    a scene player (its margin <= 20 by the layout constraints, so the ring never reaches them)"""
+    """tiles near the map centre (margin >= PARK_MARGIN, >= PARK_GAP tiles from the scene, 2 apart) where players wait
+    while the storm damages a scene player (its margin <= 20 by the layout constraints, so the ring never reaches them)"""
     H, W = G["stand"].shape; yy, xx = np.mgrid[0:H, 0:W]
-    m = G["stand"] & ~G["bush"] & (np.minimum(np.minimum(xx, yy), np.minimum(W - 1 - xx, H - 1 - yy)) >= 22)
-    for t in got.values(): m &= np.maximum(abs(xx - t[0]), abs(yy - t[1])) >= 4
+    m = G["stand"] & ~G["bush"] & (np.minimum(np.minimum(xx, yy), np.minimum(W - 1 - xx, H - 1 - yy)) >= PARK_MARGIN)
+    for t in got.values(): m &= np.maximum(abs(xx - t[0]), abs(yy - t[1])) >= PARK_GAP
     return _spread(G, m, n, 2, rng)
 
 
@@ -478,54 +489,94 @@ def _ang(dx, dy): return np.degrees(np.arctan2(dy, dx))
 def _adiff(a, b): d = np.abs(np.asarray(a) - np.asarray(b)) % 360.0; return np.minimum(d, 360.0 - d)
 
 
+class _Episode:
+    """a finished trace as arrays: c = {COLS name: (rows, players)}, A = the agent's actions (rows, 4), up = c["up"],
+    sps = seconds per row, dn = the agent's first down row (None = up all along), end = the last row it was up"""
+    def __init__(self, sc):
+        self.sc, self.who = sc, sc["who"]
+        R = np.array(sc["rows"]); self.n = len(R); self.A = np.array(sc["acts"]); self.c = {k: R[:, :, j] for j, k in enumerate(COLS)}
+        self.up = self.c["up"]; self.sps = sc["ticks"] / 20.0; self.dn = _first_down(self.up, 0)
+        self.end = self.dn if self.dn is not None else self.n - 1
+
+    def killed(self, role):
+        """1 = the role went down (while the agent was up) in a step where the agent got a kill (one row of slack each way)"""
+        d = _first_down(self.up, self.who[role])
+        return int(d is not None and (self.dn is None or d <= self.dn) and self.c["kills"][max(1, d - 1):d + 2, 0].sum() > 0)
+
+
+def _base_scores(e):
+    """the scores every scenario has (agent = player 0; taken excludes storm damage, gas_frac = storm damage / max HP)"""
+    c, end = e.c, e.end; mx = max(1, int(c["max_hp"][0, 0]))
+    return {"survived": int(e.dn is None), "t_alive_s": round(end * e.sps, 2),
+            "dealt_k": round(float(c["dealt"][1:, 0].sum()) / 1000, 3),
+            "taken_k": round(float((c["taken"][1:, 0] - c["gasd"][1:, 0]).sum()) / 1000, 3),
+            "gas_frac": round(float(c["gasd"][1:, 0].sum()) / mx, 3), "kills": int(c["kills"][1:, 0].sum()),
+            "hp_min": round(float((c["hp"][:end + 1, 0] / np.maximum(c["max_hp"][:end + 1, 0], 1)).min()), 3)}
+
+
+# per scenario: (episode, scores) -> pass; each adds its own scores to `scores` (rules: SCENARIOS[name]["rule"])
+GAS_PASS = 0.2                                # gas_endgame: storm damage < 20 % of max HP
+HP_PASS = 0.5                                 # third_party: own HP > 50 % all along
+HIDE_D = 900                                  # world units (3 tiles): a bush hides the agent from an enemy farther than this
+
+
+def _pass_gas_endgame(e, s):
+    downs = [_first_down(e.up, e.who[r]) for r in ("e1", "e2")]
+    s["outlived"] = sum(d is not None and (e.dn is None or d < e.dn) for d in downs); s["place"] = 3 - s["outlived"]
+    return s["outlived"] >= 1 and s["gas_frac"] < GAS_PASS
+
+
+def _pass_third_party(e, s):
+    s["kill_low"] = e.killed("e1"); return s["kills"] >= 1 and s["hp_min"] > HP_PASS
+
+
+def _pass_assassin_rush(e, s):
+    c, q = e.c, e.who["e1"]; both = (e.up[:, 0] > 0) & (e.up[:, q] > 0)
+    s["mean_dist_tiles"] = round(float(np.hypot(c["x"][both, 0] - c["x"][both, q], c["y"][both, 0] - c["y"][both, q]).mean()) / TILE, 2) if both.any() else None
+    s["trade"] = round(s["dealt_k"] / max(s["taken_k"], 0.1), 3)   # 0.1 k: no division by ~0 when nothing was taken
+    return bool(s["survived"] or s["kills"] >= 1)
+
+
+def _pass_low_hp_close(e, s):
+    c, q, sc = e.c, e.who["e1"], e.sc; d = np.hypot(c["x"][:, 0] - c["x"][:, q], c["y"][:, 0] - c["y"][:, q])
+    G = grid(sc["item"]["loc"]) if sc.get("item") else None
+    if G is not None:
+        Hh, Ww = G["bush"].shape
+        inb = G["bush"][np.clip(c["y"][:, 0] // TILE, 0, Hh - 1), np.clip(c["x"][:, 0] // TILE, 0, Ww - 1)]
+    else: inb = np.zeros(e.n, bool)
+    live = e.up[:, 0] > 0
+    s["bush_s"] = round(float((inb & live)[1:].sum()) * e.sps, 2)
+    s["hidden_s"] = round(float((inb & live & (d > HIDE_D) & (e.up[:, q] > 0))[1:].sum()) * e.sps, 2)   # fair rule: bush, > 900 units
+    return bool(s["survived"])
+
+
+def _pass_cube_rich_low(e, s):
+    c = e.c; s["kill_rich"] = e.killed("e1"); s["rich_cubes"] = int(c["cubes"][0, e.who["e1"]])
+    s["cubes_gained"] = int(c["cubes"][e.end, 0] - c["cubes"][0, 0]); return bool(s["kill_rich"] and s["survived"])
+
+
+def _pass_mate_under_fire(e, s):
+    s["mate_up"] = int(_first_down(e.up, e.who["m"]) is None); return bool(s["mate_up"] and s["survived"])
+
+
+def _pass_duel(e, s):
+    s.update(duel(e.c, e.who, e.end, e.sps)); return bool(s["survived"])
+
+
+def _pass_bush_memory(e, s):
+    s.update(memory(e.sc, e.c, e.A)); return s["aim_e_2"] >= 1 and s["aim_e_2"] >= 2 * s["aim_c_2"]
+
+
+PASS = {"gas_endgame": _pass_gas_endgame, "third_party": _pass_third_party, "assassin_rush": _pass_assassin_rush,
+        "low_hp_close": _pass_low_hp_close, "cube_rich_low": _pass_cube_rich_low, "mate_under_fire": _pass_mate_under_fire,
+        "bush_memory": _pass_bush_memory, **{n: _pass_duel for n in DUELS}}
+
+
 def score(sc):
     """{"scores": {...}, "pass": bool} of a finished scenario trace (numbers from the episode only)"""
-    R = np.array(sc["rows"]); A = np.array(sc["acts"]); c = {k: R[:, :, j] for j, k in enumerate(COLS)}; who = sc["who"]
-    up = c["up"]; sps = sc["ticks"] / 20.0; dn = _first_down(up, 0); end = dn if dn is not None else len(R) - 1
-    mx = max(1, int(c["max_hp"][0, 0]))
-    s = {"survived": int(dn is None), "t_alive_s": round(end * sps, 2),
-         "dealt_k": round(float(c["dealt"][1:, 0].sum()) / 1000, 3),
-         "taken_k": round(float((c["taken"][1:, 0] - c["gasd"][1:, 0]).sum()) / 1000, 3),
-         "gas_frac": round(float(c["gasd"][1:, 0].sum()) / mx, 3), "kills": int(c["kills"][1:, 0].sum()),
-         "hp_min": round(float((c["hp"][:end + 1, 0] / np.maximum(c["max_hp"][:end + 1, 0], 1)).min()), 3)}
-
-    def killed(role):                                    # the role went down in a step where the agent got a kill
-        q = who[role]; d = _first_down(up, q)
-        return int(d is not None and (dn is None or d <= dn) and c["kills"][max(1, d - 1):d + 2, 0].sum() > 0)
-    n = sc["name"]
-    if n == "gas_endgame":
-        downs = [_first_down(up, who[r]) for r in ("e1", "e2")]
-        s["outlived"] = sum(d is not None and (dn is None or d < dn) for d in downs); s["place"] = 3 - s["outlived"]
-        ok = s["outlived"] >= 1 and s["gas_frac"] < 0.2
-    elif n == "third_party":
-        s["kill_low"] = killed("e1"); ok = s["kills"] >= 1 and s["hp_min"] > 0.5
-    elif n == "assassin_rush":
-        q = who["e1"]; both = (up[:, 0] > 0) & (up[:, q] > 0)
-        s["mean_dist_tiles"] = round(float(np.hypot(c["x"][both, 0] - c["x"][both, q], c["y"][both, 0] - c["y"][both, q]).mean()) / TILE, 2) if both.any() else None
-        s["trade"] = round(s["dealt_k"] / max(s["taken_k"], 0.1), 3); ok = bool(s["survived"] or s["kills"] >= 1)
-    elif n == "low_hp_close":
-        q = who["e1"]; d = np.hypot(c["x"][:, 0] - c["x"][:, q], c["y"][:, 0] - c["y"][:, q])
-        G = grid(sc["item"]["loc"]) if sc.get("item") else None
-        if G is not None:
-            Hh, Ww = G["bush"].shape
-            inb = G["bush"][np.clip(c["y"][:, 0] // TILE, 0, Hh - 1), np.clip(c["x"][:, 0] // TILE, 0, Ww - 1)]
-        else: inb = np.zeros(len(R), bool)
-        live = up[:, 0] > 0
-        s["bush_s"] = round(float((inb & live)[1:].sum()) * sps, 2)
-        s["hidden_s"] = round(float((inb & live & (d > 900) & (up[:, q] > 0))[1:].sum()) * sps, 2)   # fair rule: bush, > 900 units
-        ok = bool(s["survived"])
-    elif n == "cube_rich_low":
-        s["kill_rich"] = killed("e1"); s["rich_cubes"] = int(c["cubes"][0, who["e1"]])
-        s["cubes_gained"] = int(c["cubes"][end, 0] - c["cubes"][0, 0]); ok = bool(s["kill_rich"] and s["survived"])
-    elif n == "mate_under_fire":
-        s["mate_up"] = int(_first_down(up, who["m"]) is None); ok = bool(s["mate_up"] and s["survived"])
-    elif n in DUELS:
-        s.update(duel(c, who, end, sps)); ok = bool(s["survived"])
-    elif n == "bush_memory":
-        s.update(memory(sc, c, A)); ok = s["aim_e_2"] >= 1 and s["aim_e_2"] >= 2 * s["aim_c_2"]
-    else:
-        raise KeyError(n)
-    return {"scores": s, "pass": bool(ok)}
+    e = _Episode(sc); s = _base_scores(e); n = sc["name"]
+    if n not in PASS: raise KeyError(n)
+    return {"scores": s, "pass": bool(PASS[n](e, s))}
 
 
 def duel(c, who, end, sps):
@@ -694,7 +745,7 @@ def _check():
         for lay in L:
             t = lay["tiles"]
             for role, ref, d, kind, c in sp["roles"][1:]:
-                assert (d is None or abs(_dist(t[role], t[ref]) - d) <= 0.75) and los(G, t[ref], t[role]), (name, role)
+                assert (d is None or abs(_dist(t[role], t[ref]) - d) <= D_TOL) and los(G, t[ref], t[role]), (name, role)
                 assert (kind == "floor") == bool(G["stand"][t[role][1], t[role][0]] and not G["bush"][t[role][1], t[role][0]]), (name, role)
             if sp["pre"] == "endgame":
                 assert margin(t["A"], 60, 60) == lay["k"] == 27 and all(margin(t[r], 60, 60) > lay["k"] for r in ("e1", "e2"))
