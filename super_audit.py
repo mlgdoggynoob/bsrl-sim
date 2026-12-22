@@ -1116,6 +1116,35 @@ def brawler_ids(st):
     return {int(p[0]): (int(p[3]) if int(p[3]) not in (0, NIL) else int(p[2])) for p in st["pl"]}
 
 
+# fire codes of an action (env.c): the main attack, the super, the gadget, the hypercharge
+FIRE_ATTACK, FIRE_SUPER, FIRE_GADGET, FIRE_HYPER = 1, 2, 3, 4
+IDLE_ACT = (-1, 0, 0.0, 0.0)   # (joystick direction, -1 = none; fire code, 0 = none; aim degrees; super_dist)
+SETTLE_STEPS, PRE_HIT_STEPS = 4, 12   # steps after the setup, and after the pre-damage shot (it lands within 12 steps)
+WALK_STOP = 150      # units: a walker (steered shooter, walk-in target) stops this near its goal
+REACH_NEAR = 50      # units: a pick-up / trap walker is at its item within this
+FOREIGN_R = 2000     # units: someone else's summon this near the shooter or the target marks the pair foreign_near
+TICK_MS = 50         # ms per tick (20 ticks/s)
+CAST_SLACK_MS = 100  # a steered super walks once its CastingTime and this much more are over (moves sent while it casts are dropped)
+RECHARGE_SLACK = 0.9   # Darryl's recharge: at least this share of one enemy hit's charge
+
+
+def _walk(dy, dx):
+    """a walk action towards (dx, dy): one of 16 joystick directions (22.5 degrees each, 0 = east)"""
+    return (int(round(np.degrees(np.arctan2(dy, dx)) / 22.5)) % 16, 0, 0.0, 0.0)
+
+
+def boost_measures(m):
+    """issue #64 boost rows (Bo's totem): the main attack's charge per damage before the gadget (prep) and after it (the
+    follow, up to the last step below a full super: a shooter that was a target in an earlier phase starts with the charge
+    its pre-damage shot gave), their ratio, and boost_capped when the super was full before any follow damage"""
+    m["boost_base"] = m.get("prep_charge", 0) / max(1, m.get("prep_dd", 0)) if m.get("prep_dd", 0) > 0 else 0.0
+    sc, dd = m.pop("fol_last", None) or (m["sc_max"], m.get("dd", 0))
+    fdd = dd - m.get("fol_dd0", 0); m["fol_dd"] = fdd
+    m["boost_fol"] = (sc - m.get("fol_sc0", sc)) / fdd if fdd > 0 else 0.0
+    m["boost_ratio"] = m["boost_fol"] / m["boost_base"] if m["boost_base"] > 0 else 0.0
+    m["boost_capped"] = fdd <= 0 and m["sc_max"] >= m["super_max"]   # full before any follow damage: not testable
+
+
 class Job:
     def __init__(self, name, attempt=0, solo=False):
         self.name, self.attempt, self.solo, self.requeues = name, attempt, solo, 0
@@ -1235,7 +1264,34 @@ class Auditor:
                 th.phase_jobs = []
 
     def phase(self, inst, run, spots):
+        """one phase: run = [(job, shooter index, target index)] on spots -> [(job, measurements)]. Steps: place the pairs
+        (`_place`), pre-damage (`_pre_damage`), prepare the fire (`_ready`: a gadget row's prep, the super fill, the
+        hypercharge), the first measurements (`_start`), the fire, the watch (`_watch`), the results (`_finish`)"""
         from nbpc import proto as P
+        geo, pos = self._place(run, spots)
+        allp = list(range(10)); idle = {i: IDLE_ACT for i in allp}
+        stp = lambda acts=None, ticks=STEP: inst.step(actions=acts or idle, ticks=ticks, flags=P.F_STATE, native_mask=0)
+        inst.setup(positions=pos, ai_off=allp, unprotect=allp)
+        self._pre_damage(stp, idle, run, geo)
+        sh = [s for _, s, _ in run]
+        r, gu0, prep_m, hy0 = self._ready(inst, stp, idle, run, geo, sh)
+        st = parse_state(inst.state_bytes())
+        if st is None: raise RuntimeError("no state2 dump in the response (host without F_STATE?)")
+        ids0 = set(st["pj"][:, 0].tolist()) | set(st["it"][:, 0].tolist()) | set(st["ch"][:, 0].tolist())
+        bid0 = brawler_ids(st)
+        M = self._start(inst, idle, run, geo, r, st, bid0, prep_m)
+        acts = dict(idle)
+        fire = FIRE_ATTACK if self.attack else FIRE_GADGET if self.gadget else FIRE_SUPER
+        for j, s, t in run:   # aim_off (issue #64, Starr Nova): the gadget thrown off the line to the target
+            acts[s] = (-1, fire, (geo[j]["aim"] + self.info[j.name].get("aim_off", 0.0)) % 360, geo[j]["super_dist"])
+        r = stp(acts, 1)
+        if self.hyper:
+            for j, s, t in run: M[j]["hyper_on"] = hy0[s][0] > 0
+        r, n = self._watch(inst, stp, idle, run, geo, M, r, ids0, bid0)
+        return [(j, self._finish(j, s, t, M[j], r, n, gu0, hy0)) for j, s, t in run]
+
+    def _place(self, run, spots):
+        """each pair's spot, direction and target distance -> (geo: job -> d / aim / super_dist / spot, pos: player -> (x, y))"""
         geo, pos = {}, {}
         sk = list(range(len(spots)))   # spot of each run position; a `track` super (Bibi, Buster) takes one clear of PayloadTrack
         for a, (j, s, t) in enumerate(run):
@@ -1269,27 +1325,35 @@ class Auditor:
                     (x, y), (tx, ty) = bs; d = float(np.hypot(tx - x, ty - y)); aim = float(np.degrees(np.arctan2(ty - y, tx - x)))
             geo[j] = dict(d=round(d), aim=aim, super_dist=round(sd, 3), spot=[round(x), round(y)])
             pos[s] = (int(x), int(y)); pos[t] = (int(tx), int(ty))
-        allp = list(range(10)); idle = {i: (-1, 0, 0.0, 0.0) for i in allp}
-        stp = lambda acts=None, ticks=STEP: inst.step(actions=acts or idle, ticks=ticks, flags=P.F_STATE, native_mask=0)
-        inst.setup(positions=pos, ai_off=allp, unprotect=allp)
-        for _ in range(4): stp()
+        return geo, pos
+
+    def _pre_damage(self, stp, idle, run, geo):
+        """settle, then each target shoots its shooter once (not a rewind or pick-up row: their hit comes after the fire; Max
+        did not survive both, and Damian's regen looked like a pick-up), then wait for the shot to land"""
+        for _ in range(SETTLE_STEPS): stp()
         acts = dict(idle)
-        for j, s, t in run:   # pre-damage: the target shoots the shooter once (not a rewind or pick-up row: their hit comes
-            inf = self.info[j.name]   # after the fire; Max did not survive both, and Damian's regen looked like a pick-up)
-            if not (inf.get("rewind") or inf.get("pickup")): acts[t] = (-1, 1, (geo[j]["aim"] + 180.0) % 360, 0.0)
+        for j, s, t in run:
+            inf = self.info[j.name]
+            if not (inf.get("rewind") or inf.get("pickup")): acts[t] = (-1, FIRE_ATTACK, (geo[j]["aim"] + 180.0) % 360, 0.0)
         stp(acts, 1)
-        for _ in range(12): stp()
-        sh = [s for _, s, _ in run]
-        if self.gadget:   # no super: the gadget is fired below, after its row's prep (a super cast or an attack first)
+        for _ in range(PRE_HIT_STEPS): stp()
+
+    def _ready(self, inst, stp, idle, run, geo, sh):
+        """before the fire: a gadget row's prep (a super fill and / or an attack, then its wait), the super fill (not for a
+        gadget or an attack), the hypercharge (fire 4) -> (last response, gadget uses before the fire, prep_m: shooter ->
+        [super charge before the prep attack, after, damage it dealt] (issue #64 boost rows), hy0: shooter -> (hypercharge
+        left, hypercharged supers) after the activation)"""
+        gu0, prep_m, hy0 = None, {}, None
+        if self.gadget:   # no super: the gadget is fired after its row's prep (a super cast or an attack first)
             pre = [(s, self.info[j.name]["prep"]) for j, s, _ in run if self.info[j.name].get("prep")]
-            prep_m = {}   # issue #64 boost rows: shooter -> [super charge before the prep attack, after, damage it dealt]
             if pre:
                 if any(p.get("super") for _, p in pre): inst.setup(super_fill=[s for s, p in pre if p.get("super")]); stp(ticks=1)
                 r = stp(ticks=1); prep_m = {s: [int(r.pl[s].super_charge), 0, 0] for s, _ in pre}
                 acts = dict(idle)
                 for j, s, _ in run:
                     p = self.info[j.name].get("prep") or {}
-                    if p.get("fire"): acts[s] = (-1, p["fire"], geo[j]["aim"], self.info[j.name].get("atk_sd", 0.0) if p["fire"] == 1 else geo[j]["super_dist"])
+                    if p.get("fire"):
+                        acts[s] = (-1, p["fire"], geo[j]["aim"], self.info[j.name].get("atk_sd", 0.0) if p["fire"] == FIRE_ATTACK else geo[j]["super_dist"])
                 r = stp(acts, 1)
                 for s in prep_m: prep_m[s][2] += int(r.pl[s].damage_dealt)
                 for _ in range(max(p.get("wait", 0) for _, p in pre) // STEP):
@@ -1297,17 +1361,18 @@ class Auditor:
                     for s in prep_m: prep_m[s][2] += int(r.pl[s].damage_dealt)
                 for s in prep_m: prep_m[s][1] = int(r.pl[s].super_charge)
             r = stp(ticks=1); gu0 = {s: int(r.gad_used[s]) for s in sh}
-        elif self.attack: r = stp(ticks=1); gu0 = {s: int(r.gad_used[s]) for s in sh}   # no super: fired below
+        elif self.attack: r = stp(ticks=1); gu0 = {s: int(r.gad_used[s]) for s in sh}   # no super: fired in phase()
         else: inst.setup(super_fill=sh, hyper_fill=sh if self.hyper else ()); r = stp(ticks=1)
-        if self.hyper:   # --hyper: activate (fire 4), then the super below is the hypercharged one
+        if self.hyper:   # --hyper: activate (fire 4), then the super fired in phase() is the hypercharged one
             acts = dict(idle)
-            for s in sh: acts[s] = (-1, 4, 0.0, 0.0)
+            for s in sh: acts[s] = (-1, FIRE_HYPER, 0.0, 0.0)
             r = stp(acts, 1)
             hy0 = {s: (int(r.hyp_left[s]), int(r.hyp_supers[s])) for s in sh}
-        st = parse_state(inst.state_bytes())
-        if st is None: raise RuntimeError("no state2 dump in the response (host without F_STATE?)")
-        ids0 = set(st["pj"][:, 0].tolist()) | set(st["it"][:, 0].tolist()) | set(st["ch"][:, 0].tolist())
-        bid0 = brawler_ids(st)
+        return r, gu0, prep_m, hy0
+
+    def _start(self, inst, idle, run, geo, r, st, bid0, prep_m):
+        """the measurements before the fire (response r, state2 dump st): job -> dict; a gadget row's prep charge and damage,
+        and whether the far target sees the shooter (hide rows) / the shooter sees the bushed target (reveal rows)"""
         M = {}
         for j, s, t in run:
             p, q = r.pl[s], r.pl[t]; ch = st["ch"][st["ch"][:, 0] == bid0.get(s, -1)]
@@ -1317,7 +1382,6 @@ class Auditor:
                         ammo0=int(p.ammo), ammo_min=int(p.ammo), move=0, push=0, pull=0, leaping=False, projectiles={}, summons={}, areas={}, items={},
                         changed=False, data0=int(ch[0, 1]) if len(ch) else NIL, ulti0=int(ch[0, 15]) if len(ch) else NIL,
                         ulti_active=False, foreign_near=False, target_dead=False, s=s, t=t, pj={}, ar={})
-        m_x0, m_y0 = (lambda j: M[j]["x0"]), (lambda j: M[j]["y0"])
         if self.gadget:
             for j, s, t in run:
                 if s in prep_m: M[j]["prep_charge"], M[j]["prep_dd"] = prep_m[s][1] - prep_m[s][0], prep_m[s][2]
@@ -1329,180 +1393,195 @@ class Auditor:
             if rev:   # issue #46 batch 3b (Grom): does the shooter see the target in its bush before the fire
                 r = self.obs_step(inst, idle, [s for _, s, _ in rev], 1)
                 for j, s, t in rev: M[j]["rseen0"] = self.local_sees(inst, t)
-        acts = dict(idle)
-        for j, s, t in run:   # aim_off (issue #64, Starr Nova): the gadget thrown off the line to the target
-            acts[s] = (-1, 1 if self.attack else 3 if self.gadget else 2, (geo[j]["aim"] + self.info[j.name].get("aim_off", 0.0)) % 360, geo[j]["super_dist"])
-        r = stp(acts, 1); n = 1
-        if self.hyper:
-            for j, s, t in run: M[j]["hyper_on"] = hy0[s][0] > 0
+        return M
+
+    def _watch(self, inst, stp, idle, run, geo, M, r, ids0, bid0):
+        """the watch after the fire (r: its response, n: ticks since it): each step's records (`_record`, `_record_walk`),
+        then the next step's actions (`_moves`, `_shots`) until the longest watch of the phase -> (last response, n)"""
+        n = 1
+        watch = max([WATCH] + [LONG_WATCH.get(j.name, 0) for j, _, _ in run if not self.attack]
+                    + [self.info[j.name].get("watch", 0) for j, _, _ in run])
         while True:
             st = parse_state(inst.state_bytes()); bid = brawler_ids(st) if st is not None else {}
-            for j, s, t in run:
-                m, p, q = M[j], r.pl[s], r.pl[t]
-                m["sc_min"] = min(m["sc_min"], int(p.super_charge)); m["sc_max"] = max(m["sc_max"], int(p.super_charge)); m["hp_max"] = max(m["hp_max"], int(p.hp))
-                m["thp_min"] = min(m["thp_min"], int(q.hp) if q.alive else 0); m["target_dead"] |= bool(not q.alive or q.eliminated)
-                m["leaping"] |= bool(p.leaping); m["ammo_min"] = min(m["ammo_min"], int(p.ammo))
-                if n <= RELOAD_T: m["ammo_early"] = max(m.get("ammo_early", int(p.ammo)), int(p.ammo))   # issue #46 batch 4: reload
-                if n <= self.info[j.name].get("heal_by", 0) and p.alive: m["hp_max_by"] = max(m.get("hp_max_by", int(p.hp)), int(p.hp))
-                if p.alive: m["move"] = max(m["move"], int(np.hypot(p.x - m["x0"], p.y - m["y0"])))
-                if p.alive and m["move"] >= MOVE_MIN and "move_n" not in m: m["move_n"] = n   # issue #64: Max's rewind tick
-                if q.alive and not q.eliminated:
-                    if self.info[j.name].get("walk_in"):   # walking in: pushed back = away from the shooter's spot again
-                        rr = float(np.hypot(q.x - m["x0"], q.y - m["y0"])); m["r_min"] = min(m.get("r_min", rr), rr)
-                        m["push"] = max(m["push"], int(rr - m["r_min"]))
-                    elif not m.get("trap_walk"):   # (a walk-in target ends nearer the shooter by itself: no pull read from it)
-                        m["push"] = max(m["push"], int(np.hypot(q.x - m["tx0"], q.y - m["ty0"])))
-                        if p.alive and m["push"] >= PUSH_MIN:   # pull: the target ends nearer the shooter than it started from
-                            m["pull"] = max(m["pull"], int(np.hypot(m["tx0"] - p.x, m["ty0"] - p.y) - np.hypot(q.x - p.x, q.y - p.y)))
-                m["dd"] = m.get("dd", 0) + int(p.damage_dealt)   # per step (the host clears it after every response)
-                if "fol_sc0" in m and self.info[j.name].get("boost") and int(p.super_charge) < m["super_max"]:
-                    m["fol_last"] = [int(p.super_charge), m["dd"]]   # issue #64: the follow's charge / damage before a full super
-                if st is None: continue
-                if bid.get(s) != bid0.get(s): m["changed"] = True
-                for row in st["pj"]:
-                    if row[2] == s and row[0] not in ids0:
-                        k = int(row[0]); m["projectiles"][k] = data_name(row[1]); far = float(np.hypot(row[3] - m["x0"], row[4] - m["y0"]))
-                        m["pj"][k] = (m["projectiles"][k], m["pj"][k][1] if k in m["pj"] else n, max(far, m["pj"][k][2] if k in m["pj"] else 0.0))
-                for row in st["it"]:
-                    if row[2] == s and row[0] not in ids0:
-                        if int(row[1]) // 1000000 == 17:
-                            m["areas"][int(row[0])] = {"name": data_name(row[1]), "radius": area_radius(row[1])}
-                            m["ar"].setdefault(int(row[0]), (data_name(row[1]), n))
-                        else: m["items"][int(row[0])] = data_name(row[1])
-                for row in st["ch"]:
-                    own = int(row[2]); cid = int(row[0])
-                    if row[18] != 0 or int(row[1]) in BOX_IDS or own < 0: continue
-                    if cid == bid.get(s):
-                        if m["data0"] != NIL and int(row[1]) != m["data0"]: m["changed"] = True
-                        if row[15] not in (NIL, m["ulti0"]): m["ulti_active"] = True
-                    elif own == s and cid not in bid.values() and cid not in ids0:
-                        m["summons"][cid] = data_name(row[1])
-                        hp = m.setdefault("sum_hp", {}).setdefault(cid, [int(row[6]), int(row[6])]); hp[1] = int(row[6])
-                        sm = m.setdefault("sum", {}).setdefault(cid, [m["summons"][cid], int(row[3]), int(row[4]), int(row[6]), 0, n, n])
-                        sm[4] = int(row[6]); sm[6] = n   # issue #46 batch 3b: name, first x / y / HP, last HP, first / last tick
-                    elif own not in (s, t) and cid not in bid.values():   # someone else's summon near this pair
-                        if min(np.hypot(row[3] - m["tx0"], row[4] - m["ty0"]), np.hypot(row[3] - m["x0"], row[4] - m["y0"])) < 2000:
-                            m["foreign_near"] = True
-            for j, s, t in run:   # issue #46 batch 3b: the walker's positions inside the summon's area
-                w = self.info[j.name].get("walk"); ww = self.info[j.name].get("walk_win", SUM_WALK)
-                if w and ww[0] <= n <= ww[1]:
-                    pw = r.pl[s if w == "s" else t]
-                    if pw.alive: M[j].setdefault("walk_tr", []).append((n, int(pw.x), int(pw.y)))
-            if n >= max([WATCH] + [LONG_WATCH.get(j.name, 0) for j, _, _ in run if not self.attack]
-                        + [self.info[j.name].get("watch", 0) for j, _, _ in run]): break
+            for j, s, t in run: self._record(j, s, t, M[j], r, st, bid, bid0, ids0, n)
+            self._record_walk(run, M, r, n)
+            if n >= watch: break
             acts = dict(idle)
-            for j, s, t in run:   # issue #64: one step's HP rise (a pick-up heal, not regen); a pick-up row walks to its item
-                p = r.pl[s]; m = M[j]
-                if p.alive and (not self.info[j.name].get("pickup") or "ph_tick" in m and n - m["ph_tick"] <= REGEN_T):
-                    m["heal_jump"] = max(m.get("heal_jump", 0), int(p.hp) - m.get("hp_last", int(p.hp)))
-                if p.alive: m["hp_last"] = int(p.hp)
-                if self.info[j.name].get("pickup") and p.alive and st is not None:
-                    its = [(float(row[3]), float(row[4])) for row in st["it"] if row[2] == s and row[0] not in ids0 and int(row[1]) // 1000000 == 18]
-                    if its:
-                        x, y = min(its, key=lambda c: np.hypot(c[0] - p.x, c[1] - p.y))
-                        if np.hypot(x - p.x, y - p.y) > 50: acts[s] = (int(round(np.degrees(np.arctan2(y - p.y, x - p.x)) / 22.5)) % 16, 0, 0.0, 0.0)
-            for j, s, t in run:   # steered supers (FlyJump, Ww): once cast, the shooter walks to the target (16 joystick directions)
-                p, q = r.pl[s], r.pl[t]; inf = self.info[j.name]
-                if inf.get("steer") and n * 50 > inf.get("cast", 0) + 100 and q.alive and np.hypot(q.x - p.x, q.y - p.y) > 150:
-                    acts[s] = (int(round(np.degrees(np.arctan2(q.y - p.y, q.x - p.x)) / 22.5)) % 16, 0, 0.0, 0.0)
-                if inf.get("walk_in") and q.alive and np.hypot(q.x - m_x0(j), q.y - m_y0(j)) > 150:   # item gadgets: the target walks in
-                    acts[t] = (int(round(np.degrees(np.arctan2(m_y0(j) - q.y, m_x0(j) - q.x)) / 22.5)) % 16, 0, 0.0, 0.0)
-                ww = inf.get("walk_win", SUM_WALK)
-                if inf.get("walk") and ww[0] <= n < ww[1]:   # summon slow / speed, Maisie's stun: the target walks to the shooter's
-                    w, gx, gy = (s, M[j]["tx0"], M[j]["ty0"]) if inf["walk"] == "s" else (t, m_x0(j), m_y0(j))   # spot, the shooter to the target's
-                    pw = r.pl[w]
-                    if pw.alive: acts[w] = (int(round(np.degrees(np.arctan2(gy - pw.y, gx - pw.x)) / 22.5)) % 16, 0, 0.0, 0.0)
-                if inf.get("shoot_box") and q.alive and st is not None and n >= M[j].get("box_next", BURST_FROM):   # Rico: the target
-                    bx = [(float(row[3]), float(row[4])) for row in st["ch"] if int(row[2]) == s and data_name(row[1]) in inf["summons"]
-                          and int(row[0]) != bid.get(s)]   # shoots his container
-                    if bx:
-                        M[j]["box_next"] = n + BURST_EVERY
-                        acts[t] = (-1, 1, float(np.degrees(np.arctan2(bx[0][1] - q.y, bx[0][0] - q.x))), 0.0)
-                if not (self.gadget or self.attack) and n >= TRAP_WALK and q.alive and st is not None:   # proximity traps (Bo's mines)
-                    tr = [(float(row[3]), float(row[4])) for row in st["it"] if row[2] == s and row[0] not in ids0 and is_trap(row[1])]
-                    if tr:
-                        x, y = min(tr, key=lambda c: np.hypot(c[0] - q.x, c[1] - q.y)); M[j]["trap_walk"] = True
-                        if np.hypot(x - q.x, y - q.y) > 50: acts[t] = (int(round(np.degrees(np.arctan2(y - q.y, x - q.x)) / 22.5)) % 16, 0, 0.0, 0.0)
-            # shield / status supers: the target shoots the shooter again (--post-hit for all; a ProjectileShield always)
-            due = [(j, s, t) for j, s, t in run if "ph_hp0" not in M[j] and (POST_HIT or self.info[j.name].get("post_hit"))
-                   and n >= (POST_HIT or self.info[j.name]["post_hit"])]
-            fol = [(j, s, t) for j, s, t in run if M[j].setdefault("fol", 0) < len(self.info[j.name].get("follow", ()))
-                   and n >= self.info[j.name]["follow"][M[j]["fol"]]]   # next: the main attacks after the gadget
-            if fol:
-                for j, s, t in fol:
-                    if M[j]["fol"] == 1: M[j]["thp_t2"] = int(r.pl[t].hp)
-                    if M[j]["fol"] == 0: M[j]["fol_sc0"], M[j]["fol_dd0"] = int(r.pl[s].super_charge), M[j].get("dd", 0)
-                    M[j]["fol"] += 1; acts[s] = (-1, 1, geo[j]["aim"], self.info[j.name].get("atk_sd", 0.0))
-            for j, s, t in run:   # issue #64: Max's reactivation, a second gadget fire while the rewind is pending
-                ag = self.info[j.name].get("again")
-                if self.gadget and ag and "again_n" not in M[j] and n >= ag:
-                    M[j]["again_n"] = n; acts[s] = (-1, 3, geo[j]["aim"], geo[j]["super_dist"])
-            look = [(j, s, t) for j, s, t in run if self.info[j.name].get("hide_t") and "seen1" not in M[j] and n >= self.info[j.name]["hide_t"]]
-            rlook = [(j, s, t) for j, s, t in run if self.info[j.name].get("reveal_t") and "rseen1" not in M[j] and n >= self.info[j.name]["reveal_t"]]
-            if (look or rlook) and not (due or fol):   # issue #64: the far target's observation, once the smoke is up; issue #46
-                r = self.obs_step(inst, acts, [t for _, _, t in look] + [s for _, s, _ in rlook], STEP); n += STEP   # batch 3b: the
-                for j, s, t in look: M[j]["seen1"] = self.sees(inst, r, t, s)                                       # shooter's, Grom
-                for j, s, t in rlook: M[j]["rseen1"] = self.local_sees(inst, t)
-            elif due or fol:
-                for j, s, t in due:
-                    M[j]["ph_hp0"] = int(r.pl[s].hp); M[j]["ph_hp_min"] = int(r.pl[s].hp); M[j]["ph_tick"] = n
-                    acts[t] = (-1, 1, (geo[j]["aim"] + 180.0) % 360, 0.0)
-                r = stp(acts, 1); n += 1
-            else:
-                r = stp(acts); n += STEP
-            for j, s, t in run:
-                if "ph_hp0" in M[j]: M[j]["ph_hp_min"] = min(M[j]["ph_hp_min"], int(r.pl[s].hp))
-        out = []
+            self._moves(run, M, r, st, bid, ids0, n, acts)
+            r, n = self._shots(inst, stp, run, geo, M, r, n, acts)
+        return r, n
+
+    def _record(self, j, s, t, m, r, st, bid, bid0, ids0, n):
+        """one watch step's records for shooter s and target t into m: charge, HP, ammo, moves, push / pull, damage dealt; from
+        the state2 dump st (None: none this step) the brawler's change, its new projectiles / areas / items / summons and
+        foreign summons near the pair"""
+        p, q = r.pl[s], r.pl[t]; inf = self.info[j.name]
+        m["sc_min"] = min(m["sc_min"], int(p.super_charge)); m["sc_max"] = max(m["sc_max"], int(p.super_charge)); m["hp_max"] = max(m["hp_max"], int(p.hp))
+        m["thp_min"] = min(m["thp_min"], int(q.hp) if q.alive else 0); m["target_dead"] |= bool(not q.alive or q.eliminated)
+        m["leaping"] |= bool(p.leaping); m["ammo_min"] = min(m["ammo_min"], int(p.ammo))
+        if n <= RELOAD_T: m["ammo_early"] = max(m.get("ammo_early", int(p.ammo)), int(p.ammo))   # issue #46 batch 4: reload
+        if n <= inf.get("heal_by", 0) and p.alive: m["hp_max_by"] = max(m.get("hp_max_by", int(p.hp)), int(p.hp))
+        if p.alive: m["move"] = max(m["move"], int(np.hypot(p.x - m["x0"], p.y - m["y0"])))
+        if p.alive and m["move"] >= MOVE_MIN and "move_n" not in m: m["move_n"] = n   # issue #64: Max's rewind tick
+        if q.alive and not q.eliminated:
+            if inf.get("walk_in"):   # walking in: pushed back = away from the shooter's spot again
+                rr = float(np.hypot(q.x - m["x0"], q.y - m["y0"])); m["r_min"] = min(m.get("r_min", rr), rr)
+                m["push"] = max(m["push"], int(rr - m["r_min"]))
+            elif not m.get("trap_walk"):   # (a walk-in target ends nearer the shooter by itself: no pull read from it)
+                m["push"] = max(m["push"], int(np.hypot(q.x - m["tx0"], q.y - m["ty0"])))
+                if p.alive and m["push"] >= PUSH_MIN:   # pull: the target ends nearer the shooter than it started from
+                    m["pull"] = max(m["pull"], int(np.hypot(m["tx0"] - p.x, m["ty0"] - p.y) - np.hypot(q.x - p.x, q.y - p.y)))
+        m["dd"] = m.get("dd", 0) + int(p.damage_dealt)   # per step (the host clears it after every response)
+        if "fol_sc0" in m and inf.get("boost") and int(p.super_charge) < m["super_max"]:
+            m["fol_last"] = [int(p.super_charge), m["dd"]]   # issue #64: the follow's charge / damage before a full super
+        if st is None: return
+        if bid.get(s) != bid0.get(s): m["changed"] = True
+        for row in st["pj"]:
+            if row[2] == s and row[0] not in ids0:
+                k = int(row[0]); m["projectiles"][k] = data_name(row[1]); far = float(np.hypot(row[3] - m["x0"], row[4] - m["y0"]))
+                m["pj"][k] = (m["projectiles"][k], m["pj"][k][1] if k in m["pj"] else n, max(far, m["pj"][k][2] if k in m["pj"] else 0.0))
+        for row in st["it"]:
+            if row[2] == s and row[0] not in ids0:
+                if int(row[1]) // 1000000 == 17:
+                    m["areas"][int(row[0])] = {"name": data_name(row[1]), "radius": area_radius(row[1])}
+                    m["ar"].setdefault(int(row[0]), (data_name(row[1]), n))
+                else: m["items"][int(row[0])] = data_name(row[1])
+        for row in st["ch"]:
+            own = int(row[2]); cid = int(row[0])
+            if row[18] != 0 or int(row[1]) in BOX_IDS or own < 0: continue
+            if cid == bid.get(s):
+                if m["data0"] != NIL and int(row[1]) != m["data0"]: m["changed"] = True
+                if row[15] not in (NIL, m["ulti0"]): m["ulti_active"] = True
+            elif own == s and cid not in bid.values() and cid not in ids0:
+                m["summons"][cid] = data_name(row[1])
+                hp = m.setdefault("sum_hp", {}).setdefault(cid, [int(row[6]), int(row[6])]); hp[1] = int(row[6])
+                sm = m.setdefault("sum", {}).setdefault(cid, [m["summons"][cid], int(row[3]), int(row[4]), int(row[6]), 0, n, n])
+                sm[4] = int(row[6]); sm[6] = n   # issue #46 batch 3b: name, first x / y / HP, last HP, first / last tick
+            elif own not in (s, t) and cid not in bid.values():   # someone else's summon near this pair
+                if min(np.hypot(row[3] - m["tx0"], row[4] - m["ty0"]), np.hypot(row[3] - m["x0"], row[4] - m["y0"])) < FOREIGN_R:
+                    m["foreign_near"] = True
+
+    def _record_walk(self, run, M, r, n):
+        """issue #46 batch 3b: the walker's positions inside the summon's area (walk_win ticks)"""
         for j, s, t in run:
-            m = M[j]
-            m["consumed"] = bool(m["filled"] and m["sc_min"] < m["super_max"] / 2)
-            if self.gadget: m["consumed"] = int(r.gad_used[s]) > gu0[s]; m["filled"] = True   # the host counted a use
-            if self.attack: m.update(consumed=m["ammo_min"] < m["ammo0"] or m.get("dd", 0) > 0, filled=True, attack=True)   # ammo spent
-            m["damage"] = max(m["thp0"] - m["thp_min"], m.get("dd", 0))
-            m["heal"] = m["hp_max"] - m["hp0"]
-            m["watch_ticks"] = n   # the phase's watch (the longest of its shooters'): desc_audit --live bounds "per second" numbers by it
-            if self.info[j.name].get("recharge_hit"):   # Darryl: one enemy hit's charge (capped at the full super), 10 % slack
-                m["recharge"] = m["sc_max"] - m["sc0"]
-                m["recharge_need"] = max(1, min(int(0.9 * m["super_max"] * self.info[j.name]["recharge_hit"]), m["super_max"] - m["sc0"]))
-            m["pre_hit"] = m["max_hp"] - m["hp0"]                     # the target's shot before the super
-            if "ph_hp0" in m: m["post_hit"] = m["ph_hp0"] - m["ph_hp_min"]   # its shot POST_HIT ticks after the fire
-            if self.info[j.name].get("next"): m["next_seen"] = next_seen(m, self.info[j.name]["next"])
-            inf = self.info[j.name]   # issue #64 (shot_effects)
-            if "decay" in inf["expect"] and m.get("sum_hp"):
-                cid = max(m["sum_hp"], key=lambda k: m["sum_hp"][k][0]); m["decay_hp"] = m["sum_hp"][cid]
-                m["decay"] = m["decay_hp"][1] < m["decay_hp"][0]
-            elif "decay" in inf["expect"]: m["decay"] = False
-            m.pop("sum_hp", None); m.pop("hp_last", None)
-            if inf.get("gadget_kind") == "summon": summon_measures(m, inf, n, getattr(threading.current_thread(), "names", None), t)
-            if inf.get("gadget_kind") in ("dash", "charge"): move_measures(m, inf, getattr(threading.current_thread(), "names", None), t)
-            if inf.get("burst"): burst_measures(m, inf)
-            m.pop("sum", None); m.pop("walk_tr", None); m.pop("box_next", None)
-            if inf.get("boost"):
-                m["boost_base"] = m.get("prep_charge", 0) / max(1, m.get("prep_dd", 0)) if m.get("prep_dd", 0) > 0 else 0.0
-                sc, dd = m.pop("fol_last", None) or (m["sc_max"], m.get("dd", 0))   # up to the last step below a full super (a
-                # shooter that was a target in an earlier phase starts with the charge its pre-damage shot gave)
-                fdd = dd - m.get("fol_dd0", 0); m["fol_dd"] = fdd
-                m["boost_fol"] = (sc - m.get("fol_sc0", sc)) / fdd if fdd > 0 else 0.0
-                m["boost_ratio"] = m["boost_fol"] / m["boost_base"] if m["boost_base"] > 0 else 0.0
-                m["boost_capped"] = fdd <= 0 and m["sc_max"] >= m["super_max"]   # full before any follow damage: not testable
-            if inf.get("float"): m["float_hit"] = m.get("post_hit", -1)
-            if inf.get("pickup"):   # the hit is what the pick-up can heal back
-                m["heal"] = m.get("heal_jump", 0); m["pre_damaged"] = m.get("post_hit", 0) > 0
-                m["heal_min"] = max(HEAL_MIN, int(REWIND_HEAL * m.get("post_hit", 0)))
-            if inf.get("rewind") and "ph_hp_min" in m:   # healed back to HP at the throw: from the lowest HP after the target's hit
-                m["heal"] = int(r.pl[s].hp) - m["ph_hp_min"]; m["pre_damaged"] = m.get("post_hit", 0) > 0
-                m["heal_min"] = max(HEAL_MIN, int(REWIND_HEAL * m.get("post_hit", 0)))   # most of that hit back, not regen
-            m["pj"] = {str(k): v for k, v in m["pj"].items()}; m["ar"] = {str(k): v for k, v in m["ar"].items()}
-            for k in ("projectiles", "summons", "items"): m[k] = sorted(m[k].values())
-            m["areas"] = sorted(m["areas"].values(), key=lambda a: a["name"])
-            if self.hyper:   # the fire reaches the game one step later (env.c g_fire_delay): counted after the watch
-                m.update(hyper_supers=int(r.hyp_supers[s]) - hy0[s][1], hyper_id=int(r.hyp_super_id[s]))
-                inf = self.info[j.name]; seen = set(m["projectiles"]) | set(m["summons"]) | set(m["items"]) | {a["name"] for a in m["areas"]}
-                m["hyper_skill"] = skill_name(m["hyper_id"]) if m["hyper_supers"] > 0 else ""
-                m["hyper_cast"] = bool(m["hyper_on"] and m["hyper_supers"] > 0 and (not inf["own_skill"] or m["hyper_skill"] == inf["skill"]))
-                m["hyper_seen"] = sorted(seen & set(inf.get("hyper_names", [])))   # none for a no_hyper brawler
-            out.append((j, m))
-        return out
+            w = self.info[j.name].get("walk"); ww = self.info[j.name].get("walk_win", SUM_WALK)
+            if w and ww[0] <= n <= ww[1]:
+                pw = r.pl[s if w == "s" else t]
+                if pw.alive: M[j].setdefault("walk_tr", []).append((n, int(pw.x), int(pw.y)))
+
+    def _moves(self, run, M, r, st, bid, ids0, n, acts):
+        """the next step's walks and the target's shots at a container, into acts: the pick-up walk (and its one-step HP
+        rise), steered supers, walk-in targets, summon / stun walkers, Rico's container, Bo's proximity traps"""
+        for j, s, t in run:   # issue #64: one step's HP rise (a pick-up heal, not regen); a pick-up row walks to its item
+            p = r.pl[s]; m = M[j]
+            if p.alive and (not self.info[j.name].get("pickup") or "ph_tick" in m and n - m["ph_tick"] <= REGEN_T):
+                m["heal_jump"] = max(m.get("heal_jump", 0), int(p.hp) - m.get("hp_last", int(p.hp)))
+            if p.alive: m["hp_last"] = int(p.hp)
+            if self.info[j.name].get("pickup") and p.alive and st is not None:
+                its = [(float(row[3]), float(row[4])) for row in st["it"] if row[2] == s and row[0] not in ids0 and int(row[1]) // 1000000 == 18]
+                if its:
+                    x, y = min(its, key=lambda c: np.hypot(c[0] - p.x, c[1] - p.y))
+                    if np.hypot(x - p.x, y - p.y) > REACH_NEAR: acts[s] = _walk(y - p.y, x - p.x)
+        for j, s, t in run:   # steered supers (FlyJump, Ww): once cast, the shooter walks to the target
+            p, q = r.pl[s], r.pl[t]; inf = self.info[j.name]; m = M[j]
+            if inf.get("steer") and n * TICK_MS > inf.get("cast", 0) + CAST_SLACK_MS and q.alive and np.hypot(q.x - p.x, q.y - p.y) > WALK_STOP:
+                acts[s] = _walk(q.y - p.y, q.x - p.x)
+            if inf.get("walk_in") and q.alive and np.hypot(q.x - m["x0"], q.y - m["y0"]) > WALK_STOP:   # item gadgets: the target walks in
+                acts[t] = _walk(m["y0"] - q.y, m["x0"] - q.x)
+            ww = inf.get("walk_win", SUM_WALK)
+            if inf.get("walk") and ww[0] <= n < ww[1]:   # summon slow / speed, Maisie's stun: the target walks to the shooter's
+                w, gx, gy = (s, m["tx0"], m["ty0"]) if inf["walk"] == "s" else (t, m["x0"], m["y0"])   # spot, the shooter to the target's
+                pw = r.pl[w]
+                if pw.alive: acts[w] = _walk(gy - pw.y, gx - pw.x)
+            if inf.get("shoot_box") and q.alive and st is not None and n >= m.get("box_next", BURST_FROM):   # Rico: the target
+                bx = [(float(row[3]), float(row[4])) for row in st["ch"] if int(row[2]) == s and data_name(row[1]) in inf["summons"]
+                      and int(row[0]) != bid.get(s)]   # shoots his container
+                if bx:
+                    m["box_next"] = n + BURST_EVERY
+                    acts[t] = (-1, FIRE_ATTACK, float(np.degrees(np.arctan2(bx[0][1] - q.y, bx[0][0] - q.x))), 0.0)
+            if not (self.gadget or self.attack) and n >= TRAP_WALK and q.alive and st is not None:   # proximity traps (Bo's mines)
+                tr = [(float(row[3]), float(row[4])) for row in st["it"] if row[2] == s and row[0] not in ids0 and is_trap(row[1])]
+                if tr:
+                    x, y = min(tr, key=lambda c: np.hypot(c[0] - q.x, c[1] - q.y)); m["trap_walk"] = True
+                    if np.hypot(x - q.x, y - q.y) > REACH_NEAR: acts[t] = _walk(y - q.y, x - q.x)
+
+    def _shots(self, inst, stp, run, geo, M, r, n, acts):
+        """the next step: the target's shot at the shooter (post_hit / --post-hit), the main attacks after a gadget (follow),
+        Max's reactivation, the observation looks (hide / reveal rows), then the step itself -> (its response, n after it)"""
+        # shield / status supers: the target shoots the shooter again (--post-hit for all; a ProjectileShield always)
+        due = [(j, s, t) for j, s, t in run if "ph_hp0" not in M[j] and (POST_HIT or self.info[j.name].get("post_hit"))
+               and n >= (POST_HIT or self.info[j.name]["post_hit"])]
+        fol = [(j, s, t) for j, s, t in run if M[j].setdefault("fol", 0) < len(self.info[j.name].get("follow", ()))
+               and n >= self.info[j.name]["follow"][M[j]["fol"]]]   # next: the main attacks after the gadget
+        for j, s, t in fol:
+            if M[j]["fol"] == 1: M[j]["thp_t2"] = int(r.pl[t].hp)
+            if M[j]["fol"] == 0: M[j]["fol_sc0"], M[j]["fol_dd0"] = int(r.pl[s].super_charge), M[j].get("dd", 0)
+            M[j]["fol"] += 1; acts[s] = (-1, FIRE_ATTACK, geo[j]["aim"], self.info[j.name].get("atk_sd", 0.0))
+        for j, s, t in run:   # issue #64: Max's reactivation, a second gadget fire while the rewind is pending
+            ag = self.info[j.name].get("again")
+            if self.gadget and ag and "again_n" not in M[j] and n >= ag:
+                M[j]["again_n"] = n; acts[s] = (-1, FIRE_GADGET, geo[j]["aim"], geo[j]["super_dist"])
+        look = [(j, s, t) for j, s, t in run if self.info[j.name].get("hide_t") and "seen1" not in M[j] and n >= self.info[j.name]["hide_t"]]
+        rlook = [(j, s, t) for j, s, t in run if self.info[j.name].get("reveal_t") and "rseen1" not in M[j] and n >= self.info[j.name]["reveal_t"]]
+        if (look or rlook) and not (due or fol):   # issue #64: the far target's observation, once the smoke is up; issue #46
+            r = self.obs_step(inst, acts, [t for _, _, t in look] + [s for _, s, _ in rlook], STEP); n += STEP   # batch 3b: the
+            for j, s, t in look: M[j]["seen1"] = self.sees(inst, r, t, s)                                       # shooter's, Grom
+            for j, s, t in rlook: M[j]["rseen1"] = self.local_sees(inst, t)
+        elif due or fol:
+            for j, s, t in due:
+                M[j]["ph_hp0"] = int(r.pl[s].hp); M[j]["ph_hp_min"] = int(r.pl[s].hp); M[j]["ph_tick"] = n
+                acts[t] = (-1, FIRE_ATTACK, (geo[j]["aim"] + 180.0) % 360, 0.0)
+            r = stp(acts, 1); n += 1
+        else:
+            r = stp(acts); n += STEP
+        for j, s, t in run:
+            if "ph_hp0" in M[j]: M[j]["ph_hp_min"] = min(M[j]["ph_hp_min"], int(r.pl[s].hp))
+        return r, n
+
+    def _finish(self, j, s, t, m, r, n, gu0, hy0):
+        """the watch's records -> the attempt's measurements (consumed, damage, heal and every kind's own measures; the
+        per-step records dropped, ids as strings, the lists sorted)"""
+        inf = self.info[j.name]
+        m["consumed"] = bool(m["filled"] and m["sc_min"] < m["super_max"] / 2)
+        if self.gadget: m["consumed"] = int(r.gad_used[s]) > gu0[s]; m["filled"] = True   # the host counted a use
+        if self.attack: m.update(consumed=m["ammo_min"] < m["ammo0"] or m.get("dd", 0) > 0, filled=True, attack=True)   # ammo spent
+        m["damage"] = max(m["thp0"] - m["thp_min"], m.get("dd", 0))
+        m["heal"] = m["hp_max"] - m["hp0"]
+        m["watch_ticks"] = n   # the phase's watch (the longest of its shooters'): desc_audit --live bounds "per second" numbers by it
+        if inf.get("recharge_hit"):   # Darryl: one enemy hit's charge (capped at the full super), 10 % slack
+            m["recharge"] = m["sc_max"] - m["sc0"]
+            m["recharge_need"] = max(1, min(int(RECHARGE_SLACK * m["super_max"] * inf["recharge_hit"]), m["super_max"] - m["sc0"]))
+        m["pre_hit"] = m["max_hp"] - m["hp0"]                     # the target's shot before the super
+        if "ph_hp0" in m: m["post_hit"] = m["ph_hp0"] - m["ph_hp_min"]   # its shot POST_HIT ticks after the fire
+        if inf.get("next"): m["next_seen"] = next_seen(m, inf["next"])
+        if "decay" in inf["expect"] and m.get("sum_hp"):   # issue #64 (shot_effects)
+            cid = max(m["sum_hp"], key=lambda k: m["sum_hp"][k][0]); m["decay_hp"] = m["sum_hp"][cid]
+            m["decay"] = m["decay_hp"][1] < m["decay_hp"][0]
+        elif "decay" in inf["expect"]: m["decay"] = False
+        m.pop("sum_hp", None); m.pop("hp_last", None)
+        names = getattr(threading.current_thread(), "names", None)
+        if inf.get("gadget_kind") == "summon": summon_measures(m, inf, n, names, t)
+        if inf.get("gadget_kind") in ("dash", "charge"): move_measures(m, inf, names, t)
+        if inf.get("burst"): burst_measures(m, inf)
+        m.pop("sum", None); m.pop("walk_tr", None); m.pop("box_next", None)
+        if inf.get("boost"): boost_measures(m)
+        if inf.get("float"): m["float_hit"] = m.get("post_hit", -1)
+        if inf.get("pickup"):   # the hit is what the pick-up can heal back
+            m["heal"] = m.get("heal_jump", 0); m["pre_damaged"] = m.get("post_hit", 0) > 0
+            m["heal_min"] = max(HEAL_MIN, int(REWIND_HEAL * m.get("post_hit", 0)))
+        if inf.get("rewind") and "ph_hp_min" in m:   # healed back to HP at the throw: from the lowest HP after the target's hit
+            m["heal"] = int(r.pl[s].hp) - m["ph_hp_min"]; m["pre_damaged"] = m.get("post_hit", 0) > 0
+            m["heal_min"] = max(HEAL_MIN, int(REWIND_HEAL * m.get("post_hit", 0)))   # most of that hit back, not regen
+        m["pj"] = {str(k): v for k, v in m["pj"].items()}; m["ar"] = {str(k): v for k, v in m["ar"].items()}
+        for k in ("projectiles", "summons", "items"): m[k] = sorted(m[k].values())
+        m["areas"] = sorted(m["areas"].values(), key=lambda a: a["name"])
+        if self.hyper:   # the fire reaches the game one step later (env.c g_fire_delay): counted after the watch
+            m.update(hyper_supers=int(r.hyp_supers[s]) - hy0[s][1], hyper_id=int(r.hyp_super_id[s]))
+            seen = set(m["projectiles"]) | set(m["summons"]) | set(m["items"]) | {a["name"] for a in m["areas"]}
+            m["hyper_skill"] = skill_name(m["hyper_id"]) if m["hyper_supers"] > 0 else ""
+            m["hyper_cast"] = bool(m["hyper_on"] and m["hyper_supers"] > 0 and (not inf["own_skill"] or m["hyper_skill"] == inf["skill"]))
+            m["hyper_seen"] = sorted(seen & set(inf.get("hyper_names", [])))   # none for a no_hyper brawler
+        return m
 
     @staticmethod
     def obs_step(inst, acts, players, ticks):
