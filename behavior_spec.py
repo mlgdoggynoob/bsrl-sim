@@ -102,6 +102,27 @@ SPEC = {
         "booster is lobbed over walls",
         "booster itself does not attack (only when hypercharged)",
     ]),
+    "FrogWizard": B("Thunder Frogs", "thrown", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "a lobbed frog hurts enemies where it lands", "confirmed"),
+        T("attack", "area", "the frog's landing area appears", "confirmed"),
+        T("super", "move", "Frogzilla jumps to the aimed spot", "confirmed"),
+        T("super", "damage", "the super's landing hurts enemies, more at its centre", "confirmed"),
+    ], unprobed=[
+        "after the second frog lands, a triangle between the two frogs and the brawler hurts enemies, the sides most (newbrawl_check2)",
+        "the frogs hop back with the ammo after the triangle (newbrawl_check2)",
+        "the super has three jumps, the third the longest; it ends on a timer (timer not modelled)",
+        "frogs are lobbed over walls",
+    ]),
+    "CardDealer": B("Ruby", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "two cards in a figure eight hurt the enemies they pass", "confirmed"),
+        T("super", "area", "the lobbed super leaves a zone where it lands", "confirmed"),
+        T("super", "damage", "the zone and its cards hurt enemies for a share of their max HP", "confirmed"),
+    ], unprobed=[
+        "an enemy hit by both cards takes extra damage (newbrawl_check2)",
+        "the zone grounds enemies: no dash, jump or charge inside (newbrawl_check2)",
+        "her card heals Rey on her team; moving the same way as him speeds both (newbrawl_check2)",
+        "the cards' path and its crossings are a guess from the table (TravelType 16 has no client code)",
+    ]),
     "Stalker": B("Alli", "melee", [
         T("attack", "damage", "dash swipe hurts enemies along the path", "confirmed"),
         T("attack", "move", "attack dashes her forward a fixed distance", "confirmed"),
@@ -270,6 +291,15 @@ SPEC = {
         "super burst heals teammates in the area",
         "dart poison and heal stack",
     ]),
+    "Tracker": B("Rey", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "his shot hurts the first enemy hit", "confirmed"),
+        T("super", "damage", "after the channel, homing shots hurt every visible enemy in range", "confirmed"),
+    ], unprobed=[
+        "aiming on an enemy for 1.1 s fills its mark: the shot deals up to double (newbrawl_check2)",
+        "the super channel shields him 30 % and marks every enemy in sight; pressing again fires early (newbrawl_check2)",
+        "he cannot attack while the super channels (single source)",
+        "his shot heals Ruby on his team; moving the same way as her speeds both (newbrawl_check2)",
+    ]),
     "Whirlwind": B("Carl", "ranged", [
         T("attack", "damage", "pickaxe hurts the target", "confirmed"),
         T("super", "damage", "spin hurts enemies Carl touches", "confirmed"),
@@ -347,6 +377,16 @@ SPEC = {
         "Cordelius moves and reloads faster in the realm (sim unknown)",
         "super does no damage; a miss does nothing",
         "super charges from enemies within 6 tiles",
+    ]),
+    "Attractor": B("Cosmo", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl.c)
+        T("attack", "damage", "three orbiting projectiles hurt the enemy they reach", "confirmed"),
+        T("super", "damage", "magnet shot hurts the enemy it hits", "confirmed"),
+        T("super", "area", "the enemy hit carries a magnet area that follows it", "confirmed"),
+    ], unprobed=[
+        "orbiters spread and hit harder the farther they fly, 25 % near to 100 % (newbrawl_check)",
+        "magnet makes Cosmo's and his teammates' shots home onto the marked enemy (newbrawl_check)",
+        "the carrier shot passes walls and enemies; the orbiters stop at the first one",
+        "Ammo Attractor's 2 ammo back on a super hit, Precession, gadgets (not ported)",
     ]),
     "Crow": B("Crow", "ranged", [
         T("attack", "damage", "daggers poison and hurt the target", "confirmed"),
@@ -1171,6 +1211,17 @@ SPEC = {
         "generator is lobbed over walls",
         "generator HP not scaled with level in the sim",
     ]),
+    "Stacker": B("Vince", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl.c)
+        T("attack", "damage", "coffee shot hurts the first enemy hit", "confirmed"),
+        T("super", "damage", "piercing super projectile hurts the enemy it hits", "confirmed"),
+    ], unprobed=[
+        "caterpillars spawn near him; hit or walked over, each becomes a moth (newbrawl_check)",
+        "a knock-out loses half his moths (newbrawl_check)",
+        "5 / 10 / 20 moths: the super fires 3 / 5 / 7 projectiles, +20 damage each per moth (newbrawl_check)",
+        "the super marks the enemy: his main attack deals more to it for 10 s (newbrawl_check)",
+        "stage 2 super hits reload ammo, stage 3 projectiles bounce, stage 4 slows (single source)",
+        "the super passes walls",
+    ]),
     "Puppeteer": B("Willow", "thrown", [
         U("attack", "damage", "lantern splash poisons the enemy for a few ticks", "confirmed", "per-tick poison damage not measured in the sim"),
     ], unprobed=[
@@ -1204,6 +1255,9 @@ def gap(research, scene):
 
 
 XFAIL = {
+    # the scene, not the sim: the sim throws a main attack at full range (env.c fire 1), the frog lands 2600 u out, and the
+    # scene's corridor puts the target at 2100 u (super_audit DIST_MAX); newbrawl_check2 checks the landing hit at 2600 u
+    ("FrogWizard", "attack.damage"): "the frog lands at full range (2600 u), past the scene's 2100 u target",
     # obs.kind: since v5.13 (#117) the ";" Projectiles list reads by its first row, which for Sirius is a lob
     ("Shadowdemon", "obs.kind"): R_OBS_SIRIUS,
     # obs.kind: melee brawlers whose attack is a projectile row
@@ -1251,7 +1305,8 @@ def _check():
     except Exception as e:   # no tables in this checkout
         print("behavior_spec: playable list not checked (%s)" % type(e).__name__)
     else:
-        assert heroes == set(SPEC), ("SPEC vs env_v5.heroes()", sorted(heroes ^ set(SPEC)))
+        import v70_port   # the v70 brawlers (Cosmo, Vince, Thunder Frogs, Rey, Ruby): rows here, in the tables only once the port ran
+        assert heroes == set(SPEC) - (set(v70_port.PORTED_HEROES) - heroes), ("SPEC vs env_v5.heroes()", sorted(heroes ^ set(SPEC)))
     n = len(tests())
     print("behavior_spec ok: %d brawlers, %d tests (%d obs.kind), %d expected-fail, %d unprobed behaviours"
           % (len(SPEC), n, len(SPEC), len(XFAIL), sum(len(b.unprobed) for b in SPEC.values())))

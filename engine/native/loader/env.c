@@ -450,8 +450,16 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
  * the flight: before the start promille the damage is unchanged (issue #113: Draco's lance, 200 / 200 from 700 to 1000,
  * "dealing more damage at max range", doubles only in the last 30 %; the other rows with a start promille > 0 and a start
  * percent other than 100 are MegaBoss ones), then from Start to End. */
+int newbrawl_proj_pct(uint8_t *src) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters (their ramp over their life) */
+int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) __attribute__((weak));   /* newbrawl.c: Vince */
+void newbrawl_hit(uint8_t *attacker, uint8_t *victim, void *src, int removed) __attribute__((weak));
+void newbrawl_down(uint8_t *ch) __attribute__((weak));
+int newbrawl_nov_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) __attribute__((weak));   /* newbrawl_nov.c: Rey's marks, Ruby's cards */
+int newbrawl_nov_fire(int pidx, uint8_t *ch, int super) __attribute__((weak));   /* newbrawl_nov.c: Rey's super channel */
+int newbrawl_nov_grounded(uint8_t *ch) __attribute__((weak));                     /* newbrawl_nov.c: Ruby's zone grounds */
 static int proj_pct(uint8_t *src) {
     if (!src || VTOF(src) != VT_PROJ) return -1;
+    if (newbrawl_proj_pct) { int p = newbrawl_proj_pct(src); if (p >= 0) return p; }
     uint8_t *d = PTR(src, 0x10); if (!d) return -1;
     int s0 = I32(d, 0x1bc), e0 = I32(d, 0x1c0); if (!s0) s0 = 100; if (!e0) e0 = 100;
     if (s0 == 100 && e0 == 100) return 100;
@@ -544,6 +552,10 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         }
         E.charge_level = lvl;
     }
+    if (dmg > 0 && !E.split_hit && mode3 && newbrawl_damage && victim) {   /* bsrl-sim #31: Vince's moths and debuff, his caterpillars untargetable */
+        int nd = newbrawl_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
+    if (dmg > 0 && !E.split_hit && mode3 && newbrawl_nov_damage && victim) {   /* #31: Rey's marks, Ruby's cards (newbrawl_nov.c) */
+        int nd = newbrawl_nov_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
     if (dmg > 0 && !E.split_hit && E.sim && attacker && victim) {   /* hypercharge round: +damage of a hypercharged attacker, shield of a hypercharged victim */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
         if ((pa && hyper_active(pa)) || (pv && hyper_active(pv))) {
@@ -672,6 +684,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     }
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
+    if (vchar && mode3 && attacker && newbrawl_hit) newbrawl_hit((uint8_t *)attacker, (uint8_t *)victim, src, before - I32(victim, 0x3c4));   /* #31: Cosmo's magnet, Vince's super */
+    if (vchar && mode3 && newbrawl_down && before > 0 && I32(victim, 0x3c4) <= 0) newbrawl_down((uint8_t *)victim);   /* #31: Vince's moths */
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
@@ -1170,6 +1184,7 @@ static int dig_ok(void);
 static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int dmg, int push, void *area1, void *area_end,
                                 void *area2) {
     if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0) return;
+    if (newbrawl_nov_grounded && newbrawl_nov_grounded(ch)) return;   /* #31: grounded in Ruby's zone: no charge, jump or dash */
     if (type == 22 && !dig_ok()) return;   /* Moe's dive ends in the change to DiggerDrill: without superfix's character change it would only retire him */
     void *sim = E.sim; int full = g_native_charge == 1, x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
     if (full && type == 1) {   /* Bull: a straight lane through walls and bushes, cut before the first tile that cannot break */
@@ -2208,6 +2223,7 @@ int g_fire_delay = 1;
  * point to the visible screen, e.g. dy <= ~2,800; not reproduced, the direction is unchanged.) So the delayed attack keeps
  * the aim and builds the input at application time from the sim position. */
 static void fire_input_now(void *sim, int pidx, uint8_t *ch, int super, double deg, double dist, int X, int Y) {
+    if (newbrawl_nov_fire && I32(g_libg->base, 0x12eefb4) == 3 && newbrawl_nov_fire(pidx, ch, super)) return;   /* #31: Rey's super channel */
     uint8_t *sd = super ? SKILL_SUPER(ch) : SKILL_ATTACK(ch); if (!sd) return;   /* 0xb35c00 / 0xb38fe8 return the SkillData */
     if (super) sd = hyper_super_data(pidx, ch, sd);   /* hypercharge round: counts the hypercharged supers (hyper.c) */
     if (super && rail_dash(sim, pidx, ch, sd)) return;   /* Chuck: a post in sight makes the super his dash */
@@ -2242,6 +2258,7 @@ void *env_obj_by_id(void *sim, int id) { return obj_by_id(sim, id); }   /* for g
  * dashes. -> the path length (0 = no dash: the brawler is down or already in a charge / leap) */
 int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
     if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
+    if (newbrawl_nov_grounded && newbrawl_nov_grounded(ch)) return 0;   /* #31: grounded in Ruby's zone */
     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
     if (I32(ch, 0x41c) <= 0) return 0;
     U8(ch, 0x490) = 1; I32(ch, 0x508) = 1; I32(ch, 0x6d8) = 0;
@@ -2277,6 +2294,7 @@ void env_dash_hits(uint8_t *ch, int dmg, int push) {
  * -> the path length (0 = no charge: the brawler is down, already in a charge, or the mover laid no path) */
 int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight) {
     if (!ch || !E.sim || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
+    if (newbrawl_nov_grounded && newbrawl_nov_grounded(ch)) return 0;   /* #31: grounded in Ruby's zone */
     void *sim = E.sim; int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
     if (straight) {
         double L = hypot(tx - x0, ty - y0); int ok = 0;
@@ -2379,6 +2397,7 @@ static int guided_flying(void *sim, uint8_t *ch) {
 }
 int env_guided(uint8_t *ch) { return E.sim && ch ? guided_flying(E.sim, ch) : 0; }   /* starfx.c: Tempered Steel */
 int env_steer_dir(int i) { return i >= 0 && i < NBE_MAXP ? g_steer_dir1[i] - 1 : -1; }
+static double g_aim_deg[NBE_MAXP]; static int g_aim_tick[NBE_MAXP];   /* the step's aim_deg and the tick + 1 it came at */
 static void apply_actions(void *sim, const NbeCmd *c) {
     int np; void **ps = players(sim, &np);
     for (int i = 0; i < np && i < NBE_MAXP; i++) {
@@ -2391,6 +2410,7 @@ static void apply_actions(void *sim, const NbeCmd *c) {
         uint8_t *ch = obj_by_id(sim, player_char_id(ps[i]));
         if (!ch || VTOF(ch) != VT_CHAR || I32(ch, 0x3c4) <= 0 || waiting(i)) { E.moving[i] = 0; E.sent_valid[i] = 0; continue; }
         const NbeAction *a = &c->act[i];
+        g_aim_deg[i] = a->aim_deg; g_aim_tick[i] = I32(sim, 0x10) + 1;   /* #31: Rey's mark cone (newbrawl_nov.c env_aim) */
         /* issue #19: a stunned brawler (the game's own 0xb38b54 refuses its moves and attacks; host-side gadgets would not ask)
          * sends nothing; a silenced one no super, gadget or hypercharge. A change of its status speed or stun state re-sends
          * its move (the mover times a path once, at the move). */
@@ -2638,6 +2658,8 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
     g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
     { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
     { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
+    { extern void newbrawl_clear(void) __attribute__((weak)); if (newbrawl_clear) newbrawl_clear(); }   /* Cosmo's orbits, Vince's moths (#31) */
+    { extern void newbrawl_nov_clear(void) __attribute__((weak)); if (newbrawl_nov_clear) newbrawl_nov_clear(); }   /* Thunder Frogs, Rey, Ruby (#31) */
     int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
     int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
     NbeCmd cur = E.cur;
@@ -2692,6 +2714,40 @@ uint8_t *env_brawler(int i) {   /* starfx.c (sp3): player i's living brawler, or
     uint8_t *c = obj_by_id(E.sim, player_char_id(ps[i])); return c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 ? c : NULL;
 }
 int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
+/* bsrl-sim #31 (newbrawl_nov.c): player i (+0x54 its super charge, +0x58 full); the aim_deg its action sent this step (1) or
+ * none; a hit of attacker atk on character c through the damage root as the charge landing's (zone_damage's for an attack's
+ * hit): kind 0 = a main attack's (dmg power 1: x2, +10 % a cube; charges the super as the attack's hits), 1 = a super's (the
+ * same scale, no super charge), 2 = dmg as it is, no charge (Ruby's percent hits); a heal of amt (power 1, x P11_SCALE) on c
+ * by player pid through libg's heal (area_heal's call) */
+void *env_player_ptr(int i) { int np; void **ps = E.sim ? players(E.sim, &np) : NULL; return ps && i >= 0 && i < np ? ps[i] : NULL; }
+int env_aim(int i, double *deg) {
+    if (!E.sim || i < 0 || i >= NBE_MAXP || g_aim_tick[i] <= 0 || I32(E.sim, 0x10) + 1 - g_aim_tick[i] > 4) return 0;
+    *deg = g_aim_deg[i]; return 1;
+}
+void env_hit(uint8_t *atk, uint8_t *c, int dmg, int kind) {
+    void *sim = E.sim;
+    if (!sim || !atk || !c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || dmg <= 0 || just_popped(c)) return;
+    int owner = I32(atk, 0x80), np; void **ps = players(sim, &np); uint8_t *pl = owner >= 0 && owner < np ? ps[owner] : NULL;
+    int d = kind == 2 ? dmg : jround(dmg * 2.0 * (1 + 0.10 * cubes_of(I32(atk, 8)))), hp0 = I32(c, 0x3c4), charge0 = pl ? I32(pl, 0x54) : 0;
+    if (kind == 0) {   /* zone_damage's path: the root's kind 1 (main attack: UltiChargeMul) */
+        int lvl0 = E.charge_level; E.in_own_call = 3; E.charge_level = 2;
+        o_root(c, owner, d, d, 0, atk, NULL, 1, I32(c, 0x38), I32(c, 0x3c), NULL, 0, 1, 0, 1, 0, 0, 0);
+        E.charge_level = lvl0;
+        int pz = mech_pop(sim, c, hp0);
+        E.in_own_call = 0; record_event(c, atk, pz ? hp0 + 1 : hp0, pz ? 1 : I32(c, 0x3c4));
+        return;
+    }
+    E.in_own_call = 3;   /* the charge landing's path: hypercharge, statuses, respawn protection, knock-outs, the event */
+    my_root(c, owner, d, d, 0, atk, NULL, 1, I32(c, 0x38), I32(c, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
+    E.in_own_call = 0;
+    if (pl) I32(pl, 0x54) = charge0;
+}
+void env_heal(uint8_t *c, int pid, int amt) {
+    if (!c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || amt <= 0) return;
+    E.heal_level = P11_SCALE;
+    ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, pid, amt * P11_SCALE, 1, NULL, 1, 0, 0, 0, 0);
+    E.heal_level = 0;
+}
 #define WALL_NEAR 300   /* [?] Kick, Push's "near walls": a wall tile within one tile (300 units) of Ollie's centre */
 int env_wall_near(int x, int y) {   /* round sp5 (starfx.c Kick, Push): a wall tile overlaps the square WALL_NEAR around (x, y) */
     void *sim = E.sim; static void *last_sim; static int last_tick = -1;

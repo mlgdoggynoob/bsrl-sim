@@ -498,6 +498,34 @@ result with `engine/`:
   heals through it too) and Colt's Magnum Special (main attack aim 3 range units = 300 u farther, speed and end tick by the
   same ratio [?], from `hyper.c`'s spawn wrapper). `superfix_status.c` `oil_ignite`: Amber's lit oil burns the bushes under
   it (libg's circle tile destroy with onlyBushes). `env.c` passes the victim to `starfx_hit`. `python -m sp1_check`.
+- `newbrawl.patch` (issue #31, a diff on top of `sp1.patch`): Cosmo and Vince, whose rows `python -m v70_port`
+  appends to the tables (off until it ran: with no such rows nothing here acts). New `newbrawl.c`: Cosmo's three orbiters
+  spawned at his carrier shot's spawn (hyper.c's spawn hook; CirclingProjectiles Values 3 / 0 / 1000), circling the carrier
+  with a radius 100 -> 600 over their 31-tick life (hyper.c's circling hook asks first) and damage 25 -> 100 % over 0 -> 80 %
+  of it (env.c's proj_pct asks first); his super's hit attaches the magnet area to the enemy (6 s, 1200 radius) and his and his
+  teammates' projectiles inside it steer onto that enemy, 20 % faster (libg's steer strength getter 0xb7634c hooked, hyper.c's
+  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; kept by
+  newbrawl.c, not as libg summons, which would stop enemy shots: so the observation does not show them), taken by walking over or his shot (1 moth each, 99 at most, half lost
+  at a knock-out), his super slot on StackerUltiLevel1 / 2 / 3 at 5 / 10 / 20 moths (Clancy's swap), the super's damage
+  + 20 per moth per projectile and its 10 s mark (+50 % main attack [?] unit), and the stage 2-4 extras from one guide (one
+  ammo back per super hit, one bounce within 2000 u, the 20 % slow).
+  The radius curve, the turn rate, the ramp's time base and the mark's unit are marked [?] in the code.
+  `python -m newbrawl_check`.
+- `newbrawl_nov.patch` (issue #31, a diff on top of `newbrawl.patch`): Thunder Frogs, Rey and Ruby, whose rows `python -m
+  v70_port` also appends (off without them). New `newbrawl_nov.c`: Thunder Frogs' landed frogs (their lobs' targets, from
+  hyper.c's spawn hook) and, 8 ticks after the second is down, the triangle between the two frogs and him (1500 within 100 u
+  of a side, 1050 inside; through the damage root as a main attack's hit, `env_hit`), then both ammo bars back (the weapon's
+  reload is off in the port). Rey's marks (up to 3 enemies in sight within the 10 degree cone of the step's aim, 22 ticks to
+  fill, kept 60 ticks; env.c keeps each player's aim, `env_aim`): his shot deals 900 -> 1800 by the fill (env.c's root asks
+  first); his super input (env.c's `fire_input_now` asks first) starts a 60-tick channel with a 30 % shield
+  (`superfix_status_shield`) that marks every enemy in sight within 3000 u and blocks his attacks, a second press fires
+  early, and at the end a homing TrackerUltiMarkedProjectile flies at each such enemy. Ruby's cards as steered projectiles on a
+  figure eight (hyper.c's travel hook asks first; SteerStrength / SteerLifeTime set by the port), +400 when both hit one enemy
+  within 5 ticks; her super's zone (where the lob lands): 15 % of max HP on entry and every 21 ticks, grounded (env.c's dash,
+  charge and native charge starts ask `newbrawl_nov_grounded`), and every 21 ticks five cards on a pentagram through it, 15 %
+  of max HP a hit. His shot through her heals her 800, her card through him 400; moving the same way, both get
+  TrackerCardDealerSynergySpeedBoost. env.c adds `env_player_ptr`, `env_aim`, `env_hit`, `env_heal`. The guesses (side band,
+  cone, card path, the zone's trigger, the bursts' geometry) are marked [?] in the code. `python -m newbrawl_check2`.
 - `sp2.patch` (bsrl-sim sp2, a diff on top of `sp1.patch`): ten star powers of Darryl, El Primo, Emz, Fang, Gale and
   Grom that had no reader (`starfx.c`, hooks in `env.c`'s damage root, super charge start / end / contact and per-player
   tick). A card with a StatusEffect row puts that row into `superfix_status.c`'s store: Steel Hoops (BarrelbotAfterChargeShield
