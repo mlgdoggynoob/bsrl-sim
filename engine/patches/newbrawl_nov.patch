@@ -5,8 +5,6 @@
 # (damage root, fire input, the dash / charge starts, battle reset; it exports env_player_ptr, env_aim, env_hit, env_heal),
 # hyper.c (spawn, travel), superfix_status.c (character tick), superfix.c (install, counts); build.sh compiles it. Off with
 # NB_NEWBRAWL=0, and inert without the ported rows.
-diff --git a/native/loader/build.sh b/native/loader/build.sh
-index 8c039d7..7599323 100755
 --- a/native/loader/build.sh
 +++ b/native/loader/build.sh
 @@ -10,5 +10,5 @@
@@ -16,11 +14,9 @@ index 8c039d7..7599323 100755
 -  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c newbrawl.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c botfx.c showdown_mods.c trace.c thunk.S -lm -lpthread
 +  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c newbrawl.c newbrawl_nov.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c botfx.c showdown_mods.c trace.c thunk.S -lm -lpthread
  mv -f nbhost_spawnfix2.tmp nbhost_spawnfix2 && echo "built native/loader/nbhost_spawnfix2"
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 562988c..852eca7 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -444,6 +444,9 @@ int newbrawl_proj_pct(uint8_t *src) __attribute__((weak));   /* newbrawl.c: Cosm
+@@ -445,6 +445,9 @@
  int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) __attribute__((weak));   /* newbrawl.c: Vince */
  void newbrawl_hit(uint8_t *attacker, uint8_t *victim, void *src, int removed) __attribute__((weak));
  void newbrawl_down(uint8_t *ch) __attribute__((weak));
@@ -30,7 +26,7 @@ index 562988c..852eca7 100644
  static int proj_pct(uint8_t *src) {
      if (!src || VTOF(src) != VT_PROJ) return -1;
      if (newbrawl_proj_pct) { int p = newbrawl_proj_pct(src); if (p >= 0) return p; }
-@@ -540,6 +543,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -541,6 +544,8 @@
      }
      if (dmg > 0 && !E.split_hit && mode3 && newbrawl_damage && victim) {   /* bsrl-sim #31: Vince's moths and debuff, his caterpillars untargetable */
          int nd = newbrawl_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
@@ -39,7 +35,7 @@ index 562988c..852eca7 100644
      if (dmg > 0 && !E.split_hit && E.sim && attacker && victim) {   /* hypercharge round: +damage of a hypercharged attacker, shield of a hypercharged victim */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
          if ((pa && hyper_active(pa)) || (pv && hyper_active(pv))) {
-@@ -1108,6 +1113,7 @@ static int dig_ok(void);
+@@ -1114,6 +1119,7 @@
  static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int dmg, int push, void *area1, void *area_end,
                                  void *area2) {
      if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0) return;
@@ -47,7 +43,7 @@ index 562988c..852eca7 100644
      if (type == 22 && !dig_ok()) return;   /* Moe's dive ends in the change to DiggerDrill: without superfix's character change it would only retire him */
      void *sim = E.sim; int full = g_native_charge == 1, x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
      if (full && type == 1) {   /* Bull: a straight lane through walls and bushes, cut before the first tile that cannot break */
-@@ -2129,6 +2135,7 @@ int g_fire_delay = 1;
+@@ -2143,6 +2149,7 @@
   * point to the visible screen, e.g. dy <= ~2,800; not reproduced, the direction is unchanged.) So the delayed attack keeps
   * the aim and builds the input at application time from the sim position. */
  static void fire_input_now(void *sim, int pidx, uint8_t *ch, int super, double deg, double dist, int X, int Y) {
@@ -55,7 +51,7 @@ index 562988c..852eca7 100644
      uint8_t *sd = super ? SKILL_SUPER(ch) : SKILL_ATTACK(ch); if (!sd) return;   /* 0xb35c00 / 0xb38fe8 return the SkillData */
      if (super) sd = hyper_super_data(pidx, ch, sd);   /* hypercharge round: counts the hypercharged supers (hyper.c) */
      if (super && rail_dash(sim, pidx, ch, sd)) return;   /* Chuck: a post in sight makes the super his dash */
-@@ -2163,6 +2170,7 @@ void *env_obj_by_id(void *sim, int id) { return obj_by_id(sim, id); }   /* for g
+@@ -2177,6 +2184,7 @@
   * dashes. -> the path length (0 = no dash: the brawler is down or already in a charge / leap) */
  int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
      if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
@@ -63,7 +59,7 @@ index 562988c..852eca7 100644
      ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
      if (I32(ch, 0x41c) <= 0) return 0;
      U8(ch, 0x490) = 1; I32(ch, 0x508) = 1; I32(ch, 0x6d8) = 0;
-@@ -2192,6 +2200,7 @@ void env_dash_hits(uint8_t *ch, int dmg, int push) {
+@@ -2212,6 +2220,7 @@
   * -> the path length (0 = no charge: the brawler is down, already in a charge, or the mover laid no path) */
  int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight) {
      if (!ch || !E.sim || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
@@ -71,7 +67,7 @@ index 562988c..852eca7 100644
      void *sim = E.sim; int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
      if (straight) {
          double L = hypot(tx - x0, ty - y0); int ok = 0;
-@@ -2293,6 +2302,7 @@ static int guided_flying(void *sim, uint8_t *ch) {
+@@ -2314,6 +2323,7 @@
  }
  int env_guided(uint8_t *ch) { return E.sim && ch ? guided_flying(E.sim, ch) : 0; }   /* starfx.c: Tempered Steel */
  int env_steer_dir(int i) { return i >= 0 && i < NBE_MAXP ? g_steer_dir1[i] - 1 : -1; }
@@ -79,7 +75,7 @@ index 562988c..852eca7 100644
  static void apply_actions(void *sim, const NbeCmd *c) {
      int np; void **ps = players(sim, &np);
      for (int i = 0; i < np && i < NBE_MAXP; i++) {
-@@ -2305,6 +2315,7 @@ static void apply_actions(void *sim, const NbeCmd *c) {
+@@ -2326,6 +2336,7 @@
          uint8_t *ch = obj_by_id(sim, player_char_id(ps[i]));
          if (!ch || VTOF(ch) != VT_CHAR || I32(ch, 0x3c4) <= 0 || waiting(i)) { E.moving[i] = 0; E.sent_valid[i] = 0; continue; }
          const NbeAction *a = &c->act[i];
@@ -87,7 +83,7 @@ index 562988c..852eca7 100644
          /* issue #19: a stunned brawler (the game's own 0xb38b54 refuses its moves and attacks; host-side gadgets would not ask)
           * sends nothing; a silenced one no super, gadget or hypercharge. A change of its status speed or stun state re-sends
           * its move (the mover times a path once, at the move). */
-@@ -2552,6 +2563,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
+@@ -2574,6 +2585,7 @@
      { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
      { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
      { extern void newbrawl_clear(void) __attribute__((weak)); if (newbrawl_clear) newbrawl_clear(); }   /* Cosmo's orbits, Vince's moths (#31) */
@@ -95,7 +91,7 @@ index 562988c..852eca7 100644
      int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
      int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
      NbeCmd cur = E.cur;
-@@ -2602,6 +2614,40 @@ static void enc_map_update(void *sim) {
+@@ -2624,6 +2636,40 @@
      if (h != g_emap_hash) { enc_map_build(&g_emap, g_maptmp, wh[0], wh[1]); g_emap_hash = h; }
  }
  int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
@@ -136,11 +132,9 @@ index 562988c..852eca7 100644
  static int bush_at(void *sim, int x, int y) {   /* gear round: a bush tile (300 units) at world (x, y) on the live map */
      static void *last_sim; static int last_tick = -1;
      if (!sim) return 0;
-diff --git a/native/loader/hyper.c b/native/loader/hyper.c
-index a450eb4..e069e5e 100644
 --- a/native/loader/hyper.c
 +++ b/native/loader/hyper.c
-@@ -239,9 +239,11 @@ static void circle_travel(uint8_t *pr, uint8_t *d) {
+@@ -239,9 +239,11 @@
      if (g_ncircle++ < 6) LOG("[hyper] circling projectile %d (data %d): owner %d, radius %d, angle %d at tick %d\n", I32(pr, 8), I32(d, 0x20),
                               I32(o, 8), r, a, now);
  }
@@ -152,26 +146,23 @@ index a450eb4..e069e5e 100644
      if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
      int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
      int guided = ((int (*)(void *))B(0xb7625c))(pr) == TRAVEL_GUIDED, gdir = -1;
-@@ -745,6 +747,7 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
+@@ -745,6 +747,7 @@
      return n;
  }
  void newbrawl_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters at his carrier's spawn */
 +void newbrawl_nov_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl_nov.c: frogs, Ruby's cards and super */
  int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
- static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
-                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
-@@ -754,6 +757,7 @@ static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uin
-     }
+ int starfx_aim(void *ch, int kind, int x, int y, int *tx, int *ty) __attribute__((weak));   /* starfx.c: Colt's Magnum Special */
+ void starfx_shot(void *ch, int kind, uint8_t *p, int len0) __attribute__((weak));
+@@ -764,6 +767,7 @@
      uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
+     if (mlen && p && starfx_shot) starfx_shot((void *)a2, (int)a14, (uint8_t *)p, mlen);
      if (newbrawl_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_spawned(a, p); }
 +    if (newbrawl_nov_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_nov_spawned(a, p); }
      uint8_t *ch = (uint8_t *)a2, *card;
      if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }
      if (g_spawn_rec || !p || !(card = oc_card(ch))) return p;
-diff --git a/native/loader/newbrawl_nov.c b/native/loader/newbrawl_nov.c
-new file mode 100644
-index 0000000..df38c1c
---- /dev/null
+--- a/native/loader/newbrawl_nov.c
 +++ b/native/loader/newbrawl_nov.c
 @@ -0,0 +1,545 @@
 +/* newbrawl_nov.c (bsrl-sim #31): Thunder Frogs (FrogWizard), Rey (Tracker) and Ruby (CardDealer), the November 2026 brawlers
@@ -719,11 +710,9 @@ index 0000000..df38c1c
 +        g_nfrog, g_ntri, g_ntri_hit, g_nmark, g_nchan, g_nchan_shot, g_ncard, g_nsweet, g_nzone, g_nzone_hit, g_nburst, g_nburst_hit,
 +        g_nground, g_nheal, g_nsyn);
 +}
-diff --git a/native/loader/superfix.c b/native/loader/superfix.c
-index 11e7f7e..a5fa5bd 100644
 --- a/native/loader/superfix.c
 +++ b/native/loader/superfix.c
-@@ -359,6 +359,7 @@ void superfix_install(void) {
+@@ -359,6 +359,7 @@
      extern void superfix_status_install(void) __attribute__((weak)); if (superfix_status_install) superfix_status_install();
      extern void superfix_cc_install(void) __attribute__((weak)); if (superfix_cc_install) superfix_cc_install();   /* issue #19 */
      extern void newbrawl_install(void) __attribute__((weak)); if (newbrawl_install) newbrawl_install();   /* bsrl-sim #31: Cosmo, Vince */
@@ -731,18 +720,16 @@ index 11e7f7e..a5fa5bd 100644
  }
  void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; delayed damage %ld; slippery hits %ld; heal own %ld projectiles, %ld owners; "
                                   "summon areas %ld (ended %ld, Hot heals %ld, Dot hits %ld)\n", g_narea, g_narea_skip, g_ndelayed, g_nslip, g_nheal,
-@@ -368,4 +369,5 @@ void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; del
+@@ -368,4 +369,5 @@
      extern void superfix_moves_status(void) __attribute__((weak)); if (superfix_moves_status) superfix_moves_status();
      extern void superfix_status_status(void) __attribute__((weak)); if (superfix_status_status) superfix_status_status();
      extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status();
 -    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status(); }
 +    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status();
 +    extern void newbrawl_nov_status(void) __attribute__((weak)); if (newbrawl_nov_status) newbrawl_nov_status(); }
-diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 2015861..1ebdf0b 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
-@@ -869,6 +869,7 @@ static void on_char_update(uint64_t *ctx) {
+@@ -959,6 +959,7 @@
          U8(ch, CH_FULLSTUN) = full; U8(ch, CH_TAUNT) = taunt; U8(ch, CH_FEAR) = fear;
          extern void superfix_cc_tick(uint8_t *) __attribute__((weak)); if (superfix_cc_tick) superfix_cc_tick(ch);
          extern void newbrawl_tick(uint8_t *) __attribute__((weak)); if (newbrawl_tick) newbrawl_tick(ch);   /* bsrl-sim #31: Vince */

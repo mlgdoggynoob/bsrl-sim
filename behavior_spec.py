@@ -141,7 +141,7 @@ SPEC = {
         "flames pierce every enemy in the stream",
         "hold to fire from a fuel bar",
         "flask lobbed over walls",
-        "lit oil burns bushes (sim missing)",
+        "lit oil burns bushes (sp1_check)",
     ]),
     "InsectMan": B("Angelo", "ranged", [
         U("attack", "damage", "arrow hurts the first enemy hit", "confirmed", "charge weapon: whether the sim's fire action can hold a charge is unknown"),
