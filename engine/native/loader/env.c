@@ -2038,6 +2038,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
     if (--E.depth > 0) return;
     record_positions(sim);
     hyper_tick(sim);
+    { extern void superfix_proj_trail(void *) __attribute__((weak)); if (superfix_proj_trail) superfix_proj_trail(sim); }   /* #113: Jae-Yong's slipstream */
     if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
     item_tick(sim);
     elimination_tick(sim);

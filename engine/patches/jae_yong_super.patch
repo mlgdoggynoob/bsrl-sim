@@ -1,0 +1,204 @@
+# Jae-Yong's modes and slipstream (bsrl-sim #113), a diff on top of the other patches (after ziggy_storm.patch). Paths
+# relative to engine/. superfix_cc.c jae_*: a super with SkillChangeType 5 / 7 runs libg's both-skills change 0xb80e3c,
+# whose change-skill calls for slot 0 (the weapon's SecondarySkill, return 0xb80ed8) and slot 1 (the super's, 0xb80f04)
+# were a no-op, so Jae-Yong never left Work mode; they are served for a brawler whose own weapon pairs with its
+# SecondarySkill (the slot instance takes the paired row once idle, ammo and timers kept). superfix_status.c
+# superfix_proj_trail (from env.c env_tick_leave; RE-IMPLEMENTED): a flying projectile whose SpawnAreaEffectTrail
+# (ProjectileData +0x158) is a StatusEffect area drops it every AreaEffectTrailMinDistance (+0x160) units, and those areas
+# give their Self / Ally status every tick while they live (his slipstream). No guessed numbers.
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 9ab6057..02eb5c0 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -2038,6 +2038,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
+     if (--E.depth > 0) return;
+     record_positions(sim);
+     hyper_tick(sim);
++    { extern void superfix_proj_trail(void *) __attribute__((weak)); if (superfix_proj_trail) superfix_proj_trail(sim); }   /* #113: Jae-Yong's slipstream */
+     if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
+     item_tick(sim);
+     elimination_tick(sim);
+diff --git a/native/loader/superfix_cc.c b/native/loader/superfix_cc.c
+index 62b3652..f1e631a 100644
+--- a/native/loader/superfix_cc.c
++++ b/native/loader/superfix_cc.c
+@@ -51,6 +51,10 @@
+  *     ammo (+0x18) and timers stay, as every stage row has the same MaxCharge, RechargeTime and type (+0x44, ctor 0xb7aa98).
+  *     Tokens are per player and battle (he keeps his stage when he respawns), cleared at a new battle (env.c env_on_build).
+  *     The Recon star power's start tokens (starfx.c starfx_start_tokens) count with them.
++ *   - Jae-Yong (Alternator, bsrl-sim #113): Mix It Up! flips Work / Party mode. A super with SkillChangeType 5 / 7 calls
++ *     libg's both-skills change 0xb80e3c, whose two change-skill calls (0xb80ed4 slot 0: the weapon's SecondarySkill;
++ *     0xb80f00 slot 1: the super's) are served for a two-mode brawler only (jae_*, below): the instance takes the paired row
++ *     once idle, keeping its ammo and timers.
+  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
+ #include "nbhost.h"
+ #include "nbenv_proto.h"
+@@ -410,10 +414,58 @@ static void crab_tick(uint8_t *ch) {
+     }
+ }
+ 
++/* Jae-Yong (Alternator, bsrl-sim #113): Mix It Up! A super whose row has SkillChangeType 5 or 7 calls libg's both-skills
++ * change 0xb80e3c (from the cast at 0xb7cd68), which passes the weapon's SecondarySkill to change-skill for slot 0 (call
++ * at 0xb80ed4) and the super's SecondarySkill for slot 1 (0xb80f00). Here those two calls are served for a two-mode
++ * brawler only: one whose own weapon (CharacterData +0x260) and its SecondarySkill name each other (AlternatorWeaponSpeed
++ * <-> AlternatorWeaponHeal), and only with the SecondarySkill of the row the slot holds now (Ulti Heal <-> Ulti Speed). The
++ * slot's instance takes the new row by its data pointer (+0) once idle (+0x8 ActiveTime left, +0x30 running; slot 1 not
++ * mid-charge, char +0x6d8 2), as Clancy's stages: ammo (+0x18) and timers stay (both rows of a pair have the same
++ * MaxCharge, RechargeTime and type). Other supers with SkillChangeType 5 / 7 (WeaponThrower, Daredevil, Shadowdemon ...)
++ * stay a no-op as before. */
++typedef struct { uint8_t *ch; int id; void *want[2]; } Jae;
++static Jae g_jae[16]; static long g_njae_swap;
++static int jae_pair(uint8_t *ch, int slot, void *data) {   /* a served both-skills change of a two-mode brawler */
++    uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL, **sk = PTR(ch, 0x458);
++    uint8_t *sec = own ? PTR(own, SD_STAGE1) : NULL;   /* a pair of two rows (Clancy's stage rows name themselves) */
++    if (!sec || sec == own || PTR(sec, SD_STAGE1) != own) return 0;
++    if (!sk || I32(ch, 0x464) <= slot || !sk[slot]) return 0;
++    uint8_t *cur = PTR(sk[slot], 0);
++    return cur && PTR(cur, SD_STAGE1) == data && PTR((uint8_t *)data, SD_STAGE1) == cur;
++}
++static void jae_set(uint8_t *ch, int slot, void *data) {
++    Jae *j = NULL, *free_ = NULL;
++    for (int k = 0; k < 16; k++) {
++        if (g_jae[k].ch == ch && g_jae[k].id == I32(ch, 8)) j = &g_jae[k];
++        else if (!free_ && (!g_jae[k].ch || (!g_jae[k].want[0] && !g_jae[k].want[1]))) free_ = &g_jae[k];
++    }
++    if (!j) { j = free_ ? free_ : &g_jae[0]; *j = (Jae){ch, I32(ch, 8), {NULL, NULL}}; }
++    j->want[slot] = data;
++    if (g_superfix_dbg) LOG("[superfix] cc: jae ch %d slot %d -> skill %d queued, tick %d\n", I32(ch, 8), slot, I32(data, 0x20), now_tick(ch));
++}
++static void jae_tick(uint8_t *ch) {
++    for (int k = 0; k < 16; k++) {
++        Jae *j = &g_jae[k];
++        if (j->ch != ch || j->id != I32(ch, 8)) continue;
++        uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
++        for (int s = 0; s < 2; s++) {
++            uint8_t *in = sk && s < n ? sk[s] : NULL;
++            if (!j->want[s] || !in) continue;
++            if (I32(in, 8) > 0 || U8(in, 0x30) || (s == 1 && I32(ch, 0x6d8) == 2)) continue;   /* still running: wait */
++            PTR(in, 0) = j->want[s]; j->want[s] = NULL; g_njae_swap++;
++            if (g_superfix_dbg) LOG("[superfix] cc: jae ch %d slot %d -> skill %d, tick %d\n", I32(ch, 8), s, I32(PTR(in, 0), 0x20), now_tick(ch));
++        }
++    }
++}
++
+ /* 0xb35c3c(ch, slot, SkillData, w3, w4, w5) */
+ static void my_change_skill(uint8_t *ch, int slot, void *data) {
+     void *ret = __builtin_return_address(0);
+     if (on() && slot == 1 && data && is_char(ch) && ret == (void *)B(0xc28b58)) { jester_set(ch, data, "spawn"); return; }
++    if (on() && (slot == 0 || slot == 1) && data && is_char(ch) && ret == (void *)B(slot ? 0xb80f04 : 0xb80ed8)) {   /* both-skills change */
++        if (jae_pair(ch, slot, data)) jae_set(ch, slot, data);
++        return;
++    }
+     if (!on() || slot != 0 || !data || !is_char(ch)) return;
+     int rt = ret == (void *)B(0xb9c4c0);                 /* R-T's split (see the header) */
+     uint8_t *cd = rt ? ((uint8_t *(*)(void *))B(0xb6a384))(ch) : NULL;
+@@ -482,7 +534,7 @@ static void blk_mark(uint8_t *ch) {
+ void superfix_cc_tick(uint8_t *ch) {
+     if (!on() || !is_char(ch)) return;
+     for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
+-    if (I32(ch, 0x3c4) > 0) { jester_tick(ch); crab_tick(ch); }
++    if (I32(ch, 0x3c4) > 0) { jester_tick(ch); crab_tick(ch); jae_tick(ch); }
+     int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
+     for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
+     if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
+@@ -505,7 +557,7 @@ void superfix_cc_install(void) {
+     hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
+     hook_enter(g_libg, 0xb73eb8, on_proj_hit);
+     g_cc_on = 1;
+-    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T), Chester's super roll and Clancy's stages installed\n");
++    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T), Chester's super roll, Clancy's stages and Jae-Yong's modes installed\n");
+ }
+ void env_status_counts(long o[7]) __attribute__((weak));
+ void superfix_cc_status(void) {
+@@ -513,6 +565,6 @@ void superfix_cc_status(void) {
+         LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
+             "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
+     LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
+-        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld; Clancy tokens %ld, stage swaps %ld\n", g_nstun_trap, g_nstun_proj,
+-        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint, g_ncrab_tok, g_ncrab_stage);
++        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld; Clancy tokens %ld, stage swaps %ld; Jae-Yong mode swaps %ld\n", g_nstun_trap, g_nstun_proj,
++        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint, g_ncrab_tok, g_ncrab_stage, g_njae_swap);
+ }
+diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
+index 685cd90..5f8c8b1 100644
+--- a/native/loader/superfix_status.c
++++ b/native/loader/superfix_status.c
+@@ -1202,6 +1202,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
+     }
+ }
+ 
++static int ptrail_area(void *a);   /* (below) a projectile trail area */
+ void superfix_status_area(uint8_t *a) {
+     if (!g_superfix || !mode() || !a) return;
+     uint8_t *d = ((getp_t)B(0xb6a384))(a);
+@@ -1228,7 +1229,7 @@ void superfix_status_area(uint8_t *a) {
+     /* issue #64: so does a summon's own area (superfix_summon_area: it lives as long as its summon) whose Self / Ally status is
+      * Refreshable: Starr Nova's MagicalGirlFlyArea (MagicalGirlLevitation, 10 ticks, "float inside of the area") */
+     int summon_own = !(((geti_t)B(0xb34de4))(owner) & 1) && ((self && U8(self, SE_REFRESH)) || (ally && U8(ally, SE_REFRESH)));
+-    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own), again = ar->n++ > 0;
++    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own || ptrail_area(a)), again = ar->n++ > 0;
+     ar->next = interval > 0 ? t + interval : rep ? t + 1 : 0x7fffffff;
+     int n; void **v = objects(owner, &n); if (!v) return;
+     int team = ((geti_t)B(0xb6a820))(a), player = ((geti_t)B(0xb6a754))(a), ax = I32(a, 0x38), ay = I32(a, 0x3c);
+@@ -1250,6 +1251,49 @@ void superfix_status_area(uint8_t *a) {
+     }
+ }
+ 
++/* Projectile trails (bsrl-sim #113, Jae-Yong's slipstream; RE-IMPLEMENTED): ProjectileData +0x158 is the skin's
++ * SpawnAreaEffectTrail (table loader 0xaf9284, getter 0xafa814; AlternatorProjectileSpeedTrail) and +0x160 its
++ * AreaEffectTrailMinDistance (0xafa81c; 300); the projectile init at 0xb6ff58 copies them into the projectile, but nothing
++ * in this libg spawns the areas (none was ever seen live). Here, once per tick (env.c env_tick_leave), every flying
++ * projectile (+0x90 finished 0) whose trail area is a StatusEffect area (+0x118 == 36) and whose source (+0xe0) is a live
++ * character drops that area at its position when first seen and again each MinDistance units it travelled since the last
++ * one (the shipped helper 0xb35c40, kind 2, as Bolt's trail); superfix_status_area then gives its StatusEffectSelf / Ally
++ * (AlternatorProjectileSpeedTrail: +20 % speed for 15 ticks) every tick while it lives to the owner and his teammates
++ * inside (a trail speeds whoever walks on it later; such an area has no TickInterval, so it would apply only once). Other trail kinds
++ * (Amber's PetrolDistribution flask trail, Berry's HotAndDot paint) keep their own code. */
++#define PTRAIL_MAX 64
++typedef struct { uint8_t *pj; int id, x, y, seen; } PTrail;
++static PTrail g_ptrail[PTRAIL_MAX]; static long g_nptrail;
++#define PTAREA_MAX 128   /* trail areas this file spawned (2.5 s each: a few shots' worth), so superfix_status_area repeats them */
++static struct { void *a; int id; } g_ptarea[PTAREA_MAX]; static int g_ptarea_pos;
++static int ptrail_area(void *a) {
++    for (int k = 0; k < PTAREA_MAX; k++) if (g_ptarea[k].a == a && g_ptarea[k].id == I32(a, 8)) return 1;
++    return 0;
++}
++void superfix_proj_trail(void *sim) {
++    if (!g_superfix || !g_st_on || !sim || !PTR(sim, 0)) return;
++    void *h = PTR(sim, 0); int n = I32(h, 0xc); void **o = PTR(h, 0);
++    static int stamp; stamp++;
++    for (int i = 0; o && i < n; i++) {
++        uint8_t *pj = o[i];
++        if (!pj || (int)((uint8_t *)PTR(pj, 0) - g_libg->base) != VT_PROJ || I32(pj, 0x90)) continue;
++        uint8_t *d = PTR(pj, 0x10), *ad = d ? PTR(d, 0x158) : NULL, *src = PTR(pj, 0xe0);
++        if (!ad || I32(ad, 0x118) != 36 || !is_char(src) || I32(src, 0x3c4) <= 0 || !PTR(src, 0x20)) continue;
++        int x = I32(pj, 0x38), y = I32(pj, 0x3c), md = I32(d, 0x160), k, f = -1;
++        for (k = 0; k < PTRAIL_MAX && !(g_ptrail[k].pj == pj && g_ptrail[k].id == I32(pj, 8)); k++)
++            if (f < 0 && (!g_ptrail[k].pj || g_ptrail[k].seen != stamp - 1)) f = k;   /* empty, or a projectile gone */
++        int fresh = k == PTRAIL_MAX;
++        if (fresh) { if (f < 0) continue; k = f; g_ptrail[k] = (PTrail){pj, I32(pj, 8), x, y, stamp}; }
++        PTrail *t = &g_ptrail[k]; t->seen = stamp;
++        long dx = x - t->x, dy = y - t->y;
++        if (!fresh && (md <= 0 || dx * dx + dy * dy < (long)md * md)) continue;
++        t->x = x; t->y = y;
++        void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(src, ad, x, y, 0, 2, NULL);
++        if (a) { g_nptrail++; g_ptarea[g_ptarea_pos].a = a; g_ptarea[g_ptarea_pos].id = I32(a, 8); g_ptarea_pos = (g_ptarea_pos + 1) % PTAREA_MAX; }
++        if (g_superfix_dbg) LOG("[superfix] st: projectile %d trail area %d at %d,%d (%p)\n", I32(pj, 8), data_id(ad), x, y, a);
++    }
++}
++
+ static void on_mount_trigger(uint64_t *ctx) {   /* dbg: 0xba0244(component, skillData), the MountUp "skill triggered" handler */
+     uint8_t *comp = (uint8_t *)ctx[0], *sd = (uint8_t *)ctx[1]; uint8_t *ch = comp ? PTR(comp, 8) : NULL;
+     LOG("[superfix] st: mount handler ch %d skill type %d bt %d mounted %d\n", ch ? I32(ch, 8) : -1, sd ? I32(sd, 0x1ac) : -1,
+@@ -1283,9 +1327,9 @@ void superfix_status_status(void) {
+         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
+         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
+         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
+-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
++        "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
+         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
+         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
+-        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
++        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+         g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break);
+ }
