@@ -1149,7 +1149,7 @@ SPEC = {
         T("super", "move", "super is a short fixed-length dash", "confirmed"),
     ], unprobed=[
         "one attack hit fully charges the super",
-        "dash has no knockback live; sim pushes enemies 600 u (wrong)",
+        "dash has no knockback (sim has it: sp6_check)",
         "dash itself deals no contact damage",
         "dash is stopped by walls",
     ]),

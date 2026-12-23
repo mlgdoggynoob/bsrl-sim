@@ -955,6 +955,8 @@ static void retire(uint8_t *c) { I32(c, 0x3c4) = 0; U8(c, 3273) = 1; }   /* 0xb4
 /* env.c: R-T's legs (UniqueProperty 13, not the hero kind), and the living head of legs (NULL: none, or not legs) */
 int superfix_split_legs(uint8_t *c) { return g_split_on && mode() && c && VTOF(c) == VT_CHAR && up_of(c) == 13 && !hero_kind(c); }
 uint8_t *superfix_split_head(uint8_t *legs) { return superfix_split_legs(legs) ? split_partner(legs) : NULL; }
+/* starfx.c (Recording): the head's living legs or the legs' living head, NULL = not split */
+uint8_t *superfix_split_partner(uint8_t *c) { return g_split_on ? split_partner(c) : NULL; }
 /* env.c: R-T's head is knocked out (duo / trio: parked at full HP, so the partner lookup would still see him) -> his legs go */
 void superfix_split_drop(uint8_t *head) {
     if (!g_split_on || !mode() || !head || VTOF(head) != VT_CHAR || up_of(head) != 13 || !hero_kind(head)) return;

@@ -151,7 +151,8 @@ void superfix_cc_hit(uint8_t *victim, void *attacker, void *src, uint64_t lr) {
  * IceDudeOverchargedUltiAreaInvisible 1000: "Lou's Super instantly freezes enemies in the area") adds CustomValue2 to every
  * enemy character libg's target test reaches; at FREEZE_FULL the victim is stunned FREEZE_TICKS and the meter empties.
  * [?] CustomValue2 read as promille per tick (7 -> frozen after 143 ticks in the area of the 200-tick super; 1000 at once),
- * and the meter's decay (FREEZE_KEEP). Not modelled: the slide (CustomValue 90), Hypothermia, the nano traits. */
+ * and the meter's decay (FREEZE_KEEP). The meter feeds Hypothermia (starfx.c, superfix_freeze_pm). Not modelled: the slide
+ * (CustomValue 90), the nano traits. */
 #define FREEZE_FULL 1000   /* promille: the Cryo Syrup gadget's text "adds 20% freeze meter" for Value 20 */
 #define FREEZE_TICKS 30    /* 1.5 s: the constant (fmov s0, #1.5 at 0x8c5c44) libg's card text shows as <accumulatedStun>
                             * ("freeze them in place for <accumulatedStun> seconds") for a projectile with PartialStunPromille */
@@ -176,6 +177,14 @@ static void freeze_add(uint8_t *ch, int pm, const char *why) {
         stun(ch, FREEZE_TICKS, why);
         static int nlog; if (nlog++ < 10) LOG("[superfix] cc: ch %d frozen for %d ticks (%s), tick %d\n", I32(ch, 8), FREEZE_TICKS, why, t);
     }
+}
+/* starfx.c (Hypothermia): ch's freeze meter now, promille (0: none, or emptied by FREEZE_KEEP ticks without a freeze) */
+int superfix_freeze_pm(uint8_t *ch) {
+    if (!ch || !g_nfrz) return 0;
+    int t = now_tick(ch);
+    for (int k = 0; k < g_nfrz; k++)
+        if (g_frz[k].ch == ch && g_frz[k].id == I32(ch, 8)) return t >= g_frz[k].last && t - g_frz[k].last <= FREEZE_KEEP ? g_frz[k].pm : 0;
+    return 0;
 }
 /* libg's own target test of the area apply 0xb29494 (0xb29e8c..0xb29fcc), for the areas the host applies itself (issue #19
  * final): the character must be within r = 0xb2b298(data, ch) (Radius + the character's radius - 50) of the area, both
