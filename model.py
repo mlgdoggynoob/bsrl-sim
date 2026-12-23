@@ -65,7 +65,7 @@ fresh ones; built on their own RNG stream, so Policy() under a given seed has th
     xc = net.row_feats(s, ent, grid, h)                       # cat[x, h'] of single decisions from their stored h (no grad)
     aux = net.aux_out(xc, ent, s); loss, per_head = aux_losses(aux, labels)
 """
-import weakref
+import contextlib, weakref
 import numpy as np
 import torch
 import torch.nn as nn
@@ -121,6 +121,43 @@ def lead_deg(c, on):
     return torch.rad2deg(torch.asin(c[..., -N_LEAD].clamp(-1.0, 1.0))) * on
 
 
+def bearing(c):
+    """(..., K) degrees 0-360 of each row's (dx, dy) offset (O.XY), counter-clockwise from +x"""
+    return torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0
+
+
+def ang_dist(bins, mu):
+    """(..., K, 360) circular distance in degrees (0-180) from each aim bin to each centre mu (..., K)"""
+    dd = (bins - mu[..., None]).abs() % 360.0
+    return torch.minimum(dd, 360.0 - dd)
+
+
+def cand_rows(ent, s):
+    """(B, K, F_IN) the aimable rows (_CAND: the enemy block + the power boxes) of ent (B, N_ENT, F_ENT) with their
+    lead() columns appended"""
+    c = ent[:, _CAND]
+    return torch.cat([c, lead(c, s)], -1)
+
+
+def aim_centre(c, o, on):
+    """(..., K) PointerAim bump centres in degrees: each candidate's bearing + the lead() intercept times `on` + a learned
+    lead of up to 25 degrees (o[..., 1] = the cand MLP's lead output); Policy.heads and fast_act share it"""
+    return bearing(c) + lead_deg(c, on) + 25.0 * torch.tanh(o[..., 1])
+
+
+def aim_bump(bins, mu, o):
+    """(..., K, 360) log-softmax bump around each centre mu, its width learned (o[..., 2] = the cand MLP's width output)"""
+    return torch.log_softmax(-0.5 * (ang_dist(bins, mu) / (F.softplus(o[..., 2]) + 0.7)[..., None]) ** 2, -1)
+
+
+def gru_step(gi, gh, h):
+    """nn.GRUCell's update of h from its pre-activations gi = W_ih x + b_ih, gh = W_hh h + b_hh (written out for vmap
+    and the stacked actor)"""
+    ir, iz, i_n = gi.chunk(3, -1); hr, hz, h_n = gh.chunk(3, -1)
+    r, z = torch.sigmoid(ir + hr), torch.sigmoid(iz + hz)
+    return (1 - z) * torch.tanh(i_n + r * h_n) + z * h
+
+
 AIM_WIN = 10.0            # degrees: a shot this close to a foe's bearing (+ lead) counts as aimed at it (Piper's shot is
                           # narrow; r52 put ~35 % of its aim mass outside this window with an enemy in view)
 _ENEMY = 1 + O.ENT.index("enemy")
@@ -130,11 +167,10 @@ def aim_on_enemy(ai, ent, s, on):
     """(B,) log of the aim head's probability within AIM_WIN degrees of a visible enemy within 1.1 x my attack range
     (its bearing + the lead() intercept times `on`, as lead_deg), and (B,) bool: such an enemy exists. ai (B, 360) aim
     log-probabilities, ent (B, N_ENT, F_ENT), s (B, N_S); own range = cond stats[0] x 10 tiles (planner's rule)."""
-    c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1)
+    c = cand_rows(ent, s)
     d = torch.hypot(c[..., O.XY], c[..., O.XY + 1]) * 10.0
     foe = (c[..., 0] > 0.5) & (c[..., _ENEMY] > 0.5) & (d <= 1.1 * (s[:, O.N_SELF] * 10.0).clamp_min(2.0)[:, None])
-    mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, on)
-    dd = (torch.arange(360, device=ai.device, dtype=ai.dtype) - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
+    dd = ang_dist(torch.arange(360, device=ai.device, dtype=ai.dtype), bearing(c) + lead_deg(c, on))
     near = ((dd <= AIM_WIN) & foe[..., None]).any(1)                     # (B, 360) bins near any such enemy
     return torch.logsumexp(ai.masked_fill(~near, -1e9), -1), foe.any(1)
 
@@ -190,6 +226,23 @@ def move_heroes(t):
     return t
 
 
+def _mlp(i, h, o, zero_out=False):
+    """Linear(i, h) - ReLU - Linear(h, o) (indices 0 / 1 / 2: the checkpoints' key names); zero_out: the last layer
+    starts at zero (a new head that changes nothing until trained; no RNG draw)"""
+    m = nn.Sequential(nn.Linear(i, h), nn.ReLU(), nn.Linear(h, o))
+    if zero_out: nn.init.zeros_(m[2].weight); nn.init.zeros_(m[2].bias)
+    return m
+
+
+@contextlib.contextmanager
+def _own_stream(k=None):
+    """build modules on a forked CPU RNG stream (seeded initial_seed() + k when k is given), so Policy() under a given
+    seed draws the acting weights it drew before those modules existed"""
+    with torch.random.fork_rng(devices=[]):
+        if k is not None: torch.default_generator.manual_seed((torch.initial_seed() + k) % 2 ** 63)
+        yield
+
+
 class Policy(nn.Module):
     def __init__(self, d=512):
         super().__init__()
@@ -206,9 +259,8 @@ class Policy(nn.Module):
         self.register_buffer("hero_stats", torch.full((HMAX, N_STAT), 1e4))   # empty rows match nothing
         self.gru = nn.GRUCell(d, HID)
         self.pi = nn.Linear(d + HID, 17 + 3 + 8); self.v = nn.Linear(d + HID, 1)
-        self.cand = nn.Sequential(nn.Linear(d + HID + F55, 128), nn.ReLU(), nn.Linear(128, 3))
-        self.vp = nn.Sequential(nn.Linear(d + HID + PRIV, 256), nn.ReLU(), nn.Linear(256, 1))
-        nn.init.zeros_(self.vp[2].weight); nn.init.zeros_(self.vp[2].bias)
+        self.cand = _mlp(d + HID + F55, 128, 3)
+        self.vp = _mlp(d + HID + PRIV, 256, 1, zero_out=True)
         self.free = nn.Linear(d + HID, 360); self.free_score = nn.Linear(d + HID, 1)
         nn.init.orthogonal_(self.pi.weight, 0.01); nn.init.zeros_(self.pi.bias); nn.init.zeros_(self.free.weight)
         with torch.no_grad():   # the identity / line-of-sight columns (v5.6) start at zero, the lead columns unused
@@ -216,22 +268,15 @@ class Policy(nn.Module):
             self.ent[0].weight[:, O.F_ENT:] = 0; self.cand[0].weight[:, -N_LEAD:] = 0
         self.register_buffer("bins", torch.arange(360).float())
         self.register_buffer("aim_lead", torch.zeros(()))   # 1 = aim bumps centred on the lead() intercept (trainer --aim-lead)
-        with torch.random.fork_rng(devices=[]):          # own CPU stream: the acting weights' draws stay as before
-            torch.default_generator.manual_seed((torch.initial_seed() + 1) % 2 ** 63)
-            self.vl = nn.Sequential(nn.Linear(d + HID, 256), nn.ReLU(), nn.Linear(256, 1))   # live value (no priv)
-            nn.init.zeros_(self.vl[2].weight); nn.init.zeros_(self.vl[2].bias)
-
-        with torch.random.fork_rng(devices=[]):          # aux heads, own stream too (128 wide: small next to the grid conv)
-            torch.default_generator.manual_seed((torch.initial_seed() + 2) % 2 ** 63)
-            mlp = lambda i, o: nn.Sequential(nn.Linear(i, 128), nn.ReLU(), nn.Linear(128, o))
-            self.aux = nn.ModuleDict({"fut": mlp(d + HID + F55, 2), "hit": mlp(d + HID, 1), "gas": mlp(d + HID, 1), "bush": mlp(d + HID, 8)})
-            nn.init.zeros_(self.aux["fut"][2].weight); nn.init.zeros_(self.aux["fut"][2].bias)
+        with _own_stream(1):                             # live value (no priv)
+            self.vl = _mlp(d + HID, 256, 1, zero_out=True)
+        with _own_stream(2):                             # aux heads (128 wide: small next to the grid conv)
+            self.aux = nn.ModuleDict({"fut": _mlp(d + HID + F55, 128, 2, zero_out=True), "hit": _mlp(d + HID, 128, 1),
+                                      "gas": _mlp(d + HID, 128, 1), "bush": _mlp(d + HID, 128, 8)})
             with torch.no_grad(): _widen(self.aux["fut"][0], O.F_ENT_V55)
-        with torch.random.fork_rng(devices=[]):          # intent value (--int-adv), own stream: registered after aux = the
-            torch.default_generator.manual_seed((torch.initial_seed() + 3) % 2 ** 63)   # tail of the non-acting Adam's list
-            self.vi = nn.Sequential(nn.Linear(d + HID, 256), nn.ReLU(), nn.Linear(256, 1))
-            nn.init.zeros_(self.vi[2].weight); nn.init.zeros_(self.vi[2].bias)
-        with torch.random.fork_rng(devices=[]):          # v5.7 extra fire classes: zero-init, no draw from the acting stream;
+        with _own_stream(3):                             # intent value (--int-adv): registered after aux = the tail of the
+            self.vi = _mlp(d + HID, 256, 1, zero_out=True)   # non-acting Adam's list
+        with _own_stream():                              # v5.7 extra fire classes: zero-init, no draw from the acting stream;
             self.fire_x = nn.Linear(d + HID, N_FX)       # registered last = the tail of the main Adam's parameter list
         nn.init.zeros_(self.fire_x.weight); nn.init.zeros_(self.fire_x.bias)
         with torch.no_grad(): self.vec[0].weight[:, _GADGET] = 0   # the gadget-ready input (self 3, always 0 before v5.7) starts unused
@@ -266,6 +311,7 @@ class Policy(nn.Module):
         return super().load_state_dict(sd, strict=strict, **kw)
 
     def encode(self, s, ent, grid):
+        """(B, d) x = relu(trunk(cat[vec(s), max-pooled entity rows (+ lead), grid conv]) + hemb[hero]): the GRU's input"""
         ent = torch.cat([ent, lead(ent, s)], -1)
         e = self.ent(ent).masked_fill(ent[..., :1] < 0.5, 0.0).amax(1)             # set pooling over the present slots
         g = self.grid(self.emb(grid.long()).permute(0, 3, 1, 2))
@@ -273,16 +319,15 @@ class Policy(nn.Module):
         return F.relu(x)
 
     def heads(self, x, ent, s, priv=None):
-        """x = cat[trunk, gru]. The aim head is nirkt's PointerAim: a bump at every target's angle (+ the lead() intercept
-        when aim_lead is 1, + a learned lead of up to 25 degrees, learned width) mixed with a free 360-bin component;
-        log-probabilities."""
+        """x = cat[trunk, gru] -> (move, fire (3 + fire_x), aim, distance) logits, value (+ the critic's priv branch when
+        priv is given). The aim head is nirkt's PointerAim, log-probabilities: a bump at every candidate (aim_bump around
+        aim_centre: bearing + the lead() intercept when aim_lead is 1 + a learned lead, learned width) mixed with a free
+        360-bin component."""
         mv, fi, di = torch.split(self.pi(x), [17, 3, 8], -1); fi = torch.cat([fi, self.fire_x(x)], -1)
-        c = ent[:, _CAND]; c = torch.cat([c, lead(c, s)], -1); B, K, _ = c.shape
+        c = cand_rows(ent, s); B, K, _ = c.shape
         here = (c[..., 0] > 0.5) & (c[..., _FOE].sum(-1) > 0.5)
         o = self.cand(torch.cat([x[:, None].expand(B, K, x.shape[-1]), c], -1))
-        mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, self.aim_lead) + 25.0 * torch.tanh(o[..., 1])
-        dd = (self.bins - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
-        bump = torch.log_softmax(-0.5 * (dd / (F.softplus(o[..., 2]) + 0.7)[..., None]) ** 2, -1)
+        bump = aim_bump(self.bins, aim_centre(c, o, self.aim_lead), o)
         mix = torch.log_softmax(torch.cat([o[..., 0].masked_fill(~here, -1e9), self.free_score(x)], -1), -1)
         comp = torch.cat([bump, torch.log_softmax(self.free(x), -1)[:, None]], 1)
         v = self.v(x).squeeze(-1)
@@ -296,13 +341,14 @@ class Policy(nn.Module):
 
     def seq(self, s, ent, grid, h, priv=None, feats=False):
         """feats: also return xc = cat[x, h] (N * L, d + HID), the input of value_live / the aux heads"""
-        N, L = s.shape[:2]; f = lambda t: t.flatten(0, 1)
-        x = self.encode(f(s), f(ent), f(grid)).view(N, L, -1); hs = []
+        N, L = s.shape[:2]; f = lambda t: t.flatten(0, 1); s, ent = f(s), f(ent)
+        x = self.encode(s, ent, f(grid)).view(N, L, -1); hs = []
         for t in range(L):
             h = self.gru(x[:, t], h); hs.append(h)
         xc = f(torch.cat([x, torch.stack(hs, 1)], -1))
-        (mv, fi, ai, di), v = self.heads(xc, f(ent), f(s), None if priv is None else f(priv))
-        return ((mv, mask_fire(fi, f(s)), ai, di), v, xc) if feats else ((mv, mask_fire(fi, f(s)), ai, di), v)
+        (mv, fi, ai, di), v = self.heads(xc, ent, s, None if priv is None else f(priv))
+        lg = (mv, mask_fire(fi, s), ai, di)
+        return (lg, v, xc) if feats else (lg, v)
 
     def value_live(self, xc):
         """(N,) live value from cat[x, h]: no priv, detached input (a probe: its loss reaches only `vl`)"""
@@ -383,15 +429,12 @@ class _Act(nn.Module):
 
     def forward(self, s, ent, grid, h, priv):
         p = self.p; x = p.encode(s, ent, grid); g = p.gru
-        ir, iz, i_n = F.linear(x, g.weight_ih, g.bias_ih).chunk(3, -1); hr, hz, h_n = F.linear(h, g.weight_hh, g.bias_hh).chunk(3, -1)
-        r, z = torch.sigmoid(ir + hr), torch.sigmoid(iz + hz); h = (1 - z) * torch.tanh(i_n + r * h_n) + z * h
+        h = gru_step(F.linear(x, g.weight_ih, g.bias_ih), F.linear(h, g.weight_hh, g.bias_hh), h)
         (mv, fi, ai, di), v = p.heads(torch.cat([x, h], -1), ent, s, priv)
         return (mv, mask_fire(fi, s), ai, di), v, h
 
 
-_ACT_META = None
-
-
+_ACT_META = None                      # _Act(Policy()) on the meta device: act_stacked's functional_call template
 _TREE = weakref.WeakKeyDictionary()   # Policy -> _slots(net)
 
 
