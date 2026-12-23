@@ -5,11 +5,9 @@
 # direction (env.c env_steer_dir), straight on without one. env.c apply_actions: while a guided projectile of a brawler flies
 # (guided_flying), its player's move steers it and the brawler stands (the super's skill has no CanMoveAtSameTime). starfx.c:
 # Tempered Steel (Controller_unique_2, shield_while_ulti) takes Value1 % off the damage she takes while Peep flies.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 9ab6057..c7ff546 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -2264,9 +2264,24 @@ static int client_intents(void *sim, int i, uint8_t *ch, const NbeAction *a) {
+@@ -2270,9 +2270,24 @@
          else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
      (void)cc; return 1;
  }
@@ -34,7 +32,7 @@ index 9ab6057..c7ff546 100644
          if (E.pf[i].n) {   /* last step's attacks (g_fire_delay) arrive first, like the client's queued inputs */
              uint8_t *ch0 = ps[i] ? obj_by_id(sim, player_char_id(ps[i])) : NULL;
              if (ch0 && VTOF(ch0) == VT_CHAR && I32(ch0, 0x3c4) > 0 && !waiting(i)) apply_pending_fires(sim, i, ch0); else E.pf[i].n = 0;
-@@ -2293,6 +2308,11 @@ static void apply_actions(void *sim, const NbeCmd *c) {
+@@ -2299,6 +2314,11 @@
                  a = &q;
              }
          }
@@ -46,11 +44,9 @@ index 9ab6057..c7ff546 100644
          if (client_intents(sim, i, ch, a)) continue;
          if (a->move_dir >= 0 && a->move_dir < 16) {
              double r = a->move_dir * M_PI / 8; int tx, ty, cx, cy, jf = g_joy_flag_override; client_pos(i, ch, &cx, &cy);
-diff --git a/native/loader/hyper.c b/native/loader/hyper.c
-index 1918705..21f2468 100644
 --- a/native/loader/hyper.c
 +++ b/native/loader/hyper.c
-@@ -163,7 +163,11 @@ static int my_is_oc(void *ch) {
+@@ -163,7 +163,11 @@
   * towards the nearest live enemy character within HomeDistance (data +0x228) x 100 units of the projectile (Doug's hot dog,
   * UniqueProperty 14 (data +0x234): the nearest live teammate of the thrower other than himself; "extreme homing towards
   * teammates", release notes June 2025, TID_REVIVER_ULTI_DESC "for a target ally"). The game's own
@@ -63,7 +59,7 @@ index 1918705..21f2468 100644
  #define STEER_MAX 64
  static struct { uint8_t *pr; int start, last, heading; } g_steer[STEER_MAX];
  static long g_nsteer, g_nsteer_turn;
-@@ -172,6 +176,10 @@ static int angle_to(int dx, int dy) { return (dx | dy) ? ((int (*)(int, int))B(0
+@@ -172,6 +176,10 @@
  #define UP_LIFESAVER 14   /* projectiles_logic UniqueProperty of Doug's hot dog (ReviverUltiProjectile; env.c life_mark) */
  /* nearest live enemy character of projectile pr within r of (x, y) (the object list and tests of spawnfix.c nearest_enemy);
   * for a hot dog the nearest live teammate */
@@ -74,7 +70,7 @@ index 1918705..21f2468 100644
  static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
      uint8_t *mgr = PTR(pr, 0x20); void **arr = mgr ? PTR(mgr, 0x28) : NULL; int cnt = mgr ? I32(mgr, 0x34) : 0;
      if (!arr || cnt < 1 || cnt > 512) return NULL;
-@@ -233,6 +241,8 @@ static void on_travel(uint64_t *c) {
+@@ -233,6 +241,8 @@
      if (!d) return;
      if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
      int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
@@ -83,7 +79,7 @@ index 1918705..21f2468 100644
      int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr)), start = I32(pr, 0x28);
      int k = 0, fr = -1;
      for (; k < STEER_MAX && !(g_steer[k].pr == pr && g_steer[k].start == start); k++)
-@@ -246,10 +256,14 @@ static void on_travel(uint64_t *c) {
+@@ -246,10 +256,14 @@
      }
      int x = I32(pr, 0x38), y = I32(pr, 0x3c), step = I32(pr, 0x14c) / 20, h = g_steer[k].heading;
      for (int t = g_steer[k].last + 1; t <= now && t <= g_steer[k].last + 8; t++) {   /* one step per tick (the first call: none) */
@@ -101,47 +97,45 @@ index 1918705..21f2468 100644
          }
          x += (sin1024(h + 90) * step) >> 10; y += (sin1024(h) * step) >> 10;
      }
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 06d9062..a45faa1 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
-@@ -28,6 +28,8 @@
-  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
-  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
-  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+@@ -35,6 +35,8 @@
+  *                                                   projectile's start +0xb0 to the victim, is blocked: it passed a wall in her
+  *                                                   zone) deals V1 at the power level more (600; the card's <VALUE1>, libg
+  *                                                   0x90c6bc / 0x90eb00): starfx_pierce_bonus, from env.c's damage root; by data id
 + *   shield_while_ulti 80 (Controller_unique_2, Tempered Steel) V1 % less damage taken while Nani's super is active: while her
 + *                                                   guided Peep flies (env.c env_guided); by data id
   * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
   * these off. State per player: NbeResp star_*. */
  #include "nbhost.h"
-@@ -39,7 +41,7 @@
+@@ -46,7 +48,7 @@
  #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
  
  /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
--enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
-+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_ULTI_SHIELD };
+-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE };
++enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD };
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -61,6 +63,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
- #define CARD_HEAL_BLINK 23001069
- /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
- #define CARD_HEAL_PORTAL 23000536
+@@ -72,6 +74,9 @@
+ #define CARD_AREA_RELOAD 23000876
+ /* Meeple's Do Not Pass Go (Meeple_unique, row 23000875, Type environment_pierce_damage): starfx_pierce_bonus */
+ #define CARD_ENV_PIERCE 23000875
 +/* Nani's Tempered Steel (Controller_unique_2, row 23000235, Type shield_while_ulti) */
 +#define CARD_ULTI_SHIELD 23000235
 +int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projectile (Peep) of this brawler still flies */
  #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
-@@ -83,6 +88,7 @@ static int kind_of(int etype, int card) {
-     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
-     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
+@@ -96,6 +101,7 @@
      if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+     if (card == CARD_AREA_RELOAD) return K_AREA_RELOAD;
+     if (card == CARD_ENV_PIERCE) return K_ENV_PIERCE;
 +    if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -118,6 +124,7 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm,
+@@ -131,6 +137,7 @@
          if (V->kind == K_REDUCE_ALL) red = V->v[0];
          else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
          else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
