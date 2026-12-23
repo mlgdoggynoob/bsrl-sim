@@ -24,6 +24,8 @@
  * through 0xb41554 when it is >= 1) is never set. The `bl` is redirected: +0x10c = projectile damage (+0xd4, a power-1
  * number: my_root scales the damage later) x percent / 100 x P11_SCALE (issue #22), and the owner is healed the same amount once per attack (DamageOnlyWithOneProj, getter 0xafaa08), only for the
  * owner's super (attack slot [sp+256] == 2 at that point).
+ * Pearl's super area (the only area she spawns): it takes her Heat percent for its hits and her Heat bar is spent
+ * (superfix_status.c superfix_heat_vent).
  * Ziggy's storm (TravelType 14 projectiles and their Dot CustomObject area): superfix_storm below.
  * A summon gets its own
  * CharacterData AreaEffect (superfix_summon_area: Pam's turrets' heal, 8-Bit's booster, ...).
@@ -44,6 +46,7 @@ int g_superfix = 1, g_superfix_dbg;
 static long g_narea, g_narea_skip;
 
 typedef void *(*mkarea_t)(void *data, void *owner, int x, int y, int z, int kind, int extra);
+void superfix_heat_vent(void *owner, void *area) __attribute__((weak));   /* superfix_status.c: Pearl's Heat */
 static void storm_add(uint8_t *a, uint8_t *sim, int dmg);
 typedef int (*geti_t)(void *);
 #define STORM_SITE 0xb786f8   /* return address of the projectile's CustomObject area spawn (bl 0xb3970c at 0xb786f4) */
@@ -55,6 +58,7 @@ static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind,
     void *a = ((mkarea_t)B(0xb2aefc))(data, ch, x, y, 0, kind, extra);
     if (!a) { g_narea_skip++; return NULL; }
     if (mods) ((void (*)(void *, void *, int))B(0xb2b2d4))(a, mods, 0);
+    if (superfix_heat_vent) superfix_heat_vent(ch, a);   /* Pearl's super: the area takes her Heat percent, her bar is spent */
     if (follow & 1) ((void (*)(void *, void *))B(0xb29350))(a, ch);    /* bools are passed as bytes: low bit only */
     ((void (*)(void *, void *))B(0xb63198))(PTR(ch, 0x20), a);
     /* a Dot area from a projectile's CustomObject spawn (only Ziggy's storms: FuryUltiArea, FuryOverchargedUltiArea, both
