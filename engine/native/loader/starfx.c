@@ -28,6 +28,20 @@
  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+ *   super_area_recharge_buff 20 (Meeple_unique_2, Rule Bending) brawlers of Meeple's team inside her super's zone reload V1 %
+ *                                                   faster: starfx_area_reload, asked by superfix_status.c cheat_zone, by data id
+ *   environment_pierce_damage 300 (Meeple_unique, Do Not Pass Go) a projectile of the carrier that hits an enemy through
+ *                                                   environment (libg's line test 0xa56dc0 on the sim's tile map, from the
+ *                                                   projectile's start +0xb0 to the victim, is blocked: it passed a wall in her
+ *                                                   zone) deals V1 at the power level more (600; the card's <VALUE1>, libg
+ *                                                   0x90c6bc / 0x90eb00): starfx_pierce_bonus, from env.c's damage root; by data id
+ *   shield_while_ulti 80 (Controller_unique_2, Tempered Steel) V1 % less damage taken while Nani's super is active: while her
+ *                                                   guided Peep flies (env.c env_guided); by data id
+ *   ulti_consume_heat 50 (Cooker_unique, Heat Retention) Pearl's super leaves V1 % of her Heat in the bar (the text: "Super
+ *                                                   will consume 50% less Heat"): starfx_heat_keep, from superfix_status.c
+ *                                                   superfix_heat_vent; by data id
+ *   heat_shield 80, 20 (Cooker_unique_2, Heat Shield) while her Heat bar (bar_fix.c type 6: +0xbf8 of max +0xc0c) is over V1 %,
+ *                                                   V2 % less damage taken; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -39,7 +53,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -61,6 +75,16 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_HEAL_BLINK 23001069
 /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
 #define CARD_HEAL_PORTAL 23000536
+/* Meeple's Rule Bending (Meeple_unique_2, row 23000876, Type super_area_recharge_buff): superfix_status.c cheat_zone asks for its Value */
+#define CARD_AREA_RELOAD 23000876
+/* Meeple's Do Not Pass Go (Meeple_unique, row 23000875, Type environment_pierce_damage): starfx_pierce_bonus */
+#define CARD_ENV_PIERCE 23000875
+/* Nani's Tempered Steel (Controller_unique_2, row 23000235, Type shield_while_ulti) */
+#define CARD_ULTI_SHIELD 23000235
+int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projectile (Peep) of this brawler still flies */
+/* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
+#define CARD_HEAT_KEEP 23000601
+#define CARD_HEAT_SHIELD 23000602
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -83,6 +107,11 @@ static int kind_of(int etype, int card) {
     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
     if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+    if (card == CARD_AREA_RELOAD) return K_AREA_RELOAD;
+    if (card == CARD_ENV_PIERCE) return K_ENV_PIERCE;
+    if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
+    if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
+    if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -118,11 +147,19 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         if (V->kind == K_REDUCE_ALL) red = V->v[0];
         else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
+        else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
+        else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
         if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
     }
     return (int)nd;
 }
 
+/* superfix_status.c cheat_zone: Rule Bending's Value1 (20: "+20% reload speed" for allies in Meeple's zone) for player i, 0
+ * when player i does not carry the card */
+int starfx_area_reload(int i) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || g_s[i].kind != K_AREA_RELOAD) return 0;
+    g_s[i].st[2]++; return g_s[i].v[0];
+}
 /* superfix_status.c my_reload_pct: this card's part of the reload aggregate r for the brawler ch of player i */
 int starfx_reload_pct(int i, uint8_t *ch) {
     if (!g_on || i < 0 || i >= NBE_MAXP || !ch) return 0;
@@ -166,11 +203,28 @@ int starfx_portal(int i, uint8_t *ch) {
     static int nlog; if (nlog++ < 12) LOG("[starfx] portal heal: player %d's door, hp %d -> %d of %d\n", i, hp, nh, mx);
     return nh - hp;
 }
+/* superfix_status.c superfix_heat_vent: the % of her Heat player i's super leaves in the bar (Heat Retention's V1, else 0) */
+int starfx_heat_keep(int i) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || g_s[i].kind != K_HEAT_KEEP) return 0;
+    g_s[i].st[2]++; return g_s[i].v[0];
+}
 /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
 int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
 
 /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
 enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
+/* env.c my_root, with the star power modifiers: Do Not Pass Go's extra damage for a hit of player ai's brawler ach on vch
+ * through the projectile src, 0 when it is not one through environment */
+int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
+    if (!g_on || !ach || !vch || !src || ai < 0 || ai >= NBE_MAXP || g_s[ai].kind != K_ENV_PIERCE) return 0;
+    if (VTOF(src) != SVT_PROJ || PTR(src, 0xe0) != ach) return 0;   /* her own projectile */
+    void *sim = ((void *(*)(void *))B(0xb6a378))(src), *map = sim ? PTR(sim, 0x68) : NULL;
+    if (!map) return 0;
+    if (((int (*)(void *, int, int, int, int))B(0xa56dc0))(map, I32(src, 0xb0), I32(src, 0xb4), I32(vch, 0x38), I32(vch, 0x3c))) return 0;   /* 1: clear */
+    SFx *S = &g_s[ai]; int v = S->v[0] + (LEVEL - 1) * (S->v[0] / 10); S->st[1]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] Do Not Pass Go: player %d's projectile %d through environment: +%d\n", ai, I32(src, 8), v);
+    return v;
+}
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
     SFx *A = &g_s[ai];

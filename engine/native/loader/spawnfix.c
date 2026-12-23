@@ -145,7 +145,7 @@ static int angle_of(int dx, int dy) { return (dx | dy) ? ((i2_t)B(0xd00960))(dx,
 /* Projectile::end(proj, reason) 0xb75998: reason 1 = range/time end, 3 = stopped by a wall or a character it does not
  * pierce (see spawnfix_proj_hit below), 2 / 4 = other stops (Bibi's split balls at a PayloadTrack tile), 5 = removed.
  * The shipped code ends with `if (reason != 3 && hasChainBullet) getChainBullet();` (0xb76114..0xb76118: the result is dropped,
- * the server's spawn call is compiled out). Re-implemented for the plain cases (ChainsToEnemies = 0, ExecuteChainSpecialCase 0..2). */
+ * the server's spawn call is compiled out). Re-implemented for the plain cases (ChainsToEnemies = 0, ExecuteChainSpecialCase 0..2; Surge: superfix_surge_chain). */
 static const int g_ret_parents[] = {
 #include "ret_codes.h"
     0};
@@ -189,6 +189,7 @@ void spawnfix_proj_hit(void *src, void *victim) {
     g_hit_proj = src; g_hit_ch = victim; g_hit_tick = I32(g_sim, 0x10);
 }
 void hyper_proj_end(uint8_t *pr, int reason) __attribute__((weak));   /* hyper.c: Gus's hypercharged spirits */
+int superfix_surge_chain(void *owner, int hit, int n) __attribute__((weak));   /* superfix_status.c: Surge's splits */
 void superfix_grapple_end(uint8_t *pr, int reason) __attribute__((weak));   /* superfix_moves.c: Buzz's pull */
 static void on_explode(uint64_t *c) {
     uint8_t *pr = (uint8_t *)c[0]; int reason = (int)c[1];
@@ -208,6 +209,7 @@ static void on_explode(uint64_t *c) {
     int n = I32(d, 0x1a4), spec = I32(d, 0x1b4), spread = I32(d, 0x1ac), cd = I32(d, 0x1b0), toen = d[0x1a0] & 1;
     void *owner = PTR(pr, 0xe0);
     if (!owner) { g_nchain_skip[0]++; return; }
+    if (superfix_surge_chain && !toen && n > 0 && !(n = superfix_surge_chain(owner, hit3, n))) return;   /* Surge: on a hit only; 6 at stage 3 */
     int x = I32(pr, 0x38), y = I32(pr, 0x3c), sx = I32(pr, 0xfc), sy = I32(pr, 0x100);
     int base = angle_of(x - sx, y - sy), dist = cd * 100;
     void *sim = ((void *(*)(void *))B(0xb6a378))(owner);
@@ -230,7 +232,10 @@ static void on_explode(uint64_t *c) {
         if (spec > 3) { g_nchain_skip[3]++; return; }
         nspawn = n > 8 ? 8 : n;
         for (int i = 0; i < nspawn; i++) {
-            int ang = nspawn > 1 ? base - spread / 2 + (spread * i) / (nspawn - 1) : base;
+            /* ChainSpread 0 with 2+ bullets (only Surge's three rows): evenly round the circle from a right angle to the
+             * flight ("splits into 2 at right angles", fandom; 6 at his stage 3 -> 60 degrees apart) [?] the server's rule */
+            int ang = nspawn > 1 && !spread ? (base + 90 + 360 * i / nspawn) % 360
+                    : nspawn > 1 ? base - spread / 2 + (spread * i) / (nspawn - 1) : base;
             int vx = ((i1_t)B(0xd005e0))(ang + 0x5a), vy = ((i1_t)B(0xd005e0))(ang);
             tx[i] = x + ((vx * dist) >> 10); ty[i] = y + ((vy * dist) >> 10);
         }
