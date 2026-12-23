@@ -354,6 +354,7 @@ void superfix_install(void) {
     extern void superfix_moves_install(void) __attribute__((weak)); if (superfix_moves_install) superfix_moves_install();
     extern void superfix_status_install(void) __attribute__((weak)); if (superfix_status_install) superfix_status_install();
     extern void superfix_cc_install(void) __attribute__((weak)); if (superfix_cc_install) superfix_cc_install();   /* issue #19 */
+    extern void newbrawl_install(void) __attribute__((weak)); if (newbrawl_install) newbrawl_install();   /* bsrl-sim #31: Cosmo, Vince */
 }
 void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; delayed damage %ld; slippery hits %ld; heal own %ld projectiles, %ld owners; "
                                  "summon areas %ld (ended %ld, Hot heals %ld, Dot hits %ld)\n", g_narea, g_narea_skip, g_ndelayed, g_nslip, g_nheal,
@@ -362,4 +363,5 @@ void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; del
     extern void superfix_items_status(void) __attribute__((weak)); if (superfix_items_status) superfix_items_status();
     extern void superfix_moves_status(void) __attribute__((weak)); if (superfix_moves_status) superfix_moves_status();
     extern void superfix_status_status(void) __attribute__((weak)); if (superfix_status_status) superfix_status_status();
-    extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status(); }
+    extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status();
+    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status(); }

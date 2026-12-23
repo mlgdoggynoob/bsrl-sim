@@ -427,6 +427,19 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `newbrawl.patch` (issue #31, a diff on top of `ziggy_storm.patch`): Cosmo and Vince, whose rows `python -m v70_port`
+  appends to the tables (off until it ran: with no such rows nothing here acts). New `newbrawl.c`: Cosmo's three orbiters
+  spawned at his carrier shot's spawn (hyper.c's spawn hook; CirclingProjectiles Values 3 / 0 / 1000), circling the carrier
+  with a radius 100 -> 600 over their 31-tick life (hyper.c's circling hook asks first) and damage 25 -> 100 % over 0 -> 80 %
+  of it (env.c's proj_pct asks first); his super's hit attaches the magnet area to the enemy (6 s, 1200 radius) and his and his
+  teammates' projectiles inside it steer onto that enemy, 20 % faster (libg's steer strength getter 0xb7634c hooked, hyper.c's
+  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; gadget.c's
+  summon factory call, exported as `gadget_summon_at`), taken by walking over or his shot (1 moth each, 99 at most, half lost
+  at a knock-out), his super slot on StackerUltiLevel1 / 2 / 3 at 5 / 10 / 20 moths (Clancy's swap), the super's damage
+  + 20 per moth per projectile and its 10 s mark (+50 % main attack [?] unit), and the stage 2-4 extras from one guide (one
+  ammo back per super hit, one bounce within 2000 u, the 20 % slow). Enemy hits on a caterpillar deal nothing (Untargetable).
+  The radius curve, the turn rate, the ramp's time base and the mark's unit are marked [?] in the code.
+  `python -m newbrawl_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

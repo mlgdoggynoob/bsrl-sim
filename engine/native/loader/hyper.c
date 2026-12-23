@@ -205,8 +205,11 @@ static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
  * Any other radius-less one (R-T's lasers: no TravelTypeVariable) is left where libg puts it (the origin, as before). The
  * game's own code then places the projectile there and its hits run as for any projectile. */
 int gadget_rep_shot(uint8_t *pr) __attribute__((weak));   /* gadget.c: a REPEAT gadget shot (rep_one) */
+int newbrawl_orbit(uint8_t *pr, uint8_t *d) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters circle his carrier */
+uint8_t *newbrawl_magnet(uint8_t *pr, int *ignore, int *home, int *speed_pct) __attribute__((weak));   /* newbrawl.c: Cosmo's magnet */
 static long g_ncircle;
 static void circle_travel(uint8_t *pr, uint8_t *d) {
+    if (newbrawl_orbit && newbrawl_orbit(pr, d)) return;
     uint8_t *o = PTR(pr, 0xe0);
     int r = I32(pr, 0x498) > 0 ? I32(pr, 0x498) : I32(d, 0x214);
     int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr));
@@ -245,8 +248,10 @@ static void on_travel(uint64_t *c) {
                                 I32(d, 0x20), g_steer[k].heading, str, I32(d, 0x224), I32(d, 0x228), I32(pr, 0x2c));
     }
     int x = I32(pr, 0x38), y = I32(pr, 0x3c), step = I32(pr, 0x14c) / 20, h = g_steer[k].heading;
+    int mi = 0, mh = 0, msp = 100; uint8_t *mt = newbrawl_magnet ? newbrawl_magnet(pr, &mi, &mh, &msp) : NULL;   /* Cosmo's magnet: its target */
+    if (mt) step = step * msp / 100;
     for (int t = g_steer[k].last + 1; t <= now && t <= g_steer[k].last + 8; t++) {   /* one step per tick (the first call: none) */
-        uint8_t *tg = t - start >= I32(d, 0x224) ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;
+        uint8_t *tg = mt ? (t - start >= mi ? mt : NULL) : t - start >= I32(d, 0x224) ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;
         if (tg) {
             int want = angle_to(I32(tg, 0x38) - x, I32(tg, 0x3c) - y), diff = ((want - h) % 360 + 540) % 360 - 180;
             h += diff > str ? str : diff < -str ? -str : diff; h = (h % 360 + 360) % 360; g_nsteer_turn++;
@@ -725,9 +730,11 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
                                           I32((uint8_t *)a[4], 0x20), tx, ty, r);
     return n;
 }
+void newbrawl_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters at his carrier's spawn */
 static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
     uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
+    if (newbrawl_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_spawned(a, p); }
     uint8_t *ch = (uint8_t *)a2, *card;
     if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }
     if (g_spawn_rec || !p || !(card = oc_card(ch))) return p;

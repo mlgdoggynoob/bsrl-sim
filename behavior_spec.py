@@ -348,6 +348,16 @@ SPEC = {
         "super does no damage; a miss does nothing",
         "super charges from enemies within 6 tiles",
     ]),
+    "Attractor": B("Cosmo", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl.c)
+        T("attack", "damage", "three orbiting projectiles hurt the enemy they reach", "confirmed"),
+        T("super", "damage", "magnet shot hurts the enemy it hits", "confirmed"),
+        T("super", "area", "the enemy hit carries a magnet area that follows it", "confirmed"),
+    ], unprobed=[
+        "orbiters spread and hit harder the farther they fly, 25 % near to 100 % (newbrawl_check)",
+        "magnet makes Cosmo's and his teammates' shots home onto the marked enemy (newbrawl_check)",
+        "the carrier shot passes walls and enemies; the orbiters stop at the first one",
+        "Ammo Attractor's 2 ammo back on a super hit, Precession, gadgets (not ported)",
+    ]),
     "Crow": B("Crow", "ranged", [
         T("attack", "damage", "daggers poison and hurt the target", "confirmed"),
         T("super", "damage", "dagger rings at take-off and landing hurt enemies", "confirmed"),
@@ -1171,6 +1181,17 @@ SPEC = {
         "generator is lobbed over walls",
         "generator HP not scaled with level in the sim",
     ]),
+    "Stacker": B("Vince", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl.c)
+        T("attack", "damage", "coffee shot hurts the first enemy hit", "confirmed"),
+        T("super", "damage", "piercing super projectile hurts the enemy it hits", "confirmed"),
+    ], unprobed=[
+        "caterpillars spawn near him; hit or walked over, each becomes a moth (newbrawl_check)",
+        "a knock-out loses half his moths (newbrawl_check)",
+        "5 / 10 / 20 moths: the super fires 3 / 5 / 7 projectiles, +20 damage each per moth (newbrawl_check)",
+        "the super marks the enemy: his main attack deals more to it for 10 s (newbrawl_check)",
+        "stage 2 super hits reload ammo, stage 3 projectiles bounce, stage 4 slows (single source)",
+        "the super passes walls",
+    ]),
     "Puppeteer": B("Willow", "thrown", [
         U("attack", "damage", "lantern splash poisons the enemy for a few ticks", "confirmed", "per-tick poison damage not measured in the sim"),
     ], unprobed=[
@@ -1252,7 +1273,8 @@ def _check():
     except Exception as e:   # no tables in this checkout
         print("behavior_spec: playable list not checked (%s)" % type(e).__name__)
     else:
-        assert heroes == set(SPEC), ("SPEC vs env_v5.heroes()", sorted(heroes ^ set(SPEC)))
+        import v70_port   # Cosmo / Vince: rows here, in the tables only once the port ran
+        assert heroes == set(SPEC) - (set(v70_port.PORTED_HEROES) - heroes), ("SPEC vs env_v5.heroes()", sorted(heroes ^ set(SPEC)))
     n = len(tests())
     print("behavior_spec ok: %d brawlers, %d tests (%d obs.kind), %d expected-fail, %d unprobed behaviours"
           % (len(SPEC), n, len(SPEC), len(XFAIL), sum(len(b.unprobed) for b in SPEC.values())))

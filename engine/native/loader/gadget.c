@@ -873,6 +873,7 @@ static void *summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int ma
             I32(ch, 0x3c), s ? I32(s, 8) : -1, s ? I32(s, 0x38) : 0, s ? I32(s, 0x3c) : 0, s ? I32(s, 0x80) : -1, s ? I32(s, 0x3c4) : 0, s ? I32(s, 0x3c8) : 0);
     return s;
 }
+void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) { return summon_at(sim, ch, cd, x, y, maxn); }   /* newbrawl.c: Vince's caterpillars */
 static int summon_classify(void *ad, int type) {
     if (type != ACC_SPAWN || !custom_char(ad)) return 0;
     int sub = ad_get(ad, AD_SUBTYPE);
