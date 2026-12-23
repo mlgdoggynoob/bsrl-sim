@@ -882,11 +882,11 @@ SPEC = {
     ]),
     "KatanaKid": B("Nori", "melee", [
         T("attack", "damage", "wide slash damages the enemy in front", "confirmed"),
-        W("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed", "jump path also deals contact damage (env.c); live hits only at the burst"),
+        T("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed"),
         T("super", "move", "super jumps him to the aimed spot", "confirmed"),
     ], unprobed=[
-        "hold to charge a rod cast that pulls him to a wall or brawler (sim missing)",
-        "max-charge cast jumps him over walls (charging up)",
+        "hold to charge a rod cast that pulls him to a wall or brawler (a held attack, NbeAction.fire 5: nori_check)",
+        "max-charge cast jumps him over walls (charging up: nori_check)",
         "hidden and untouchable under water during the super",
         "main-attack hits catch fish that grow the super's size and damage",
         "super jump goes straight over walls",

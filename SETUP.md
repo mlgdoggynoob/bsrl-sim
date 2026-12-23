@@ -469,6 +469,17 @@ result with `engine/`:
   SpawnAreaEffectTrail (ProjectileData +0x158) is a StatusEffect area drops it every AreaEffectTrailMinDistance (+0x160, 300)
   units, and those areas apply their Self / Ally status every tick while they live (his slipstream: +20 % speed for 15 ticks to
   him and teammates on it). `python -m jae_yong_check`.
+- `nori_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Nori's Fishing Fury (`superfix_moves.c` `nori_*`,
+  env.c, `nbenv_proto.h`). His charged rod cast was missing (the hold-aim skill swap, the pull and the jump are server code;
+  his component's tick only forgets the projectile): a held attack did nothing past the slash's 3.7 tiles. Now
+  NbeAction.fire 5 (aim, super_dist = the charge share; other brawlers: nothing; no policy sends it yet) charges for 20 x share
+  ticks [?], then casts KatanaKidProjectile (the full-charge one at share 1) CastingRange .. MaxCastingRange (800 .. 2400 u)
+  with the skill's Damage (720, x2 power level); on a brawler he is pulled through it (300 u past it [?]), on a wall to the
+  open ground in front of it, at full charge over the wall (a straight jump, 700 high [?], to open ground within 900 u
+  behind it [?]); every other enemy he dashes through takes the same Damage once; at the range end nothing. Pull speed 4000 u/s [?]
+  (the projectile's Speed). env.c: his super's jump (the one damaging ChargeType 11 skill) no longer hits enemies on its
+  path; its end area KatanaKidUltiWarning (KatanaKidHide on him) now carries the skill's Damage, so the burst it chains
+  (KatanaKidUltiDamage) hits at the landing after 800 ms (it dealt 0 before). `python -m nori_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
