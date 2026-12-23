@@ -13,14 +13,16 @@ off), Ash (player 0) against Shelly targets (super_audit.FILLER), one at a time 
 Numbers with [?] in superfix_status.c (RAGE_HIT, RAGE_RAT, RAGE_TAKEN_PCT, RAGE_SPEED) are single-source guesses; the
 scenes judge their effect with slack where a guess sets it.
 python -m ash_check            python -m ash_check --check   (no host: the judging rules)"""
-import argparse, sys, time
-import numpy as np
+import sys
 import super_audit as SA
 import charge_check as CC
-from bolt_check import find_lane, DIRS
+import check_scene as CS
+from bolt_check import find_lane
 
 TILE = SA.TILE
 BASE = 720                 # characters.csv Knight Speed
+W_DMG = 800                # KnightWeapon Damage at power 1
+KNIGHT_HP1 = 5900          # his max HP at power 1 (max HP / this = the power level's damage scale)
 W_PCT = (100, 150, 200)    # KnightProjectile1 / 2 / 3 damage % by Rage level
 RAGE_MAX = 1000            # his bar's max (bar_fix.c type 8)
 RAGE_SPEED = 50            # u/s per level (superfix_status.c RAGE_SPEED, [?])
@@ -95,13 +97,21 @@ def judge_rats(w, w0, rat_dmg):
 
 
 class Ash(CC.Run):
+    """the scenes' runner: Ash (player 0) on lane tile 0, the Shellys parked off the lane"""
+    def setup_lane(self, L, park):
+        self.L, self.park, self.next_t = L, park, 1
+
+    def target(self):
+        """the next Shelly (1..6 in turn) in front of Ash, the last one back to its spot: a full-HP target each wave"""
+        i = self.next_t; self.next_t = self.next_t % 6 + 1; self.place({**self.park, 0: self.L.at(0), i: self.L.at(TGT_AT)}); return i
+
     def wave(self, aim, t):
         """Ash's main attack once he has a bar of ammo -> the HP Shelly t lost over 16 ticks"""
         r = self.step()
         for _ in range(60):
             if r.pl[0].ammo >= 1000: break
             r = self.step()
-        h0 = r.pl[t].hp; r = self.step({0: (-1, 1, aim, 0.5)}, 1); low = h0
+        h0 = r.pl[t].hp; r = self.step({0: CS.act(CS.ATTACK, aim, 0.5)}, 1); low = h0
         for _ in range(8): r = self.step(); low = min(low, r.pl[t].hp)
         return h0 - low
 
@@ -116,80 +126,81 @@ class Ash(CC.Run):
         return r
 
 
+def no_rage(R, w0, max_hp):
+    """1. -> (problems, his free walk)"""
+    L = R.L; spd0 = R.walk(L.md, L.along); R.place({**R.park, 0: L.at(0)})
+    w = R.wave(L.aim, R.target())
+    print(f"ash_check: no Rage: wave {w} (W0 {w0}, max HP {max_hp}), walk {spd0:.0f} u/s", flush=True)
+    return judge_base(w, w0, spd0), spd0, w
+
+
+def climb(R, w0, w):
+    """2. HITS waves (w the first, from scene 1), each on a fresh Shelly -> [problems]"""
+    ws = [w]
+    for _ in range(HITS - 1): ws.append(R.wave(R.L.aim, R.target()))
+    print(f"ash_check: hits: waves {ws}", flush=True)
+    return judge_climb(ws, w0)
+
+
+def full_speed(R, spd0):
+    """3. one more wave first (the bar full, the decay timer fresh), then the walk -> [problems]"""
+    L = R.L; R.wave(L.aim, R.target()); R.place({**R.park, 0: L.at(0)}); spd = R.walk(L.md, L.along)
+    print(f"ash_check: full Rage: walk {spd:.0f} u/s (base {spd0:.0f})", flush=True)
+    return judge_speed(spd, spd0)
+
+
+def decay(R, w0):
+    """4. IDLE ticks idle, then a wave -> [problems]"""
+    R.rest(IDLE); w = R.wave(R.L.aim, R.target())
+    print(f"ash_check: after {IDLE} idle ticks: wave {w}", flush=True)
+    return judge_decay(w, w0)
+
+
+def taken(R, w0, max_hp):
+    """5. Shelly 9 shoots him point blank SHOTS times (his own wave in 4 is over: decay first), then a wave -> [problems]"""
+    L = R.L; R.rest(IDLE); r = R.place({**R.park, 0: L.at(0), 9: L.at(1)}); h0 = r.pl[0].hp
+    for _ in range(SHOTS):
+        for _ in range(30):
+            if r.pl[9].ammo >= 1000: break
+            r = R.step()
+        r = R.step({9: (-1, 1, (L.aim + 180) % 360, 0.5)}, 1)
+        for _ in range(5): r = R.step()
+    took = h0 - r.pl[0].hp; R.place({**R.park, 0: L.at(0), 1: L.at(TGT_AT)}); w = R.wave(L.aim, 1)
+    print(f"ash_check: took {took} HP of {max_hp}: wave {w}", flush=True)
+    return judge_taken(w, w0, took, max_hp)
+
+
+def rats(R, w0):
+    """6. (after another decay) his super's rats blast Shelly 2, then a wave on Shelly 3 -> [problems]"""
+    L = R.L; R.rest(IDLE); r = R.place({**R.park, 0: L.at(0), 2: L.at(4)}); h0 = r.pl[2].hp
+    r = R.fire(0, L.aim, 0.5, watch=80); rat = h0 - r.pl[2].hp
+    R.place({**R.park, 0: L.at(0), 3: L.at(TGT_AT)}); w = R.wave(L.aim, 3)
+    print(f"ash_check: rats dealt {rat}: wave {w}", flush=True)
+    return judge_rats(w, w0, rat)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CS.parser(__doc__).parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     g = CC.grid(); spots = SA.find_spots(SA.MAP)
     lane = find_lane(g, n=LANE, avoid=[(int(sx // TILE), int(sy // TILE)) for sx, sy, _ in spots[1:]])
     if not lane: sys.exit(f"{SA.MAP}: no open lane of {LANE} tiles")
-    x0, y0, dx, dy = lane; md = DIRS[(dx, dy)]; aim = float(np.degrees(np.arctan2(dy, dx)))
-    at = lambda k: ((x0 + 0.5 + k * dx) * TILE, (y0 + 0.5 + k * dy) * TILE)
-    along = lambda p: (p.x - (x0 + 0.5) * TILE) * dx + (p.y - (y0 + 0.5) * TILE) * dy
-    park = {i: spots[i][:2] for i in range(1, 10)}
-    inst = Instance(0, tag="ash", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("ash_check: host ready in %.0f s, lane %s" % (time.time() - t0, lane), flush=True)
+    L = CS.Lane(*lane); park = {i: spots[i][:2] for i in range(1, 10)}
+    inst, secs = CS.boot("ash", a.host_args)
+    print("ash_check: host ready in %.0f s, lane %s" % (secs, lane), flush=True)
     fails = {}
     try:
-        inst.reset(93800000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=NAMES))
-        R = Ash(inst); R.step(ticks=10)
-        r = R.place({**park, 0: at(0)}); max_hp = r.pl[0].max_hp; w0 = 800 * max_hp // 5900   # KnightWeapon Damage x power
-        tgt = [1]
-        def target():   # the next Shelly in front of Ash (the last one back to its spot): a full-HP target each wave
-            i = tgt[0]; tgt[0] = tgt[0] % 6 + 1; R.place({**park, 0: at(0), i: at(TGT_AT)}); return i
-
-        # 1. no Rage
-        spd0 = R.walk(md, along); R.place({**park, 0: at(0)})
-        w = R.wave(aim, target())
-        print(f"ash_check: no Rage: wave {w} (W0 {w0}, max HP {max_hp}), walk {spd0:.0f} u/s", flush=True)
-        fails["no Rage: W0, base speed"] = judge_base(w, w0, spd0)
-
-        # 2. Rage from his hits
-        ws = [w]
-        for _ in range(HITS - 1): ws.append(R.wave(aim, target()))
-        print(f"ash_check: hits: waves {ws}", flush=True)
-        fails["Rage from hits: 1.5 then 2 x W0"] = judge_climb(ws, w0)
-
-        # 3. speed at full Rage (one more wave first: the bar full, the decay timer fresh)
-        R.wave(aim, target()); R.place({**park, 0: at(0)}); spd = R.walk(md, along)
-        print(f"ash_check: full Rage: walk {spd:.0f} u/s (base {spd0:.0f})", flush=True)
-        fails["full Rage: faster"] = judge_speed(spd, spd0)
-
-        # 4. decay
-        R.rest(IDLE); w = R.wave(aim, target())
-        print(f"ash_check: after {IDLE} idle ticks: wave {w}", flush=True)
-        fails["decay out of combat"] = judge_decay(w, w0)
-
-        # 5. damage taken: Shelly 9 shoots him point blank (his own wave in 4 is over: decay first)
-        R.rest(IDLE); r = R.place({**park, 0: at(0), 9: at(1)}); h0 = r.pl[0].hp
-        for _ in range(SHOTS):
-            for _ in range(30):
-                if r.pl[9].ammo >= 1000: break
-                r = R.step()
-            r = R.step({9: (-1, 1, (aim + 180) % 360, 0.5)}, 1)
-            for _ in range(5): r = R.step()
-        taken = h0 - r.pl[0].hp; R.place({**park, 0: at(0), 1: at(TGT_AT)}); w = R.wave(aim, 1)
-        print(f"ash_check: took {taken} HP of {max_hp}: wave {w}", flush=True)
-        fails["Rage from damage taken"] = judge_taken(w, w0, taken, max_hp)
-
-        # 6. rats
-        R.rest(IDLE); r = R.place({**park, 0: at(0), 2: at(4)}); h0 = r.pl[2].hp
-        r = R.fire(0, aim, 0.5, watch=80); rat = h0 - r.pl[2].hp
-        R.place({**park, 0: at(0), 3: at(TGT_AT)}); w = R.wave(aim, 3)
-        print(f"ash_check: rats dealt {rat}: wave {w}", flush=True)
-        fails["Rage from his rats"] = judge_rats(w, w0, rat)
+        R = CS.battle(inst, 93800000 + a.seed, CS.div(NAMES), Ash); R.setup_lane(L, park)
+        r = R.place({**park, 0: L.at(0)}); max_hp = r.pl[0].max_hp; w0 = W_DMG * max_hp // KNIGHT_HP1   # KnightWeapon Damage x power
+        fails["no Rage: W0, base speed"], spd0, w = no_rage(R, w0, max_hp)
+        fails["Rage from hits: 1.5 then 2 x W0"] = climb(R, w0, w)
+        fails["full Rage: faster"] = full_speed(R, spd0)
+        fails["decay out of combat"] = decay(R, w0)
+        fails["Rage from damage taken"] = taken(R, w0, max_hp)
+        fails["Rage from his rats"] = rats(R, w0)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("ash_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CS.report(fails, "ash_check")
 
 
 def _check():

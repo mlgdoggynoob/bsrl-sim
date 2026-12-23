@@ -131,6 +131,7 @@ N_S = N_SELF + N_COND + N_INT            # policy vector input s = cat[self, con
 S_INT = N_SELF + N_COND
 LEFT0 = {1: 10, 2: 5, 3: 4}              # teams left at the start by team size (trio: 4 teams of 3 = 12 players, the sim as live; solo / duo 10 / 5)
 _S, _E = SEG.index, ENT.index
+_ENT_IX = np.arange(len(ENT))
 _AREA_C = [ENT.index("enemy_area_effect"), ENT.index("teammate_area_effect")]
 _PJ_C = [ENT.index("enemy_projectile"), ENT.index("teammate_projectile")]
 
@@ -171,6 +172,12 @@ NOISE_2M = dict(NOISE, crops=True, vel=(0.0, 0.06))
 CROP_HX, CROP_HY, CROP_K, CROP_MARGIN, CROP_UNKNOWN = 0.43, 0.53, 3, 0.2, 1.1   # half sides, enemies cropped, margin, unknown reach
 
 
+def _hypot(v):
+    """(...) length of the (..., 2) vectors v: np.linalg.norm(v, axis=-1)'s float ops (sqrt of the sum of the squares),
+    without its generic reduction"""
+    return np.sqrt(v[..., 0] * v[..., 0] + v[..., 1] * v[..., 1])
+
+
 def crop_seen(ent, who=None):
     """(B, N_ENT) True where a row lies inside the two-model crop set: a box around me, around the CROP_K enemies ranked
     threats first (attack / super range + margin reaches me; identity from who, unknown = CROP_UNKNOWN) then nearest, and a
@@ -180,7 +187,7 @@ def crop_seen(ent, who=None):
     if who is not None:
         lut = id_lut()[1]; st = lut[who[..., 1]]; reach = np.where(who[..., 1] >= 0, np.maximum(st[..., 0], st[..., 12]), CROP_UNKNOWN)
     else: reach = np.full(en.shape, CROP_UNKNOWN, np.float32)
-    dist = np.linalg.norm(xy, axis=-1); threat = dist <= reach + CROP_MARGIN
+    dist = _hypot(xy); threat = dist <= reach + CROP_MARGIN
     key = np.where(en, dist + 100.0 * ~threat, np.inf)
     top = np.argsort(key, -1, kind="stable")[..., :CROP_K]
     ok = np.take_along_axis(key, top, -1) < np.inf; th = ok & np.take_along_axis(threat, top, -1)
@@ -190,7 +197,7 @@ def crop_seen(ent, who=None):
     for k in range(CROP_K):
         c = q[..., k:k + 1, :]; seen |= box(c) & ok[..., k:k + 1]
         t = np.clip((xy * c).sum(-1) / np.maximum((c * c).sum(-1), 1e-9), 0, 1)
-        seen |= (np.linalg.norm(xy - t[..., None] * c, axis=-1) <= CROP_HX) & th[..., k:k + 1]
+        seen |= (_hypot(xy - t[..., None] * c) <= CROP_HX) & th[..., k:k + 1]
     return seen
 
 
@@ -276,7 +283,7 @@ def area_feats(code, side):
     (1 enemy / neutral, -1 my team) -> radius, harms me, helps me, slows me"""
     lut, na = _area_lut(); c = np.rint(code).astype(np.int64)
     i = np.where(c > AREA_ITEM0, na + np.clip(c - AREA_ITEM0, 0, len(lut) - na - 1), np.clip(c, 0, na - 1))
-    f = lut[i].copy(); foe = side > 0.5
+    f = lut[i]; foe = side > 0.5                                   # (fancy indexing: a new array)
     f[..., 1] *= foe; f[..., 3] *= foe; f[..., 2] *= side < -0.5
     return f
 
@@ -287,12 +294,31 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
     (B,) the hypercharge can be activated now (env_v5.Env.hyper; None = 0) -> clean
     obs (every row with an owner known). derived=False: identity, line-of-sight and cube columns left 0 (the noisy build
     computes them itself)"""
+    s, ent, g = self_cols(vec, gadget, hyper), ent_rows(vec), seg_grid(grid, meta)
+    if not derived: return {"self": s, "ent": ent, "grid": g}
+    if who is not None:
+        w = np.asarray(who); ok = (w[..., 1] >= 0) & (ent[..., 0] > 0.5)
+        id_cols(ent, np.where(ok, w[..., 1], -1))
+        cube_cols(ent, cubes_held(ent, w))
+    ent[..., LOS:LOS + 2] = los(ent, g)
+    return {"self": s, "ent": ent, "grid": g}
+
+
+def self_cols(vec, gadget=None, hyper=None):
+    """(B, N_SELF) float32 self block from the state2 vec (from_state2's gadget / hyper)"""
     B = len(vec)
     s = np.zeros((B, N_SELF), np.float32)
     s[:, 0] = vec[:, 0]; s[:, 1] = np.minimum(vec[:, 2], 1.0); s[:, 2] = vec[:, 5] >= 1.0; s[:, 5] = vec[:, 8]
     if gadget is not None: s[:, 3] = np.asarray(gadget, np.float32).reshape(B) >= 0.5
     if hyper is not None: s[:, 4] = np.asarray(hyper, np.float32).reshape(B) >= 0.5   # v5.8: was vec[:, 18] >= 1 (module doc)
     s[:, 6:8] = vec[:, 12:14] * (40 / 300)
+    return s
+
+
+def ent_rows(vec):
+    """(B, N_ENT, F_ENT) float32 entity rows from the state2 vec's four blocks (players + summons, projectiles, power
+    boxes, items): present, class one-hot, dx, dy, velocity, hp, area-effect columns; identity / LOS / cube columns 0"""
+    B = len(vec)
     ent = np.zeros((B, N_ENT, F_ENT), np.float32)
 
     def fill(k0, blk, cls, vel=None, hp=None):
@@ -301,8 +327,8 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
         e[..., XY:XY + 2] = blk[..., 1:3]
         if vel: e[..., VEL:VEL + 2] = blk[..., 3:5] * vel
         if hp: e[..., HP] = blk[..., hp]
-        np.put_along_axis(e, (1 + cls)[..., None], 1.0, axis=2)
-        e *= e[..., :1]
+        e[..., 1:1 + len(ENT)] = cls[..., None] == _ENT_IX        # class one-hot
+        e[..., :HP + 1] *= e[..., :1]                            # absent rows: 0 (the columns past HP are still 0)
         return k0 + blk.shape[1]
 
     blk = lambda off, K, Fn: vec[:, off:off + K * Fn].reshape(B, K, Fn)
@@ -316,20 +342,19 @@ def from_state2(vec, grid, meta, who=None, derived=True, gadget=None, hyper=None
     fill(k, it, np.select([it[..., 3] > 0.5, it[..., 4] < -0.5], [_E("power_cube"), _E("teammate_area_effect")], _E("enemy_area_effect")))
     area = (it[..., 0] > 0.5) & (it[..., 3] < 0.5) & (np.abs(it[..., 4]) > 0.5)
     ent[:, k:k + F.IT_K, RAD:RAD + 4] = area_feats(it[..., 5], it[..., 4]) * area[..., None]
+    return ent
 
+
+def seg_grid(grid, meta):
+    """(B, G, G) uint8 seg class ids from the host grid (B, 6, G, G): the tile's class (_tile_lut), poison over floor,
+    out_of_bounds, UNKNOWN outside the camera view (_cam)"""
     g = _tile_lut()[grid[:, 0]]
     g[(grid[:, 3] > 0) & (g == _S("floor"))] = _S("poison")
     g[grid[:, 4] > 0] = _S("out_of_bounds")
     rx, ry = _cam(meta)
     seen = (np.abs(rx) < F.VIEW_X)[:, None, :] & ((ry > -F.VIEW_UP) & (ry < F.VIEW_DOWN))[:, :, None]
     g[~seen] = UNKNOWN
-    if not derived: return {"self": s, "ent": ent, "grid": g}
-    if who is not None:
-        w = np.asarray(who); ok = (w[..., 1] >= 0) & (ent[..., 0] > 0.5)
-        id_cols(ent, np.where(ok, w[..., 1], -1))
-        cube_cols(ent, cubes_held(ent, w))
-    ent[..., LOS:LOS + 2] = los(ent, g)
-    return {"self": s, "ent": ent, "grid": g}
+    return g
 
 
 # line of sight (v5.6): projectile-blocking classes (BlocksMovement + BlocksProjectiles in tiles.csv: every wall class,
@@ -350,10 +375,11 @@ def los(ent, g):
     bi, ki = np.nonzero(m)
     if not len(bi): return out
     d = ent[bi, ki, XY:XY + 2] * np.float32(10.0)                                        # tiles, (x, y)
-    c = np.floor(np.float32(G / 2) + d[:, None, :] * _LOS_T[None, :, None]).astype(np.int64)   # (n, LOS_N, 2) cells
-    end = np.floor(np.float32(G / 2) + d).astype(np.int64)
-    ok = ((c >= 0) & (c < G)).all(-1) & ~(c == G // 2).all(-1) & ~(c == end[:, None]).all(-1)
-    t = g[bi[:, None], np.clip(c[..., 1], 0, G - 1), np.clip(c[..., 0], 0, G - 1)]
+    cell = lambda z: np.floor(np.float32(G / 2) + z).astype(np.int64)
+    cx, cy = cell(d[:, :1] * _LOS_T), cell(d[:, 1:] * _LOS_T)                           # (n, LOS_N) cells
+    ex, ey = cell(d[:, :1]), cell(d[:, 1:])                                             # (n, 1) the row's own cell
+    ok = (cx >= 0) & (cx < G) & (cy >= 0) & (cy < G) & ~((cx == G // 2) & (cy == G // 2)) & ~((cx == ex) & (cy == ey))
+    t = g[bi[:, None], np.clip(cy, 0, G - 1), np.clip(cx, 0, G - 1)]
     out[bi, ki, 0] = (_BLOCK_PJ[t] & ok).any(1); out[bi, ki, 1] = (_BLOCK_MV[t] & ok).any(1)
     return out
 
@@ -371,26 +397,51 @@ def id_draws(n, r):
 _PJ_ROW = (np.arange(N_ENT) >= F.EN_K) & (np.arange(N_ENT) < F.EN_K + F.PJ_K)   # ent slots of the projectile block
 
 
+def id_arrays(eps_id):
+    """per row of the batch its id_draws tuple -> the batch arrays noisy_id_a / noisy_cubes_a read: known chance enemy /
+    mate, wrong chance, projectile link chance, cube read chance, cube misread chance (B,) float32; u_known, u_wrong,
+    cube u (B, 16) float64; wrong pick offset (B, 16) int64"""
+    f32 = lambda i: np.array([e[i] for e in eps_id], np.float32)
+    st = lambda i: np.stack([e[i] for e in eps_id])
+    return {"pk_en": f32(0), "pk_m": f32(1), "pw": f32(2), "ppj": f32(3), "uk": st(4), "uw": st(5), "pick": st(6),
+            "pk_c": f32(7), "pm_c": f32(8), "uc": st(9)}
+
+
+def _slot(who):
+    """(B, N_ENT) int64 the owner's player slot (0-15) of each row, for the per-player episode draws"""
+    return np.clip(np.asarray(who)[..., 0], 0, 15).astype(np.int64)
+
+
 def noisy_id(ent, who, eps_id, link):
     """identity columns in place on noisy rows: eps_id = per row of the batch its id_draws tuple, link (B, N_ENT)
     uniforms of this decision (projectile owner linked iff < its chance). A player's identity (known, given brawler) is a
     function of the episode draws only, so it stays fixed for the battle; me: always known, never wrong; mates: never wrong"""
-    names, lut = id_lut(); nh = len(names)
-    pk_en, pk_m, pw, ppj = (np.array([e[i] for e in eps_id], np.float32) for i in range(4))
-    uk, uw, pick = (np.stack([e[i] for e in eps_id]) for i in (4, 5, 6))
-    w = np.asarray(who); q = np.clip(w[..., 0], 0, 15).astype(np.int64); hero, side = w[..., 1].astype(np.int64), w[..., 2]
-    tk = lambda a: np.take_along_axis(a, q, 1)
-    kp = (side == WHO_ME) | (tk(uk) < np.where(side == WHO_MATE, pk_m[:, None], pk_en[:, None]))
-    wrong = (side == WHO_FOE) & (tk(uw) < pw[:, None])
-    given = np.where(wrong, (hero + tk(pick)) % max(nh, 1), hero)
-    known = (hero >= 0) & (w[..., 0] >= 0) & (ent[..., 0] > 0.5) & kp & (~_PJ_ROW[None] | (side == WHO_ME) | (link < ppj[:, None]))
+    noisy_id_a(ent, who, id_arrays(eps_id), link)
+
+
+def noisy_id_a(ent, who, a, link):
+    """noisy_id on the batch arrays a = id_arrays(eps_id)"""
+    nh = len(id_lut()[0])
+    w = np.asarray(who); q = _slot(w); hero, side = w[..., 1].astype(np.int64), w[..., 2]
+    rows = np.arange(len(q))[:, None]; tk = lambda x: x[rows, q]                  # x (B, 16) per player slot -> (B, N_ENT)
+    kp = (side == WHO_ME) | (tk(a["uk"]) < np.where(side == WHO_MATE, a["pk_m"][:, None], a["pk_en"][:, None]))
+    wrong = (side == WHO_FOE) & (tk(a["uw"]) < a["pw"][:, None])
+    given = np.where(wrong, (hero + tk(a["pick"])) % max(nh, 1), hero)
+    known = (hero >= 0) & (w[..., 0] >= 0) & (ent[..., 0] > 0.5) & kp & (~_PJ_ROW[None] | (side == WHO_ME) | (link < a["ppj"][:, None]))
     id_cols(ent, np.where(known, given, -1))
 
 
 def id_cols(ent, row):
     """identity columns in place: row (B, N_ENT) = the id_lut row each entity row names (-1 = unknown) -> its
     brawler_stats, known, and its class one-hot (CLS, v5.11)"""
-    ent[..., ID0:ID0 + 13] = id_lut()[1][row]; ent[..., ID_KNOWN] = row >= 0; ent[..., CLS:CLS + len(CLASSES)] = cls_lut()[row]
+    ent[..., ID0:ID_KNOWN + 1] = _id_known_lut()[row]; ent[..., CLS:CLS + len(CLASSES)] = cls_lut()[row]
+
+
+@functools.lru_cache(None)
+def _id_known_lut():
+    """(n + 1, N_ID) float32: id_lut's brawler_stats rows + known (1; the unknown row -1: 0), the columns ID0 .. ID_KNOWN"""
+    lut = id_lut()[1]; known = np.ones((len(lut), 1), np.float32); known[-1] = 0.0
+    return np.concatenate([lut, known], 1)
 
 
 _PLAYER_C = [1 + ENT.index("enemy"), 1 + ENT.index("teammate")]
@@ -413,11 +464,14 @@ def noisy_cubes(ent, who, eps_id, u):
     """CUB columns in place on noisy rows: eps_id = per row of the batch its id_draws tuple, u (B, N_ENT, 2) uniforms of
     this decision. A player's count is read or never read for the whole battle (episode draws); a read one is off by one
     with the per-decision chance (u[..., 0]; u[..., 1] picks the sign)"""
+    noisy_cubes_a(ent, who, id_arrays(eps_id), u)
+
+
+def noisy_cubes_a(ent, who, a, u):
+    """noisy_cubes on the batch arrays a = id_arrays(eps_id)"""
     c = cubes_held(ent, who)
-    pk, pm = (np.array([e[i] for e in eps_id], np.float32) for i in (7, 8))
-    uc = np.stack([e[9] for e in eps_id]); q = np.clip(np.asarray(who)[..., 0], 0, 15).astype(np.int64)
-    c = np.where(np.take_along_axis(uc, q, 1) < pk[:, None], c, -1)
-    off = np.where(u[..., 0] < pm[:, None], np.where(u[..., 1] < 0.5, -1, 1), 0)
+    c = np.where(a["uc"][np.arange(len(c))[:, None], _slot(who)] < a["pk_c"][:, None], c, -1)
+    off = np.where(u[..., 0] < a["pm_c"][:, None], np.where(u[..., 1] < 0.5, -1, 1), 0)
     cube_cols(ent, np.where(c >= 0, np.maximum(c + off, 0), -1))
 
 
@@ -479,11 +533,64 @@ class ObsV5:
         o = from_state2(vec, grid, meta, who, derived=self.noise is None or not len(ids), gadget=gadget, hyper=hyper)
         if self.noise is None or not len(ids):
             return o
-        r, B = self.rng, len(ids)
-        err = np.zeros((B, 2), np.float32)
+        err = self._cmd(o, cmd)
+        eps = [self._episode(int(a)) for a in ids]
+        nse = self._detect(o, meta, who, eps)
+        ent, r, B = o["ent"], self.rng, len(ids)
+        # velocity as the agent gets it: the difference of two noisy detections, 0 for one not matched to the last decision
+        on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
+        move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)   # tiles/tick -> 10-tile units per decision
+        if self.noise.get("crops"):   # two-model (v5.12): learned motion, then one-to-one matching on back-shifted rows
+            vsg = np.array([e[10] for e in eps], np.float32)
+            raw = (ent[..., VEL:VEL + 2] + r.normal(size=(B, N_ENT, 2)).astype(np.float32) * vsg[:, None, None] + err[:, None]) * on[..., None]
+            back = ent[..., XY:XY + 2] - (raw - o["self"][:, None, 6:8]) * (self.ticks / 10)   # where each row was a decision ago
+            for b, e in enumerate(eps):
+                pe, pa = raw[b], np.zeros(N_ENT, np.int64)
+                if e[6] is not None:
+                    pon, pcls, pxy, pn, pest, page = e[6]
+                    d = _hypot(back[b, :, None] - pxy[None])
+                    d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
+                    jj = d.argmin(1); m = one_to_one(d.min(1), jj, self.GATE)
+                    pe, pa = np.where(m[:, None], pest[jj], raw[b]), np.where(m, page[jj], 0)
+                v, age = smooth_vel(raw[b], on[b], pe, pa)
+                e[6] = (on[b], cls[b], ent[b, :, XY:XY + 2].copy(), nse[b], v, age)
+                ent[b, :, VEL:VEL + 2] = v
+        for b, e in enumerate(eps if not self.noise.get("crops") else ()):
+            v = np.zeros((N_ENT, 2), np.float32); age = np.zeros(N_ENT, np.int64)
+            if e[6] is not None:
+                pon, pcls, pxy, pn, pest, page = e[6]
+                d = _hypot(ent[b, :, None, XY:XY + 2] - move[b, :, None] - pxy[None])
+                d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
+                m = d.min(1) < self.GATE; jj = d.argmin(1)
+                raw = ent[b, :, VEL:VEL + 2] + (nse[b] - pn[jj]) * (10 / self.ticks) + err[b]
+                v, age = smooth_vel(raw, m, pest[jj], page[jj])
+            e[6] = (on[b], cls[b], ent[b, :, XY:XY + 2].copy(), nse[b], v, age)
+            ent[b, :, VEL:VEL + 2] = v
+        for b, e in enumerate(eps):                       # latency: the policy acts on the frame of e[4] decisions ago
+            q = e[5]; q.append({k: v[b].copy() for k, v in o.items()})
+            if len(q) > e[4] + 1: q.pop(0)
+            for k in o: o[k][b] = q[0][k]
+        return o
+
+    @staticmethod
+    def _cmd(o, cmd):
+        """A2 (build's cmd): own velocity (self 6, 7) := the commanded move; -> (B, 2) its error, which the entity
+        velocities then carry (zeros without cmd)"""
+        err = np.zeros((len(o["self"]), 2), np.float32)
         if cmd is not None:
             err = (np.asarray(cmd, np.float32) - o["self"][:, 6:8]).astype(np.float32); o["self"][:, 6:8] = cmd
-        eps = [self._episode(int(a)) for a in ids]
+        return err
+
+    def _id_arrays(self, eps):
+        """the batch's identity draws as id_arrays gives them (FastObsV5 keeps them in slot arrays)"""
+        return id_arrays([e[9] for e in eps])
+
+    def _detect(self, o, meta, who, eps):
+        """the vision noise of one frame, in place on the clean obs o (every random draw of it, in this order): false
+        detections, misses, position jitter (-> returned, (B, N_ENT, 2), 0 on absent rows), area radius jitter, HUD, wall
+        bleed, wrong seg classes, identity / power cubes, then line of sight on the noisy rows and grid. Shared by ObsV5 and
+        FastObsV5 (same draws, same order); eps = the rows' _episode lists."""
+        r, B = self.rng, len(eps)
         jit, drop, fp, seg = (np.array([e[i] for e in eps], np.float32) for i in range(4))
         ent, g = o["ent"], o["grid"]
         here = ent[..., 0] > 0.5
@@ -518,42 +625,9 @@ class ObsV5:
         if who is None: ent[..., ID0:ID0 + N_ID] = 0.0; ent[..., CUB:CUB + 2] = 0.0; ent[..., CLS:F_ENT] = 0.0
         else:
             wh = np.where(here[..., None], who, -1)        # false detections: unknown
-            noisy_id(ent, wh, [e[9] for e in eps], link); noisy_cubes(ent, wh, [e[9] for e in eps], cu)
+            ia = self._id_arrays(eps); noisy_id_a(ent, wh, ia, link); noisy_cubes_a(ent, wh, ia, cu)
         ent[..., LOS:LOS + 2] = los(ent, g)               # on the noisy rows / grid of this frame
-        # velocity as the agent gets it: the difference of two noisy detections, 0 for one not matched to the last decision
-        on, cls = ent[..., 0] > 0.5, ent[..., 1:1 + len(ENT)].argmax(-1)
-        move = (ent[..., VEL:VEL + 2] - o["self"][:, None, 6:8]) * (self.ticks / 10)   # tiles/tick -> 10-tile units per decision
-        if self.noise.get("crops"):   # two-model (v5.12): learned motion, then one-to-one matching on back-shifted rows
-            vsg = np.array([e[10] for e in eps], np.float32)
-            raw = (ent[..., VEL:VEL + 2] + r.normal(size=(B, N_ENT, 2)).astype(np.float32) * vsg[:, None, None] + err[:, None]) * on[..., None]
-            back = ent[..., XY:XY + 2] - (raw - o["self"][:, None, 6:8]) * (self.ticks / 10)   # where each row was a decision ago
-            for b, e in enumerate(eps):
-                pe, pa = raw[b], np.zeros(N_ENT, np.int64)
-                if e[6] is not None:
-                    pon, pcls, pxy, pn, pest, page = e[6]
-                    d = np.linalg.norm(back[b, :, None] - pxy[None], axis=2)
-                    d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
-                    jj = d.argmin(1); m = one_to_one(d.min(1), jj, self.GATE)
-                    pe, pa = np.where(m[:, None], pest[jj], raw[b]), np.where(m, page[jj], 0)
-                v, age = smooth_vel(raw[b], on[b], pe, pa)
-                e[6] = (on[b], cls[b], ent[b, :, XY:XY + 2].copy(), nse[b], v, age)
-                ent[b, :, VEL:VEL + 2] = v
-        for b, e in enumerate(eps if not self.noise.get("crops") else ()):
-            v = np.zeros((N_ENT, 2), np.float32); age = np.zeros(N_ENT, np.int64)
-            if e[6] is not None:
-                pon, pcls, pxy, pn, pest, page = e[6]
-                d = np.linalg.norm(ent[b, :, None, XY:XY + 2] - move[b, :, None] - pxy[None], axis=2)
-                d[~(on[b][:, None] & pon[None] & (cls[b][:, None] == pcls[None]))] = np.inf
-                m = d.min(1) < self.GATE; jj = d.argmin(1)
-                raw = ent[b, :, VEL:VEL + 2] + (nse[b] - pn[jj]) * (10 / self.ticks) + err[b]
-                v, age = smooth_vel(raw, m, pest[jj], page[jj])
-            e[6] = (on[b], cls[b], ent[b, :, XY:XY + 2].copy(), nse[b], v, age)
-            ent[b, :, VEL:VEL + 2] = v
-        for b, e in enumerate(eps):                       # latency: the policy acts on the frame of e[4] decisions ago
-            q = e[5]; q.append({k: v[b].copy() for k, v in o.items()})
-            if len(q) > e[4] + 1: q.pop(0)
-            for k in o: o[k][b] = q[0][k]
-        return o
+        return nse
 
 
 @functools.lru_cache(None)

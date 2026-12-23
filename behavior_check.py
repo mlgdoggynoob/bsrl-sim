@@ -40,10 +40,16 @@ SLOW_MIN = 150          # u/s: a slowed walker walks at least this much slower t
                         # (status_check SLOW_MIN; Spike's slow is -400 u/s)
 FREE_V = 600            # u/s: a free walk when none was measured (super_audit: ~600 measured, table 770)
 STATUS_FX = ("stun", "slow")
+OUTCOMES = ("pass", "fail", "xfail", "XPASS", "error", "skip")
 
 
 def work():
     return os.environ.get("SIM_WORK", "work")
+
+
+def round_of(t):
+    """the round that judges a test row: status for a stun / slow row, else its phase"""
+    return "status" if t.effect in STATUS_FX else t.phase
 
 
 def names_for(rnd, only=None):
@@ -54,6 +60,28 @@ def names_for(rnd, only=None):
         ph = [t for t in b.tests if t.phase == "super"]
         if rnd == "attack" or rnd == "super" and ph or rnd == "status" and any(t.effect in STATUS_FX for t in ph): out.append(c)
     return out
+
+
+SHOOTERS = 5        # shooters per battle: players 0-4, their targets 5-9
+SEED0 = 93700000    # status round battle seeds (+ seed + the group's first index)
+READY_S = 1800      # s to wait for the host to boot
+SPAWN_TICKS = 10    # ticks after the reset before the brawlers are placed
+SETTLE = 25         # steps of 2 ticks after a scene: the rest of any stun / area before the next pair
+
+
+def scene_plan(i, spots):
+    """status_round's scenes for shooter i -> [(spot, corridor direction, distance fraction, late)]: up to TRIES on its own
+    spot (2 directions x SA.DIST_F), then (shooters 1-4) both directions on spot 0, then the late walk on its own spot"""
+    tries = [(i, j, f, False) for j in range(min(2, len(spots[i][2]))) for f in SA.DIST_F][:TRIES]
+    if i: tries += [(0, j, SA.DIST_F[0], False) for j in range(min(2, len(spots[0][2])))]
+    return tries + [(i, 0, SA.DIST_F[0], True)]
+
+
+HIT_WAIT = 30   # steps of 2 ticks (3 s): Frank's super winds up before it lands (status_check waits up to 40 ticks)
+WALK = 8        # steps of 2 ticks the target walks away after the hit (status_check.WALK)
+TRIES = 4       # scenes per shooter on its own spot: 2 corridor directions x 2 distances (+2 on spot 0, then the late walk)
+LATE = 6        # steps of 2 ticks after the super before the late walk (most supers land within 12 ticks)
+MOVED_MIN = 100  # u the target moved without walking: a pull or a carry counts as the hit (Buzz's hook)
 
 
 def status_round(names, seed=0, verbose=True, tag="bc"):
@@ -68,20 +96,18 @@ def status_round(names, seed=0, verbose=True, tag="bc"):
     from nbpc import diversity as D
     from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); res = {}
-    inst = Instance(0, tag=tag, log_dir=os.path.join(work(), "behavior_check_logs")); inst.start(); inst.wait_ready(timeout=1800)
+    inst = Instance(0, tag=tag, log_dir=os.path.join(work(), "behavior_check_logs")); inst.start(); inst.wait_ready(timeout=READY_S)
     try:
-        for k in range(0, len(names), 5):
-            group = names[k:k + 5]
+        for k in range(0, len(names), SHOOTERS):
+            group = names[k:k + SHOOTERS]
             chr_ = group + [SA.FILLER] * (10 - len(group))
-            inst.reset(93700000 + seed + k, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=chr_))
-            R = SC.Run(inst); R.step(ticks=10); R.place({i: spots[i][:2] for i in range(10)})
+            inst.reset(SEED0 + seed + k, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=chr_))
+            R = SC.Run(inst); R.step(ticks=SPAWN_TICKS); R.place({i: spots[i][:2] for i in range(10)})
             x, y = spots[9][:2]; dx, dy = spots[9][2][0]
             R.place({9: (x, y)}); v_free, _, _ = R.walk(9, SC.dir_of(dx, dy))
             for i, b in enumerate(group):
                 inf = SA.expected(b); res[b] = []
-                tries = [(i, j, f, False) for j in range(min(2, len(spots[i][2]))) for f in SA.DIST_F][:TRIES]
-                if i: tries += [(0, j, SA.DIST_F[0], False) for j in range(min(2, len(spots[0][2])))]
-                for p, j, f, late in tries + [(i, 0, SA.DIST_F[0], True)]:
+                for p, j, f, late in scene_plan(i, spots):
                     if p != i: R.place({0: spots[i][:2], 5: spots[i][:2]})   # spot 0's pair steps aside (brawlers overlap)
                     m = status_scene(R, i, i + 5, spots[p], inf, f, j, late); m["spot"] = p
                     if p != i: R.place({0: spots[0][:2], 5: spots[5][:2]})   # back, out of the shooter's own corridor
@@ -94,13 +120,6 @@ def status_round(names, seed=0, verbose=True, tag="bc"):
     return res
 
 
-HIT_WAIT = 30   # steps of 2 ticks (3 s): Frank's super winds up before it lands (status_check waits up to 40 ticks)
-WALK = 8        # steps of 2 ticks the target walks away after the hit (status_check.WALK)
-TRIES = 4       # scenes per shooter on its own spot: 2 corridor directions x 2 distances (+2 on spot 0, then the late walk)
-LATE = 6        # steps of 2 ticks after the super before the late walk (most supers land within 12 ticks)
-MOVED_MIN = 100  # u the target moved without walking: a pull or a carry counts as the hit (Buzz's hook)
-
-
 def status_scene(R, s, t, spot, inf, f, j=0, late=False):
     """one shooter's super at its target along corridor direction j (status_round) -> measurements"""
     x, y, dirs = spot; dx, dy = dirs[j]
@@ -110,17 +129,18 @@ def status_scene(R, s, t, spot, inf, f, j=0, late=False):
     r = R.fire(s, aim, SA.super_dist(inf, d))
     m = {"d": round(d), "dir": j, "late": late, "thp0": hp0, "consumed": False, "hit": False, "stun_v": None}
     sm = int(r.pl[s].super_max) or 1
+    used = lambda r: int(r.pl[s].super_charge) < sm / 2   # under half the bar: the super went off
     for n in range(LATE if late else HIT_WAIT):
         r = R.step()
-        if int(r.pl[s].super_charge) < sm / 2: m["consumed"] = True
+        if used(r): m["consumed"] = True
         moved = float(np.hypot(r.pl[t].x - tx, r.pl[t].y - ty))
         if r.pl[t].hp < hp0 or moved >= MOVED_MIN:
             m["hit"] = True; m["hit_tick"] = 2 * n; m["moved"] = round(moved); break
-    m["consumed"] = m["consumed"] or int(r.pl[s].super_charge) < sm / 2
+    m["consumed"] = m["consumed"] or used(r)
     if m["hit"] or late:
         v, _, _ = R.walk(t, (SC.dir_of(dx, dy) + 8) % 16, steps=WALK); m["stun_v"] = float(v)
     m["damage"] = hp0 - int(r.pl[t].hp)
-    for _ in range(25): R.step()   # the rest of any stun / area before the next pair
+    for _ in range(SETTLE): R.step()
     return m
 
 
@@ -187,41 +207,56 @@ def outcome(ok, key):
     return "pass" if ok else "fail"
 
 
+def judge_obs(c, kind):
+    """obs.kind of one brawler -> (ok, seen); ok None when the tables are missing"""
+    try:
+        got = obs_kind(c); return got == KIND_FLAGS[kind], "obs melee %d, thrown %d" % got
+    except Exception as e:
+        return None, "no tables (%s)" % type(e).__name__
+
+
+def judge_test(c, t, results):
+    """one host test row against its round's attempts -> (ok, seen): ok True / False, "skip" (every attempt's heal could not
+    be set up) or None (round not run for the brawler, or it never fired)"""
+    rnd = round_of(t); got = results.get(rnd, {})
+    if c not in got: return None, "round %s not run for it" % rnd
+    atts = [a for a in got[c] if fired(a)]
+    if not atts: return None, "never fired: " + "; ".join(a.get("what", a.get("class", "?")) for a in got[c])
+    js = [judge(a["m"], t.effect) for a in atts]
+    ok = True if any(js) else ("skip" if all(j is None for j in js) else False)
+    return ok, " | ".join(a.get("what", "") for a in atts)
+
+
 def evaluate(results, only=None):
     """results: round -> {codename: attempts} -> list of test records (codename, brawler, id, outcome, seen, xfail why)"""
     out = []
     for c, i, t in S.tests():
         if only and c not in only: continue
-        b = S.SPEC[c]; rec = {"codename": c, "brawler": b.name, "id": i, "behavior": t.behavior if t else
-                              "main attack is %s in the observation" % b.kind, "source": t.source if t else "", "xfail": S.XFAIL.get((c, i), "")}
-        if t is None:
-            try:
-                got = obs_kind(c); ok = got == KIND_FLAGS[b.kind]; rec["seen"] = "obs melee %d, thrown %d" % got
-            except Exception as e:
-                ok = None; rec["seen"] = "no tables (%s)" % type(e).__name__
-        else:
-            rnd = "status" if t.effect in STATUS_FX else t.phase
-            atts = [a for a in results.get(rnd, {}).get(c, []) if fired(a)]
-            if c not in results.get(rnd, {}): ok = None; rec["seen"] = "round %s not run for it" % rnd
-            elif not atts:
-                ok = None; rec["seen"] = "never fired: " + "; ".join(a.get("what", a.get("class", "?")) for a in results[rnd][c])
-            else:
-                js = [judge(a["m"], t.effect) for a in atts]
-                ok = True if any(js) else ("skip" if all(j is None for j in js) else False)
-                rec["seen"] = " | ".join(a.get("what", "") for a in atts)
+        b = S.SPEC[c]
+        rec = {"codename": c, "brawler": b.name, "id": i,
+               "behavior": t.behavior if t else "main attack is %s in the observation" % b.kind,
+               "source": t.source if t else "", "xfail": S.XFAIL.get((c, i), "")}
+        ok, rec["seen"] = judge_obs(c, b.kind) if t is None else judge_test(c, t, results)
         rec["outcome"] = outcome(ok, (c, i))
         out.append(rec)
     return out
 
 
+REPORT_ORDER = {"fail": 0, "XPASS": 1, "error": 2, "skip": 3, "xfail": 4, "pass": 5}   # report rows: problems first
+CELL_MAX = 300   # characters of a report cell
+
+
+def cell(s):
+    """a markdown table cell: no column breaks or newlines, at most CELL_MAX characters"""
+    return str(s).replace("|", "/").replace("\n", " ")[:CELL_MAX]
+
+
 def report(recs):
-    cnt = {k: sum(r["outcome"] == k for r in recs) for k in ("pass", "fail", "xfail", "XPASS", "error", "skip")}
+    cnt = {k: sum(r["outcome"] == k for r in recs) for k in OUTCOMES}
     head = ("# Behaviour tests (behavior_check)\n\n%d tests: %d pass, %d expected-fail (xfail), %d fail, %d XPASS, %d error, "
             "%d skip.\n" % (len(recs), cnt["pass"], cnt["xfail"], cnt["fail"], cnt["XPASS"], cnt["error"], cnt["skip"]))
     lines = [head, "| brawler | test | outcome | behaviour | seen | why expected to fail |", "|---|---|---|---|---|---|"]
-    order = {"fail": 0, "XPASS": 1, "error": 2, "skip": 3, "xfail": 4, "pass": 5}
-    for r in sorted(recs, key=lambda r: (order[r["outcome"]], r["brawler"].lower(), r["id"])):
-        cell = lambda s: str(s).replace("|", "/").replace("\n", " ")[:300]
+    for r in sorted(recs, key=lambda r: (REPORT_ORDER[r["outcome"]], r["brawler"].lower(), r["id"])):
         lines.append("| %s (%s) | %s | %s | %s | %s | %s |" % (r["brawler"], r["codename"], r["id"], r["outcome"], cell(r["behavior"]),
                                                              cell(r.get("seen", "")), cell(r["xfail"])))
     return "\n".join(lines) + "\n", cnt
@@ -258,6 +293,49 @@ def _check():
     print("behavior_check --check ok (%d tests; obs.kind judged: %s)" % (len(recs), any(r["outcome"] != "error" for r in obs)))
 
 
+def run_rounds(rounds, only, a):
+    """every round: run it (stored, merged into the stored file) or, with --reuse or not asked for, load the stored one"""
+    results = {}
+    for rnd in ROUNDS:
+        if rnd in rounds and not a.reuse:
+            names = names_for(rnd, only)
+            print("[behavior_check] round %s: %d brawlers" % (rnd, len(names)), flush=True)
+            results[rnd] = store(rnd, run_round(rnd, names, a.n, retry=not a.no_retry)) if names else load(rnd)
+        else:
+            results[rnd] = load(rnd)
+    return results
+
+
+def rerun_names(recs, rounds):
+    """{round: codenames} with a failing or skipped test in a round that was run (a scene can miss: a push read where a
+    pull was due, a pre-damage shot that missed)"""
+    again = {}
+    for r in recs:
+        t = S.test(r["codename"], r["id"])
+        if r["outcome"] in ("fail", "skip") and t is not None and round_of(t) in rounds:
+            again.setdefault(round_of(t), set()).add(r["codename"])
+    return again
+
+
+def rerun(again, results, a):
+    """one more go of each round for its names; the new attempts are added to results and the stored file"""
+    for rnd, names in again.items():
+        print("[behavior_check] round %s again for %d brawlers: %s" % (rnd, len(names), ",".join(sorted(names))), flush=True)
+        new = run_round(rnd, sorted(names), min(a.n, len(names)), retry=not a.no_retry)
+        for c, atts in new.items(): results[rnd].setdefault(c, []).extend(atts)
+        store(rnd, {c: results[rnd][c] for c in new})
+
+
+def write_report(recs, only):
+    """behavior_check.md / .json in work(); prints the summary (the whole table with --only) -> outcome counts"""
+    md, cnt = report(recs)
+    open(os.path.join(work(), "behavior_check.md"), "w").write(md)
+    json.dump(recs, open(os.path.join(work(), "behavior_check.json"), "w"), indent=1)
+    print(md if only else md.split("\n| brawler")[0])
+    print("wrote %s" % os.path.join(work(), "behavior_check.md"))
+    return cnt
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true")
@@ -274,32 +352,12 @@ def main():
         unknown = [x for x in only if x not in S.SPEC]
         if unknown: sys.exit("not in behavior_spec.SPEC: %s" % unknown)
     rounds = [r for r in a.rounds.split(",") if r]
-    results = {}
-    for rnd in ROUNDS:
-        if rnd in rounds and not a.reuse:
-            names = names_for(rnd, only)
-            print("[behavior_check] round %s: %d brawlers" % (rnd, len(names)), flush=True)
-            results[rnd] = store(rnd, run_round(rnd, names, a.n, retry=not a.no_retry)) if names else load(rnd)
-        else:
-            results[rnd] = load(rnd)
+    results = run_rounds(rounds, only, a)
     recs = evaluate(results, only)
-    again = {}   # a scene can miss (a push read where a pull was due, a pre-damage shot that missed): one more go
-    for r in recs:
-        t = S.test(r["codename"], r["id"])
-        if r["outcome"] in ("fail", "skip") and t is not None and not a.reuse and not a.no_rerun:
-            rnd = "status" if t.effect in STATUS_FX else t.phase
-            if rnd in rounds: again.setdefault(rnd, set()).add(r["codename"])
-    for rnd, names in again.items():
-        print("[behavior_check] round %s again for %d brawlers: %s" % (rnd, len(names), ",".join(sorted(names))), flush=True)
-        new = run_round(rnd, sorted(names), min(a.n, len(names)), retry=not a.no_retry)
-        for c, atts in new.items(): results[rnd].setdefault(c, []).extend(atts)
-        store(rnd, {c: results[rnd][c] for c in new})
+    again = {} if a.reuse or a.no_rerun else rerun_names(recs, rounds)
+    rerun(again, results, a)
     if again: recs = evaluate(results, only)
-    md, cnt = report(recs)
-    open(os.path.join(work(), "behavior_check.md"), "w").write(md)
-    json.dump(recs, open(os.path.join(work(), "behavior_check.json"), "w"), indent=1)
-    print(md if only else md.split("\n| brawler")[0])
-    print("wrote %s" % os.path.join(work(), "behavior_check.md"))
+    cnt = write_report(recs, only)
     sys.exit(1 if cnt["fail"] or cnt["XPASS"] or cnt["error"] else 0)
 
 

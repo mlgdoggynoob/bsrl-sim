@@ -173,14 +173,45 @@ def shot_gadgets(roster=None):
     return [(b, c, n) for b, gs in sorted(SA.all_gadgets().items()) for c, n, k in gs if k == "shot" and (not roster or b in roster)]
 
 
+IDLE = (-1, 0, 0.0, 0.0)   # NbeAction (move_dir, fire, aim_deg, super_dist): stand, no fire
+PLACE_STEPS = 4            # 5-6: steps after a teleport + heal before the fire
+READY_STEPS = 100          # 5-6: at most this many more steps for a gadget that starts on cooldown
+
+
+def _stepper(inst):
+    """a scripted scene on a booted instance (no state, native AI off) -> (the idle actions, step(acts=None, ticks=2))"""
+    idle = {i: IDLE for i in range(10)}
+    return idle, lambda acts=None, ticks=2: inst.step(actions=acts or idle, ticks=ticks, flags=0, native_mask=0)
+
+
+def _place(inst, stp, pos, ok=None):
+    """teleport + heal the players at pos, PLACE_STEPS steps, then up to READY_STEPS steps until ok(response) (ok None: no
+    wait) -> the last response"""
+    inst.setup(positions=pos, ai_off=list(range(10)), unprotect=list(range(10)))
+    for _ in range(PLACE_STEPS): r = stp()
+    if ok is not None:
+        for _ in range(READY_STEPS):   # a gadget that starts on cooldown
+            if ok(r): break
+            r = stp()
+    return r
+
+
+def _watch(stp, acts, ticks, each):
+    """send acts for one tick, then 2-tick steps: each(response) on every response up to `ticks` ticks -> the last response"""
+    r = stp(acts, 1); n = 1
+    while True:
+        each(r)
+        if n >= ticks: return r
+        r = stp(); n += 2
+
+
 def volleys(inst, shots, seed=0):
     """check 5 on a booted instance, 5 shooters a battle (players 0-4, targets 5-9) -> [(brawler, row, attack, gadget, target
     hp before the use, why unjudged or "")]"""
     import super_audit as SA
     from nbpc import diversity as D
     spots = SA.find_spots(SA.MAP); npair = min(5, len(spots)); out = []
-    idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-    stp = lambda acts=None, ticks=2: inst.step(actions=acts or idle, ticks=ticks, flags=0, native_mask=0)
+    idle, stp = _stepper(inst)
     for b0 in range(0, len(shots), npair):
         grp = shots[b0:b0 + npair]; sh = range(len(grp))
         div = D.make_div(location=SA.MAP, chr=[g[0] for g in grp] + [SA.FILLER] * (10 - len(grp)))
@@ -192,19 +223,13 @@ def volleys(inst, shots, seed=0):
             pos[s] = (int(x), int(y)); pos[s + 5] = (int(x + dx * ADJ), int(y + dy * ADJ)); aim[s] = float(np.degrees(np.arctan2(dy, dx)))
 
         def hit(fire):   # teleport + heal, every shooter fires at its target -> ({s: damage}, {s: snapshot before})
-            inst.setup(positions=pos, ai_off=list(range(10)), unprotect=list(range(10)))
-            for _ in range(4): r = stp()
-            if fire == 3:
-                for _ in range(100):   # a gadget that starts on cooldown
-                    if all(ready(snap(r, s)) for s in sh): break
-                    r = stp()
+            r = _place(inst, stp, pos, (lambda r: all(ready(snap(r, s)) for s in sh)) if fire == 3 else None)
             b = {s: snap(r, s) for s in sh}; hp0 = {s: int(r.pl[s + 5].hp) for s in sh}; low = dict(hp0); dd = dict.fromkeys(sh, 0)
-            r = stp({**idle, **{s: (-1, fire, aim[s], 0.0) for s in sh}}, 1); n = 1
-            while True:
+
+            def each(r):
                 for s in sh:
                     q = r.pl[s + 5]; low[s] = min(low[s], int(q.hp) if q.alive else 0); dd[s] += int(r.pl[s].damage_dealt)
-                if n >= HIT_WATCH: break
-                r = stp(); n += 2
+            r = _watch(stp, {**idle, **{s: (-1, fire, aim[s], 0.0) for s in sh}}, HIT_WATCH, each)
             return {s: max(hp0[s] - low[s], dd[s]) for s in sh}, b, r, hp0
 
         att = hit(1)[0]; gad, b, r, hp = hit(3)
@@ -248,6 +273,49 @@ def auto_aim(m, tol=AA_DMG_TOL, share=AA_MAIN_SHARE, push=AA_PUSH_MIN, still=AA_
     return out
 
 
+def _aa_tiles():
+    """super_audit.MAP for scene 6 -> (H, W, wall: tiles that block movement or projectiles or are spawns, trk: the
+    PayloadTrack tiles)"""
+    import super_audit as SA
+    from nbpc import diversity as D
+    ids, rows = D.map_reference(SA.MAP); H, W = len(rows), len(rows[0])
+    blk = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true" or r.get("BlocksProjectiles") == "true"}
+    wall = np.isin(ids, list(blk)).reshape(H, W) | np.char.isdigit(np.array([list(r) for r in rows]))
+    # off Survival651's PayloadTrack ('b', not blocking in tiles.csv): from the first spot (6,15), on a vertical track,
+    # every shot with a y component ended within 49 u (projectile end reason +0x90 = 2, no tile hit) while horizontal ones
+    # flew on; shots from off the track fly their range. So the shooter's lines along d keep clear of track tiles
+    trk = np.isin(ids, [i for _, (i, r) in D.table("tiles.csv").items() if r.get("Name") == "PayloadTrack"]).reshape(H, W)
+    return H, W, wall, trk
+
+
+def _aa_spots(spots, H, W, wall, trk):
+    """scene 6's shooter spot and lines -> (x0, y0, d the aim's direction, nd the near enemy's, the lone enemy's spot of
+    scene A or None, the other spots)"""
+    import super_audit as SA
+    clear = lambda x, y: (1 <= int(x // SA.TILE) < W - 1 and 1 <= int(y // SA.TILE) < H - 1
+                          and not wall[int(y // SA.TILE) - 1:int(y // SA.TILE) + 2, int(x // SA.TILE) - 1:int(x // SA.TILE) + 2].any())
+    reach = int(np.ceil(max(AA_NEAR, AA_FAR) / SA.TILE)) + 1
+    def off_track(s, v):   # the tiles from the spot AA_NEAR / AA_FAR (+1 tile) both ways along v: none on the track
+        cx, cy = int(s[0] // SA.TILE), int(s[1] // SA.TILE)
+        return not any(trk[cy + v[1] * k, cx + v[0] * k] for k in range(-reach, reach + 1)
+                       if 0 <= cy + v[1] * k < H and 0 <= cx + v[0] * k < W)
+    pair = lambda s: [v for v in s[2] if (-v[0], -v[1]) in s[2]]
+    home = next((s for s in spots if any(off_track(s, v) for v in pair(s))),
+                next((s for s in spots if pair(s)), spots[0]))
+    x0, y0, dirs = home; d = next((v for v in pair(home) if off_track(home, v)), next(iter(pair(home)), dirs[0]))
+    nd = (-d[0], -d[1]) if (-d[0], -d[1]) in dirs else next(v for v in dirs if v != d)
+    others = [s for s in spots if s is not home]
+    if len(others) < 8: return x0, y0, d, nd, None, others
+    compass = [d] + [v for v in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)) if v != d]
+    out_xy = None
+    for rr in (AA_OUT, AA_OUT + 150, AA_OUT + 300, AA_OUT - 150):   # half-tile steps, all >= 450 u past the Range
+        for u, w in compass:
+            k = rr / np.hypot(u, w)
+            if clear(x0 + u * k, y0 + w * k): out_xy = (x0 + u * k, y0 + w * k); break
+        if out_xy: break
+    return x0, y0, d, nd, out_xy, others
+
+
 def auto_aim_scene(inst, seed=0):
     """check 6 on a booted instance (player 0 the shooter, 1 / 2 its enemies, 3-9 fillers at other spots) -> (numbers for
     auto_aim, "") or (None, why the scene could not run)"""
@@ -260,64 +328,32 @@ def auto_aim_scene(inst, seed=0):
     chr_ = D.table("characters.csv")[name][1]
     sk = {r["Name"]: r for r in D._rows("skills.csv") if r.get("Name")}[chr_["WeaponSkill"]]
     rng_u = float(acc["Range"]) * SA.TILE   # gadget.c AD_RANGE_U: 300 u per tile
-    ids, rows = D.map_reference(SA.MAP); H, W = len(rows), len(rows[0])
-    blk = {i for _, (i, r) in D.table("tiles.csv").items() if r.get("BlocksMovement") == "true" or r.get("BlocksProjectiles") == "true"}
-    wall = np.isin(ids, list(blk)).reshape(H, W) | np.char.isdigit(np.array([list(r) for r in rows]))
-    clear = lambda x, y: (1 <= int(x // SA.TILE) < W - 1 and 1 <= int(y // SA.TILE) < H - 1
-                          and not wall[int(y // SA.TILE) - 1:int(y // SA.TILE) + 2, int(x // SA.TILE) - 1:int(x // SA.TILE) + 2].any())
-    # off Survival651's PayloadTrack ('b', not blocking in tiles.csv): from the first spot (6,15), on a vertical track,
-    # every shot with a y component ended within 49 u (projectile end reason +0x90 = 2, no tile hit) while horizontal ones
-    # flew on; shots from off the track fly their range. So the shooter's lines along d keep clear of track tiles
-    trk = np.isin(ids, [i for _, (i, r) in D.table("tiles.csv").items() if r.get("Name") == "PayloadTrack"]).reshape(H, W)
-    reach = int(np.ceil(max(AA_NEAR, AA_FAR) / SA.TILE)) + 1
-    def off_track(s, v):   # the tiles from the spot AA_NEAR / AA_FAR (+1 tile) both ways along v: none on the track
-        cx, cy = int(s[0] // SA.TILE), int(s[1] // SA.TILE)
-        return not any(trk[cy + v[1] * k, cx + v[0] * k] for k in range(-reach, reach + 1)
-                       if 0 <= cy + v[1] * k < H and 0 <= cx + v[0] * k < W)
     spots = SA.find_spots(SA.MAP)
-    pair = lambda s: [v for v in s[2] if (-v[0], -v[1]) in s[2]]
-    home = next((s for s in spots if any(off_track(s, v) for v in pair(s))),
-                next((s for s in spots if pair(s)), spots[0]))
-    x0, y0, dirs = home; d = next((v for v in pair(home) if off_track(home, v)), next(iter(pair(home)), dirs[0]))
-    nd = (-d[0], -d[1]) if (-d[0], -d[1]) in dirs else next(v for v in dirs if v != d)
-    others = [s for s in spots if s is not home]
+    x0, y0, d, nd, out_xy, others = _aa_spots(spots, *_aa_tiles())
     if len(others) < 8: return None, "only %d other spots on %s (8 needed)" % (len(others), SA.MAP)
-    compass = [d] + [v for v in ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)) if v != d]
-    out_xy = None
-    for rr in (AA_OUT, AA_OUT + 150, AA_OUT + 300, AA_OUT - 150):   # half-tile steps, all >= 450 u past the Range
-        for u, w in compass:
-            k = rr / np.hypot(u, w)
-            if clear(x0 + u * k, y0 + w * k): out_xy = (x0 + u * k, y0 + w * k); break
-        if out_xy: break
     if out_xy is None: return None, "no open tile %.0f u from the shooter's spot" % AA_OUT
     fill = {3 + i: (int(others[i][0]), int(others[i][1])) for i in range(7)}
     posA = {0: (int(x0), int(y0)), 1: (int(out_xy[0]), int(out_xy[1])), 2: (int(others[7][0]), int(others[7][1])), **fill}
     posB = {0: (int(x0), int(y0)), 1: (int(x0 + nd[0] * AA_NEAR), int(y0 + nd[1] * AA_NEAR)),
             2: (int(x0 + d[0] * AA_FAR), int(y0 + d[1] * AA_FAR)), **fill}
     ang = lambda p: float(np.degrees(np.arctan2(p[1] - y0, p[0] - x0)))
-    idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-    stp = lambda acts=None, ticks=2: inst.step(actions=acts or idle, ticks=ticks, flags=0, native_mask=0)
+    idle, stp = _stepper(inst)
     div = D.make_div(location=SA.MAP, chr=[name] + [SA.FILLER] * 9); div["gadget"] = [card] + [0] * 9
     inst.reset(93800000 + seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div); stp(ticks=10)
 
     def scene(pos, aim):   # teleport + heal, fire 3 at `aim`, AA_WATCH ticks -> (before, after, hp lost, moved, gain from the shooter, positions)
-        inst.setup(positions=pos, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(4): r = stp()
-        for _ in range(100):   # a gadget that starts on cooldown
-            if ready(snap(r, 0)): break
-            r = stp()
+        r = _place(inst, stp, pos, lambda r: ready(snap(r, 0)))
         b = snap(r, 0); xy = {i: (float(r.pl[i].x), float(r.pl[i].y)) for i in range(10)}
         hp0 = {i: int(r.pl[i].hp) for i in range(10)}; low = dict(hp0); mv = dict.fromkeys(range(10), 0.0); gain = dict.fromkeys(range(10), 0.0)
         far0 = {i: float(np.hypot(xy[i][0] - xy[0][0], xy[i][1] - xy[0][1])) for i in range(10)}
-        r = stp({**idle, 0: (-1, 3, aim, 0.0)}, 1); n = 1
-        while True:
+
+        def each(r):
             for i in range(10):
                 q = r.pl[i]; low[i] = min(low[i], int(q.hp) if q.alive else 0)
                 if q.alive and not q.eliminated:
                     mv[i] = max(mv[i], float(np.hypot(q.x - xy[i][0], q.y - xy[i][1])))
                     gain[i] = max(gain[i], float(np.hypot(q.x - xy[0][0], q.y - xy[0][1])) - far0[i])
-            if n >= AA_WATCH: break
-            r = stp(); n += 2
+        r = _watch(stp, {**idle, 0: (-1, 3, aim, 0.0)}, AA_WATCH, each)
         return b, snap(r, 0), {i: hp0[i] - low[i] for i in range(10)}, mv, gain, far0
 
     bA, aA, lostA, _, _, farA = scene(posA, ang(posA[1]))
@@ -400,76 +436,98 @@ def _check():
     print("gadget_check self-check ok" + ("" if bad is not None else " (no game data: description audit skipped)"))
 
 
-def main():
+def _args():
     ap = argparse.ArgumentParser(); ap.add_argument("--minutes", type=float, default=4)
     ap.add_argument("--per-kind", type=int, default=6, help="activations to judge per implemented kind")
     ap.add_argument("--roster", default="", help="comma-separated brawlers (characters.csv Name) to draw from (default: all)")
     ap.add_argument("--volleys", type=int, default=99, help="SHOT gadgets whose volley damage is judged (check 5; 0 = skip)")
     ap.add_argument("--auto-aim", type=int, default=1, help="the Auto Aimer scene (check 6; 0 = skip)")
     ap.add_argument("--check", action="store_true", help="the judging rules on made-up responses (no game)")
-    a = ap.parse_args()
-    if a.check: return _check()
-    bad = desc_mismatches(); assert not bad, "gadgets that disagree with their description: " + "; ".join(bad)
-    _load_proto(); import env_v5 as E
-    roster = [x for x in a.roster.split(",") if x] or None
-    env = E.Env(1, E.make_battle_fn(10, roster=roster, gadgets=True), ticks=2, fair=True, max_ticks=4000)
-    rng = np.random.default_rng(0); pend = {}; fails = []; done = collections.Counter(); refused = collections.Counter()
-    rw = {}   # agent id -> tick of Max's throw while a rewind is pending (gadget.c REWIND)
-    gate = needs_enemy()
-    settle = {}; eff = collections.Counter(); eff_ok = collections.Counter(); eff_what = collections.defaultdict(list)
-    seen = collections.Counter(); t0 = None; steps = 0
+    return ap.parse_args()
+
+
+FIRE_NOT_READY_P = 0.05   # chance per step that random play fires a gadget that is not ready (check 3)
+
+
+class Play:
+    """checks 1-4 over the random battles: what each agent's response shows, the fires to judge and their tallies"""
+    def __init__(self, gate, per_kind):
+        self.gate, self.per_kind = gate, per_kind   # needs_enemy(); activations to judge per kind
+        self.pend = {}; self.fails = []; self.done = collections.Counter(); self.refused = collections.Counter()
+        self.rw = {}   # agent id -> tick of Max's throw while a rewind is pending (gadget.c REWIND)
+        self.settle = {}; self.eff = collections.Counter(); self.eff_ok = collections.Counter(); self.eff_what = collections.defaultdict(list)
+        self.seen = collections.Counter(); self.steps = 0
+
+    def agent(self, aid, s, gk, rng):
+        """one agent's response (s: its battle slot, gk: Env.gadget's word for it) -> True: fire its gadget (fire 3) now,
+        None: stop (the host publishes no gadget state), False: leave its random action"""
+        p = int(aid) & 15; r = s.inst.resp; now = snap(r, p)
+        if not now["valid"]: self.fails.append("host publishes no gadget state (gad_valid 0): rebuild nbhost with gadget.c"); return None
+        req = s.cfg["div"].get("gadget", [0] * 16)[p]
+        if req and now["card"] not in (0, req): self.fails.append("player %d: requested card %d, host has %d" % (p, req, now["card"]))
+        self.seen[("card" if now["card"] else "no card", KIND[now["kind"]])] += 1
+        if gk != ready(now): self.fails.append("Env.gadget %s but the response says %s" % (gk, ready(now)))
+        rw = self.rw
+        if aid in rw and (now["cd"] > 0 or now["tick"] - rw[aid] > REWIND_TICKS or now["card"] != REWIND_CARD or not now["alive"] or now["out"]):
+            rw.pop(aid)   # rewound (cooldown), timed out, or Max gone
+        if aid in self.pend and self._fired(aid, p, self.pend.pop(aid), now): return False
+        if aid in self.settle and now["tick"] - self.settle[aid]["tick"] >= SETTLE:
+            b0 = self.settle.pop(aid)
+            if now["card"] == b0["card"] and now["alive"] and not now["out"]:
+                ok, what = effect(b0, now); kn = KIND[b0["kind"]]; self.eff[kn] += 1; self.eff_ok[kn] += ok; self.eff_what[kn].append(what)
+        kind = KIND[now["kind"]]
+        want = WANT.get(kind, lambda s: True)(now)
+        if aid not in self.settle and ((ready(now) and want and self.eff[kind] < self.per_kind) or (not ready(now) and rng.random() < FIRE_NOT_READY_P)
+                                       or (aid in rw and ready(now) and rng.random() < REWIND_P)):
+            self.pend[aid] = dict(now, rw_pending=aid in rw); return True
+        return False
+
+    def _fired(self, aid, p, b0, now):
+        """judge the fire 3 sent with snapshot b0, now its next response -> True when it was refused for want of an enemy in
+        range (nothing more to do for this agent this step)"""
+        if not (b0["tick"] < now["tick"] and not now["out"] and now["card"] == b0["card"]): return False   # same battle, still in play
+        if ready(b0) and b0["card"] in self.gate and now["used"] == b0["used"] and now["charges"] == b0["charges"]:
+            self.refused[KIND[b0["kind"]] + " (no enemy in range)"] += 1; return True   # RequireEnemyInRange
+        again = b0.get("rw_pending", False)
+        bad = judge_rewind(b0, now, again) if ready(b0) and b0["card"] == REWIND_CARD else judge(b0, now)
+        self.fails += ["player %d %s: %s" % (p, KIND[b0["kind"]], m) for m in bad]
+        (self.done if ready(b0) else self.refused)[KIND[b0["kind"]] + (" (rewind reactivation)" if again else "")] += 1
+        if ready(b0) and b0["card"] == REWIND_CARD and not again and not bad: self.rw[aid] = b0["tick"]
+        if ready(b0) and not bad and not again: self.settle[aid] = b0
+        return False
+
+    def enough(self):
+        """every implemented kind judged per_kind times and 5+ fires while not ready"""
+        impl = {k for (c, k) in self.seen if k != "NONE"}
+        return impl and all(self.eff[k] >= self.per_kind for k in impl) and sum(self.refused.values()) >= 5
+
+
+def random_play(env, play, minutes):
+    """checks 1-4: random agents on env for `minutes` (from the first response), or until play has enough"""
+    rng = np.random.default_rng(0); t0 = None
     by = lambda aid: {s.battle: s for s in env.I}.get(int(aid) >> 4)
-    try:
-        while t0 is None or time.time() - t0 < a.minutes * 60:
-            obs, ids, _ = env.poll(min_ready=1, max_wait=0.01)
-            if not len(ids): continue
-            t0 = t0 or time.time(); B = len(ids); steps += B; g = env.gadget(ids)
-            act = np.stack([rng.integers(0, 17, B), rng.integers(0, 2, B), rng.integers(0, 360, B), rng.integers(0, 8, B)], 1)
-            for k, aid in enumerate(ids):
-                s = by(aid)
-                if s is None: continue
-                p = int(aid) & 15; r = s.inst.resp; now = snap(r, p)
-                if not now["valid"]: fails.append("host publishes no gadget state (gad_valid 0): rebuild nbhost with gadget.c"); break
-                req = s.cfg["div"].get("gadget", [0] * 16)[p]
-                if req and now["card"] not in (0, req): fails.append("player %d: requested card %d, host has %d" % (p, req, now["card"]))
-                seen[("card" if now["card"] else "no card", KIND[now["kind"]])] += 1
-                if g[k] != ready(now): fails.append("Env.gadget %s but the response says %s" % (g[k], ready(now)))
-                if aid in rw and (now["cd"] > 0 or now["tick"] - rw[aid] > REWIND_TICKS or now["card"] != REWIND_CARD or not now["alive"] or now["out"]):
-                    rw.pop(aid)   # rewound (cooldown), timed out, or Max gone
-                if aid in pend:
-                    b0 = pend.pop(aid)
-                    if b0["tick"] < now["tick"] and not now["out"] and now["card"] == b0["card"]:   # same battle, still in play
-                        if ready(b0) and b0["card"] in gate and now["used"] == b0["used"] and now["charges"] == b0["charges"]:
-                            refused[KIND[b0["kind"]] + " (no enemy in range)"] += 1; continue   # RequireEnemyInRange
-                        again = b0.get("rw_pending", False)
-                        bad = judge_rewind(b0, now, again) if ready(b0) and b0["card"] == REWIND_CARD else judge(b0, now)
-                        fails += ["player %d %s: %s" % (p, KIND[b0["kind"]], m) for m in bad]
-                        (done if ready(b0) else refused)[KIND[b0["kind"]] + (" (rewind reactivation)" if again else "")] += 1
-                        if ready(b0) and b0["card"] == REWIND_CARD and not again and not bad: rw[aid] = b0["tick"]
-                        if ready(b0) and not bad and not again: settle[aid] = b0
-                if aid in settle and now["tick"] - settle[aid]["tick"] >= SETTLE:
-                    b0 = settle.pop(aid)
-                    if now["card"] == b0["card"] and now["alive"] and not now["out"]:
-                        ok, what = effect(b0, now); kn = KIND[b0["kind"]]; eff[kn] += 1; eff_ok[kn] += ok; eff_what[kn].append(what)
-                kind = KIND[now["kind"]]
-                want = WANT.get(kind, lambda s: True)(now)
-                if aid not in settle and ((ready(now) and want and eff[kind] < a.per_kind) or (not ready(now) and rng.random() < 0.05)
-                                          or (aid in rw and ready(now) and rng.random() < REWIND_P)):
-                    act[k, 1] = 3; pend[aid] = dict(now, rw_pending=aid in rw)
-            if fails: break
-            env.send(ids, act)
-            impl = {k for (c, k) in seen if k != "NONE"}
-            if impl and all(eff[k] >= a.per_kind for k in impl) and sum(refused.values()) >= 5: break
-        vol = []; aa = None
-        if not fails and (a.volleys > 0 or a.auto_aim):
-            inst = env.I[0].inst; inst.wait()   # the random battles' last command, then the instance is the scenes'
-            if a.volleys > 0: vol = volleys(inst, shot_gadgets(roster)[:a.volleys])
-            if a.auto_aim: aa = auto_aim_scene(inst)
-    finally:
-        env.close()
+    while t0 is None or time.time() - t0 < minutes * 60:
+        obs, ids, _ = env.poll(min_ready=1, max_wait=0.01)
+        if not len(ids): continue
+        t0 = t0 or time.time(); B = len(ids); play.steps += B; g = env.gadget(ids)
+        act = np.stack([rng.integers(0, 17, B), rng.integers(0, 2, B), rng.integers(0, 360, B), rng.integers(0, 8, B)], 1)
+        for k, aid in enumerate(ids):
+            s = by(aid)
+            if s is None: continue
+            fire = play.agent(aid, s, g[k], rng)
+            if fire is None: break
+            if fire: act[k, 1] = 3
+        if play.fails: break
+        env.send(ids, act)
+        if play.enough(): break
+
+
+def report(play, vol, aa, a):
+    """print checks 1-6 and assert them"""
+    fails = play.fails; eff, eff_ok, seen, refused = play.eff, play.eff_ok, play.seen, play.refused
     print("agent-steps %d | loadouts seen (agent-steps): %s | checked activations %s, fire 3 while not ready %s"
-          % (steps, dict(seen), dict(done), dict(refused)))
-    for k in sorted(eff): print("  %s effect after %d ticks in %d of %d: %s" % (k, SETTLE, eff_ok[k], eff[k], ", ".join(eff_what[k][:12])))
+          % (play.steps, dict(seen), dict(play.done), dict(refused)))
+    for k in sorted(eff): print("  %s effect after %d ticks in %d of %d: %s" % (k, SETTLE, eff_ok[k], eff[k], ", ".join(play.eff_what[k][:12])))
     judged = 0
     for name, row, att, gad, hp, why in vol:
         ok, what = volley(att, gad, hp) if not why else (None, why)
@@ -495,6 +553,26 @@ def main():
         assert eff_ok[k] >= EFFECT_SHARE * eff[k], "kind %s: effect in only %d of %d activations" % (k, eff_ok[k], eff[k])
     assert sum(refused.values()) > 0, "fire 3 while not ready was never tried"
     print("gadget_check ok: kinds", impl or "none")
+
+
+def main():
+    a = _args()
+    if a.check: return _check()
+    bad = desc_mismatches(); assert not bad, "gadgets that disagree with their description: " + "; ".join(bad)
+    _load_proto(); import env_v5 as E
+    roster = [x for x in a.roster.split(",") if x] or None
+    env = E.Env(1, E.make_battle_fn(10, roster=roster, gadgets=True), ticks=2, fair=True, max_ticks=4000)
+    play = Play(needs_enemy(), a.per_kind)
+    try:
+        random_play(env, play, a.minutes)
+        vol = []; aa = None
+        if not play.fails and (a.volleys > 0 or a.auto_aim):
+            inst = env.I[0].inst; inst.wait()   # the random battles' last command, then the instance is the scenes'
+            if a.volleys > 0: vol = volleys(inst, shot_gadgets(roster)[:a.volleys])
+            if a.auto_aim: aa = auto_aim_scene(inst)
+    finally:
+        env.close()
+    report(play, vol, aa, a)
 
 
 if __name__ == "__main__":

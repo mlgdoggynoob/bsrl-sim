@@ -45,7 +45,7 @@ class StackedActor:
     def _stack(self, nets):
         """stacked weights of these nets (+ the fused head matrix), rebuilt only when any of their parameters changed"""
         key = tuple(id(n) for n in nets)
-        ver = tuple(sum(t._version for t in acting_params(n).values()) + n.hero_stats._version + n.aim_lead._version for n in nets)
+        ver = tuple(_version(n) for n in nets)
         hit = self.cache.get(key)
         if hit is not None and hit[0] == ver: return hit[1]
         if len(self.cache) > 32: self.cache.clear()
@@ -133,6 +133,12 @@ class StackedActor:
         A, lp = sample([l.flatten(0, 1) for l in lg])
         out = torch.cat([A.float(), lp[:, None], v.flatten()[:, None], h2.flatten(0, 1)], 1).cpu().numpy()[dest]   # sync: the pinned block is free again
         return out[:, :4].astype(np.int64), out[:, 4].copy(), out[:, 5].copy(), np.ascontiguousarray(out[:, 6:])
+
+
+def _version(net):
+    """sum of the in-place version counters of a Policy's acting parameters (model.acting_params) + its hero_stats and
+    aim_lead buffers: changes with any optimizer step / load_state_dict / add_heroes"""
+    return sum(t._version for t in acting_params(net).values()) + net.hero_stats._version + net.aim_lead._version
 
 
 _AIM = {}   # device -> obs_v5.FIRE_AIM as a float tensor (kept on the device: no upload per call)

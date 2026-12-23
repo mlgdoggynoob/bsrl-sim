@@ -157,6 +157,18 @@ DOME_R = 2000             # area_effects_logic FutureGirlTurretArea Radius
 DOME_TOL = 0.05           # generator's share of a hit vs DOME_PCT % (per-pellet rounding)
 TARGET = SA.FILLER
 SPEED = {"Speedy": 820, "DragonRider": 720, "ShotgunGirl": 770}   # characters.csv Speed (u/s)
+MOUNT_MIN = 0.12          # Draco's walk mounted / unmounted - 1 (DragonRiderUltiSpeed +20 %, with room for the measurement)
+SEED = 93600000           # reset seed of battle 1; battle b runs on SEED + b - 1 (+ --seed)
+TEAMS = [1, 2, 3, 4, 5] * 2   # div team_groups of the team battles: player i with i + 5
+BOOT_TICKS = 10           # ticks after a reset before the players go home
+LOB_D = 900               # u from Spike / Frank to the target of their lobbed super
+FAR_D, NEAR_D = 2000, 600   # u of an enemy outside / inside the 1200 reveal distance (SeeInvisibilityDistance, obs v5.9)
+FEET_SD = 0.05            # super distance (of the range) of a super dropped at the brawler's feet
+SHOT_D = 300              # u of the target that shoots a gadget user (scenes 22, 24, 25, 28, 29, 31, 33, 35, 37, 38)
+AMMO_BAR = 1000           # ammo of one bar
+AMMO_FULL = 3000          # ammo of three full bars (a refill is only measured below it)
+KIT_D = 600               # u from Kit to the enemy his super lands on (scenes 40, 41)
+KIT_FREE = 300            # u Kit walks from the stunned enemy that count as free (hypercharged)
 
 
 def dir_of(dx, dy):
@@ -416,23 +428,99 @@ def wall_spot(location=SA.MAP):
 
 
 def judge_mount(v, v0, proj0, proj1):
-    bad = judge_faster(v, v0, "Draco mounted", need=0.12 * v0)
+    bad = judge_faster(v, v0, "Draco mounted", need=MOUNT_MIN * v0)
     if not proj0 or not proj1: bad.append("Draco's attack fired nothing (before %s, mounted %s)" % (sorted(proj0), sorted(proj1)))
     elif proj0 & proj1: bad.append("the same weapon before and while mounted (projectiles %s / %s)" % (sorted(proj0), sorted(proj1)))
     return bad
 
 
+def judge_darryl(kinds):
+    """kinds: projectile names Darryl fired during his hypercharged roll"""
+    return [] if "BarrelBotOverchargedProjectile" in kinds else ["Darryl's roll fired no BarrelBotOverchargedProjectile (%s)" % sorted(kinds)]
+
+
+def judge_hot(hp0, hp1, mx):
+    """Pam's hypercharged turret: the teammate below max HP at hp0 gains >= TURRET_HEAL by hp1"""
+    return [] if hp0 < mx and hp1 - hp0 >= TURRET_HEAL else ["Pam's teammate: hp %d -> %d (max %d), want +%d" % (hp0, hp1, mx, TURRET_HEAL)]
+
+
+def judge_wall(n):
+    """n: the most GladiatorWallDefault tiles seen after Damian's wall gadget"""
+    return [] if n > 0 else ["no GladiatorWallDefault tile after Damian's wall gadget"]
+
+
+def judge_surge_ammo(am0, am1):
+    return [] if am1 - am0 >= AMMO_MIN else ["Surge's ammo %d -> %d at the hit, want +%d" % (am0, am1, AMMO_MIN)]
+
+
+def judge_meg(h0, mx, g):
+    """h0: Meg's HP at her gadget (of max mx), g: HP gained in the 20 ticks after it"""
+    return [] if h0 < mx and g >= MEG_MIN * mx else ["Meg's gadget: hp %d of %d, +%d in 20 ticks, want +%.0f" % (h0, mx, g, MEG_MIN * mx)]
+
+
+def refill(ammo):
+    """the largest ammo gain between consecutive readings while not full (0: none)"""
+    return max((y - x for x, y in zip(ammo, ammo[1:]) if x < AMMO_FULL), default=0)
+
+
 # ------------------------------------------------------------------ live
+def say(msg):
+    print("status_check: " + msg, flush=True)
+
+
+def aim_of(dx, dy):
+    """aim (degrees) along (dx, dy)"""
+    return float(np.degrees(np.arctan2(dy, dx)))
+
+
+def dist(r, i, j):
+    return float(np.hypot(r.pl[i].x - r.pl[j].x, r.pl[i].y - r.pl[j].y))
+
+
+class Spot:
+    """spot k of super_audit.find_spots: position p, its first clear corridor (dx, dy) with move_dir d and aim (degrees)"""
+    def __init__(self, spot):
+        self.p, self.dirs = (spot[0], spot[1]), spot[2]
+        self.dx, self.dy = spot[2][0]
+        self.d, self.aim = dir_of(self.dx, self.dy), aim_of(self.dx, self.dy)
+        self.back = (self.d + 8) % 16   # move_dir back along the corridor, toward p
+
+    def along(self, k):
+        """the position k units along the corridor"""
+        return (self.p[0] + self.dx * k, self.p[1] + self.dy * k)
+
+    def side(self):
+        """a clear corridor of the spot perpendicular to the first one (or the perpendicular itself)"""
+        return next(((u, v) for u, v in self.dirs if u * self.dx + v * self.dy == 0), (-self.dy, self.dx))
+
+
 class Run:
     def __init__(self, inst):
         from nbpc import proto as P
         self.inst, self.P = inst, P
         self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
+        self.verbose = 0
 
     def step(self, acts=None, ticks=2, obs_mask=0):
         a = dict(self.idle); a.update(acts or {})
         return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE | (self.P.F_OBS if obs_mask else 0), native_mask=0,
                               obs_mask=obs_mask)
+
+    def wait(self, n):
+        """n idle steps -> the last response"""
+        for _ in range(n): r = self.step()
+        return r
+
+    def act(self, i, kind, aim, sd=0.0):
+        """one tick with player i firing kind (1 attack, 2 super, 3 gadget, 4 hypercharge) at aim"""
+        return self.step({i: (-1, kind, aim, sd)}, 1)
+
+    def wait_hit(self, t, hp0, n):
+        """up to n idle steps until player t's HP drops below hp0 -> (hit, the last response)"""
+        for _ in range(n):
+            r = self.step()
+            if r.pl[t].hp < hp0: return True, r
+        return False, r
 
     def place(self, pos):
         self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
@@ -455,6 +543,10 @@ class Run:
         st = SA.parse_state(self.inst.state_bytes())
         return set() if st is None else {int(p[1]) for p in st["pj"] if int(p[2]) == i}
 
+    def kind_names(self, i):
+        """names of the projectiles player i has in flight"""
+        return {SA.data_name(k) for k in self.proj_kinds(i)}
+
     def sees(self, obs, other):
         """is player other's cell of grid channel 5 set in player obs's observation (this step)"""
         P = self.P
@@ -465,9 +557,60 @@ class Run:
         gx, gy = int(t.x // TILE) - int(o.x // TILE) + 12, int(t.y // TILE) - int(o.y // TILE) + 12
         return bool(0 <= gx < 25 and 0 <= gy < 25 and g[5, gy, gx] > 0)
 
+    def seen(self, i):
+        """is player i's brawler visible to the local player 0 (state2's visible flag)"""
+        self.step(); st = SA.parse_state(self.inst.state_bytes()); cid = SA.brawler_ids(st).get(i)
+        row = st["ch"][st["ch"][:, 0] == cid]
+        return bool(len(row) and row[0][19] == 1)
+
     def fire(self, s, aim, sd=1.0, kind=2):
         if kind == 2: self.inst.setup(super_fill=[s]); self.step(ticks=1)
         return self.step({s: (-1, kind, aim, sd)}, 1)
+
+    def super_at(self, i, aim, sd, hyper):
+        """player i's super (filled first) at aim, hypercharged first if hyper"""
+        self.inst.setup(super_fill=[i], hyper_fill=[i] if hyper else []); self.step(ticks=1)
+        if hyper: self.act(i, 4, aim)
+        return self.act(i, 2, aim, sd)
+
+    def shot_loss(self, s, t, aim_t, steps=5):
+        """t shoots s once: s's HP lost over the next steps"""
+        h0 = int(self.step().pl[s].hp); self.act(t, 1, aim_t); lo = h0
+        for _ in range(steps): lo = min(lo, int(self.step().pl[s].hp))
+        return h0 - lo
+
+    def charge_round(self, s, t, aim):
+        """one attack of s on t: super charge per damage (one: more would fill the super and cap it)"""
+        r = self.step(); c0, h0 = int(r.pl[s].super_charge), int(r.pl[t].hp)
+        self.act(s, 1, aim)
+        r = self.wait(5)
+        if self.verbose: print("  charge", c0, int(r.pl[s].super_charge), "of", int(r.pl[s].super_max), "target hp", h0, int(r.pl[t].hp), flush=True)
+        return (int(r.pl[s].super_charge) - c0) / max(1, h0 - int(r.pl[t].hp))
+
+
+class Ctx:
+    """what the scenes share: the host, the arguments, the spots, the fails {scene: [problems]} they fill"""
+    def __init__(self, inst, a, spots, info, fails):
+        self.inst, self.a, self.spots, self.info, self.fails = inst, a, spots, info, fails
+        self.home = {i: spots[i][:2] for i in range(10)}
+
+    def spot(self, k):
+        return Spot(self.spots[k])
+
+    def boot(self, names, battle, hyper=False, teams=False, gadget=None):
+        """reset into battle `battle` (1-10) with names (TARGET fills the rest), every player at home -> Run
+        hyper: every player has its hypercharge card; teams: teams of two (i, i + 5); gadget: {name: card} or a list of
+        cards by player"""
+        from nbpc import diversity as D
+        if gadget is not None: cards = list(gadget) if isinstance(gadget, list) else [gadget.get(n, 0) for n in names]
+        names = names + [TARGET] * (10 - len(names))
+        div = D.make_div(location=SA.MAP, chr=names)
+        if hyper: div["hyper"] = list(range(10))
+        if teams: div["team_groups"] = list(TEAMS)
+        if gadget is not None: div["gadget"] = cards + [0] * (10 - len(cards))
+        self.inst.reset(SEED + battle - 1 + self.a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
+        R = Run(self.inst); R.verbose = self.a.verbose; R.step(ticks=BOOT_TICKS); R.place(self.home)
+        return R
 
 
 def main():
@@ -480,7 +623,6 @@ def main():
     ap.add_argument("--battles", default="1,2,3,4,5,6,7,8,9,10", help="which battles to run (1-10)")
     a = ap.parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
     from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP); info = {n: SA.expected(n) for n in NAMES}
     inst = Instance(0, tag=a.tag, extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
@@ -497,417 +639,672 @@ def main():
 
 
 def battles(inst, a, spots, info, fails, B):
-    from nbpc import diversity as D
-    home = {i: spots[i][:2] for i in range(10)}
-
-    def at(i, k=0):   # player i on spot k, facing its corridor
-        x, y, (dx, dy) = spots[k][0], spots[k][1], spots[k][2][0]
-        return (x, y), (dx, dy), dir_of(dx, dy)
-
-    def dist(r, i, j): return float(np.hypot(r.pl[i].x - r.pl[j].x, r.pl[i].y - r.pl[j].y))
-    if 1 in B:
-        names = NAMES + [TARGET] * (10 - len(NAMES))
-        inst.reset(93600000 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=D.make_div(location=SA.MAP, chr=names))
-        R = Run(inst); R.step(ticks=10)
-        R.place(home)
-
-        # 1. plain walks
-        v = {}
-        for i, n in ((0, "Speedy"), (3, "DragonRider"), (5, TARGET)):
-            p, _, d = at(i, i); R.place({i: p}); v[n], _, _ = R.walk(i, d)
-            print("status_check: %s walks %.0f u/s (table %d)" % (n, v[n], SPEED[n]), flush=True)
-        fails["walk speeds"] = sum((judge_walk(v[n], SPEED[n], n) for n in v), [])
-
-        # 2. Max's super, then a walk
-        p, (dx, dy), d = at(0, 0); R.place({0: p})
-        R.fire(0, float(np.degrees(np.arctan2(dy, dx)))); R.step(ticks=4)
-        vb, _, _ = R.walk(0, d); print("status_check: Max after his super %.0f u/s" % vb, flush=True)
-        fails["Max super speed boost"] = judge_faster(vb, v["Speedy"], "Max after his super")
-
-        # 3. Spike's super on target 5 (spot 1, d = 900 along its corridor), then the target walks on along it
-        p, (dx, dy), d = at(1, 1); tp = (p[0] + dx * 900, p[1] + dy * 900)
-        r = R.place({1: p, 5: tp}); hp0 = r.pl[5].hp
-        R.fire(1, float(np.degrees(np.arctan2(dy, dx))), min(1.0, 900 / info["Cactus"]["range"]))
-        for _ in range(15):   # the lob lands, then its explosion area slows
-            r = R.step()
-            if r.pl[5].hp < hp0: break
-        hp1 = r.pl[5].hp; R.step()
-        vs, _, _ = R.walk(5, d)
-        print("status_check: target after Spike's super %.0f u/s (hp %d -> %d)" % (vs, hp0, hp1), flush=True)
-        fails["Spike super slow"] = (["Spike's super did not hit the target"] if hp1 >= hp0 else
-                                     judge_slower(vs, v[TARGET], "target after Spike's super"))
-
-        # 4. Frank's super on target 6 (spot 2, d = 900)
-        p, (dx, dy), d = at(2, 2); tp = (p[0] + dx * 900, p[1] + dy * 900)
-        r = R.place({2: p, 6: tp}); hp0 = r.pl[6].hp
-        R.fire(2, float(np.degrees(np.arctan2(dy, dx))), min(1.0, 900 / info["HammerDude"]["range"]))
-        hit = False
-        for _ in range(20):   # his super winds up, then lands: wait for the hit (<= 40 ticks)
-            r = R.step()
-            if r.pl[6].hp < hp0: hit = True; break
-        back = (d + 8) % 16   # away from Frank, shooting at him
-        _, moved, fired = R.walk(6, back, steps=6, fire=1, aim=float(np.degrees(np.arctan2(-dy, -dx))))
-        for _ in range(16): R.step()   # the rest of the 40-tick stun
-        _, moved_after, _ = R.walk(6, back, steps=6)
-        print("status_check: Frank's super hit %s; target moved %.0f u and fired %d while stunned, then moved %.0f u" %
-              (hit, moved, fired, moved_after), flush=True)
-        fails["Frank super stun"] = judge_stun(hit, moved, fired, moved_after)
-
-        # 5. Draco: an attack before the mount, the super, then a walk and an attack mounted
-        p, (dx, dy), d = at(3, 3); R.place({3: p}); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.fire(3, aim, kind=1); R.step(); k0 = R.proj_kinds(3)
-        for _ in range(10): R.step()
-        R.fire(3, aim);
-        for _ in range(8): R.step()   # CastingTime 500 ms
-        vm, _, _ = R.walk(3, d)
-        R.fire(3, aim, kind=1); R.step(); k1 = R.proj_kinds(3) - k0
-        print("status_check: Draco mounted %.0f u/s (unmounted %.0f); projectiles before %s, mounted %s" %
-              (vm, v["DragonRider"], sorted(k0), sorted(k1)), flush=True)
-        fails["Draco mount"] = judge_mount(vm, v["DragonRider"], k0, k1)
-
-        # 6. Leon on spot 4, enemies 7 (2000 u along the corridor) and 8 (600 u)
-        p, (dx, dy), d = at(4, 4); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({4: p, 7: (p[0] + dx * 2000, p[1] + dy * 2000), 8: (p[0] + dx * 600, p[1] + dy * 600)})
-        far0 = R.sees(7, 4)
-        R.fire(4, aim)
-        for _ in range(3): R.step()
-        far1, near1 = R.sees(7, 4), R.sees(8, 4)
-        R.fire(4, aim + 90, kind=1)   # an attack away from both
-        for _ in range(3): R.step()
-        far2 = R.sees(7, 4)
-        print("status_check: Leon seen from 2000 u before / during / after attacking %s %s %s, from 600 u during %s" %
-              (far0, far1, far2, near1), flush=True)
-        fails["Leon invisible"] = judge_invis(far0, far1, far2, near1)
-
-    if 2 in B:   # battle 2 (issue #19 leftovers)
-        names = NAMES2 + [TARGET] * (10 - len(NAMES2)); info2 = {n: SA.expected(n) for n in NAMES2[:4]}
-        div = D.make_div(location=SA.MAP, chr=names); div["hyper"] = list(range(10))
-        inst.reset(93600001 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-        R = Run(inst); R.step(ticks=10); R.place(home)
-
-        # 7. Ollie's super on target 5 (600 u), then the target walks away from him, shooting at him
-        p, (dx, dy), d = at(0, 0); tp = (p[0] + dx * 600, p[1] + dy * 600); aim = float(np.degrees(np.arctan2(dy, dx)))
-        r = R.place({0: p, 5: tp}); hp0 = r.pl[5].hp
-        R.fire(0, aim, min(1.0, 600 / info2["Skater"]["range"]))
-        hit = False
-        for _ in range(30):   # he jumps, lands (1500 ms), then the taunt area hits: wait for the damage (<= 60 ticks)
-            r = R.step()
-            if r.pl[5].hp < hp0: hit = True; break
-        R.step(); r = R.step(); d0 = dist(r, 0, 5)
-        if a.verbose: print("  ollie hp", hp0, r.pl[5].hp, "pos", r.pl[0].x, r.pl[0].y, r.pl[5].x, r.pl[5].y, flush=True)
-        _, _, fired = R.walk(5, d, steps=6, fire=1, aim=aim + 180)
-        r = R.step(); away = dist(r, 0, 5) - d0
-        print("status_check: Ollie's super hit %s; taunted target fired %d, distance to Ollie %.0f -> %.0f" %
-              (hit, fired, d0, d0 + away), flush=True)
-        fails["Ollie super taunt"] = judge_taunt(hit, away, fired)
-
-        # 8. Glowy's super on target 6 (spot 1, 700 u), which walks at her and shoots (it faces her)
-        p, (dx, dy), d = at(1, 1); tp = (p[0] + dx * 700, p[1] + dy * 700); aim = float(np.degrees(np.arctan2(dy, dx)))
-        r = R.place({1: p, 6: tp}); R.step({6: ((d + 8) % 16, 0, aim + 180, 0.0)}); r = R.step(); d0 = dist(r, 1, 6)
-        R.fire(1, aim, min(1.0, 700 / info2["Mender"]["range"]))
-        for _ in range(4): R.step({6: ((d + 8) % 16, 0, aim + 180, 0.0)})
-        _, _, fired = R.walk(6, (d + 8) % 16, steps=6, fire=1, aim=aim + 180)
-        r = R.step(); d1 = dist(r, 1, 6)
-        print("status_check: Glowy's super: feared target fired %d, distance to Glowy %.0f -> %.0f" % (fired, d0, d1), flush=True)
-        fails["Glowy super fear"] = judge_fear(True, d0, d1, fired)
-
-        # 9. Starr Nova (spot 2): target 7 (500 u) shoots her, then her super hits it
-        p, (dx, dy), d = at(2, 2); tp = (p[0] + dx * 500, p[1] + dy * 500); aim = float(np.degrees(np.arctan2(dy, dx)))
-        r = R.place({2: p, 7: tp})
-        R.step({7: (-1, 1, aim + 180, 0.0)}, 1)
-        for _ in range(6): r = R.step()
-        hp_s, hp_t = r.pl[2].hp, r.pl[7].hp
-        R.fire(2, aim, min(1.0, 600 / info2["MagicalGirl"]["range"]))
-        for _ in range(10): r = R.step()
-        dmg, heal = hp_t - r.pl[7].hp, r.pl[2].hp - hp_s
-        print("status_check: Starr Nova's super dealt %d, she healed %d (hp %d -> %d)" % (dmg, heal, hp_s, r.pl[2].hp), flush=True)
-        fails["Starr Nova lifesteal"] = judge_steal(dmg, heal)
-
-        # 10. Starr Nova's transformed attacks after her normal and her hypercharged super: ammo left after 4 of them
-        def after_super(hyper):
-            for _ in range(40): R.step()   # the earlier transformation over, ammo full
-            inst.setup(super_fill=[2], hyper_fill=[2] if hyper else []); R.step(ticks=1)
-            if hyper: R.step({2: (-1, 4, aim, 0.0)}, 1)
-            R.step({2: (-1, 2, aim, 1.0)}, 1)
-            for _ in range(2): R.step()   # the dash
-            s = []
-            for _ in range(4): R.step({2: (-1, 1, aim + 90, 0.0)}, 1); s.append(R.step(ticks=3).pl[2].ammo)
-            if a.verbose: print("  ammo", s, flush=True)
-            return max((y - x for x, y in zip(s, s[1:]) if x < 3000), default=0)   # refill between attacks, ammo not full
-        p, (dx, dy), d = at(2, 2); R.place({2: p})
-        g0 = after_super(False); g1 = after_super(True)
-        print("status_check: Starr Nova's ammo refill between attacks %d after her normal super, %d after her hypercharged one" % (g0, g1), flush=True)
-        fails["Starr Nova reload"] = judge_reload(g0, g1)
-
-        # 11. Sandy's super at her feet (spot 3); enemies 8 (1600 u) and 9 (600 u)
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({3: p, 8: (p[0] + dx * 1600, p[1] + dy * 1600), 9: (p[0] + dx * 600, p[1] + dy * 600)})
-        far0 = R.sees(8, 3)
-        R.fire(3, aim + 180, 0.05)
-        for _ in range(8): R.step()
-        far1, near1 = R.sees(8, 3), R.sees(9, 3)
-        print("status_check: Sandy seen from 1600 u before / in her sandstorm %s %s, from 600 u in it %s" % (far0, far1, near1), flush=True)
-        fails["Sandy smoke screen"] = judge_smoke(far0, far1, near1)
-    if 3 in B:   # battle 3 (issue #19 final): hypercharged supers and Angelo; teams i / i + 5
-        names = NAMES3 + [TARGET] * (10 - len(NAMES3))
-        div = D.make_div(location=SA.MAP, chr=names); div["hyper"] = list(range(10)); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-        inst.reset(93600002 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-        R = Run(inst); R.step(ticks=10); R.place(home)
-
-        def hyper_super(i, aim, sd):
-            inst.setup(super_fill=[i], hyper_fill=[i]); R.step(ticks=1)
-            R.step({i: (-1, 4, aim, 0.0)}, 1); return R.step({i: (-1, 2, aim, sd)}, 1)
-
-        def sc(r, i): return int(r.pl[i].super_charge)
-
-        # 12. Max (spot 0), teammate 5 at 600 u, enemy 6 at 500 u the other way
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
-        r = R.place({0: p, 5: (p[0] + dx * 600, p[1] + dy * 600), 6: (p[0] - dx * 500, p[1] - dy * 500)}); c0 = sc(r, 5)
-        hyper_super(0, aim, 0.5)
-        for _ in range(25): r = R.step()   # the drink flies (ConstantFlyTime) and lands
-        c1 = sc(r, 5)
-        print("status_check: Max's hypercharged super: teammate's super charge %d -> %d" % (c0, c1), flush=True)
-        fails["Max drink ChargeSuper"] = judge_gain(c1 - c0, DRINK_MIN, "teammate after Max's drink")
-        # 13. still hypercharged: two main attacks at enemy 6
-        mk = set()
-        for _ in range(2):
-            R.step({0: (-1, 1, aim + 180, 0.0)}, 1)
-            for _ in range(6): r = R.step(); mk |= {SA.data_name(k) for k in R.proj_kinds(0)}
-        if a.verbose: print("  max projectiles", sorted(mk), "hyper left", int(r.hyp_left[0]), flush=True)
-        c2 = sc(r, 5)
-        print("status_check: Max's hypercharged attacks: teammate's super charge %d -> %d (enemy hp %d)" % (c1, c2, r.pl[6].hp), flush=True)
-        if "SpeedyOverchargedBuddyProjectile" in mk:   # GiveUlti comes with the buddy weapon only (notes/issue19-final.md)
-            fails["Max attack GiveUlti"] = judge_gain(c2 - c1, GIVE_MIN, "teammate after Max's hypercharged hits")
-
-        # 14. Edgar (spot 1): target 7 (another team) at 250 u; reload and charge per hit before and after his hypercharged super
-        def edgar_round(tag):
-            s = []; c0 = sc(R.step(), 1); h0 = int(R.step().pl[7].hp)
-            for _ in range(3):
-                R.step({1: (-1, 1, aim1, 0.0)}, 1); r = R.step(ticks=3); s.append(int(r.pl[1].ammo))
-            for _ in range(3): r = R.step()
-            refill = max((y - x for x, y in zip(s, s[1:]) if x < 3000), default=0)
-            if a.verbose: print("  edgar", tag, "ammo", s, "charge", c0, sc(r, 1), "target hp", h0, int(r.pl[7].hp), flush=True)
-            return refill, (sc(r, 1) - c0) / max(1, h0 - int(r.pl[7].hp))   # super charge per damage dealt
-        p, (dx, dy), d = at(1, 1); aim1 = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({1: p, 7: (p[0] + dx * 250, p[1] + dy * 250)})
-        for _ in range(20): R.step()
-        g0, h0 = edgar_round("before")
-        R.place({1: p, 7: (p[0] + dx * 250, p[1] + dy * 250)})
-        hyper_super(1, aim1 + 180, 0.3)   # the jump away from the target, back after the landing
-        for _ in range(10): R.step()
-        R.place({1: p, 7: (p[0] + dx * 250, p[1] + dy * 250)})
-        for _ in range(20): R.step()   # ammo full again (the area lives 7 s)
-        g1, h1 = edgar_round("after")
-        print("status_check: Edgar: ammo refill %d -> %d, super charge per damage %.3f -> %.3f after his hypercharged super" % (g0, g1, h0, h1), flush=True)
-        fails["Edgar hyper reload / charge"] = judge_ratio(g1, g0, EDGAR_RELOAD, "Edgar's ammo refill") + judge_ratio(h1, h0, EDGAR_CHARGE, "Edgar's super charge per damage")
-
-        # 15. Darryl (spot 2): his hypercharged roll along the corridor
-        p, (dx, dy), d = at(2, 2); aim = float(np.degrees(np.arctan2(dy, dx))); R.place({2: p})
-        hyper_super(2, aim, 0.8); kinds = set()
-        for _ in range(20): R.step(); kinds |= {SA.data_name(k) for k in R.proj_kinds(2)}
-        print("status_check: Darryl's hypercharged roll: projectiles %s" % sorted(kinds), flush=True)
-        fails["Darryl BulletSpin"] = [] if "BarrelBotOverchargedProjectile" in kinds else ["Darryl's roll fired no BarrelBotOverchargedProjectile (%s)" % sorted(kinds)]
-
-        # 16. Pam (spot 3): teammate 8 at 600 u, the turret thrown 300 u (between them); enemy 9 shoots 8 from 500 u to the
-        # side (a clear corridor of the spot, perpendicular), clear of the turret. First her normal turret, after one shot
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx)))
-        qx, qy = next(((u, v) for u, v in spots[3][2] if u * dx + v * dy == 0), (-dy, dx))
-        t8 = (p[0] + dx * 600, p[1] + dy * 600); r = R.place({3: p, 8: t8, 9: (t8[0] + qx * 500, t8[1] + qy * 500)})
-        aim9 = float(np.degrees(np.arctan2(-qy, -qx))); R.step({9: (-1, 1, aim9, 0.0)}, 1)
-        for _ in range(4): r = R.step()
-        pam_max = int(r.pl[3].max_hp)
-        R.fire(3, aim, min(1.0, 300 / SA.expected("MinigunDude")["range"])); last, gains = int(r.pl[8].hp), []
-        for _ in range(70):
-            r = R.step(ticks=1); h = int(r.pl[8].hp)
-            if h > last: gains.append((int(r.tick), h - last))
-            last = h
-        print("status_check: Pam's turret: teammate gains %s (Pam max hp %d)" % (gains, pam_max), flush=True)
-        fails["Pam turret heal 14 %"] = judge_turret(gains, pam_max)
-        # then her hypercharged turret, the enemy's shots after its instant heal
-        R.place({3: p, 8: t8, 9: (t8[0] + qx * 500, t8[1] + qy * 500)})
-        hyper_super(3, aim, min(1.0, 300 / SA.expected("MinigunDude", True)["range"]))
-        for _ in range(20): R.step()   # the turret lands, its instant heal is over
-        aim9 = float(np.degrees(np.arctan2(-qy, -qx)))
-        for _ in range(2):
-            R.step({9: (-1, 1, aim9, 0.0)}, 1)
-            for _ in range(3): r = R.step()
-        hp0 = int(r.pl[8].hp)
-        if a.verbose:
-            st = SA.parse_state(inst.state_bytes())
-            print("  pam objects", sorted(SA.data_name(c[1]) for c in st["ch"] if int(c[2]) == 3),
-                  sorted(SA.data_name(t[1]) for t in st["it"] if int(t[2]) == 3), flush=True)
-        for _ in range(15): r = R.step()
-        hp1 = int(r.pl[8].hp)
-        print("status_check: Pam's hypercharged turret: teammate hp %d -> %d in 30 ticks (max %d)" % (hp0, hp1, r.pl[8].max_hp), flush=True)
-        fails["Pam turret HotAndOverheals"] = ([] if hp0 < r.pl[8].max_hp and hp1 - hp0 >= TURRET_HEAL else
-                                               ["Pam's teammate: hp %d -> %d (max %d), want +%d" % (hp0, hp1, r.pl[8].max_hp, TURRET_HEAL)])
-
-        # 17. Angelo (spot 4): an attack, then his super at his feet, then an attack inside it
-        p, (dx, dy), d = at(4, 4); aim = float(np.degrees(np.arctan2(dy, dx))); R.place({4: p})
-        R.fire(4, aim, kind=1); R.step(); k0 = {SA.data_name(k) for k in R.proj_kinds(4)}
-        for _ in range(15): R.step()
-        R.fire(4, aim + 180, 0.05)
-        for _ in range(10): R.step()
-        k1 = set()
-        R.fire(4, aim, kind=1)
-        for _ in range(3): R.step(); k1 |= {SA.data_name(k) for k in R.proj_kinds(4)}
-        k1 -= k0 | {"InsectManUltiProjectile"}
-        print("status_check: Angelo's attack before his super %s, inside it %s" % (sorted(k0), sorted(k1)), flush=True)
-        fails["Angelo SwitchSkill"] = judge_kinds(k0, k1, "Angelo's attack in his super")
-    if 4 in B:   # battle 4 (issue #19 final): gadgets
-        names = NAMES4 + [TARGET] * (10 - len(NAMES4))
-        div = D.make_div(location=SA.MAP, chr=names); div["gadget"] = [GADGETS4.get(n, 0) for n in names]
-        inst.reset(93600003 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-        R = Run(inst); R.step(ticks=10); R.place(home)
-
-        # 18. Fang next to a wall: enemy 5 in the open, 6 behind the wall, both 600 u away, both walk away from him
-        ws = wall_spot()
-        if ws is None: fails["Fang LoS stun"] = ["no wall spot on %s" % SA.MAP]
-        else:
-            f, eo, ew = ws; R.place({0: f, 5: eo, 6: ew})
-            R.step({0: (-1, 3, 0.0, 0.0)}, 1)
-            _, mo, _ = R.walk(5, 8, steps=3)   # 5 walks -x while stunned (10 ticks), then 6 walks +x
-            _, mw, _ = R.walk(6, 0, steps=3)
-            print("status_check: Fang's kick at %s: enemy in the open moved %.0f u, behind the wall %.0f u" % (f, mo, mw), flush=True)
-            fails["Fang LoS stun"] = judge_los(mo, mw)
-
-        # 19. Meeple (spot 1): enemy 7 (250 u) shoots her once, then her RageQuit; 7 walks away, and again later
-        p, (dx, dy), d = at(1, 1); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({1: p, 7: (p[0] + dx * 250, p[1] + dy * 250)})
-        for _ in range(1):
-            R.step({7: (-1, 1, aim + 180, 0.0)}, 1)
-            for _ in range(8): r = R.step()
-            if a.verbose: print("  meeple hp", r.pl[1].hp, flush=True)
-        hp = int(r.pl[1].hp); R.step({1: (-1, 3, aim, 0.0)}, 1)
-        _, mv, _ = R.walk(7, d, steps=3)
-        for _ in range(20): R.step()
-        _, mv2, _ = R.walk(7, (d + 8) % 16, steps=3)
-        print("status_check: Meeple's RageQuit at hp %d / %d: the enemy moved %.0f u, later %.0f u" % (hp, r.pl[1].max_hp, mv, mv2), flush=True)
-        fails["Meeple RageQuit stun"] = judge_los(mv, mv2, rage_knock(hp, r.pl[1].max_hp))   # issue #55: it knocks back too
-
-        # 20. Damian (spot 2): his wall gadget thrown 900 u along the corridor
-        p, (dx, dy), d = at(2, 2); aim = float(np.degrees(np.arctan2(dy, dx))); R.place({2: p})
-        inst.step(actions={**R.idle, 2: (-1, 3, aim, 1.0)}, ticks=1, flags=R.P.F_STATE | R.P.F_MAP, native_mask=0, obs_mask=0)
-        n = 0
-        for _ in range(12):
-            inst.step(actions=R.idle, ticks=2, flags=R.P.F_STATE | R.P.F_MAP, native_mask=0, obs_mask=0)
-            n = max(n, int((inst.map_tiles() == GLAD_WALL).sum()))
-        print("status_check: Damian's wall gadget: %d GladiatorWallDefault tiles" % n, flush=True)
-        fails["Damian wall gadget"] = [] if n > 0 else ["no GladiatorWallDefault tile after Damian's wall gadget"]
-    if B & {5, 6, 7, 8}: self_battles(inst, a, spots, fails, B, home, at)
-    if 9 in B: kit_battle(inst, a, fails, home, at)
-    if 10 in B: dome_battle(inst, a, spots, fails, home, at)
+    """the battles in B (1-10), in order; info: super_audit.expected of NAMES"""
+    c = Ctx(inst, a, spots, info, fails)
+    for b, run in enumerate(BATTLES, 1):
+        if b in B: run(c)
 
 
-def kit_battle(inst, a, fails, home, at):
-    """battle 9 (issue #113): Kit's super on an enemy and on a teammate, normal and hypercharged (superfix_moves.c kit_land)"""
-    from nbpc import diversity as D
-    names = ["Attacher"] + [TARGET] * 9
-    div = D.make_div(location=SA.MAP, chr=names); div["hyper"] = list(range(10)); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-    inst.reset(93600008 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-    R = Run(inst); R.step(ticks=10); R.place(home)
+# ------------------------------------------------------------------ battle 1 (issue #19)
+def battle1(c):
+    R = c.boot(NAMES, 1)
+    v = walk_speeds(c, R)
+    max_boost(c, R, v)
+    spike_slow(c, R, v)
+    frank_stun(c, R)
+    draco_mount(c, R, v)
+    leon_invisible(c, R)
+
+
+def walk_speeds(c, R):
+    """1. plain walks -> {name: u/s}"""
+    v = {}
+    for i, n in ((0, "Speedy"), (3, "DragonRider"), (5, TARGET)):
+        s = c.spot(i); R.place({i: s.p}); v[n], _, _ = R.walk(i, s.d)
+        say("%s walks %.0f u/s (table %d)" % (n, v[n], SPEED[n]))
+    c.fails["walk speeds"] = sum((judge_walk(v[n], SPEED[n], n) for n in v), [])
+    return v
+
+
+def max_boost(c, R, v):
+    """2. Max's super, then a walk"""
+    s = c.spot(0); R.place({0: s.p})
+    R.fire(0, s.aim); R.step(ticks=4)
+    vb, _, _ = R.walk(0, s.d); say("Max after his super %.0f u/s" % vb)
+    c.fails["Max super speed boost"] = judge_faster(vb, v["Speedy"], "Max after his super")
+
+
+def spike_slow(c, R, v):
+    """3. Spike's super on target 5 (spot 1, LOB_D along its corridor), then the target walks on along it"""
+    s = c.spot(1)
+    r = R.place({1: s.p, 5: s.along(LOB_D)}); hp0 = r.pl[5].hp
+    R.fire(1, s.aim, min(1.0, LOB_D / c.info["Cactus"]["range"]))
+    _, r = R.wait_hit(5, hp0, 15)   # the lob lands, then its explosion area slows
+    hp1 = r.pl[5].hp; R.step()
+    vs, _, _ = R.walk(5, s.d)
+    say("target after Spike's super %.0f u/s (hp %d -> %d)" % (vs, hp0, hp1))
+    c.fails["Spike super slow"] = (["Spike's super did not hit the target"] if hp1 >= hp0 else
+                                   judge_slower(vs, v[TARGET], "target after Spike's super"))
+
+
+def frank_stun(c, R):
+    """4. Frank's super on target 6 (spot 2, LOB_D)"""
+    s = c.spot(2)
+    r = R.place({2: s.p, 6: s.along(LOB_D)}); hp0 = r.pl[6].hp
+    R.fire(2, s.aim, min(1.0, LOB_D / c.info["HammerDude"]["range"]))
+    hit, _ = R.wait_hit(6, hp0, 20)   # his super winds up, then lands: wait for the hit (<= 40 ticks)
+    _, moved, fired = R.walk(6, s.back, steps=6, fire=1, aim=aim_of(-s.dx, -s.dy))   # away from Frank, shooting at him
+    R.wait(16)   # the rest of the 40-tick stun
+    _, moved_after, _ = R.walk(6, s.back, steps=6)
+    say("Frank's super hit %s; target moved %.0f u and fired %d while stunned, then moved %.0f u" % (hit, moved, fired, moved_after))
+    c.fails["Frank super stun"] = judge_stun(hit, moved, fired, moved_after)
+
+
+def draco_mount(c, R, v):
+    """5. Draco: an attack before the mount, the super, then a walk and an attack mounted"""
+    s = c.spot(3); R.place({3: s.p})
+    R.fire(3, s.aim, kind=1); R.step(); k0 = R.proj_kinds(3)
+    R.wait(10)
+    R.fire(3, s.aim)
+    R.wait(8)   # CastingTime 500 ms
+    vm, _, _ = R.walk(3, s.d)
+    R.fire(3, s.aim, kind=1); R.step(); k1 = R.proj_kinds(3) - k0
+    say("Draco mounted %.0f u/s (unmounted %.0f); projectiles before %s, mounted %s" % (vm, v["DragonRider"], sorted(k0), sorted(k1)))
+    c.fails["Draco mount"] = judge_mount(vm, v["DragonRider"], k0, k1)
+
+
+def leon_invisible(c, R):
+    """6. Leon on spot 4, enemies 7 (FAR_D along the corridor) and 8 (NEAR_D)"""
+    s = c.spot(4)
+    R.place({4: s.p, 7: s.along(FAR_D), 8: s.along(NEAR_D)})
+    far0 = R.sees(7, 4)
+    R.fire(4, s.aim)
+    R.wait(3)
+    far1, near1 = R.sees(7, 4), R.sees(8, 4)
+    R.fire(4, s.aim + 90, kind=1)   # an attack away from both
+    R.wait(3)
+    far2 = R.sees(7, 4)
+    say("Leon seen from 2000 u before / during / after attacking %s %s %s, from 600 u during %s" % (far0, far1, far2, near1))
+    c.fails["Leon invisible"] = judge_invis(far0, far1, far2, near1)
+
+
+# ------------------------------------------------------------------ battle 2 (issue #19 leftovers)
+def battle2(c):
+    info2 = {n: SA.expected(n) for n in NAMES2[:4]}
+    R = c.boot(NAMES2, 2, hyper=True)
+    ollie_taunt(c, R, info2)
+    glowy_fear(c, R, info2)
+    starr_steal(c, R, info2)
+    starr_reload(c, R)
+    sandy_smoke(c, R)
+
+
+def ollie_taunt(c, R, info2):
+    """7. Ollie's super on target 5 (600 u), then the target walks away from him, shooting at him"""
+    s = c.spot(0)
+    r = R.place({0: s.p, 5: s.along(600)}); hp0 = r.pl[5].hp
+    R.fire(0, s.aim, min(1.0, 600 / info2["Skater"]["range"]))
+    hit, _ = R.wait_hit(5, hp0, 30)   # he jumps, lands (1500 ms), then the taunt area hits: wait for the damage (<= 60 ticks)
+    R.step(); r = R.step(); d0 = dist(r, 0, 5)
+    if c.a.verbose: print("  ollie hp", hp0, r.pl[5].hp, "pos", r.pl[0].x, r.pl[0].y, r.pl[5].x, r.pl[5].y, flush=True)
+    _, _, fired = R.walk(5, s.d, steps=6, fire=1, aim=s.aim + 180)
+    r = R.step(); away = dist(r, 0, 5) - d0
+    say("Ollie's super hit %s; taunted target fired %d, distance to Ollie %.0f -> %.0f" % (hit, fired, d0, d0 + away))
+    c.fails["Ollie super taunt"] = judge_taunt(hit, away, fired)
+
+
+def glowy_fear(c, R, info2):
+    """8. Glowy's super on target 6 (spot 1, 700 u), which walks at her and shoots (it faces her)"""
+    s = c.spot(1); at_her = (s.back, 0, s.aim + 180, 0.0)
+    R.place({1: s.p, 6: s.along(700)}); R.step({6: at_her}); r = R.step(); d0 = dist(r, 1, 6)
+    R.fire(1, s.aim, min(1.0, 700 / info2["Mender"]["range"]))
+    for _ in range(4): R.step({6: at_her})
+    _, _, fired = R.walk(6, s.back, steps=6, fire=1, aim=s.aim + 180)
+    r = R.step(); d1 = dist(r, 1, 6)
+    say("Glowy's super: feared target fired %d, distance to Glowy %.0f -> %.0f" % (fired, d0, d1))
+    c.fails["Glowy super fear"] = judge_fear(True, d0, d1, fired)
+
+
+def starr_steal(c, R, info2):
+    """9. Starr Nova (spot 2): target 7 (500 u) shoots her, then her super hits it"""
+    s = c.spot(2)
+    R.place({2: s.p, 7: s.along(500)})
+    R.act(7, 1, s.aim + 180)
+    r = R.wait(6)
+    hp_s, hp_t = r.pl[2].hp, r.pl[7].hp
+    R.fire(2, s.aim, min(1.0, 600 / info2["MagicalGirl"]["range"]))
+    r = R.wait(10)
+    dmg, heal = hp_t - r.pl[7].hp, r.pl[2].hp - hp_s
+    say("Starr Nova's super dealt %d, she healed %d (hp %d -> %d)" % (dmg, heal, hp_s, r.pl[2].hp))
+    c.fails["Starr Nova lifesteal"] = judge_steal(dmg, heal)
+
+
+def starr_reload(c, R):
+    """10. Starr Nova's transformed attacks after her normal and her hypercharged super: the ammo refill between them"""
+    s = c.spot(2)
+
+    def after_super(hyper):
+        R.wait(40)   # the earlier transformation over, ammo full
+        R.super_at(2, s.aim, 1.0, hyper)
+        R.wait(2)   # the dash
+        ammo = []
+        for _ in range(4): R.act(2, 1, s.aim + 90); ammo.append(R.step(ticks=3).pl[2].ammo)
+        if c.a.verbose: print("  ammo", ammo, flush=True)
+        return refill(ammo)
+    R.place({2: s.p})
+    g0 = after_super(False); g1 = after_super(True)
+    say("Starr Nova's ammo refill between attacks %d after her normal super, %d after her hypercharged one" % (g0, g1))
+    c.fails["Starr Nova reload"] = judge_reload(g0, g1)
+
+
+def sandy_smoke(c, R):
+    """11. Sandy's super at her feet (spot 3); enemies 8 (1600 u) and 9 (NEAR_D)"""
+    s = c.spot(3)
+    R.place({3: s.p, 8: s.along(1600), 9: s.along(NEAR_D)})
+    far0 = R.sees(8, 3)
+    R.fire(3, s.aim + 180, FEET_SD)
+    R.wait(8)
+    far1, near1 = R.sees(8, 3), R.sees(9, 3)
+    say("Sandy seen from 1600 u before / in her sandstorm %s %s, from 600 u in it %s" % (far0, far1, near1))
+    c.fails["Sandy smoke screen"] = judge_smoke(far0, far1, near1)
+
+
+# ------------------------------------------------------------------ battle 3 (issue #19 final): hypercharged supers and Angelo
+def battle3(c):
+    R = c.boot(NAMES3, 3, hyper=True, teams=True)
+    max_drink(c, R)
+    edgar_hyper(c, R)
+    darryl_spin(c, R)
+    pam_turret(c, R)
+    angelo_switch(c, R)
+
+
+def charge(r, i):
+    return int(r.pl[i].super_charge)
+
+
+def max_drink(c, R):
+    """12. Max (spot 0), teammate 5 at 600 u, enemy 6 at 500 u the other way: her hypercharged super's drink, then
+    13. still hypercharged, two main attacks at enemy 6"""
+    s = c.spot(0)
+    r = R.place({0: s.p, 5: s.along(600), 6: s.along(-500)}); c0 = charge(r, 5)
+    R.super_at(0, s.aim, 0.5, True)
+    r = R.wait(25)   # the drink flies (ConstantFlyTime) and lands
+    c1 = charge(r, 5)
+    say("Max's hypercharged super: teammate's super charge %d -> %d" % (c0, c1))
+    c.fails["Max drink ChargeSuper"] = judge_gain(c1 - c0, DRINK_MIN, "teammate after Max's drink")
+    mk = set()
+    for _ in range(2):
+        R.act(0, 1, s.aim + 180)
+        for _ in range(6): r = R.step(); mk |= R.kind_names(0)
+    if c.a.verbose: print("  max projectiles", sorted(mk), "hyper left", int(r.hyp_left[0]), flush=True)
+    c2 = charge(r, 5)
+    say("Max's hypercharged attacks: teammate's super charge %d -> %d (enemy hp %d)" % (c1, c2, r.pl[6].hp))
+    if "SpeedyOverchargedBuddyProjectile" in mk:   # GiveUlti comes with the buddy weapon only (notes/issue19-final.md)
+        c.fails["Max attack GiveUlti"] = judge_gain(c2 - c1, GIVE_MIN, "teammate after Max's hypercharged hits")
+
+
+def edgar_hyper(c, R):
+    """14. Edgar (spot 1): target 7 (another team) at 250 u; reload and charge per hit before and after his hypercharged super"""
+    s = c.spot(1); pos = {1: s.p, 7: s.along(250)}
+
+    def edgar_round(tag):
+        ammo = []; c0 = charge(R.step(), 1); h0 = int(R.step().pl[7].hp)
+        for _ in range(3):
+            R.act(1, 1, s.aim); r = R.step(ticks=3); ammo.append(int(r.pl[1].ammo))
+        r = R.wait(3)
+        if c.a.verbose: print("  edgar", tag, "ammo", ammo, "charge", c0, charge(r, 1), "target hp", h0, int(r.pl[7].hp), flush=True)
+        return refill(ammo), (charge(r, 1) - c0) / max(1, h0 - int(r.pl[7].hp))   # super charge per damage dealt
+    R.place(pos)
+    R.wait(20)
+    g0, h0 = edgar_round("before")
+    R.place(pos)
+    R.super_at(1, s.aim + 180, 0.3, True)   # the jump away from the target, back after the landing
+    R.wait(10)
+    R.place(pos)
+    R.wait(20)   # ammo full again (the area lives 7 s)
+    g1, h1 = edgar_round("after")
+    say("Edgar: ammo refill %d -> %d, super charge per damage %.3f -> %.3f after his hypercharged super" % (g0, g1, h0, h1))
+    c.fails["Edgar hyper reload / charge"] = (judge_ratio(g1, g0, EDGAR_RELOAD, "Edgar's ammo refill") +
+                                              judge_ratio(h1, h0, EDGAR_CHARGE, "Edgar's super charge per damage"))
+
+
+def darryl_spin(c, R):
+    """15. Darryl (spot 2): his hypercharged roll along the corridor"""
+    s = c.spot(2); R.place({2: s.p})
+    R.super_at(2, s.aim, 0.8, True); kinds = set()
+    for _ in range(20): R.step(); kinds |= R.kind_names(2)
+    say("Darryl's hypercharged roll: projectiles %s" % sorted(kinds))
+    c.fails["Darryl BulletSpin"] = judge_darryl(kinds)
+
+
+def pam_turret(c, R):
+    """16. Pam (spot 3): teammate 8 at 600 u, the turret thrown 300 u (between them); enemy 9 shoots 8 from 500 u to the
+    side (a clear corridor of the spot, perpendicular), clear of the turret. First her normal turret, after one shot"""
+    s = c.spot(3); qx, qy = s.side()
+    t8 = s.along(600); pos = {3: s.p, 8: t8, 9: (t8[0] + qx * 500, t8[1] + qy * 500)}
+    aim9 = aim_of(-qx, -qy)
+    r = R.place(pos); R.act(9, 1, aim9)
+    r = R.wait(4)
+    pam_max = int(r.pl[3].max_hp)
+    R.fire(3, s.aim, min(1.0, 300 / SA.expected("MinigunDude")["range"])); last, gains = int(r.pl[8].hp), []
+    for _ in range(70):
+        r = R.step(ticks=1); h = int(r.pl[8].hp)
+        if h > last: gains.append((int(r.tick), h - last))
+        last = h
+    say("Pam's turret: teammate gains %s (Pam max hp %d)" % (gains, pam_max))
+    c.fails["Pam turret heal 14 %"] = judge_turret(gains, pam_max)
+    # then her hypercharged turret, the enemy's shots after its instant heal
+    R.place(pos)
+    R.super_at(3, s.aim, min(1.0, 300 / SA.expected("MinigunDude", True)["range"]), True)
+    R.wait(20)   # the turret lands, its instant heal is over
+    for _ in range(2):
+        R.act(9, 1, aim9)
+        r = R.wait(3)
+    hp0 = int(r.pl[8].hp)
+    if c.a.verbose:
+        st = SA.parse_state(c.inst.state_bytes())
+        print("  pam objects", sorted(SA.data_name(x[1]) for x in st["ch"] if int(x[2]) == 3),
+              sorted(SA.data_name(t[1]) for t in st["it"] if int(t[2]) == 3), flush=True)
+    r = R.wait(15)
+    hp1 = int(r.pl[8].hp)
+    say("Pam's hypercharged turret: teammate hp %d -> %d in 30 ticks (max %d)" % (hp0, hp1, r.pl[8].max_hp))
+    c.fails["Pam turret HotAndOverheals"] = judge_hot(hp0, hp1, r.pl[8].max_hp)
+
+
+def angelo_switch(c, R):
+    """17. Angelo (spot 4): an attack, then his super at his feet, then an attack inside it"""
+    s = c.spot(4); R.place({4: s.p})
+    R.fire(4, s.aim, kind=1); R.step(); k0 = R.kind_names(4)
+    R.wait(15)
+    R.fire(4, s.aim + 180, FEET_SD)
+    R.wait(10)
+    k1 = set()
+    R.fire(4, s.aim, kind=1)
+    for _ in range(3): R.step(); k1 |= R.kind_names(4)
+    k1 -= k0 | {"InsectManUltiProjectile"}
+    say("Angelo's attack before his super %s, inside it %s" % (sorted(k0), sorted(k1)))
+    c.fails["Angelo SwitchSkill"] = judge_kinds(k0, k1, "Angelo's attack in his super")
+
+
+# ------------------------------------------------------------------ battle 4 (issue #19 final): gadgets
+def battle4(c):
+    R = c.boot(NAMES4, 4, gadget=GADGETS4)
+    fang_kick(c, R)
+    meeple_rage(c, R)
+    damian_wall(c, R)
+
+
+def fang_kick(c, R):
+    """18. Fang next to a wall: enemy 5 in the open, 6 behind the wall, both 600 u away, both walk away from him"""
+    ws = wall_spot()
+    if ws is None: c.fails["Fang LoS stun"] = ["no wall spot on %s" % SA.MAP]; return
+    f, eo, ew = ws; R.place({0: f, 5: eo, 6: ew})
+    R.act(0, 3, 0.0)
+    _, mo, _ = R.walk(5, 8, steps=3)   # 5 walks -x while stunned (10 ticks), then 6 walks +x
+    _, mw, _ = R.walk(6, 0, steps=3)
+    say("Fang's kick at %s: enemy in the open moved %.0f u, behind the wall %.0f u" % (f, mo, mw))
+    c.fails["Fang LoS stun"] = judge_los(mo, mw)
+
+
+def meeple_rage(c, R):
+    """19. Meeple (spot 1): enemy 7 (250 u) shoots her once, then her RageQuit; 7 walks away, and again later"""
+    s = c.spot(1)
+    R.place({1: s.p, 7: s.along(250)})
+    R.act(7, 1, s.aim + 180)
+    r = R.wait(8)
+    if c.a.verbose: print("  meeple hp", r.pl[1].hp, flush=True)
+    hp = int(r.pl[1].hp); R.act(1, 3, s.aim)
+    _, mv, _ = R.walk(7, s.d, steps=3)
+    R.wait(20)
+    _, mv2, _ = R.walk(7, s.back, steps=3)
+    say("Meeple's RageQuit at hp %d / %d: the enemy moved %.0f u, later %.0f u" % (hp, r.pl[1].max_hp, mv, mv2))
+    c.fails["Meeple RageQuit stun"] = judge_los(mv, mv2, rage_knock(hp, r.pl[1].max_hp))   # issue #55: it knocks back too
+
+
+def damian_wall(c, R):
+    """20. Damian (spot 2): his wall gadget thrown 900 u along the corridor (the map tiles read each step)"""
+    s = c.spot(2); R.place({2: s.p}); inst, flags = c.inst, R.P.F_STATE | R.P.F_MAP
+    inst.step(actions={**R.idle, 2: (-1, 3, s.aim, 1.0)}, ticks=1, flags=flags, native_mask=0, obs_mask=0)
+    n = 0
+    for _ in range(12):
+        inst.step(actions=R.idle, ticks=2, flags=flags, native_mask=0, obs_mask=0)
+        n = max(n, int((inst.map_tiles() == GLAD_WALL).sum()))
+    say("Damian's wall gadget: %d GladiatorWallDefault tiles" % n)
+    c.fails["Damian wall gadget"] = judge_wall(n)
+
+
+# ------------------------------------------------------------------ battles 5 to 8 (issue #46): gadgets on the brawler itself
+# (gadget_self.c, gadget.c HEAL / BUOY / HEAL_NOW)
+def walk_pair(c, R, k):
+    """player k on spot k: a plain walk, then its gadget and the same walk -> (u/s before, after)"""
+    s = c.spot(k)
+    R.place({k: s.p}); v0, _, _ = R.walk(k, s.d)
+    R.place({k: s.p}); R.act(k, 3, s.aim); v1, _, _ = R.walk(k, s.d)
+    return v0, v1
+
+
+def shot_pair(c, R, k, t):
+    """player k on spot k, target t SHOT_D along its corridor shoots it without and with k's gadget -> (HP lost, HP lost)
+    (place heals it in between)"""
+    s = c.spot(k); pos = {k: s.p, t: s.along(SHOT_D)}
+    R.place(pos); a0 = R.shot_loss(k, t, s.aim + 180)
+    R.wait(10)   # target's ammo back
+    R.place(pos); R.act(k, 3, s.aim); a1 = R.shot_loss(k, t, s.aim + 180)
+    return a0, a1
+
+
+def charge_pair(c, R, k, t, d):
+    """player k on spot k, target t d along its corridor: super charge per damage of one attack before and one after k's
+    gadget"""
+    s = c.spot(k); pos = {k: s.p, t: s.along(d)}
+    R.place(pos); m0 = R.charge_round(k, t, s.aim)
+    R.wait(20)
+    R.place(pos); R.act(k, 3, s.aim); m1 = R.charge_round(k, t, s.aim)
+    return m0, m1
+
+
+def bush_vision(R, vd):
+    """player 0 on open ground, enemy 5 in a bush vd tiles away -> (spot, visible before, during 0's gadget); None: no spot"""
+    bs = bush_spot(vd=vd)
+    if bs is None: return None
+    R.place({0: bs[0], 5: bs[1]}); v0 = R.seen(5)
+    R.act(0, 3, 0.0); R.step(); v1 = R.seen(5)
+    return bs, v0, v1
+
+
+def battle5(c):
+    R = c.boot(NAMES5, 5, gadget=GADGETS5)
+    # 21. Jacky (spot 0)
+    v0, v1 = walk_pair(c, R, 0)
+    say("Jacky walks %.0f u/s, %.0f u/s after her gadget" % (v0, v1))
+    c.fails["Jacky speed gadget"] = judge_faster(v1, v0, "Jacky after her gadget", need=JACKY_MIN * v0)
+    # 22. Hank (spot 1), target 5
+    a0, a1 = shot_pair(c, R, 1, 5)
+    say("Hank loses %d to a shot, %d with his shield" % (a0, a1))
+    c.fails["Hank shield gadget"] = judge_shield(a0, a1)
+    draco_stand(c, R)
+    trunk_invert(c, R)
+    surge_shield(c, R)
+
+
+def draco_stand(c, R):
+    """23. Draco (spot 2): targets 6, 7 at 250 u on two corridors, 8 at 400 u; one shot first, then the gadget and the fire"""
+    s = c.spot(2); (ux, uy), (vx, vy) = s.dirs[0], s.dirs[1 % len(s.dirs)]; p = s.p
+    tp = {6: (p[0] + ux * 250, p[1] + uy * 250), 7: (p[0] + vx * 250, p[1] + vy * 250), 8: (p[0] + ux * 400, p[1] + uy * 400)}
+    aims = {6: aim_of(-ux, -uy), 7: aim_of(-vx, -vy), 8: aim_of(-ux, -uy)}
+    R.place({2: p, **tp}); R.act(6, 1, aims[6])
+    r = R.wait(4)
+    h1 = int(r.pl[2].hp); R.act(2, 3, 0.0); hmin, alive = h1, True
+    for k in range(16):   # 33 ticks of fire, inside the 40-tick Last Stand
+        r = R.step({t: (-1, 1, aims[t], 0.0) for t in tp} if k % 3 == 0 else None)
+        hmin = min(hmin, int(r.pl[2].hp)); alive &= bool(r.pl[2].alive and r.pl[2].hp > 0)
+    say("Draco's Last Stand from hp %d: lowest %d, alive %s" % (h1, hmin, alive))
+    c.fails["Draco last stand"] = judge_stand(alive, hmin)
+
+
+def trunk_invert(c, R):
+    """24. Trunk (spot 3): target 9 at SHOT_D shoots him once, then his gadget, then two more shots"""
+    s = c.spot(3); back = s.aim + 180
+    R.place({3: s.p, 9: s.along(SHOT_D)}); R.shot_loss(3, 9, back)
+    r = R.wait(6)
+    h0 = int(r.pl[3].hp); R.act(3, 3, s.aim); R.act(9, 1, back)
+    r = R.wait(5)
+    h1 = int(r.pl[3].hp); R.act(9, 1, back)
+    r = R.wait(5)
+    h2 = int(r.pl[3].hp)
+    say("Trunk hp %d, after the first shot with his gadget %d, after the next %d" % (h0, h1, h2))
+    c.fails["Trunk inverse damage"] = judge_invert(h0, h1, h2)
+
+
+def surge_shield(c, R):
+    """25. Surge (spot 4): three attacks away from target 5 (ammo spent), his shield, then 5 (SHOT_D) shoots him"""
+    s = c.spot(4)
+    R.place({4: s.p, 5: s.along(SHOT_D)})
+    for _ in range(3): R.act(4, 1, s.aim + 90); R.step(ticks=3)
+    R.act(4, 3, s.aim); r = R.step(); am0 = int(r.pl[4].ammo); am1 = am0
+    R.act(5, 1, s.aim + 180)
+    for _ in range(3): am1 = max(am1, int(R.step().pl[4].ammo))
+    say("Surge's ammo %d -> %d at the hit on his shield" % (am0, am1))
+    c.fails["Surge shield ammo"] = judge_surge_ammo(am0, am1)
+
+
+def battle6(c):
+    R = c.boot(NAMES6, 6, gadget=GADGETS6)
+    # 26. Tara (player 0) on open ground, enemy 5 in a bush VISION_D tiles away
+    v = bush_vision(R, VISION_D)
+    if v is None: c.fails["Tara vision"] = ["no bush spot on %s" % SA.MAP]
+    else:
+        bs, v0, v1 = v
+        say("Tara at %s, bush enemy at %s visible before / during her vision %s %s" % (bs[0], bs[1], v0, v1))
+        c.fails["Tara vision"] = judge_vision(v0, v1)
+    # 27. Moe (spot 1): target 6 at 250 u
+    m0, m1 = charge_pair(c, R, 1, 6, 250)
+    say("Moe's super charge per damage %.3f, %.3f after his gadget" % (m0, m1))
+    c.fails["Moe charge gadget"] = judge_ratio(m1, m0, MOE_CHARGE, "Moe's super charge per damage")
+    sandy_sleep(c, R)
+    # 29. Lou (spot 3), target 8
+    a0, a1 = shot_pair(c, R, 3, 8)
+    say("Lou loses %d to a shot, %d frozen" % (a0, a1))
+    c.fails["Lou freeze gadget"] = judge_freeze(a0, a1)
+
+
+def sandy_sleep(c, R):
+    """28. Sandy (spot 2): target 7 (SHOT_D) shoots her once, then her sleep; she tries to walk, then wakes"""
+    s = c.spot(2)
+    R.place({2: s.p, 7: s.along(SHOT_D)}); R.shot_loss(2, 7, s.aim + 180)
+    R.wait(3)
+    R.act(2, 3, 0.0); _, moved, _ = R.walk(2, s.back, steps=6)
+    r = R.wait(10)   # 34 ticks after the fire
+    say("Sandy asleep moved %.0f u, woke at hp %d of %d" % (moved, r.pl[2].hp, r.pl[2].max_hp))
+    c.fails["Sandy sleep gadget"] = judge_sleep(moved, int(r.pl[2].hp), int(r.pl[2].max_hp))
+
+
+def battle7(c):
+    """battle 7: the rows battles 5 and 6 do not reach (Buzz twice with his two cards)"""
+    R = c.boot(NAMES7, 7, gadget=GADGETS7)
+    # 30. Buzz's vision (player 0) on open ground, enemy 5 in a bush BUZZ_VISION_D tiles away
+    v = bush_vision(R, BUZZ_VISION_D)
+    if v is None: c.fails["Buzz vision"] = ["no bush spot on %s" % SA.MAP]
+    else:
+        bs, v0, v1 = v
+        say("Buzz at %s, bush enemy at %s visible before / during his vision %s %s" % (bs[0], bs[1], v0, v1))
+        c.fails["Buzz vision"] = judge_vision(v0, v1, "Buzz")
+    byron_heal(c, R)
+    buzz_buoy(c, R)
+    # 33. Juju (spot 3, open ground), target 8
+    a0, a1 = shot_pair(c, R, 3, 8)
+    say("Juju loses %d to a shot, %d after her gadget" % (a0, a1))
+    c.fails["Juju shield gadget"] = judge_less(a0, a1, JUJU_MAX, "Juju's gadget on open ground")
+    # 34. Bonnie (spot 4)
+    v0, v1 = walk_pair(c, R, 4)
+    say("Bonnie walks %.0f u/s, %.0f u/s after her gadget" % (v0, v1))
+    c.fails["Bonnie speed gadget"] = judge_faster(v1, v0, "Bonnie after her gadget", need=BONNIE_MIN * v0)
+
+
+def used(r, i):
+    return int(r.gad_used[i])
+
+
+def byron_heal(c, R):
+    """31. Byron (spot 1): ammo spent -> refused; ammo back, a target's shot, then the gadget"""
+    s = c.spot(1)
+    R.place({1: s.p, 6: s.along(SHOT_D)})
+    for _ in range(12):   # attacks away from the target until less than one bar is left
+        R.act(1, 1, s.aim + 90); r = R.step(ticks=4)
+        if int(r.pl[1].ammo) < AMMO_BAR: break
+    r = R.step(ticks=1); am, u0, cd = int(r.pl[1].ammo), used(r, 1), int(r.gad_cd[1])
+    R.act(1, 3, s.aim); r = R.step(); bad = judge_refused(u0, used(r, 1), cd, "Byron's gadget without ammo")
+    if am >= AMMO_BAR: bad.append("Byron's ammo not spent (%d) before the refusal test" % am)
+    for _ in range(40):
+        r = R.step()
+        if int(r.pl[1].ammo) >= 1500: break   # one and a half bars back
+    R.shot_loss(1, 6, s.aim + 180)
+    r = R.step(); a0, h0, u0 = int(r.pl[1].ammo), int(r.pl[1].hp), used(r, 1)
+    r = R.act(1, 3, s.aim); a1, u1 = int(r.pl[1].ammo), used(r, 1)
+    r = R.wait(10)
+    say("Byron without ammo (%d): refused %s; with ammo %d -> %d, hp %d -> %d" % (am, not bad, a0, a1, h0, int(r.pl[1].hp)))
+    c.fails["Byron heal gadget"] = bad + judge_byron(u0, u1, a0, a1, h0, int(r.pl[1].hp))
+
+
+def buzz_buoy(c, R):
+    """32. Buzz's buoy (player 2, spot 2): super full -> refused; his super, then the buoy fills it"""
+    s = c.spot(2)
+    R.place({2: s.p}); c.inst.setup(super_fill=[2]); R.step(ticks=1); r = R.step(); u0, cd = used(r, 2), int(r.gad_cd[2])
+    R.act(2, 3, s.aim); r = R.step(); bad = judge_refused(u0, used(r, 2), cd, "Buzz's buoy with a full super")
+    R.act(2, 2, s.aim, 1.0)
+    r = R.wait(5)
+    sc0 = int(r.pl[2].super_charge); R.act(2, 3, s.aim); r = R.step(); sc1, sm = int(r.pl[2].super_charge), int(r.pl[2].super_max)
+    say("Buzz's buoy refused on a full super %s; super %d -> %d of %d" % (not bad, sc0, sc1, sm))
+    c.fails["Buzz buoy gadget"] = bad + judge_buoy(sc0, sc1, sm)
+
+
+def battle8(c):
+    R = c.boot(NAMES8, 8, gadget=GADGETS8)
+    meg_heal(c, R)
+    # 36. Surge (spot 1): target 6 at 400 u (measured: his shot starts about 350 u out, so it passes a target at 250 u,
+    # and does not reach one at 600 u)
+    m0, m1 = charge_pair(c, R, 1, 6, 400)
+    say("Surge's super charge per damage %.3f, %.3f after his gadget" % (m0, m1))
+    c.fails["Surge charge gadget"] = judge_ratio(m1, m0, SURGE_CHARGE, "Surge's super charge per damage")
+    kenji_heal(c, R)
+    # 38. Willow (spot 3), target 8
+    a0, a1 = shot_pair(c, R, 3, 8)
+    say("Willow loses %d to a shot, %d diving" % (a0, a1))
+    c.fails["Willow dive gadget"] = judge_none(a0, a1, "Willow's dive")
+    kit_box(c, R)
+
+
+def meg_heal(c, R):
+    """35. Meg (spot 0, in her mech): two shots of target 5, then her gadget; HP gained in the next 20 ticks"""
+    s = c.spot(0)
+    R.place({0: s.p, 5: s.along(SHOT_D)}); R.shot_loss(0, 5, s.aim + 180)
+    R.wait(4)
+    R.shot_loss(0, 5, s.aim + 180)
+    r = R.step(); h0, mx = int(r.pl[0].hp), int(r.pl[0].max_hp); R.act(0, 3, s.aim)
+    r = R.wait(10)
+    g = int(r.pl[0].hp) - h0
+    say("Meg's mech at hp %d of %d gains %d in 20 ticks after her gadget" % (h0, mx, g))
+    c.fails["Meg heal gadget"] = judge_meg(h0, mx, g)
+
+
+def kenji_heal(c, R):
+    """37. Kenji (spot 2): target 7 at SHOT_D shoots him once, then his gadget"""
+    s = c.spot(2)
+    R.place({2: s.p, 7: s.along(SHOT_D)}); loss = R.shot_loss(2, 7, s.aim + 180)
+    r = R.step(); h0 = int(r.pl[2].hp); R.act(2, 3, s.aim); r = R.step(); heal = int(r.pl[2].hp) - h0
+    say("Kenji lost %d to a shot, his gadget healed %d" % (loss, heal))
+    c.fails["Kenji heal gadget"] = judge_kenji(loss, heal)
+
+
+def kit_box(c, R):
+    """39. Kit (spot 4): enemy 9 FAR_D along the corridor, before and during his box (as Leon's scene 6)"""
+    s = c.spot(4)
+    R.place({4: s.p, 9: s.along(FAR_D)}); far0 = R.sees(9, 4)
+    R.act(4, 3, s.aim)
+    R.wait(3)
+    far1 = R.sees(9, 4)
+    say("Kit seen from 2000 u before / in his box %s %s" % (far0, far1))
+    c.fails["Kit box gadget"] = judge_hidden(far0, far1, "Kit")
+
+
+# ------------------------------------------------------------------ battle 9 (issue #113): Kit's super
+def battle9(c):
+    """Kit's super on an enemy and on a teammate, normal and hypercharged (superfix_moves.c kit_land)"""
+    R = c.boot(["Attacher"], 9, hyper=True, teams=True)
     inf = SA.expected("Attacher"); rng, dmg = inf["range"], int(SA._num(SA._tables()["skill"]["AttacherUlti"], "Damage"))
-
-    def dist(r, i, j): return float(np.hypot(r.pl[i].x - r.pl[j].x, r.pl[i].y - r.pl[j].y))
-
-    def kit_super(aim, sd, hyper):
-        inst.setup(super_fill=[0], hyper_fill=[0] if hyper else []); R.step(ticks=1)
-        if hyper: R.step({0: (-1, 4, aim, 0.0)}, 1)
-        return R.step({0: (-1, 2, aim, sd)}, 1)
-
-    def on_enemy(hyper, t):   # Kit on spot 0, enemy t 600 u along the corridor (the rest home); it walks away and shoots
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx))); back = (d + 8) % 16   # (away from Kit, so he
-        r = R.place({**home, 0: p, t: (p[0] + dx * 600, p[1] + dy * 600)}); hp0 = r.pl[t].hp  # lives), Kit walks back
-        kit_super(aim, min(1.0, 600 / rng), hyper)
-        tl = None
-        for _ in range(10):
-            r = R.step()
-            if r.pl[t].hp < hp0: tl, hp1 = r.tick, r.pl[t].hp; break
-        if tl is None: return 0, 0, 0, 0, None, None
-        # the stun: the ticks of the steps it stays put, from the first such step after the hit to the first move after it
-        seen = set(R.projs(t)); stun, end, fired, rode, far = 0, False, 0, True, 0.0; x, y, k = r.pl[t].x, r.pl[t].y, r.tick; lo = hp1
-        while r.tick < tl + 50:
-            r = R.step({t: (d, 1 if stun else 0, aim, 0.0), 0: (back, 0, aim, 0.0)})   # shoots once the stun has begun
-            lo = min(lo, r.pl[t].hp); new = set(R.projs(t)) - seen; seen |= new
-            moved = float(np.hypot(r.pl[t].x - x, r.pl[t].y - y)); x, y = r.pl[t].x, r.pl[t].y
-            if a.verbose > 1: print("   t", r.tick, "moved %.0f" % moved, "new", len(new), "kit-dist %.0f" % dist(r, 0, t), flush=True)
-            if not end:
-                if moved <= KIT_STEP:
-                    stun += r.tick - k; fired += len(new); rode &= dist(r, 0, t) < KIT_NEAR
-                    far = max(far, dist(r, 0, t))
-                elif stun: end = True
-            k = r.tick
-        if a.verbose: print("  kit enemy hp", hp0, hp1, lo, "stun", stun, "Kit's farthest while it was stunned", far, flush=True)
-        return hp0 - lo, hp1 - lo, stun, fired, rode if stun else False, far > 300
-
-    def on_ally(hyper, watch):   # Kit on spot 0, teammate 5 at 500 u (hurt by enemy 6 at 1100 u), which walks back and forth
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({**home, 0: p, 5: (p[0] + dx * 500, p[1] + dy * 500), 6: (p[0] + dx * 1100, p[1] + dy * 1100)})
-        for _ in range(2):
-            R.step({6: (-1, 1, aim + 180, 0.0)}, 1)
-            for _ in range(3): r = R.step()
-        kit_super(aim, min(1.0, 500 / rng), hyper)
-        tl = off = None; heals = []; h = r.pl[5].hp; mx = r.pl[5].max_hp; k = 0
-        for _ in range(watch // 2):   # the ride: from the first step Kit is on it to the first he is not
-            k += 1; r = R.step({5: (d if (k // 5) % 2 == 0 else (d + 8) % 16, 0, 0.0, 0.0)} if k > 5 else {})   # still until Kit is on
-            near = dist(r, 0, 5) < KIT_NEAR
-            if a.verbose > 1 and k < 30: print("   t", r.tick, "kit", r.pl[0].x, r.pl[0].y, "mate", r.pl[5].x, r.pl[5].y, flush=True)
-            if tl is None and near: tl = r.tick
-            if tl is not None and off is None and not near: off = r.tick
-            if tl is not None and r.tick <= tl + 45 and r.pl[5].hp > h: heals.append(int(r.pl[5].hp - h))
-            h = r.pl[5].hp
-        ride = 0 if tl is None else (off if off is not None else r.tick) - tl
-        if a.verbose: print("  kit ally on", tl, "off", off, "heals", heals, "max", mx, flush=True)
-        return ride, heals, mx
-
-    loss, dot, stun, fired, rode, _ = on_enemy(False, 1)
-    print("status_check: Kit's super on an enemy: it lost %d (%d after the landing), stunned %d ticks, fired %d, Kit rode it %s" %
-          (loss, dot, stun, fired, rode), flush=True)
-    fails["Kit super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, rode)
-    for _ in range(20): R.step()   # the ride and the Dot over
-    loss, dot, stun, fired, _, free = on_enemy(True, 2)
-    print("status_check: Kit's hypercharged super on an enemy: it lost %d, stunned %d ticks, fired %d, Kit free %s" %
-          (loss, stun, fired, free), flush=True)
-    fails["Kit hyper super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, None, free)
-    for _ in range(60): R.step()   # the hypercharge over (4000 charge at 40 a tick)
-    ride, heals, mx = on_ally(False, KIT_WATCH)
-    print("status_check: Kit's super on his teammate: rode %d ticks, heals %s of max HP %d" % (ride, heals, mx), flush=True)
-    fails["Kit super on teammate"] = judge_kit_ally(ride, heals, mx, KIT_HEAL_PCT)
-    ride, heals, mx = on_ally(True, 60)
-    print("status_check: Kit's hypercharged super on his teammate: heals %s of max HP %d" % (heals, mx), flush=True)
-    fails["Kit hyper super on teammate"] = judge_kit_ally(None, heals, mx, KIT_OC_HEAL_PCT)
+    loss, dot, stun, fired, rode, _ = kit_on_enemy(c, R, rng, False, 1)
+    say("Kit's super on an enemy: it lost %d (%d after the landing), stunned %d ticks, fired %d, Kit rode it %s" %
+        (loss, dot, stun, fired, rode))
+    c.fails["Kit super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, rode)
+    R.wait(20)   # the ride and the Dot over
+    loss, dot, stun, fired, _, free = kit_on_enemy(c, R, rng, True, 2)
+    say("Kit's hypercharged super on an enemy: it lost %d, stunned %d ticks, fired %d, Kit free %s" % (loss, stun, fired, free))
+    c.fails["Kit hyper super on enemy"] = judge_kit_enemy(loss, dot, dmg, stun, fired, None, free)
+    R.wait(60)   # the hypercharge over (4000 charge at 40 a tick)
+    ride, heals, mx = kit_on_ally(c, R, rng, False, KIT_WATCH)
+    say("Kit's super on his teammate: rode %d ticks, heals %s of max HP %d" % (ride, heals, mx))
+    c.fails["Kit super on teammate"] = judge_kit_ally(ride, heals, mx, KIT_HEAL_PCT)
+    ride, heals, mx = kit_on_ally(c, R, rng, True, 60)
+    say("Kit's hypercharged super on his teammate: heals %s of max HP %d" % (heals, mx))
+    c.fails["Kit hyper super on teammate"] = judge_kit_ally(None, heals, mx, KIT_OC_HEAL_PCT)
 
 
-def dome_battle(inst, a, spots, fails, home, at):
-    """battle 10 (issue #113): Wendy's dome. Wendy 0 and teammate 5 on spot 0 (5 at 900 u along its corridor), her generator
-    thrown 600 u (300 u from 5); enemies 6 / 7 shoot from 400 u across the corridor (the generator stays off their line).
-    The second generator replaces the first, whose dome status Wendy still holds (superfix_status.c hands it to the new one)."""
-    from nbpc import diversity as D
-    names = NAMES9 + [TARGET] * (10 - len(NAMES9))
-    div = D.make_div(location=SA.MAP, chr=names); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-    inst.reset(93600009 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-    R = Run(inst); R.step(ticks=10); R.place(home)
-    p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
-    qx, qy = next(((u, v) for u, v in spots[0][2] if u * dx + v * dy == 0), (-dy, dx))
-    t5 = (p[0] + dx * 900, p[1] + dy * 900)
-    across = float(np.degrees(np.arctan2(-qy, -qx)))
+def kit_on_enemy(c, R, rng, hyper, t):
+    """Kit on spot 0, enemy t KIT_D along the corridor (the rest home); it walks away and shoots (away from Kit, so he
+    lives), Kit walks back -> (HP lost, after the landing, stun ticks, fired while stunned, rode, free)"""
+    s = c.spot(0); aim = s.aim
+    r = R.place({**c.home, 0: s.p, t: s.along(KIT_D)}); hp0 = r.pl[t].hp
+    R.super_at(0, aim, min(1.0, KIT_D / rng), hyper)
+    hit, r = R.wait_hit(t, hp0, 10)
+    if not hit: return 0, 0, 0, 0, None, None
+    tl, hp1 = r.tick, r.pl[t].hp
+    # the stun: the ticks of the steps it stays put, from the first such step after the hit to the first move after it
+    seen = set(R.projs(t)); stun, end, fired, rode, far = 0, False, 0, True, 0.0; x, y, k = r.pl[t].x, r.pl[t].y, r.tick; lo = hp1
+    while r.tick < tl + 50:
+        r = R.step({t: (s.d, 1 if stun else 0, aim, 0.0), 0: (s.back, 0, aim, 0.0)})   # shoots once the stun has begun
+        lo = min(lo, r.pl[t].hp); new = set(R.projs(t)) - seen; seen |= new
+        moved = float(np.hypot(r.pl[t].x - x, r.pl[t].y - y)); x, y = r.pl[t].x, r.pl[t].y
+        if c.a.verbose > 1: print("   t", r.tick, "moved %.0f" % moved, "new", len(new), "kit-dist %.0f" % dist(r, 0, t), flush=True)
+        if not end:
+            if moved <= KIT_STEP:
+                stun += r.tick - k; fired += len(new); rode &= dist(r, 0, t) < KIT_NEAR
+                far = max(far, dist(r, 0, t))
+            elif stun: end = True
+        k = r.tick
+    if c.a.verbose: print("  kit enemy hp", hp0, hp1, lo, "stun", stun, "Kit's farthest while it was stunned", far, flush=True)
+    return hp0 - lo, hp1 - lo, stun, fired, rode if stun else False, far > KIT_FREE
+
+
+def kit_on_ally(c, R, rng, hyper, watch):
+    """Kit on spot 0, teammate 5 at 500 u (hurt by enemy 6 at 1100 u), which walks back and forth -> (ride ticks, heals,
+    its max HP)"""
+    s = c.spot(0); aim = s.aim
+    R.place({**c.home, 0: s.p, 5: s.along(500), 6: s.along(1100)})
+    for _ in range(2):
+        R.act(6, 1, aim + 180)
+        r = R.wait(3)
+    R.super_at(0, aim, min(1.0, 500 / rng), hyper)
+    tl = off = None; heals = []; h = r.pl[5].hp; mx = r.pl[5].max_hp; k = 0
+    for _ in range(watch // 2):   # the ride: from the first step Kit is on it to the first he is not
+        k += 1; r = R.step({5: (s.d if (k // 5) % 2 == 0 else s.back, 0, 0.0, 0.0)} if k > 5 else {})   # still until Kit is on
+        near = dist(r, 0, 5) < KIT_NEAR
+        if c.a.verbose > 1 and k < 30: print("   t", r.tick, "kit", r.pl[0].x, r.pl[0].y, "mate", r.pl[5].x, r.pl[5].y, flush=True)
+        if tl is None and near: tl = r.tick
+        if tl is not None and off is None and not near: off = r.tick
+        if tl is not None and r.tick <= tl + 45 and r.pl[5].hp > h: heals.append(int(r.pl[5].hp - h))
+        h = r.pl[5].hp
+    ride = 0 if tl is None else (off if off is not None else r.tick) - tl
+    if c.a.verbose: print("  kit ally on", tl, "off", off, "heals", heals, "max", mx, flush=True)
+    return ride, heals, mx
+
+
+# ------------------------------------------------------------------ battle 10 (issue #113): Wendy's dome
+def battle10(c):
+    """Wendy 0 and teammate 5 on spot 0 (5 at 900 u along its corridor), her generator thrown 600 u (300 u from 5);
+    enemies 6 / 7 shoot from 400 u across the corridor (the generator stays off their line). The second generator
+    replaces the first, whose dome status Wendy still holds (superfix_status.c hands it to the new one)."""
+    R = c.boot(NAMES9, 10, teams=True); inst, spots = c.inst, c.spots
+    s = c.spot(0); p = s.p; qx, qy = s.side()
+    t5 = s.along(900)
+    across = aim_of(-qx, -qy)
     rng = SA.expected("FutureGirl")["range"]
 
     def gen_hp():   # Wendy's living generator's HP (0: none)
         st = SA.parse_state(inst.state_bytes())
-        return max([int(c[6]) for c in st["ch"] if int(c[2]) == 0 and SA.data_name(c[1]) == "FutureGirlTurret" and int(c[6]) > 0] or [0])
+        return max([int(x[6]) for x in st["ch"] if int(x[2]) == 0 and SA.data_name(x[1]) == "FutureGirlTurret" and int(x[6]) > 0] or [0])
 
     def throw():   # a fresh generator 600 u along the corridor (MaxSpawns 1: the old one goes)
-        R.fire(0, aim, min(1.0, 600 / rng))
-        for _ in range(15): R.step()   # the lob lands, the area's first status tick
+        R.fire(0, s.aim, min(1.0, 600 / rng))
+        R.wait(15)   # the lob lands, the area's first status tick
         return gen_hp()
 
-    def shot(v, s, aim_s=across):   # enemy s shoots v once (from across the corridor): (v's HP lost, the generator's HP lost)
-        r = R.step(); h0, g0, a0 = int(r.pl[v].hp), gen_hp(), int(r.pl[s].ammo); R.step({s: (-1, 1, aim_s, 0.0)}, 1); lo, glo = h0, g0
+    def shot(v, e, aim_s=across):   # enemy e shoots v once (from across the corridor): (v's HP lost, the generator's HP lost)
+        r = R.step(); h0, g0, a0 = int(r.pl[v].hp), gen_hp(), int(r.pl[e].ammo); R.act(e, 1, aim_s); lo, glo = h0, g0
         for _ in range(6):
             r = R.step(); lo = min(lo, int(r.pl[v].hp)); glo = min(glo, gen_hp())
-        if a.verbose: print("  dome shot on %d: hp %d -> %d, generator %d -> %d (%d at %.0f,%.0f; %d at %.0f,%.0f hp %d ammo %d -> %d)" % (
-            v, h0, lo, g0, glo, v, r.pl[v].x, r.pl[v].y, s, r.pl[s].x, r.pl[s].y, r.pl[s].hp, a0, r.pl[s].ammo), flush=True)
+        if c.a.verbose: print("  dome shot on %d: hp %d -> %d, generator %d -> %d (%d at %.0f,%.0f; %d at %.0f,%.0f hp %d ammo %d -> %d)" % (
+            v, h0, lo, g0, glo, v, r.pl[v].x, r.pl[v].y, e, r.pl[e].x, r.pl[e].y, r.pl[e].hp, a0, r.pl[e].ammo), flush=True)
         return h0 - lo, g0 - glo
 
     R.place({0: p, 5: t5, 6: (t5[0] + qx * 400, t5[1] + qy * 400)})
@@ -916,245 +1313,19 @@ def dome_battle(inst, a, spots, fails, home, at):
     g2 = throw(); v0, g0 = shot(0, 7)
     # outside: enemy 6 on another spot k far from the dome, teammate 5 400 u along a corridor with no PayloadTrack (it ends
     # projectiles on this host; spot 1 stands on it); k's own player goes to 6's spot (on k it took the shot)
-    gp = (p[0] + dx * 600, p[1] + dy * 600)
+    gp = s.along(600)
     k, ov = next((k, v[0]) for k, v in sorted(SA.track_spots(spots, 400).items())
                  if k and np.hypot(spots[k][0] - gp[0], spots[k][1] - gp[1]) > 2 * DOME_R)
     o = spots[k][:2]; R.place({0: p, 5: (o[0] + ov[0] * 400, o[1] + ov[1] * 400), 6: o, **({k: spots[6][:2]} if k != 6 else {})})
-    for _ in range(6): R.step()   # the teammate's 10-tick dome status runs out
-    vo, go = shot(5, 6, float(np.degrees(np.arctan2(ov[1], ov[0]))))
-    print("status_check: Wendy's dome (generator hp %d / %d): teammate inside took %d, generator %d; Wendy took %d, generator %d; "
-          "teammate outside took %d, generator %d" % (g, g2, v5, g5, v0, g0, vo, go), flush=True)
-    fails["Wendy dome"] = (["no generator after Wendy's super (hp %d / %d)" % (g, g2)] if not g or not g2 else
-                           judge_dome(v5, g5, "teammate in the dome") + judge_dome(v0, g0, "Wendy in the dome") + judge_outside(vo, go))
+    R.wait(6)   # the teammate's 10-tick dome status runs out
+    vo, go = shot(5, 6, aim_of(ov[0], ov[1]))
+    say("Wendy's dome (generator hp %d / %d): teammate inside took %d, generator %d; Wendy took %d, generator %d; "
+        "teammate outside took %d, generator %d" % (g, g2, v5, g5, v0, g0, vo, go))
+    c.fails["Wendy dome"] = (["no generator after Wendy's super (hp %d / %d)" % (g, g2)] if not g or not g2 else
+                             judge_dome(v5, g5, "teammate in the dome") + judge_dome(v0, g0, "Wendy in the dome") + judge_outside(vo, go))
 
 
-def self_battles(inst, a, spots, fails, B, home, at):
-    """battles 5 to 8 (issue #46): the gadgets on the brawler itself (gadget_self.c, gadget.c HEAL / BUOY / HEAL_NOW)"""
-    from nbpc import diversity as D
-
-    def gadget(R, i, aim=0.0): return R.step({i: (-1, 3, aim, 0.0)}, 1)
-
-    def shot_loss(R, s, t, aim_t, steps=5):   # t shoots s once: s's HP lost over the next steps
-        h0 = int(R.step().pl[s].hp); R.step({t: (-1, 1, aim_t, 0.0)}, 1); lo = h0
-        for _ in range(steps): lo = min(lo, int(R.step().pl[s].hp))
-        return h0 - lo
-
-    def charge_round(R, s, t, aim):   # one attack of s on t: super charge per damage (one: more would fill the super and cap it)
-        r = R.step(); c0, h0 = int(r.pl[s].super_charge), int(r.pl[t].hp)
-        R.step({s: (-1, 1, aim, 0.0)}, 1)
-        for _ in range(5): r = R.step()
-        if a.verbose: print("  charge", c0, int(r.pl[s].super_charge), "of", int(r.pl[s].super_max), "target hp", h0, int(r.pl[t].hp), flush=True)
-        return (int(r.pl[s].super_charge) - c0) / max(1, h0 - int(r.pl[t].hp))
-
-    def seen(R, i):   # is player i's brawler visible to the local player 0 (state2's visible flag)
-        R.step(); st = SA.parse_state(inst.state_bytes()); cid = SA.brawler_ids(st).get(i)
-        row = st["ch"][st["ch"][:, 0] == cid]
-        return bool(len(row) and row[0][19] == 1)
-
-    def setup(names, gads, seed):   # gads: {name: card}, or a list of cards by player
-        cards = list(gads) if isinstance(gads, list) else [gads.get(n, 0) for n in names]
-        names = names + [TARGET] * (10 - len(names))
-        div = D.make_div(location=SA.MAP, chr=names); div["gadget"] = cards + [0] * (10 - len(cards))
-        inst.reset(seed + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-        R = Run(inst); R.step(ticks=10); R.place(home); return R
-
-    if 5 in B:
-        R = setup(NAMES5, GADGETS5, 93600004)
-        # 21. Jacky (spot 0): a plain walk, then her gadget and the same walk
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({0: p}); v0, _, _ = R.walk(0, d)
-        R.place({0: p}); gadget(R, 0, aim); v1, _, _ = R.walk(0, d)
-        print("status_check: Jacky walks %.0f u/s, %.0f u/s after her gadget" % (v0, v1), flush=True)
-        fails["Jacky speed gadget"] = judge_faster(v1, v0, "Jacky after her gadget", need=JACKY_MIN * v0)
-
-        # 22. Hank (spot 1): target 5 at 300 u shoots him, without and with the shield (place heals him in between)
-        p, (dx, dy), d = at(1, 1); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({1: p, 5: tp}); a0 = shot_loss(R, 1, 5, aim + 180)
-        for _ in range(10): R.step()   # target's ammo back
-        R.place({1: p, 5: tp}); gadget(R, 1, aim); a1 = shot_loss(R, 1, 5, aim + 180)
-        print("status_check: Hank loses %d to a shot, %d with his shield" % (a0, a1), flush=True)
-        fails["Hank shield gadget"] = judge_shield(a0, a1)
-
-        # 23. Draco (spot 2): targets 6, 7 at 250 u on two corridors, 8 at 400 u; one shot first, then the gadget and the fire
-        p, _, d = at(2, 2); dirs = spots[2][2]; (ux, uy), (vx, vy) = dirs[0], dirs[1 % len(dirs)]
-        tp = {6: (p[0] + ux * 250, p[1] + uy * 250), 7: (p[0] + vx * 250, p[1] + vy * 250), 8: (p[0] + ux * 400, p[1] + uy * 400)}
-        aims = {6: float(np.degrees(np.arctan2(-uy, -ux))), 7: float(np.degrees(np.arctan2(-vy, -vx))), 8: float(np.degrees(np.arctan2(-uy, -ux)))}
-        R.place({2: p, **tp}); R.step({6: (-1, 1, aims[6], 0.0)}, 1)
-        for _ in range(4): r = R.step()
-        h1 = int(r.pl[2].hp); gadget(R, 2); hmin, alive = h1, True
-        for k in range(16):   # 33 ticks of fire, inside the 40-tick Last Stand
-            r = R.step({t: (-1, 1, aims[t], 0.0) for t in tp} if k % 3 == 0 else None)
-            hmin = min(hmin, int(r.pl[2].hp)); alive &= bool(r.pl[2].alive and r.pl[2].hp > 0)
-        print("status_check: Draco's Last Stand from hp %d: lowest %d, alive %s" % (h1, hmin, alive), flush=True)
-        fails["Draco last stand"] = judge_stand(alive, hmin)
-
-        # 24. Trunk (spot 3): target 9 at 300 u shoots him once, then his gadget, then two more shots
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({3: p, 9: tp}); shot_loss(R, 3, 9, aim + 180)
-        for _ in range(6): r = R.step()
-        h0 = int(r.pl[3].hp); gadget(R, 3, aim); R.step({9: (-1, 1, aim + 180, 0.0)}, 1)
-        for _ in range(5): r = R.step()
-        h1 = int(r.pl[3].hp); R.step({9: (-1, 1, aim + 180, 0.0)}, 1)
-        for _ in range(5): r = R.step()
-        h2 = int(r.pl[3].hp)
-        print("status_check: Trunk hp %d, after the first shot with his gadget %d, after the next %d" % (h0, h1, h2), flush=True)
-        fails["Trunk inverse damage"] = judge_invert(h0, h1, h2)
-
-        # 25. Surge (spot 4): three attacks away from target 5 (ammo spent), his shield, then 5 (300 u) shoots him
-        p, (dx, dy), d = at(4, 4); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({4: p, 5: tp})
-        for _ in range(3): R.step({4: (-1, 1, aim + 90, 0.0)}, 1); R.step(ticks=3)
-        gadget(R, 4, aim); r = R.step(); am0 = int(r.pl[4].ammo); am1 = am0
-        R.step({5: (-1, 1, aim + 180, 0.0)}, 1)
-        for _ in range(3): am1 = max(am1, int(R.step().pl[4].ammo))
-        print("status_check: Surge's ammo %d -> %d at the hit on his shield" % (am0, am1), flush=True)
-        fails["Surge shield ammo"] = [] if am1 - am0 >= AMMO_MIN else ["Surge's ammo %d -> %d at the hit, want +%d" % (am0, am1, AMMO_MIN)]
-
-    if 6 in B:
-        R = setup(NAMES6, GADGETS6, 93600005)
-        # 26. Tara (player 0) on open ground, enemy 5 in a bush VISION_D tiles away
-        bs = bush_spot()
-        if bs is None: fails["Tara vision"] = ["no bush spot on %s" % SA.MAP]
-        else:
-            R.place({0: bs[0], 5: bs[1]}); v0 = seen(R, 5)
-            gadget(R, 0); R.step(); v1 = seen(R, 5)
-            print("status_check: Tara at %s, bush enemy at %s visible before / during her vision %s %s" % (bs[0], bs[1], v0, v1), flush=True)
-            fails["Tara vision"] = judge_vision(v0, v1)
-
-        # 27. Moe (spot 1): target 6 at 250 u; super charge per damage of one attack before and one after his gadget
-        p, (dx, dy), d = at(1, 1); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 250, p[1] + dy * 250)
-        R.place({1: p, 6: tp}); m0 = charge_round(R, 1, 6, aim)
-        for _ in range(20): R.step()
-        R.place({1: p, 6: tp}); gadget(R, 1, aim); m1 = charge_round(R, 1, 6, aim)
-        print("status_check: Moe's super charge per damage %.3f, %.3f after his gadget" % (m0, m1), flush=True)
-        fails["Moe charge gadget"] = judge_ratio(m1, m0, MOE_CHARGE, "Moe's super charge per damage")
-
-        # 28. Sandy (spot 2): target 7 (300 u) shoots her once, then her sleep; she tries to walk, then wakes
-        p, (dx, dy), d = at(2, 2); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({2: p, 7: tp}); shot_loss(R, 2, 7, aim + 180)
-        for _ in range(3): R.step()
-        gadget(R, 2); _, moved, _ = R.walk(2, (d + 8) % 16, steps=6)
-        for _ in range(10): r = R.step()   # 34 ticks after the fire
-        print("status_check: Sandy asleep moved %.0f u, woke at hp %d of %d" % (moved, r.pl[2].hp, r.pl[2].max_hp), flush=True)
-        fails["Sandy sleep gadget"] = judge_sleep(moved, int(r.pl[2].hp), int(r.pl[2].max_hp))
-
-        # 29. Lou (spot 3): target 8 at 300 u shoots him, without and with his freeze
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({3: p, 8: tp}); a0 = shot_loss(R, 3, 8, aim + 180)
-        for _ in range(10): R.step()
-        R.place({3: p, 8: tp}); gadget(R, 3, aim); a1 = shot_loss(R, 3, 8, aim + 180)
-        print("status_check: Lou loses %d to a shot, %d frozen" % (a0, a1), flush=True)
-        fails["Lou freeze gadget"] = judge_freeze(a0, a1)
-    if 7 in B or 8 in B: more_self_battles(setup=setup, gadget=gadget, shot_loss=shot_loss, charge_round=charge_round,
-                                           seen=seen, inst=inst, spots=spots, fails=fails, B=B, at=at)
-
-
-def more_self_battles(setup, gadget, shot_loss, charge_round, seen, inst, spots, fails, B, at):
-    """battles 7 and 8 (issue #46): the rows battles 5 and 6 do not reach"""
-    def used(r, i): return int(r.gad_used[i])
-
-    if 7 in B:
-        R = setup(NAMES7, GADGETS7, 93600006)
-        # 30. Buzz's vision (player 0) on open ground, enemy 5 in a bush BUZZ_VISION_D tiles away
-        bs = bush_spot(vd=BUZZ_VISION_D)
-        if bs is None: fails["Buzz vision"] = ["no bush spot on %s" % SA.MAP]
-        else:
-            R.place({0: bs[0], 5: bs[1]}); v0 = seen(R, 5)
-            gadget(R, 0); R.step(); v1 = seen(R, 5)
-            print("status_check: Buzz at %s, bush enemy at %s visible before / during his vision %s %s" % (bs[0], bs[1], v0, v1), flush=True)
-            fails["Buzz vision"] = judge_vision(v0, v1, "Buzz")
-
-        # 31. Byron (spot 1): ammo spent -> refused; ammo back, a target's shot, then the gadget
-        p, (dx, dy), d = at(1, 1); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({1: p, 6: tp})
-        for _ in range(12):   # attacks away from the target until less than one bar is left
-            R.step({1: (-1, 1, aim + 90, 0.0)}, 1); r = R.step(ticks=4)
-            if int(r.pl[1].ammo) < 1000: break
-        r = R.step(ticks=1); am, u0, cd = int(r.pl[1].ammo), used(r, 1), int(r.gad_cd[1])
-        r = gadget(R, 1, aim); r = R.step(); bad = judge_refused(u0, used(r, 1), cd, "Byron's gadget without ammo")
-        if am >= 1000: bad.append("Byron's ammo not spent (%d) before the refusal test" % am)
-        for _ in range(40):
-            r = R.step()
-            if int(r.pl[1].ammo) >= 1500: break
-        shot_loss(R, 1, 6, aim + 180)
-        r = R.step(); a0, h0, u0 = int(r.pl[1].ammo), int(r.pl[1].hp), used(r, 1)
-        r = gadget(R, 1, aim); a1, u1 = int(r.pl[1].ammo), used(r, 1)
-        for _ in range(10): r = R.step()
-        print("status_check: Byron without ammo (%d): refused %s; with ammo %d -> %d, hp %d -> %d" % (am, not bad, a0, a1, h0, int(r.pl[1].hp)), flush=True)
-        fails["Byron heal gadget"] = bad + judge_byron(u0, u1, a0, a1, h0, int(r.pl[1].hp))
-
-        # 32. Buzz's buoy (player 2, spot 2): super full -> refused; his super, then the buoy fills it
-        p, (dx, dy), d = at(2, 2); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({2: p}); inst.setup(super_fill=[2]); R.step(ticks=1); r = R.step(); u0, cd = used(r, 2), int(r.gad_cd[2])
-        gadget(R, 2, aim); r = R.step(); bad = judge_refused(u0, used(r, 2), cd, "Buzz's buoy with a full super")
-        R.step({2: (-1, 2, aim, 1.0)}, 1)
-        for _ in range(5): r = R.step()
-        sc0 = int(r.pl[2].super_charge); gadget(R, 2, aim); r = R.step(); sc1, sm = int(r.pl[2].super_charge), int(r.pl[2].super_max)
-        print("status_check: Buzz's buoy refused on a full super %s; super %d -> %d of %d" % (not bad, sc0, sc1, sm), flush=True)
-        fails["Buzz buoy gadget"] = bad + judge_buoy(sc0, sc1, sm)
-
-        # 33. Juju (spot 3, open ground): target 8 at 300 u shoots her, without and with her gadget
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({3: p, 8: tp}); a0 = shot_loss(R, 3, 8, aim + 180)
-        for _ in range(10): R.step()
-        R.place({3: p, 8: tp}); gadget(R, 3, aim); a1 = shot_loss(R, 3, 8, aim + 180)
-        print("status_check: Juju loses %d to a shot, %d after her gadget" % (a0, a1), flush=True)
-        fails["Juju shield gadget"] = judge_less(a0, a1, JUJU_MAX, "Juju's gadget on open ground")
-
-        # 34. Bonnie (spot 4): a plain walk, then her gadget and the same walk
-        p, (dx, dy), d = at(4, 4); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({4: p}); v0, _, _ = R.walk(4, d)
-        R.place({4: p}); gadget(R, 4, aim); v1, _, _ = R.walk(4, d)
-        print("status_check: Bonnie walks %.0f u/s, %.0f u/s after her gadget" % (v0, v1), flush=True)
-        fails["Bonnie speed gadget"] = judge_faster(v1, v0, "Bonnie after her gadget", need=BONNIE_MIN * v0)
-
-    if 8 in B:
-        R = setup(NAMES8, GADGETS8, 93600007)
-        # 35. Meg (spot 0, in her mech): two shots of target 5, then her gadget; HP gained in the next 20 ticks
-        p, (dx, dy), d = at(0, 0); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({0: p, 5: tp}); shot_loss(R, 0, 5, aim + 180)
-        for _ in range(4): R.step()
-        shot_loss(R, 0, 5, aim + 180)
-        r = R.step(); h0, mx = int(r.pl[0].hp), int(r.pl[0].max_hp); gadget(R, 0, aim)
-        for _ in range(10): r = R.step()
-        g = int(r.pl[0].hp) - h0
-        print("status_check: Meg's mech at hp %d of %d gains %d in 20 ticks after her gadget" % (h0, mx, g), flush=True)
-        fails["Meg heal gadget"] = [] if h0 < mx and g >= MEG_MIN * mx else ["Meg's gadget: hp %d of %d, +%d in 20 ticks, want +%.0f" % (h0, mx, g, MEG_MIN * mx)]
-
-        # 36. Surge (spot 1): target 6 at 400 u (measured: his shot starts about 350 u out, so it passes a target at 250 u,
-        # and does not reach one at 600 u); super charge per damage of one attack before and one after his gadget
-        p, (dx, dy), d = at(1, 1); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 400, p[1] + dy * 400)
-        R.place({1: p, 6: tp}); m0 = charge_round(R, 1, 6, aim)
-        for _ in range(20): R.step()
-        R.place({1: p, 6: tp}); gadget(R, 1, aim); m1 = charge_round(R, 1, 6, aim)
-        print("status_check: Surge's super charge per damage %.3f, %.3f after his gadget" % (m0, m1), flush=True)
-        fails["Surge charge gadget"] = judge_ratio(m1, m0, SURGE_CHARGE, "Surge's super charge per damage")
-
-        # 37. Kenji (spot 2): target 7 at 300 u shoots him once, then his gadget
-        p, (dx, dy), d = at(2, 2); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({2: p, 7: tp}); loss = shot_loss(R, 2, 7, aim + 180)
-        r = R.step(); h0 = int(r.pl[2].hp); gadget(R, 2, aim); r = R.step(); heal = int(r.pl[2].hp) - h0
-        print("status_check: Kenji lost %d to a shot, his gadget healed %d" % (loss, heal), flush=True)
-        fails["Kenji heal gadget"] = judge_kenji(loss, heal)
-
-        # 38. Willow (spot 3): target 8 at 300 u shoots her, without and with her dive
-        p, (dx, dy), d = at(3, 3); aim = float(np.degrees(np.arctan2(dy, dx))); tp = (p[0] + dx * 300, p[1] + dy * 300)
-        R.place({3: p, 8: tp}); a0 = shot_loss(R, 3, 8, aim + 180)
-        for _ in range(10): R.step()
-        R.place({3: p, 8: tp}); gadget(R, 3, aim); a1 = shot_loss(R, 3, 8, aim + 180)
-        print("status_check: Willow loses %d to a shot, %d diving" % (a0, a1), flush=True)
-        fails["Willow dive gadget"] = judge_none(a0, a1, "Willow's dive")
-
-        # 39. Kit (spot 4): enemy 9 2000 u along the corridor, before and during his box (as Leon's scene 6)
-        p, (dx, dy), d = at(4, 4); aim = float(np.degrees(np.arctan2(dy, dx)))
-        R.place({4: p, 9: (p[0] + dx * 2000, p[1] + dy * 2000)}); far0 = R.sees(9, 4)
-        gadget(R, 4, aim)
-        for _ in range(3): R.step()
-        far1 = R.sees(9, 4)
-        print("status_check: Kit seen from 2000 u before / in his box %s %s" % (far0, far1), flush=True)
-        fails["Kit box gadget"] = judge_hidden(far0, far1, "Kit")
-
-
+BATTLES = (battle1, battle2, battle3, battle4, battle5, battle6, battle7, battle8, battle9, battle10)
 def _check():
     assert dir_of(1, 0) == 0 and dir_of(0, 1) == 4 and dir_of(-1, 0) == 8 and dir_of(0, -1) == 12
     assert not judge_walk(800, 820, "Max") and judge_walk(600, 820, "Max")
@@ -1220,6 +1391,12 @@ def _check():
     assert judge_kit_ally(160, [125, 125], 3700, KIT_HEAL_PCT) and judge_kit_ally(160, [], 3700, KIT_HEAL_PCT)
     assert not judge_kit_ally(None, [925], 3700, KIT_OC_HEAL_PCT) and judge_kit_ally(None, [555], 3700, KIT_OC_HEAL_PCT)
     sk = SA._tables()["skill"]["AttacherUlti"]; assert int(SA._num(sk, "Damage")) == 1000 and SA.expected("Attacher")["range"] > 1500
+    assert not judge_darryl({"BarrelBotOverchargedProjectile"}) and judge_darryl({"BarrelBotProjectile"}) and judge_darryl(set())
+    assert not judge_hot(5000, 5400, 10000) and judge_hot(5000, 5100, 10000) and judge_hot(10000, 10400, 10000)
+    assert not judge_wall(3) and judge_wall(0)
+    assert not judge_surge_ammo(100, 2100) and judge_surge_ammo(100, 1000)
+    assert not judge_meg(3000, 6000, 300) and judge_meg(3000, 6000, 100) and judge_meg(6000, 6000, 600)
+    assert refill([2000, 2070, 2140, 3000]) == 860 and refill([3000, 3000]) == 0 and refill([]) == 0 and refill([3000, 2000, 2700]) == 700
     print("status_check judging ok")
 
 

@@ -65,6 +65,7 @@ fresh ones; built on their own RNG stream, so Policy() under a given seed has th
     xc = net.row_feats(s, ent, grid, h)                       # cat[x, h'] of single decisions from their stored h (no grad)
     aux = net.aux_out(xc, ent, s); loss, per_head = aux_losses(aux, labels)
 """
+import weakref
 import numpy as np
 import torch
 import torch.nn as nn
@@ -391,9 +392,37 @@ class _Act(nn.Module):
 _ACT_META = None
 
 
+_TREE = weakref.WeakKeyDictionary()   # Policy -> _slots(net)
+
+
+def _walk(net, kind):
+    """[(name, owning module, key)] of net's parameters (kind "_parameters") or buffers ("_buffers") in the order and with
+    the de-duplication of named_parameters / named_buffers"""
+    out, seen = [], set()
+    for mn, m in net.named_modules():
+        for k, t in getattr(m, kind).items():
+            if t is None or id(t) in seen: continue
+            seen.add(id(t)); out.append(((mn + "." if mn else "") + k, m, k))
+    return out
+
+
+def _slots(net):
+    """(acting parameter slots, buffer slots) of a Policy as _walk lists them, found once per net: its module tree never
+    changes after __init__, and walking it was ~1.7 ms a net per call (act_stacked / fast_act poll every decision). The
+    tensors are read from their modules on each use, so a moved or replaced tensor is still the one returned."""
+    sl = _TREE.get(net)
+    if sl is None: sl = _TREE[net] = ([x for x in _walk(net, "_parameters") if not x[0].startswith(NONACT)], _walk(net, "_buffers"))
+    return sl
+
+
 def acting_params(net):
-    """name -> parameter of a Policy, without the heads acting never runs (NONACT)"""
-    return {k: v for k, v in net.named_parameters() if not k.startswith(NONACT)}
+    """name -> parameter of a Policy, without the heads acting never runs (NONACT); = the filtered named_parameters"""
+    return {n: m._parameters[k] for n, m, k in _slots(net)[0]}
+
+
+def _buffers(net):
+    """name -> buffer of a Policy (= dict(named_buffers()))"""
+    return {n: m._buffers[k] for n, m, k in _slots(net)[1]}
 
 
 def act_stacked(nets, xs):
@@ -403,10 +432,9 @@ def act_stacked(nets, xs):
     (G, Bmax, ...); rows past each net's own B are padding."""
     global _ACT_META
     from torch.func import functional_call, vmap
-    acts = [_Act(n) for n in nets]
     if _ACT_META is None: _ACT_META = _Act(Policy()).to("meta")
     st = lambda ds: {k: torch.stack([d[k].detach() for d in ds]) for k in ds[0]}   # detached: the learner has grads, frozen nets not
-    P, Bf = st([{"p." + k: v for k, v in acting_params(n).items()} for n in nets]), st([dict(a.named_buffers()) for a in acts])
+    P, Bf = st([{"p." + k: v for k, v in acting_params(n).items()} for n in nets]), st([{"p." + k: v for k, v in _buffers(n).items()} for n in nets])
     Bm = max(x[0].shape[0] for x in xs)
     pad = lambda t: torch.cat([t, t.new_zeros((Bm - t.shape[0],) + t.shape[1:])]) if t.shape[0] < Bm else t
     X = [torch.stack([pad(x[i]) for x in xs]) for i in range(5)]

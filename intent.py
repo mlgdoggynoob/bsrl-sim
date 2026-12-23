@@ -88,6 +88,17 @@ _NEAR = ("engage", "super", "check_bush")        # potential = distance beyond r
 END = ("achieved", "timeout", "invalid")      # episode counts per kind: [started, achieved, timeout, invalid]
 
 
+def _clip(a, lo, hi):
+    """np.clip without its Python-level wrapper, the same values (a tie with a bound keeps a, so a -0.0 stays -0.0)"""
+    return np.minimum(hi, np.maximum(lo, a))
+
+
+def _col(v, B):
+    """v as a (B,) float64 column (a scalar or (1,) broadcast; np.broadcast_to only when the shape differs)"""
+    v = np.asarray(v, np.float64)
+    return v if v.shape == (B,) else np.broadcast_to(v, (B,))
+
+
 def encode(kind, dx, dy, radius, left):
     """(B, N_INT) float32 intent blocks. kind (B,) ints (0 = none -> the row is all zeros), dx, dy = target - own
     position in tiles (x right, y down), radius in tiles, left = time left 1 -> 0"""
@@ -95,10 +106,10 @@ def encode(kind, dx, dy, radius, left):
     on = kind > 0
     if not on.any(): return out
     out[on, kind[on] - 1] = 1.0
-    out[:, O.I_XY] = np.clip(np.broadcast_to(np.asarray(dx, np.float64), (B,)) / 10.0, -2.5, 2.5)
-    out[:, O.I_XY + 1] = np.clip(np.broadcast_to(np.asarray(dy, np.float64), (B,)) / 10.0, -2.5, 2.5)
-    out[:, O.I_RAD] = np.broadcast_to(np.asarray(radius, np.float64), (B,)) / 10.0
-    out[:, O.I_LEFT] = np.clip(np.broadcast_to(np.asarray(left, np.float64), (B,)), 0.0, 1.0)
+    out[:, O.I_XY] = _clip(_col(dx, B) / 10.0, -2.5, 2.5)
+    out[:, O.I_XY + 1] = _clip(_col(dy, B) / 10.0, -2.5, 2.5)
+    out[:, O.I_RAD] = _col(radius, B) / 10.0
+    out[:, O.I_LEFT] = _clip(_col(left, B), 0.0, 1.0)
     out[~on] = 0.0
     return out
 

@@ -1094,6 +1094,13 @@ def synth(foes=(), mates=(), boxes=(), cubes=(), hp=1.0, inbush=False, me="Snipe
 
 
 def _check():
+    """the self-check: the shared rules on synthetic observations, the role / brawler rules, the priority order"""
+    k = _check_kit(); fx = _check_rules(k); _check_roles(k, fx); _check_order(k, fx)
+
+
+def _check_kit():
+    """the self-check's helpers: P (roles off), Fl (the floor class), run(**synth args) -> P's pick, grid(**class
+    blocks), want(pick, rule, kind, ...) asserts a pick and records its reason in seen"""
     P = RulePlanner(); Fl = _S("floor")
     def run(**kw):
         sub, ec, cb = kw.pop("sub", (0.5, 0.5)), kw.pop("ecubes", None), kw.pop("since_cb", 0.0)   # default: a bush just checked
@@ -1111,6 +1118,13 @@ def _check():
         if sx: assert np.sign(pk["dx"]) == sx, (rule, pk)
         if sy: assert np.sign(pk["dy"]) == sy, (rule, pk)
         seen[rule] = pk["reason"]; return pk
+    from types import SimpleNamespace
+    return SimpleNamespace(P=P, Fl=Fl, run=run, grid=grid, want=want, seen=seen)
+
+
+def _check_rules(k):
+    """strength, path / steps and the shared rules 1-15 (roles off) -> the grids / foes _check_order reuses"""
+    P, Fl, run, grid, want, seen = k.P, k.Fl, k.run, k.grid, k.want, k.seen
     # strength: same brawler, 4 cubes vs 0, both full: (5600 + 1600) x 1.4 / 5600 = 1.8; the cube HP is in max hp
     assert np.isclose(strength(1.0, 2800, 4) / strength(1.0, 2800, 0), 7200 * 1.4 / 5600)
     # path / steps: around a wall, no corner cutting; unreachable = [] / inf; both agree on what is reachable
@@ -1264,6 +1278,12 @@ def _check():
     assert run(grid=gx, boxes=[(3, 3)])["rule"] == "farm" and run(grid=gx, foes=[((6, 0), 1.0, None, False)])["rule"] == "none"
     # 15 fallback
     want(run(), "none", "none", "no plan fits: free play")
+    return dict(gg=gg, gr=gr, T=T, F2=F2, ge=ge, gp=gp, gb=gb, gx=gx)
+
+
+def _check_roles(k, fx):
+    """the role rules and the brawler rules (RulePlanner(roles=True)); each stays off with roles off"""
+    P, Fl, run, grid, want, seen = k.P, k.Fl, k.run, k.grid, k.want, k.seen; ge = fx["ge"]
     # role rules (roles=True; #91 / #92 scenes): off, none of them fires (every check above ran with roles off)
     import roles as RO
     PR = RulePlanner(roles=True)
@@ -1454,6 +1474,13 @@ def _check():
     assert run(me="KickerDude", foes=[((4, 0), 1.0, "BullDude", False)])["rule"] != "avoid_brawl"
     # Piper snipe_band also kites an even Colt that walked within 6 tiles (no engage test): back to the band
     want(rrun(foes=[CO((5, 0), 1.0)]), "snipe_band", "engage", "Gunslinger 5 tiles E at 100 %: too close: stepping back to 9 tiles to snipe")
+
+
+def _check_order(k, fx):
+    """every rule fired once; priority order (a state built for rule k that also matches a later rule picks k), the
+    sub-tile offsets, preemption hysteresis; prints the reasons"""
+    P, Fl, run, grid, want, seen = k.P, k.Fl, k.run, k.grid, k.want, k.seen
+    gg, gr, T, F2, ge, gp, gb, gx = (fx[n] for n in ("gg", "gr", "T", "F2", "ge", "gp", "gb", "gx"))
     assert set(seen) == set(RULES), set(RULES) - set(seen)
     # priority order: each state built for rule k also matching a later rule picks k
     rich = dict(team=3, mates=[((7, 0), 1.0, None, False)], cubes=[(0, 3)], sliders={"bush_camp": 1.5})

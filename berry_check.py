@@ -11,9 +11,8 @@ ways (the puddle point P, Berry LOB_D behind it: a lobbed attack lands at full r
      trail's share one owner limit, SameAreaEffectCanNotDamageMs 1000), and those hits do not charge her super (a super's
      area is not taken for an attack's puddle).
 python -m berry_check            python -m berry_check --check   (no host: the judging rules)"""
-import argparse, sys, time
-import numpy as np
 import super_audit as SA
+import check_scene as CS
 
 TILE = SA.TILE
 LOB_D = 1900          # PainterWeapon CastingRange 19 x 100: the lob lands here
@@ -28,15 +27,12 @@ TRAIL_W = 60          # ticks watched after the dash's end in scene 4
 DASH_D = 2500         # PainterUlti CastingRange 25 (AlwaysCastAtMaxRange)
 NAMES = ["Painter"] + [SA.FILLER] * 9
 MATE, ENEMY, SHOOTER = 5, 9, 6   # teams of two: 5 is Berry's teammate; 9 and 6 are enemies
+DASH_HIT = 600        # scene 4: the enemy stands this far ahead of Berry on the dash's path
+TEAMS = [1, 2, 3, 4, 5] * 2   # team groups of players 0..9: teams of two (0+5, 1+6, ...)
 SHOOT_D = 300         # scene 3: the shooter this far past P (a filler Shelly's shot at 700 u hurt nobody, at 300 u 3000)
 
 
-def lane(spots):
-    """(spot index, direction) of the first spot with a clear corridor both ways along one direction"""
-    for k, (_, _, dirs) in enumerate(spots):
-        for d in dirs:
-            if (-d[0], -d[1]) in dirs: return k, d
-    raise RuntimeError("no spot with a corridor both ways")
+lane = CS.lane   # (spot index, direction): the first spot with a clear corridor both ways along one direction
 
 
 def changes(track):
@@ -93,21 +89,7 @@ def judge_trail(ch, contact):
     return bad
 
 
-class Run:
-    def __init__(self, inst):
-        from nbpc import proto as P
-        self.inst, self.P = inst, P
-        self.idle = {i: (-1, 0, 0.0, 0.0) for i in range(10)}
-
-    def step(self, acts=None, ticks=2):
-        a = dict(self.idle); a.update(acts or {})
-        return self.inst.step(actions=a, ticks=ticks, flags=self.P.F_STATE, native_mask=0)
-
-    def place(self, pos):
-        self.inst.setup(positions={i: (int(x), int(y)) for i, (x, y) in pos.items()}, ai_off=list(range(10)), unprotect=list(range(10)))
-        for _ in range(3): r = self.step()
-        return r
-
+class Run(CS.Scene):
     def watch(self, i, n, acts=None, r=None):
         """n ticks of steps -> (last response, [(tick, player i's hp, Berry's super charge)]); each read at once (a response is a
         view of the host's buffer)"""
@@ -118,77 +100,88 @@ class Run:
         return r, tr
 
 
+class Spot:
+    """the puddle point P (spot k's centre), the corridor's direction, Berry's spot LOB_D behind P, the aim"""
+    def __init__(self, spots, k, d):
+        self.dx, self.dy = d; self.px, self.py = spots[k][:2]
+        self.bx, self.by = self.px - self.dx * LOB_D, self.py - self.dy * LOB_D; self.aim = CS.aim_of(self.dx, self.dy)
+
+
+def enemy(R, P, home):
+    """1. an enemy at P: impact, then the puddle once a second (and Berry's super charge from each puddle hit) -> (problems,
+    the fire's tick, the last response)"""
+    r = R.place({0: (P.bx, P.by), ENEMY: (P.px, P.py)}); f0 = r.tick
+    R.step({0: CS.act(CS.ATTACK, P.aim)}, 1)
+    r, tr = R.watch(ENEMY, WATCH, r=r); ch = changes(tr)
+    print(f"berry_check: enemy at the landing point: HP changes {[(t - f0, d) for t, d, _ in ch]}, Berry's charge "
+          f"{[(t - f0, c) for t, _, c in ch]}", flush=True)
+    bad = judge_enemy(ch)
+    R.place({ENEMY: home[ENEMY]})
+    return bad, f0, r
+
+
+def gone(R, P, home, f0, r):
+    """2. back at P after the puddle's life (AFTER ticks from the fire at f0) -> [problems]"""
+    while r.tick < f0 + AFTER: r = R.step()
+    r = R.place({ENEMY: (P.px, P.py)}); hp0 = r.pl[ENEMY].hp
+    r, tr = R.watch(ENEMY, 30, r=r); lost = hp0 - min(h for _, h, _ in tr)
+    print(f"berry_check: enemy back at P {r.tick - f0} ticks after the fire: lost {lost}", flush=True)
+    bad = judge_gone(lost)
+    R.place({ENEMY: home[ENEMY]})
+    return bad
+
+
+def mate(R, P, home):
+    """3. a hurt teammate at P: healed once a second, never hurt -> [problems]"""
+    r = R.place({0: (P.bx, P.by), MATE: (P.px, P.py), SHOOTER: (P.px + P.dx * SHOOT_D, P.py + P.dy * SHOOT_D)})
+    for _ in range(2):   # a shot or two (a setup would heal the teammate); the shooter stays: only the teammate is judged
+        if r.pl[MATE].hp < r.pl[MATE].max_hp: break
+        R.step({SHOOTER: (-1, 1, (P.aim + 180) % 360, 1.0)}, 1)
+        for _ in range(3): r = R.step()
+    hurt = r.pl[MATE].max_hp - r.pl[MATE].hp >= 3 * ZONE_HEAL; f1 = r.tick; hp1 = r.pl[MATE].hp
+    R.step({0: CS.act(CS.ATTACK, P.aim)}, 1)
+    r, tr = R.watch(MATE, WATCH, r=r); ch = [(t - f1, d, c) for t, d, c in changes(tr)]
+    imp = [d for t, d, _ in ch if 0 < d and t < FIRST_PUDDLE]
+    print(f"berry_check: hurt teammate at P (HP {hp1} of {r.pl[MATE].max_hp}): HP changes {[(t, d) for t, d, _ in ch]} "
+          f"(the impact's own heal: {imp or 'none'}, not judged)", flush=True)
+    bad = judge_mate(ch, hurt)
+    R.place({MATE: home[MATE]})
+    while r.tick < f1 + AFTER: r = R.step()
+    return bad
+
+
+def trail(R, P):
+    """4. the super through an enemy DASH_HIT ahead: the trail hurts it at most once a second -> [problems]"""
+    r = R.place({0: (P.bx, P.by), ENEMY: (P.bx + P.dx * DASH_HIT, P.by + P.dy * DASH_HIT)}); hpe = r.pl[ENEMY].hp
+    R.cast(0, P.aim, 1.0)
+    for _ in range(9): r = R.step()   # 2500 u at 3000 u/s ~ 17 ticks
+    contact = r.pl[ENEMY].hp < hpe; f2 = r.tick
+    r, tr = R.watch(ENEMY, TRAIL_W, r=r); ch = changes(tr)
+    print(f"berry_check: enemy in the trail: dash took {hpe - tr[0][1]}, then HP changes {[(t - f2, d) for t, d, _ in ch]}", flush=True)
+    return judge_trail(ch, contact)
+
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--check", action="store_true", help="self-check of the judging (no host)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--host-args", default="", help="extra game host arguments")
-    a = ap.parse_args()
+    a = CS.parser(__doc__).parse_args()
     if a.check: return _check()
-    from nbpc import diversity as D
-    from nbpc.instance import Instance
     spots = SA.find_spots(SA.MAP)
-    inst = Instance(0, tag="berry", extra_args=a.host_args.split()); t0 = time.time(); inst.start(); inst.wait_ready()
-    print("berry_check: host ready in %.0f s" % (time.time() - t0), flush=True)
+    inst, secs = CS.boot("berry", a.host_args)
+    print("berry_check: host ready in %.0f s" % secs, flush=True)
     fails = {}
     try:
-        div = D.make_div(location=SA.MAP, chr=NAMES); div["team_groups"] = [1, 2, 3, 4, 5] * 2
-        inst.reset(93600200 + a.seed, gas=0, flags=0, native_mask=0, obs_mask=0, div=div)
-        R = Run(inst); R.step(ticks=10)
-        k, (dx, dy) = lane(spots)
-        home = {i: spots[i][:2] for i in range(10)}; home[0], home[k] = home[k], home[0]
-        px, py = spots[k][:2]; bx, by = px - dx * LOB_D, py - dy * LOB_D; aim = float(np.degrees(np.arctan2(dy, dx)))
+        dv = CS.div(NAMES); dv["team_groups"] = TEAMS
+        R = CS.battle(inst, 93600200 + a.seed, dv, Run)
+        k, d = lane(spots)
+        home = CS.home(spots); home[0], home[k] = home[k], home[0]
+        P = Spot(spots, k, d)
         R.place(home)
-
-        # 1. an enemy at P: impact, then the puddle once a second (and Berry's super charge from each puddle hit)
-        r = R.place({0: (bx, by), ENEMY: (px, py)}); f0 = r.tick
-        R.step({0: (-1, 1, aim, 0.0)}, 1)
-        r, tr = R.watch(ENEMY, WATCH, r=r); ch = changes(tr)
-        print(f"berry_check: enemy at the landing point: HP changes {[(t - f0, d) for t, d, _ in ch]}, Berry's charge "
-              f"{[(t - f0, c) for t, _, c in ch]}", flush=True)
-        fails["attack puddle hurts an enemy once a second"] = judge_enemy(ch)
-        R.place({ENEMY: home[ENEMY]})
-        while r.tick < f0 + AFTER: r = R.step()
-
-        # 2. back at P after the puddle's life
-        r = R.place({ENEMY: (px, py)}); hp0 = r.pl[ENEMY].hp
-        r, tr = R.watch(ENEMY, 30, r=r); lost = hp0 - min(h for _, h, _ in tr)
-        print(f"berry_check: enemy back at P {r.tick - f0} ticks after the fire: lost {lost}", flush=True)
-        fails["puddle over after its 6 s"] = judge_gone(lost)
-        R.place({ENEMY: home[ENEMY]})
-
-        # 3. a hurt teammate at P: healed once a second, never hurt
-        r = R.place({0: (bx, by), MATE: (px, py), SHOOTER: (px + dx * SHOOT_D, py + dy * SHOOT_D)})
-        for _ in range(2):   # a shot or two (a setup would heal the teammate); the shooter stays: only the teammate is judged
-            if r.pl[MATE].hp < r.pl[MATE].max_hp: break
-            R.step({SHOOTER: (-1, 1, (aim + 180) % 360, 1.0)}, 1)
-            for _ in range(3): r = R.step()
-        hurt = r.pl[MATE].max_hp - r.pl[MATE].hp >= 3 * ZONE_HEAL; f1 = r.tick; hp1 = r.pl[MATE].hp
-        R.step({0: (-1, 1, aim, 0.0)}, 1)
-        r, tr = R.watch(MATE, WATCH, r=r); ch = [(t - f1, d, c) for t, d, c in changes(tr)]
-        imp = [d for t, d, _ in ch if 0 < d and t < FIRST_PUDDLE]
-        print(f"berry_check: hurt teammate at P (HP {hp1} of {r.pl[MATE].max_hp}): HP changes {[(t, d) for t, d, _ in ch]} "
-              f"(the impact's own heal: {imp or 'none'}, not judged)", flush=True)
-        fails["attack puddle heals a teammate, never hurts it"] = judge_mate(ch, hurt)
-        R.place({MATE: home[MATE]})
-        while r.tick < f1 + AFTER: r = R.step()
-
-        # 4. the super through an enemy: the trail hurts it at most once a second
-        r = R.place({0: (bx, by), ENEMY: (bx + dx * 600, by + dy * 600)}); hpe = r.pl[ENEMY].hp
-        inst.setup(super_fill=[0]); R.step(ticks=1)
-        R.step({0: (-1, 2, aim, 1.0)}, 1)
-        for _ in range(9): r = R.step()   # 2500 u at 3000 u/s ~ 17 ticks
-        contact = r.pl[ENEMY].hp < hpe; f2 = r.tick
-        r, tr = R.watch(ENEMY, TRAIL_W, r=r); ch = changes(tr)
-        print(f"berry_check: enemy in the trail: dash took {hpe - tr[0][1]}, then HP changes {[(t - f2, d) for t, d, _ in ch]}", flush=True)
-        fails["trail hurts at most once a second"] = judge_trail(ch, contact)
+        fails["attack puddle hurts an enemy once a second"], f0, r = enemy(R, P, home)
+        fails["puddle over after its 6 s"] = gone(R, P, home, f0, r)
+        fails["attack puddle heals a teammate, never hurts it"] = mate(R, P, home)
+        fails["trail hurts at most once a second"] = trail(R, P)
     finally:
         inst.close()
-    bad = 0
-    for k, v in fails.items():
-        print(("FAIL " if v else "ok   ") + k + ("" if not v else ": " + "; ".join(v))); bad += bool(v)
-    print("berry_check: %d of %d scenes ok" % (len(fails) - bad, len(fails)))
-    sys.exit(1 if bad else 0)
+    CS.report(fails, "berry_check")
 
 
 def _check():
