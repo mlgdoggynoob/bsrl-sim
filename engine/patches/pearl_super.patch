@@ -6,11 +6,9 @@
 # superfix_heat_vent) takes the Heat percent for its hits (scaled at env.c's damage root through superfix_rage_damage) and
 # empties the bar. starfx.c: Heat Retention (Cooker_unique) keeps Value1 % of the Heat at the super, Heat Shield
 # (Cooker_unique_2) takes Value2 % off the damage she takes over Value1 % Heat. No guessed numbers.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 9ab6057..ca8fc08 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -548,7 +548,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -551,7 +551,7 @@
          if (vm && (mv.recv_bp || mv.recv_ba)) nd = nd * (100 + mv.recv_bp) / 100 + mv.recv_ba;
          if (nd != dmg) { if (a3 == dmg) a3 = (int)nd; dmg = (int)nd; E.st_dmg++; }
      }
@@ -19,14 +17,12 @@ index 9ab6057..ca8fc08 100644
          int nd = superfix_rage_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
      int stalk_heal = 0;
      if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 06d9062..1dd459a 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
-@@ -28,6 +28,11 @@
-  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
-  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
-  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+@@ -37,6 +37,11 @@
+  *                                                   0x90c6bc / 0x90eb00): starfx_pierce_bonus, from env.c's damage root; by data id
+  *   shield_while_ulti 80 (Controller_unique_2, Tempered Steel) V1 % less damage taken while Nani's super is active: while her
+  *                                                   guided Peep flies (env.c env_guided); by data id
 + *   ulti_consume_heat 50 (Cooker_unique, Heat Retention) Pearl's super leaves V1 % of her Heat in the bar (the text: "Super
 + *                                                   will consume 50% less Heat"): starfx_heat_keep, from superfix_status.c
 + *                                                   superfix_heat_vent; by data id
@@ -35,43 +31,43 @@ index 06d9062..1dd459a 100644
   * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
   * these off. State per player: NbeResp star_*. */
  #include "nbhost.h"
-@@ -39,7 +44,7 @@
+@@ -48,7 +53,7 @@
  #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
  
  /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
--enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
-+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_HEAT_KEEP, K_HEAT_SHIELD };
+-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD };
++enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD };
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -61,6 +66,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
- #define CARD_HEAL_BLINK 23001069
- /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
- #define CARD_HEAL_PORTAL 23000536
+@@ -77,6 +82,9 @@
+ /* Nani's Tempered Steel (Controller_unique_2, row 23000235, Type shield_while_ulti) */
+ #define CARD_ULTI_SHIELD 23000235
+ int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projectile (Peep) of this brawler still flies */
 +/* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
 +#define CARD_HEAT_KEEP 23000601
 +#define CARD_HEAT_SHIELD 23000602
  #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
-@@ -83,6 +91,8 @@ static int kind_of(int etype, int card) {
-     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
-     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
-     if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+@@ -102,6 +110,8 @@
+     if (card == CARD_AREA_RELOAD) return K_AREA_RELOAD;
+     if (card == CARD_ENV_PIERCE) return K_ENV_PIERCE;
+     if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
 +    if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
 +    if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -118,6 +128,7 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm,
-         if (V->kind == K_REDUCE_ALL) red = V->v[0];
+@@ -138,6 +148,7 @@
          else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
          else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
+         else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
 +        else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
          if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
      }
      return (int)nd;
-@@ -166,6 +177,11 @@ int starfx_portal(int i, uint8_t *ch) {
+@@ -192,6 +203,11 @@
      static int nlog; if (nlog++ < 12) LOG("[starfx] portal heal: player %d's door, hp %d -> %d of %d\n", i, hp, nh, mx);
      return nh - hp;
  }
@@ -83,8 +79,6 @@ index 06d9062..1dd459a 100644
  /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
  int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
  
-diff --git a/native/loader/superfix.c b/native/loader/superfix.c
-index e11ddd0..7033c26 100644
 --- a/native/loader/superfix.c
 +++ b/native/loader/superfix.c
 @@ -24,6 +24,8 @@
@@ -96,7 +90,7 @@ index e11ddd0..7033c26 100644
   * Ziggy's storm (TravelType 14 projectiles and their Dot CustomObject area): superfix_storm below.
   * A summon gets its own
   * CharacterData AreaEffect (superfix_summon_area: Pam's turrets' heal, 8-Bit's booster, ...).
-@@ -44,6 +46,7 @@ int g_superfix = 1, g_superfix_dbg;
+@@ -44,6 +46,7 @@
  static long g_narea, g_narea_skip;
  
  typedef void *(*mkarea_t)(void *data, void *owner, int x, int y, int z, int kind, int extra);
@@ -104,7 +98,7 @@ index e11ddd0..7033c26 100644
  static void storm_add(uint8_t *a, uint8_t *sim, int dmg);
  typedef int (*geti_t)(void *);
  #define STORM_SITE 0xb786f8   /* return address of the projectile's CustomObject area spawn (bl 0xb3970c at 0xb786f4) */
-@@ -55,6 +58,7 @@ static void *my_spawn_area(uint8_t *ch, int extra, int w2, void *data, int kind,
+@@ -55,6 +58,7 @@
      void *a = ((mkarea_t)B(0xb2aefc))(data, ch, x, y, 0, kind, extra);
      if (!a) { g_narea_skip++; return NULL; }
      if (mods) ((void (*)(void *, void *, int))B(0xb2b2d4))(a, mods, 0);
@@ -112,12 +106,10 @@ index e11ddd0..7033c26 100644
      if (follow & 1) ((void (*)(void *, void *))B(0xb29350))(a, ch);    /* bools are passed as bytes: low bit only */
      ((void (*)(void *, void *))B(0xb63198))(PTR(ch, 0x20), a);
      /* a Dot area from a projectile's CustomObject spawn (only Ziggy's storms: FuryUltiArea, FuryOverchargedUltiArea, both
-diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 685cd90..a0858cf 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
-@@ -52,6 +52,8 @@
-  *   `ret`): re-implemented from the character tick (rock_tick, below).
+@@ -54,6 +54,8 @@
+  *   from the character tick and the charge start (surge_tick, superfix_surge_*, below).
   * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
   *   superfix_status_speed (superfix_rage_*, below).
 + * Pearl's Heat (libg fills her bar and reads it for her damage; nothing spends it): her cookies spend it at the projectile
@@ -125,7 +117,7 @@ index 685cd90..a0858cf 100644
   * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
  #include "nbhost.h"
  #include <stdlib.h>
-@@ -61,6 +63,7 @@ extern Module *g_libg;
+@@ -63,6 +65,7 @@
  extern int g_superfix, g_superfix_dbg;
  void *hook_replace(Module *m, uint64_t off, void *repl);
  void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
@@ -133,7 +125,7 @@ index 685cd90..a0858cf 100644
  #define B(off) ((uint8_t *)g_libg->base + (off))
  #define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
  #define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
-@@ -596,9 +599,13 @@ static void rage_add(uint8_t *ch, int add, const char *why) {
+@@ -598,9 +601,13 @@
      if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
                              I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
  }
@@ -149,8 +141,8 @@ index 685cd90..a0858cf 100644
      if (!rage_wave(src)) return dmg;
      int l = rage_level(attacker); if (!l) return dmg;
      g_nrage_dmg++;
-@@ -617,6 +624,65 @@ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int
-     else { uint8_t *a = rage_owner(attacker); if (a) rage_add(a, RAGE_RAT, "rat"); }
+@@ -705,6 +712,65 @@
+     uint8_t *cd = ((getp_t)B(0xb6a384))(ch); return cd ? I32(cd, CD_PL_SPEED) : 0;
  }
  
 +/* Pearl (Cooker): her Heat (bsrl-sim #113). Her CharacterData UniqueProperty 17 gives her the special bar of type 6, max
@@ -215,7 +207,7 @@ index 685cd90..a0858cf 100644
  static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (below, before area_extra) */
  /* enter hook on the character update 0xb3941c: ctx[0] = character */
  static int g_last_tick = -1;
-@@ -1276,6 +1342,8 @@ void superfix_status_install(void) {
+@@ -1390,6 +1456,8 @@
      if (*(uint32_t *)B(0xba3258) == 0x2a1f03e0 && *(uint32_t *)B(0xba325c) == 0xd65f03c0) hook_replace(g_libg, 0xba3258, (void *)my_lifesteal_pct);
      else LOG("[superfix] status: lifesteal query 0xba3258 bytes differ, lifesteal left out\n");
      if (g_superfix_dbg && *(uint32_t *)B(0xba0244) == 0xa9bd7bfd) hook_enter(g_libg, 0xba0244, on_mount_trigger);
@@ -224,15 +216,15 @@ index 685cd90..a0858cf 100644
      LOG("[superfix] status effects installed (store, shield / invisibility aggregates, damage / heal triggers, type-36 areas, reload, lifesteal, taunt / fear, issue #19 area types)\n");
  }
  void superfix_status_status(void) {
-@@ -1283,9 +1351,9 @@ void superfix_status_status(void) {
+@@ -1397,9 +1465,9 @@
          "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
          "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
          "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
--        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
-+        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
+-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld\n",
++        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
          g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
          g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
          g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
--        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break);
-+        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
+-        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload);
++        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
  }
