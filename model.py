@@ -435,7 +435,7 @@ class _Act(nn.Module):
 
 
 _ACT_META = None                      # _Act(Policy()) on the meta device: act_stacked's functional_call template
-_TREE = weakref.WeakKeyDictionary()   # Policy -> _slots(net)
+_TREE = weakref.WeakKeyDictionary()   # Policy -> _slots(net); weak: a net dropped by its trainer (an old eval copy) is freed
 
 
 def _walk(net, kind):
@@ -452,20 +452,24 @@ def _walk(net, kind):
 def _slots(net):
     """(acting parameter slots, buffer slots) of a Policy as _walk lists them, found once per net: its module tree never
     changes after __init__, and walking it was ~1.7 ms a net per call (act_stacked / fast_act poll every decision). The
-    tensors are read from their modules on each use, so a moved or replaced tensor is still the one returned."""
+    tensors are read from their modules on each use, so a moved or replaced tensor is still the one returned. The net's
+    own slots (its buffers hero_stats, bins, aim_lead) hold None for the module: a reference to net itself in its _TREE
+    value would keep every net that ever acted alive."""
     sl = _TREE.get(net)
-    if sl is None: sl = _TREE[net] = ([x for x in _walk(net, "_parameters") if not x[0].startswith(NONACT)], _walk(net, "_buffers"))
+    if sl is None:
+        own = lambda xs: [(n, None if m is net else m, k) for n, m, k in xs]
+        sl = _TREE[net] = (own(x for x in _walk(net, "_parameters") if not x[0].startswith(NONACT)), own(_walk(net, "_buffers")))
     return sl
 
 
 def acting_params(net):
     """name -> parameter of a Policy, without the heads acting never runs (NONACT); = the filtered named_parameters"""
-    return {n: m._parameters[k] for n, m, k in _slots(net)[0]}
+    return {n: (net if m is None else m)._parameters[k] for n, m, k in _slots(net)[0]}
 
 
 def _buffers(net):
     """name -> buffer of a Policy (= dict(named_buffers()))"""
-    return {n: m._buffers[k] for n, m, k in _slots(net)[1]}
+    return {n: (net if m is None else m)._buffers[k] for n, m, k in _slots(net)[1]}
 
 
 def act_stacked(nets, xs):
@@ -561,6 +565,11 @@ def _check_live(net, s, ent, grid, pv):
         r1 = act_stacked([net], xs)
     assert all(torch.equal(a, b) for a, b in zip(list(r0[0]) + [r0[1], r0[2]], list(r1[0]) + [r1[1], r1[2]])), "acting reads a non-acting head"
     assert not any(k.startswith(NONACT) for k in acting_params(net)) and len(acting_params(net)) < len(dict(net.named_parameters()))
+    assert acting_params(net).keys() == {k for k, _ in net.named_parameters() if not k.startswith(NONACT)} and _buffers(net).keys() == dict(net.named_buffers()).keys()
+    import gc
+    n2 = Policy(); r = weakref.ref(n2)
+    with torch.no_grad(): act_stacked([n2], xs)
+    del n2; gc.collect(); assert r() is None, "a Policy that acted is kept alive (_TREE)"
 
 
 def _check_priv40(net, s, ent, grid):
