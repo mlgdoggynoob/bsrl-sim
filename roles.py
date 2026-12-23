@@ -43,6 +43,13 @@ Profile fields:
                              brawler (Mortis; with a super_audit json every attack super of >= SFIN_MIN)
              finish_jump     a dash attack (`admg`) that kills an enemy within one dash (Mico)
              no_dive_grouped (guard) no ambush / super dive onto a full-hp enemy with another enemy within 4 tiles (Mico)
+             batch pl4 (planner module doc B15-B46): supers ghost_escape / ghost_flank (Shade), hedge_block / hedge_trap
+             (Sprout), turret_cover (Pam), steam_blast (Pearl), silence_grab (Otis), shield_engage (Rosa), nova_transform
+             (Starr Nova), stu_burn / stu_hop (Stu), hex_tank (Willow), supply_drop (Ruffs), head_hunt (Tick), super_line
+             (Rico, Sam), gravity_pull (Tara), mark_barrage (Pierce), blob_cluster (Squeak), storm_lane (Ziggy), stick_zone
+             (Spike), cannon_cover (Penny), plant_legs (R-T), stage_up (Surge); main-attack targets ring_band (Trunk),
+             pierce_line (Tara, Starr Nova, Rosa), coin_splash (Penny), split_hit (Spike, Surge), shadow_steal (Sirius),
+             wall_hug (Shade), sticky_cover (Squeak), lantern_lob (Willow), lead_strike (Ziggy)
   band     (lo, hi) tiles for snipe_band, else None
   lane     dash_escape: prefer a straight lane for the first dash (a wall cuts the dash short: Mortis), default False
   sreach   tiles the planner takes as the super's reach when the table's super range does not say it (Mico's steered
@@ -53,6 +60,10 @@ Profile fields:
            $ROLES_SUPER_AUDIT, or use_audit(path)), else 0 (unset: no json, the profiles as before)
   hword    the heal super's word in the planner's reasons (Encore, turret, splash); hslow True: a turret heal, its heal
            intent waits intent.HEAL_SLOW_S after the fire (it lands, then heals once a second)
+  drop     (BRAWLERS only) table rules (MECHANIC) the research replaces with the brawler's own rule (Squeak: barrel_zone
+           -> blob_cluster); they leave the profile
+  held     (BRAWLERS only) why a researched brawler has no rule yet: every play its research sketches needs a mechanic
+           the sim lacks or a state the observation does not carry (Wendy); the profile still sets roles / bush play
   src      "class default" or the research note the override came from
 Class defaults (from the research pilot, applied to the brawlers not researched yet):
   roles    super BehaviorType Attack -> finisher; Charge -> escape_dash for the squishy classes (marksman, artillery,
@@ -142,6 +153,57 @@ BRAWLERS = {
                        " of steered invulnerable flight (table range 0: sreach)"),
     "TntDude": dict(roles=("zone", "finisher"), ambush=False, lurk=True, rules=("barrel_zone",), file="dynamike.md",
                     why="barrel lobs over walls (1.3 s fuse): zone / finish; no dash, so he lurks vs divers"),
+    # #113 part 2 (planner side), batch pl4: notes/super_research/attack_super/<file>; the plays left out are in each
+    # rule's planner doc line or the PR body (a state the observation lacks: Heat, shadows, Busters, marks, turrets)
+    "Silencer": dict(roles=("utility", "finisher"), rules=("silence_grab",), file="attack_super/otis.md",
+                     why="Silent Seabed (9 tiles, 680 at power 11) silences one target for 3 s: a 2v1 opener or a diver's disarm"),
+    "MinigunDude": dict(roles=("heal_team", "summon"), rules=("turret_cover", "heal_mate", "heal_panic"), file="attack_super/pam.md",
+                        why="healing turret (5-tile throw, 3.33-tile heal circle), placed behind cover after the first trade; no damage"),
+    "Cooker": dict(roles=("finisher", "utility"), rules=("steam_blast",), file="attack_super/pearl.md",
+                   why="steam blast around herself (3.33 tiles, 1550, breaks walls, knocks back); Heat is not in the observation"),
+    "ArtilleryDude": dict(roles=("summon", "zone"), rules=("coin_splash", "cannon_cover"), file="attack_super/penny.md",
+                          why="coins split behind the first hit; the cannon (thrown 5 tiles) lobs over walls: drop it behind cover"),
+    "Bulletstorm": dict(roles=("zone", "finisher"), rules=("mark_barrage",), file="attack_super/pierce.md",
+                        why="marks a 3-tile area 8.33 tiles out, then homing shots through cover: a group or a hidden enemy"),
+    "Splitter": dict(roles=("zone", "utility"), rules=("plant_legs",), file="attack_super/r_t.md",
+                     why="splits: the legs hold a ring at a choke; split / mark / rejoin state is not in the observation"),
+    "TrickshotDude": dict(roles=("finisher", "zone"), rules=("super_line",), file="attack_super/rico.md",
+                          why="12 piercing bouncing bullets over 13.33 tiles: two enemies on a line; bank shots aim at walls (policy)"),
+    "Rosa": dict(roles=("shield",), trigger=3.5, rules=("shield_engage", "pierce_line"), file="attack_super/rosa.md",
+                 why="Strong Stuff: -70 % damage for 4 s, fired while closing in; piercing punches 3.67 tiles; bush ambush at 3.5"),
+    "Ruffs": dict(roles=("finisher", "utility"), rules=("supply_drop",), file="attack_super/ruffs.md",
+                  why="the supply drop (7.67 tiles) is mostly the power-up: drop it by a mate (or me) out of contact"),
+    "WeaponThrower": dict(roles=("finisher", "utility"), rules=("super_line", "super_finish"), file="attack_super/sam.md",
+                          why="Busters thrown 8.67 tiles, piercing, 1400 (2800 at power 11): a line of two or a kill; Busters state unseen"),
+    "Ghost": dict(roles=("engage_dash", "stealth"), rules=("ghost_escape", "ghost_flank", "wall_hug"), file="attack_super/shade.md",
+                  why="super walks through walls: flank a target behind one, or leave through one at low hp; hugs hit through walls"),
+    "Shadowdemon": dict(roles=("summon", "zone"), rules=("shadow_steal",), file="attack_super/sirius.md",
+                        why="shadows come from hits on the strongest enemy; the super is useless with 0 stored (not observed): no finisher"),
+    "Cactus": dict(roles=("zone", "finisher"), rules=("split_hit", "stick_zone"), file="attack_super/spike.md",
+                   why="needles burst 4.33 tiles from the hit: catch a second enemy; the slow field (2.67 tiles) stops a chaser"),
+    "Wally": dict(roles=("zone", "utility"), rules=("hedge_block", "hedge_trap"), file="attack_super/sprout.md",
+                  why="the hedge wall (7.67 tiles) walls off a chaser or boxes an enemy against walls; not a finisher"),
+    "StickyBomb": dict(roles=("zone", "finisher"), rules=("blob_cluster", "sticky_cover"), drop=("barrel_zone",), file="attack_super/squeak.md",
+                       why="6 delayed blombs around a point over walls: a group or a cornered enemy; blobs blast through cover"),
+    "MagicalGirl": dict(roles=("engage_dash", "heal_self"), rules=("nova_transform", "pierce_line"), file="attack_super/starr_nova.md",
+                        why="dash 4.33 tiles into a 7 s sword form (1100 a hit, 30 % lifesteal); two piercing shots 5.67 tiles"),
+    "Roller": dict(roles=("engage_dash", "escape_dash", "utility"), rules=("stu_burn", "stu_hop"), file="attack_super/stu.md",
+                   why="one hit charges the 2.33-tile dash: shot, hop, shot; the fire trail burns a fleeing enemy"),
+    "PowerLeveler": dict(roles=("engage_dash", "escape_dash", "utility"), rules=("split_hit", "stage_up"), file="attack_super/surge.md",
+                         why="hits split behind the target; each super climbs the stage ladder (speed, range, splits): super when safe"),
+    "BlackHole": dict(roles=("zone", "finisher", "utility"), rules=("gravity_pull", "pierce_line"), file="attack_super/tara.md",
+                      why="the black hole pulls everything within 4 tiles, then blasts: a group, an enemy by my mate or the gas"),
+    "ClusterBombDude": dict(roles=("finisher", "zone", "summon"), rules=("head_hunt",), file="attack_super/tick.md",
+                            why="the homing head hunts the nearest enemy (6 tiles), over walls: a weak or walled-off target"),
+    "Domain": dict(roles=("engage_dash", "zone"), rules=("ring_band",), file="attack_super/trunk.md",
+                   why="the spin does full damage only 2.67-3.33 tiles out (InnerRadius 800): hold that ring; 7-tile charge engages"),
+    "FutureGirl": dict(roles=("shield", "summon"), rules=(), file="attack_super/wendy.md",
+                       held="the dome's damage redirect, her hit shields and spawn shield are missing in the sim (wendy.md section 4)",
+                       why="the shield generator is a decoy summon in the sim until the redirect is built: no finisher"),
+    "Puppeteer": dict(roles=("utility",), rules=("hex_tank", "lantern_lob"), file="attack_super/willow.md",
+                      why="Hex takes a high-hp enemy for 4 s (8.33 tiles, no damage) into its team; the lantern lobs over walls"),
+    "Fury": dict(roles=("zone", "finisher"), rules=("storm_lane", "lead_strike"), file="attack_super/ziggy.md",
+                 why="the storm crawls 13.33 tiles over a lane of enemies; the strike lands over walls on a covered enemy"),
 }
 STATUS = {   # checklist columns that are not computed: checked (numbers vs game tables), scene (planner self-check), trained
     "Sniper": dict(checked=True, scene=True, trained="r51, r52"),
@@ -153,6 +215,12 @@ STATUS = {   # checklist columns that are not computed: checked (numbers vs game
     "TntDude": dict(checked=True, scene=True),
     "Undertaker": dict(checked=True, scene=True),
     "Leaper": dict(checked=True, scene=True),
+    **{n: dict(checked=True, scene=True) for n in ("Silencer", "MinigunDude", "Cooker", "ArtilleryDude", "Bulletstorm", "TrickshotDude",
+                                                    "Rosa", "Ruffs", "WeaponThrower", "Ghost", "Shadowdemon", "Cactus", "Wally", "StickyBomb",
+                                                    "MagicalGirl", "Roller", "PowerLeveler", "BlackHole", "ClusterBombDude", "Domain",
+                                                    "Puppeteer", "Fury")},
+    "Splitter": dict(checked=False, scene=True),   # plant_legs' numbers are the research's [?] (no table radius for the ring)
+    "FutureGirl": dict(checked=False, scene=False),   # held: no rule to scene
 }
 
 
@@ -285,7 +353,7 @@ def profile(name):
     f = facts(name); p = default(f); o = BRAWLERS.get(name)
     if o:
         p.update({k: v for k, v in o.items() if k in ("roles", "ambush", "trigger", "lurk", "band", "lane", "sreach")})
-        p["rules"] = tuple(dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))))   # table-derived + researched
+        p["rules"] = tuple(r for r in dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))) if r not in o.get("drop", ()))   # table + research
         if not p["ambush"]: p["trigger"] = 0.0
         p["src"] = NOTE + o["file"]
     # point_blank's full-damage distance: the ambush trigger, else half the super range (a shotgun's full-damage part)
@@ -435,7 +503,7 @@ def _check():
     import obs_v5 as O
     assert CLASSES == O.CLASSES and all(np.array_equal(O.brawler_class(n), np.eye(len(CLASSES))[CLASSES.index(facts(n)["cls"])]) for n in names)
     for n in names: assert set(profile(n)["rules"]) <= set(PL.RULES) | set(PL.GUARDS), (n, profile(n)["rules"])
-    assert all(len(profile(n)["rules"]) for n in BRAWLERS), [n for n in BRAWLERS if not profile(n)["rules"]]
+    assert all(bool(profile(n)["rules"]) != bool(BRAWLERS[n].get("held")) for n in BRAWLERS), [n for n in BRAWLERS if not profile(n)["rules"]]
     assert set(profile("Undertaker")["rules"]) == {"dash_escape", "super_finish", "avoid_brawl"} and profile("Leaper")["rules"][0] == "dash_escape"
     assert profile("Undertaker")["sdmg"] == 900 and profile("Undertaker")["admg"] == 1000 and profile("Leaper")["admg"] == 1140
     assert profile("DeadMariachi")["sdmg"] == 2100 and profile("TntDude")["sdmg"] == 2200 and profile("Sniper")["admg"] == 0
@@ -445,7 +513,24 @@ def _check():
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
     assert unconfirmed("AssaultShotgun") == ("point_blank",) and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
-    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper"] and unconfirmed("Leaper") == ("avoid_brawl",)   # mico.md: no avoid_brawl
+    # table rules the research neither keeps nor replaces stay `?`: mico.md, sam.md, shade.md (no avoid_brawl), trunk.md
+    # (the charge engages: super_engage; no charge_cover play)
+    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper", "WeaponThrower", "Ghost", "Domain"] and unconfirmed("Leaper") == ("avoid_brawl",)
+    assert unconfirmed("Domain") == ("charge_cover",) and unconfirmed("StickyBomb") == () and "barrel_zone" in default(facts("StickyBomb"))["rules"]
+    # batch pl4 (#113 part 2): the table numbers its rules use (planner constants and the observation's ranges)
+    T = {n: (round(f[n]["range"], 2), round(f[n]["srange"], 2)) for n in BRAWLERS}
+    assert [T[n][1] for n in ("Silencer", "MinigunDude", "ArtilleryDude", "Bulletstorm", "TrickshotDude", "Ruffs", "WeaponThrower", "Wally",
+                              "StickyBomb", "Cactus", "MagicalGirl", "Roller", "PowerLeveler", "BlackHole", "Puppeteer", "Fury", "Domain")] == [
+        9.0, 5.0, 5.0, 8.33, 13.33, 7.67, 8.67, 7.67, 8.33, 7.67, 4.33, 2.33, 3.33, 6.67, 8.33, 13.33, 7.0], T
+    assert [T[n][0] for n in ("Rosa", "Ghost", "Puppeteer", "Fury", "ArtilleryDude", "BlackHole", "MagicalGirl", "Cactus", "PowerLeveler")] == [
+        3.67, 3.67, 7.33, 7.33, 8.67, 8.0, 5.67, 7.67, 6.67], T
+    assert f["Cooker"]["srange"] == 0 and f["Splitter"]["beh"] == "Split" and f["Rosa"]["beh"] == "Shield" and f["WeaponThrower"]["sdmg"] == 1400
+    import super_audit as A
+    al = A._hd_rows()["alog"]; rad = lambda a, k="Radius": float(al[a][k]) / 300.0
+    assert np.isclose(rad("CookerUltiExplosion"), PL.STEAM_R) and np.isclose(rad("BlackHoleUltiSuck"), PL.PULL_R)        # 1000, 1200
+    assert np.isclose(rad("BulletstormUltiMarkArea"), PL.MARK_R) and np.allclose((rad("DomainDamageArea", "InnerRadius"), rad("DomainDamageArea")), PL.RING)
+    assert float(sk["MagicalGirlWeaponTransformed"]["Damage"]) == PL.NOVA_HIT and float(al["CactusUltiExplosion"]["Radius"]) == 800
+    assert al["ClusterBombPetExplosion"]["Damage"] == "99"   # tick.md's 2000 head burst is not in the tables: head_hunt goes by hp
     assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
