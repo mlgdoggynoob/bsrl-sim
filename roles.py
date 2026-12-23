@@ -24,8 +24,9 @@ Profile fields:
            planner module doc "Brawler rules"):
              dash_escape     a main attack that dashes (skills.csv weapon BehaviorType Charge: Mortis, Mico, Kaze, Alli,
                              Samurai): dash away at low hp / from a much stronger enemy
-             snipe_band      damage that grows with distance: hold `band` tiles from the target (Piper), also stepping
-                             back from an even enemy that walks within 6 tiles
+             snipe_band      hold `band` tiles from the target, also stepping back from an even enemy that walks within
+                             6 tiles: damage that grows with distance (Piper), or the research's keep-range band of a
+                             long poke (8-Bit, Bea, Belle, Byron 7-10; Bonnie, Brock 7-9; Colt 6-9)
              point_blank     a shotgun super: fire it within `pb` tiles (the full-damage range), as a knockback at
                              low hp; rule 4 (super) beyond that only on a finish (Shelly)
              charge_cover    hold a charge super in the open vs an enemy that out-ranges me: bush / wall cover (Bull)
@@ -43,7 +44,14 @@ Profile fields:
                              brawler (Mortis; with a super_audit json every attack super of >= SFIN_MIN)
              finish_jump     a dash attack (`admg`) that kills an enemy within one dash (Mico)
              no_dive_grouped (guard) no ambush / super dive onto a full-hp enemy with another enemy within 4 tiles (Mico)
-             the attack_super round (planner module doc B15-B57): super_bail, door_escape, torpedo_heal, second_life,
+             the attack_super round (planner module doc B15-B42): plant_booster (8-Bit), pounce, stalk_open,
+                             blood_hunt (Alli), oil_zone (Amber), swamp (Angelo), rat_pack (Ash), wall_lob (Barley),
+                             bee_peel (Bea), mark_target (Belle), dash_heal, splash_pair (Berry), spitball (Bibi),
+                             mine_retreat (Bo), overdrive (Bolt), star_dive (Bonnie), rain_cover (Brock), reflect_wall
+                             (Buster), long_stun, grapple_escape, hover_charge (Buzz), tailspin (Carl), cocoon_escape,
+                             cocoon_pick (Charlie), lay_post (Chuck), torrent_band (Clancy; also keeps rule 4 off within
+                             0.4 x its super range), tax_dash (Colette), wall_storm (Colt)
+             the attack_super round (planner module doc B43-B85): super_bail, door_escape, torpedo_heal, second_life,
              spooky_shield, push_peel, fear_diver, slow_cloud, regen_wait, jae_burst, leap_finish, realm_pick, pit_trap,
              roll_spend, mount_up, wall_leap, wall_slam, wall_crack, stun_slam, push_out, push_stun, pull_pick,
              egg_over_wall, warp_trade, door_flank, cashback, quake_pull, bush_scout, snack_stay, pierce_line,
@@ -150,6 +158,56 @@ BRAWLERS = {
                        " of steered invulnerable flight (table range 0: sreach)"),
     "TntDude": dict(roles=("zone", "finisher"), ambush=False, lurk=True, rules=("barrel_zone",), file="dynamike.md",
                     why="barrel lobs over walls (1.3 s fuse): zone / finish; no dash, so he lurks vs divers"),
+    # issue #113 / #91 round of notes/super_research/attack_super (2026-12-23): the numbers the rules use are asserted in
+    # _check; the plays left out (state the observation lacks, aim offsets, gadgets) are listed in planner's module doc
+    "Arcade": dict(roles=("zone", "utility"), rules=("snipe_band", "plant_booster"), band=(7.0, 10.0), file="attack_super/8_bit.md",
+                   why="Damage Booster: a turret lobbed 5 tiles whose aura gives the team +35 % damage; slow 10-tile burst: keep 7-10"),
+    "Stalker": dict(roles=("stealth",), rules=("dash_escape", "pounce", "stalk_open", "blood_hunt"), file="attack_super/alli.md",
+                    why="her attack is a 2.67-tile dash (escape too); super = stealth whose first hit takes 25 % of a full target"),
+    "FireDude": dict(roles=("zone",), rules=("oil_zone",), file="attack_super/amber.md",
+                     why="oil flask lobbed 7.33 tiles: her flame lights it (burn, bushes burn); no damage of its own"),
+    "InsectMan": dict(roles=("zone",), rules=("swamp",), file="attack_super/angelo.md",
+                      why="poison swamp at his feet (no table range): damages close enemies, his arrows poison and cut heals"),
+    "Knight": dict(roles=("summon", "finisher"), rules=("rat_pack",), file="attack_super/ash.md",
+                   why="5 homing rats (thrown 5 tiles): they find an enemy behind cover or one kiting him"),
+    "Barkeep": dict(rules=("barrel_zone", "wall_lob"), file="attack_super/barley.md",
+                    why="bottles lob over walls (7.33 tiles); Last Call carpets a choke or a group (9.33 tiles)"),
+    "BeeSniper": dict(roles=("utility",), rules=("snipe_band", "bee_peel"), band=(7.0, 10.0), file="attack_super/bea.md",
+                      why="one-ammo 10-tile sniper (keep 7-10); the 7-bee fan slows a diver 3 s, weak damage: no finisher"),
+    "ElectroSniper": dict(roles=("utility",), rules=("snipe_band", "mark_target"), band=(7.0, 10.0), file="attack_super/belle.md",
+                          why="10-tile sniper (keep 7-10); the super marks a healthy target (+35 % damage taken), not a finisher"),
+    "Painter": dict(roles=("heal_team", "escape_dash", "zone"), rules=("dash_heal", "splash_pair"), file="attack_super/berry.md",
+                    why="8.33-tile dash heals the mates it passes (1520) and escapes; his lob heals a mate and hurts an enemy at once"),
+    "Baseball": dict(roles=("finisher", "zone"), rules=("spitball",), file="attack_super/bibi.md",
+                     why="bat brawler; the bubble super bounces off walls and pierces: her ranged chip / finish"),
+    "BowDude": dict(roles=("zone", "utility"), rules=("mine_retreat",), file="attack_super/bo.md",
+                    why="3 hidden mines (8.67 tiles, 1440 each, knockback): traps for a chaser, not a finisher"),
+    "Rock": dict(roles=("engage_dash", "escape_dash", "zone"), rules=("overdrive",), file="attack_super/bolt.md",
+                 why="Overdrive (no range: a self buff) = speed + damage cut to run in, or out at low hp, with a burning trail"),
+    "CannonGirl": dict(roles=("engage_dash", "finisher"), rules=("snipe_band", "star_dive"), band=(7.0, 9.0), file="attack_super/bonnie.md",
+                       why="Clyde pokes at 7-9 tiles; the 7.33-tile jump lands on a low or grouped target (then Bonnie form)"),
+    "RocketGirl": dict(rules=("barrel_zone", "snipe_band", "rain_cover"), band=(7.0, 9.0), file="attack_super/brock.md",
+                       why="9-tile rockets (keep 7-9); Rocket Rain lobs over walls onto cover or a group (8.33 tiles)"),
+    "ShieldTank": dict(roles=("shield", "zone"), rules=("reflect_wall",), file="attack_super/buster.md",
+                       why="a 3 s wall in front of him that blocks and reflects straight shots"),
+    "RopeDude": dict(roles=("engage_dash", "utility"), rules=("long_stun", "grapple_escape", "hover_charge"), file="attack_super/buzz.md",
+                     why="10-tile grapple onto an enemy (stun, longer from farther) or a wall (escape); super charges near enemies"),
+    "SnakeOil": dict(rules=("heal_mate", "heal_panic", "barrel_zone", "snipe_band"), band=(7.0, 10.0), file="attack_super/byron.md",
+                     why="10-tile darts (keep 7-10); the vial lobs 7.33 tiles: heals mates, hurts enemies in 2.67 tiles"),
+    "Whirlwind": dict(rules=("tailspin",), file="attack_super/carl.md",
+                      why="Tailspin: 3 s contact spin at double speed (in on a close enemy, or away at low hp)"),
+    "Cocooner": dict(roles=("utility",), rules=("cocoon_escape", "cocoon_pick"), file="attack_super/charlie.md",
+                     why="the cocoon takes one enemy out of the fight (9 tiles, no damage): a healthy threat, or a chaser at low hp"),
+    "Jester": dict(file="attack_super/chester.md",
+                   why="a random super each charge (the tables hold the Popper); the type and his bells are not in the observation"),
+    "Conductor": dict(roles=("zone",), rules=("lay_post",), file="attack_super/chuck.md",
+                      why="the super lobs a rail post (10 tiles); posts persist and his dash runs to them: lay them by cover early"),
+    "Crab": dict(roles=("finisher", "zone"), rules=("torrent_band",), file="attack_super/clancy.md",
+                 why="the super does 50 % up close, 100 % from 75 % of its 5.67 tiles: fire it from the far band"),
+    "Percenter": dict(roles=("engage_dash", "finisher"), rules=("tax_dash",), file="attack_super/colette.md",
+                      why="the 11-tile dash goes out and back: finishes on its damage, or hits and returns at low hp"),
+    "Gunslinger": dict(rules=("snipe_band", "wall_storm"), band=(6.0, 9.0), file="attack_super/colt.md",
+                       why="6-bullet volley lands at 6-9 tiles; Bullet Storm (11 tiles) pierces and breaks the walls it crosses"),
     # attack_super round (#113: notes/super_research/attack_super/<file>, section 4 rule sketches, section 6 planner note);
     # bands: the table's range / damage columns where they say it, else [?] (the research alone)
     "Duelist": dict(roles=("utility",), rules=("realm_pick", "charge_hover"), band=(4.0, 6.0), file="attack_super/cordelius.md",
@@ -222,6 +280,30 @@ STATUS = {   # checklist columns that are not computed: checked (numbers vs game
     "TntDude": dict(checked=True, scene=True),
     "Undertaker": dict(checked=True, scene=True),
     "Leaper": dict(checked=True, scene=True),
+    "Arcade": dict(checked=True, scene=True),
+    "Stalker": dict(checked=True, scene=True),
+    "FireDude": dict(checked=True, scene=True),
+    "InsectMan": dict(checked=True, scene=True),
+    "Knight": dict(checked=True, scene=True),
+    "Barkeep": dict(checked=True, scene=True),
+    "BeeSniper": dict(checked=True, scene=True),
+    "ElectroSniper": dict(checked=True, scene=True),
+    "Painter": dict(checked=True, scene=True),
+    "Baseball": dict(checked=True, scene=True),
+    "BowDude": dict(checked=True, scene=True),
+    "Rock": dict(checked=True, scene=True),
+    "CannonGirl": dict(checked=True, scene=True),
+    "RocketGirl": dict(checked=True, scene=True),
+    "ShieldTank": dict(checked=True, scene=True),
+    "RopeDude": dict(checked=True, scene=True),
+    "SnakeOil": dict(checked=True, scene=True),
+    "Whirlwind": dict(checked=True, scene=True),
+    "Cocooner": dict(checked=True, scene=True),
+    "Jester": dict(checked=False, scene=False),
+    "Conductor": dict(checked=True, scene=True),
+    "Crab": dict(checked=True, scene=True),
+    "Percenter": dict(checked=True, scene=True),
+    "Gunslinger": dict(checked=True, scene=True),
 }
 STATUS.update({n: dict(checked=True, scene=True) for n in (   # attack_super round: numbers in _check, a scene each in planner._check
     "Duelist", "Crow", "Gladiator", "BarrelBot", "Reviver", "DragonRider", "Luchador", "Mummy", "Flea", "KickerDude", "Chronomancer",
@@ -520,10 +602,12 @@ def _check():
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
     assert unconfirmed("AssaultShotgun") == () and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
-    # table rules the research does not back yet (mico.md: no avoid_brawl; damian / darryl / el_primo: no charge_cover play;
-    # gigi.md: no avoid_brawl; grom.md: the zone is a second use, not barrel_zone's pinned-enemy cases)
-    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper", "Gladiator", "BarrelBot", "Luchador", "Daredevil", "CrossBomber"], \
-        [n for n in BRAWLERS if unconfirmed(n)]
+    # table rules the research does not back yet (mico.md: no avoid_brawl; alli.md / buzz.md do not name it; chester.md backs
+    # barrel_zone only for the Popper roll; damian / darryl / el_primo: no charge_cover play; gigi.md: no avoid_brawl;
+    # grom.md: the zone is a second use, not barrel_zone's pinned-enemy cases)
+    assert {n: unconfirmed(n) for n in BRAWLERS if unconfirmed(n)} == dict(
+        Leaper=("avoid_brawl",), Stalker=("avoid_brawl",), RopeDude=("avoid_brawl",), Jester=("barrel_zone",), Gladiator=("charge_cover",),
+        BarrelBot=("charge_cover",), Luchador=("charge_cover",), Daredevil=("avoid_brawl",), CrossBomber=("barrel_zone",))
     assert unconfirmed("Leaper") == unconfirmed("Daredevil") == ("avoid_brawl",) and unconfirmed("CrossBomber") == ("barrel_zone",)
     # the attack_super round (notes/super_research/attack_super): the table numbers its rules use (ranges / super ranges in
     # tiles = CastingRange / 3, the bands' table ends, Griff's dropped point_blank, Janet's flight, Frank's swing damage)
@@ -543,7 +627,8 @@ def _check():
     assert [facts(n)["beh"] for n in ("DragonRider", "Mummy", "Daredevil", "DoorMan", "Alternator")] == ["MountUp", "AreaBuff", "Blink", "Portals", "AreaBuff"]
     assert all(f[n]["sdmg"] == 0 for n in ("Duelist", "Reviver", "Flea", "Chronomancer", "HookDude", "SoulCollector", "Driller"))   # no-damage supers: no finisher
     assert not any("finisher" in profile(n)["roles"] for n in ("Duelist", "Reviver", "Flea", "Chronomancer", "HookDude", "SoulCollector", "Driller"))
-    assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
+    _check_round(f)
+    assert all(set(BRAWLERS[n].get("rules", ())) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
     assert kind(facts("ShotgunGirl")) == "shotgun" and kind(facts("TntDude")) == "lobbed" and kind(facts("Mechanic")) == "lobbed no dmg"
@@ -558,6 +643,39 @@ def _check():
     assert all(weapon(n)["dmg"] >= 0 and weapon(n)["reload"] > 0 and weapon(n)["ammo"] >= 1 for n in names)
     n_def = sum(profile(n)["src"] == "class default" for n in names)
     print("roles ok: %d playable brawlers, %d researched, %d on class defaults" % (len(names), len(BRAWLERS), n_def))
+
+
+def _check_round(f):
+    """the attack_super round (notes/super_research/attack_super): the table numbers its brawler rules use (checked)"""
+    c = lambda n, k, x: np.isclose(f[n][k], x)
+    assert c("Arcade", "srange", 5) and c("Arcade", "range", 10) and f["Arcade"]["ssum"]            # booster lobbed 5 tiles
+    assert c("Stalker", "adash", 8 / 3) and f["Stalker"]["beh"] == "StatusEffect" and f["Stalker"]["srange"] == 0   # dash, stealth
+    assert c("FireDude", "srange", 22 / 3) and f["FireDude"]["slob"] and f["FireDude"]["sdmg"] == 0          # oil flask
+    assert f["InsectMan"]["srange"] == 0 and c("InsectMan", "range", 10) and f["InsectMan"]["sdmg"] == 500   # swamp at his feet
+    assert c("Knight", "srange", 5) and f["Knight"]["ssum"] and c("Knight", "range", 14 / 3)           # rats thrown 5 tiles
+    assert c("Barkeep", "srange", 28 / 3) and c("Barkeep", "range", 22 / 3) and f["Barkeep"]["slob"]
+    assert c("BeeSniper", "range", 10) and c("BeeSniper", "srange", 9) and f["BeeSniper"]["sbul"] == 7 and f["BeeSniper"]["sdmg"] == 100
+    assert c("ElectroSniper", "range", 10) and c("ElectroSniper", "srange", 32 / 3) and f["ElectroSniper"]["sdmg"] == 550
+    assert c("Painter", "srange", 25 / 3) and f["Painter"]["sdmg"] == 1520 and f["Painter"]["beh"] == "Charge" and c("Painter", "range", 19 / 3)
+    assert c("Baseball", "srange", 40) and c("Baseball", "range", 11 / 3) and f["Baseball"]["sdmg"] == 900   # obs clips 40 to 20
+    assert c("BowDude", "srange", 26 / 3) and f["BowDude"]["sdmg"] == 1440 and f["BowDude"]["sspawn"]        # 3 mines
+    assert f["Rock"]["range"] == 0 and f["Rock"]["srange"] == 0 and f["Rock"]["beh"] == "StatusEffect"      # Overdrive: a self buff
+    assert c("CannonGirl", "srange", 22 / 3) and c("CannonGirl", "range", 9) and f["CannonGirl"]["beh"] == "Charge"
+    assert c("RocketGirl", "srange", 25 / 3) and c("RocketGirl", "range", 9) and f["RocketGirl"]["slob"]
+    assert c("ShieldTank", "srange", 3) and f["ShieldTank"]["beh"] == "ProjectileShield"
+    assert c("RopeDude", "srange", 10) and c("RopeDude", "range", 8 / 3) and f["RopeDude"]["sdmg"] == 0     # grapple: no damage
+    assert c("SnakeOil", "range", 10) and c("SnakeOil", "srange", 22 / 3)
+    assert c("Whirlwind", "srange", 7 / 3) and f["Whirlwind"]["beh"] == "Ww"
+    assert c("Cocooner", "srange", 9) and f["Cocooner"]["ssum"] and f["Cocooner"]["sdmg"] == 0
+    assert c("Conductor", "srange", 10) and f["Conductor"]["sspawn"] and f["Conductor"]["slob"]            # a post lobbed 10 tiles
+    assert c("Crab", "srange", 17 / 3) and f["Crab"]["sdmg"] == 600
+    import obs_v5 as O
+    _, sk = _rows(); ch = _rows()[0]; cp = O.skill_projectile(sk[ch["Crab"][1]["UltimateSkill"]])
+    assert [cp[k] for k in ("DamagePercentStart", "DamagePercentEnd", "DamageChangeEndPromille")] == ["50", "100", "750"]   # torrent_band
+    assert c("Percenter", "srange", 11) and f["Percenter"]["sdmg"] == 2200 and f["Percenter"]["beh"] == "Charge"
+    assert c("Gunslinger", "srange", 11) and c("Gunslinger", "range", 9)
+    import planner as PL
+    assert PL.TORRENT * 1000 == 750
 
 
 if __name__ == "__main__":
