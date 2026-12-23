@@ -760,10 +760,10 @@ SPEC = {
     ]),
     "Meeple": B("Meeple", "ranged", [
         T("attack", "damage", "shot hurts the enemy hit", "confirmed"),
-        W("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed", "zone spawns but its wall-pierce status has no reader: the super has no effect"),
+        T("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed"),
     ], unprobed=[
         "shot homes slightly toward the nearest enemy",
-        "shots from inside the zone pass walls (sim missing)",
+        "shots from inside the zone pass walls (meeple_check)",
         "super is lobbed over walls",
         "super deals no damage by itself",
     ]),
@@ -865,9 +865,9 @@ SPEC = {
         T("super", "push", "Peep's explosion knocks enemies back", "single-source"),
     ], unprobed=[
         "orbs converge: all three hit only near the aimed distance",
-        "Peep is steered by the player (sim flies straight)",
+        "Peep is steered by the player's joystick, straight without it; a steered Peep hits an enemy off the line (nani_check)",
         "Peep's explosion breaks walls",
-        "Nani stands still while steering Peep",
+        "Nani stands still while steering Peep (nani_check)",
     ]),
     "Shaman": B("Nita", "ranged", [
         T("attack", "damage", "shockwave damages the enemy", "confirmed"),
@@ -1119,9 +1119,9 @@ SPEC = {
         T("super", "move", "super jumps him toward the aim", "confirmed"),
         T("super", "push", "landing knocks enemies back", "confirmed"),
     ], unprobed=[
-        "shot splits into 2 on an enemy hit (sim may also split at max range)",
-        "each super raises a stage: speed, range, 6 splits (sim unknown)",
-        "stages are lost on death",
+        "shot splits into 2 at right angles on an enemy hit, not at its range end (host, surge_check)",
+        "each super raises a stage: speed, range, 6 splits (host, surge_check)",
+        "stages are lost on death (host, surge_check)",
         "immune to direct damage while airborne (sim unknown)",
     ]),
     "BlackHole": B("Tara", "ranged", [

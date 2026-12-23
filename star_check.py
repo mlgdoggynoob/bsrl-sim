@@ -15,6 +15,8 @@ damage every time at the same distance) is the attacker for the cards that chang
   reload_on_hit         Sniper_unique_2           a main attack hit on a brawler gives V1 % of an ammo bar back at once; a miss nothing
   (Clancy's start_power_tokens Crab_unique and takedown_reload Crab_unique_2 are in CARDS and LIVE; clancy_check runs them;
   Gigi's heal_on_blink Daredevil_unique_2 too, gigi_check runs it; Gray's portal_healing DoorMan_unique_2 too, gray_check runs it;
+  Meeple's environment_pierce_damage Meeple_unique and super_area_recharge_buff Meeple_unique_2 too, meeple_check runs them;
+  Nani's shield_while_ulti Controller_unique_2 too, nani_check runs it;
   Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
@@ -44,6 +46,8 @@ LIVE = frozenset({
     "Crab_unique", "Crab_unique_2",    # Clancy's Recon / Pumping Up: 2026-12-08, starfx.c, confirmed by clancy_check (not here)
     "Daredevil_unique_2",    # Gigi's A Helping Hand: 2026-12-08, starfx.c heal_on_blink, confirmed by gigi_check (not here)
     "DoorMan_unique_2",    # Gray's New Perspective: 2026-12-08, starfx.c portal_healing, confirmed by gray_check (not here)
+    "Meeple_unique", "Meeple_unique_2",   # Meeple's Do Not Pass Go / Rule Bending: 2026-12-23, starfx.c, confirmed by meeple_check (not here)
+    "Controller_unique_2",    # Nani's Tempered Steel: 2026-12-23, starfx.c shield_while_ulti, confirmed by nani_check (not here)
     "Cooker_unique", "Cooker_unique_2"})   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
 
 # name -> (effect, [Value1..Value3] from cards.csv, brawler). The values are READ from cards.csv at run time and compared
@@ -62,6 +66,9 @@ CARDS = {
     "Crab_unique_2": ("takedown_reload", (300, 0, 0), "Crab"),
     "Daredevil_unique_2": ("heal_on_blink", (1200, 0, 0), "Daredevil"),   # scene in gigi_check (it needs her blink)
     "DoorMan_unique_2": ("portal_healing", (20, 0, 0), "DoorMan"),   # scene in gray_check (it needs his doors)
+    "Meeple_unique": ("environment_pierce_damage", (300, 0, 0), "Meeple"),   # scenes in meeple_check (they need her zone)
+    "Meeple_unique_2": ("super_area_recharge_buff", (20, 0, 0), "Meeple"),
+    "Controller_unique_2": ("shield_while_ulti", (80, 0, 0), "Controller"),   # scene in nani_check (it needs Peep in flight)
     "Cooker_unique": ("ulti_consume_heat", (50, 0, 0), "Cooker"),    # scenes in pearl_check (they need her Heat)
     "Cooker_unique_2": ("heat_shield", (80, 20, 0), "Cooker"),
 }

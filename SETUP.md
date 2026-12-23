@@ -427,6 +427,29 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `surge_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Surge's stage ladder (`superfix_status.c`
+  `surge_tick`, `superfix_surge_*`; one call each in `env.c`'s charge start, `hyper.c`'s projectile spawn and `spawnfix.c`'s
+  chain). His Brawler_PowerLeveler component (type 36) has a bare `ret` tick and the stage getter returns 0, so he stayed
+  at 680 u/s with 2 splits after any number of supers; his shot also split at its range end, and both splits flew straight
+  on (ChainSpread 0). Now each super (its jump's start) raises his stage, up to 3, lost when he is knocked out: stage 1 adds
+  PowerLevelsSpeedBuff (140), stage 2 aims his shot 2600 u out (8.67 tiles, [?]), stage 3 splits it into 6 ([?]); the
+  shot splits only on an enemy hit, its splits evenly round the circle from a right angle to the flight ([?] the server's
+  rule). Not modelled: the hypercharge's extra stage, the reset on a goal / round end, immunity in the air.
+  `python -m surge_check`.
+- `meeple_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Meeple. Her super's wall pierce (MeepleCheatArea 44)
+  is libg's own and was already right: measured, her shots and her teammates' from inside the zone go through walls, an
+  enemy's do not, and none after the zone's 10 s. Her star powers had no reader: Rule Bending (Meeple_unique_2) gives brawlers
+  of her team inside the zone the card's 20 % faster reload (`superfix_status.c` `cheat_zone`, `starfx.c`
+  `starfx_area_reload`); Do Not Pass Go (Meeple_unique) adds its 300 at the power level (600) to a hit of her projectile
+  whose line from its start to the victim crosses environment (`starfx.c` `starfx_pierce_bonus`, from env.c's root).
+  `python -m meeple_check`.
+- `nani_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Nani's Peep (`hyper.c` `on_travel`, `env.c`
+  `guided_flying` / `env_steer_dir`). Peep (TravelType 5, HomeDistance 0) flew straight along the aim: the player steer
+  is server code, compiled out. Now, while a guided projectile of a brawler flies, its player's joystick turns it from
+  SteerIgnoreTicks (10) on by at most SteerStrength (7) degrees a tick towards the joystick direction, and the brawler stands
+  (her super has no CanMoveAtSameTime); no joystick, straight on. `starfx.c`: her star power Tempered Steel
+  (Controller_unique_2, shield_while_ulti) takes Value1 % (80) off the damage she takes while Peep flies.
+  `python -m nani_check`.
 - `pearl_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Pearl's Heat (`superfix_status.c`
   `superfix_heat_*`, called from `superfix.c`'s area spawn and through `superfix_rage_damage` at env.c's damage root;
   `starfx.c`). libg fills her Heat bar (bar type 6, max UniquePropertyValue1 9000) 50 a tick and adds Heat x
