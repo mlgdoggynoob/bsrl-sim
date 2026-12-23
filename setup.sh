@@ -47,6 +47,23 @@ if [ $NOPY = 0 ]; then
   [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
   "$VENV/bin/pip" install -q -r "$ENG/requirements.txt"
   "$VENV/bin/python" -c "import torch" 2>/dev/null || "$VENV/bin/pip" install -q torch ${TORCH_INDEX_URL:+--index-url "$TORCH_INDEX_URL"}
+  # an NVIDIA GPU this torch build cannot use (driver older than its CUDA, or no kernels for the card): say so, change nothing
+  if command -v nvidia-smi >/dev/null; then
+    "$VENV/bin/python" - <<'PY' || true
+import torch
+if not torch.cuda.is_available():
+    print("WARNING: nvidia-smi sees a GPU but torch %s (CUDA %s) cannot use it: is the driver's CUDA Version (nvidia-smi) "
+          "at least %s? (SETUP.md 'An NVIDIA RTX PC')" % (torch.__version__, torch.version.cuda, torch.version.cuda))
+else:
+    cap = torch.cuda.get_device_capability(0); arch = "sm_%d%d" % cap; have = torch.cuda.get_arch_list()
+    ptx = [int(x[8:]) for x in have if x.startswith("compute_")]
+    if arch not in have and not any(v <= cap[0] * 10 + cap[1] for v in ptx):
+        print("WARNING: torch %s has no kernels for %s (%s; it has %s): install a build for it with TORCH_INDEX_URL "
+              "(SETUP.md 'An NVIDIA RTX PC')" % (torch.__version__, torch.cuda.get_device_name(0), arch, " ".join(have)))
+    else:
+        print("torch %s (CUDA %s) on %s (%s)" % (torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0), arch))
+PY
+  fi
 fi
 
 say "game files ($ENG/game)"
