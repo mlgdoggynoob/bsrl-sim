@@ -488,6 +488,15 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp2.patch` (bsrl-sim sp2, a diff on top of `pierce_super.patch`): ten star powers of Darryl, El Primo, Emz, Fang, Gale and
+  Grom that had no reader (`starfx.c`, hooks in `env.c`'s damage root, super charge start / end / contact and per-player
+  tick). A card with a StatusEffect row puts that row into `superfix_status.c`'s store: Steel Hoops (BarrelbotAfterChargeShield
+  after his roll), El Fuego (LuchadorFire on the enemies El Primo's super hits), Meteor Rush (his speed boost after the super),
+  Freezing Snow (the slow on an enemy Gale's snowball hits), Foot Patrol (Grom's speed boost while his super is full). The
+  others: Rolling Reload doubles Darryl's reload for Value1 ticks from his super, Bad Karma adds Value1 % per spray hit in a
+  row, Fresh Kicks gives Fang Value1 % of his super back when it defeats an enemy brawler, Divine Soles takes Value2 % of his
+  max hp [?] (at most Value3 % of the hit) off one hit every Value1 ticks, X-Factor adds up to Value1 % to a shrapnel hit by
+  its flight [?]. `python -m sp2_check` (`--off`: the same scenes with NB_STAR_FX=0 show no change).
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

@@ -314,8 +314,8 @@ STAR_WORDS = {
     "speed": r"movement speed|\b(?:runs?|moves?|walks?)\b[^.]{0,30}\bfaster|(?<!reload )\bspeed boost",   # not "reload speed"
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
-    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
-    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
+    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage|\bburn",   # El Fuego: "burn for n damage"
+    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w*\s+(?:\w+\s+){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",   # Divine Soles: "Reduce n damage"
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
@@ -341,6 +341,17 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    # sp2 (starfx.c; "st:<column>": a number of the card's StatusEffect row, status_effects_logic.csv, which starfx.c applies)
+    "barrel_defense": ({"damage_taken"}, (("st:ShieldPercent", "%", "damage"), ("st:DurationTicks", "ticks", "time"))),   # Darryl's Steel Hoops
+    "super_reload": ({"reload"}, ((1, "ticks", "time"),)),   # Darryl's Rolling Reload: double reload for V1 ticks from his super
+    "fire_dot_ulti": ({"damage_dealt"}, (("st:Damage", "lvl", "damage"),)),   # El Primo's El Fuego: LuchadorFire on the enemies his super hits
+    "speed_after_ulti": ({"speed"}, (("st:SpeedBoostPercent", "%", "speed"), ("st:DurationTicks", "ticks", "time"))),   # Meteor Rush
+    "increase_dmg_consecutive_dot": ({"damage_dealt"}, ((1, "%", "damage"),)),   # Emz's Bad Karma: V1 % more per hit in a row
+    "charge_ulti_on_kill": (set(), ((1, "%", "super"),)),   # Fang's Fresh Kicks: V1 % of his super back on a super takedown (the text: "recharged")
+    "reduce_damage_periodically": ({"damage_taken"}, ((1, "ticks", "time"), (2, "%", "hp"), (3, "%", "damage"))),   # Fang's Divine Soles
+    "attack_gives_status_effect": ({"slow"}, (("st:DurationTicks", "ticks", "time"),)),   # Gale's Freezing Snow: the snowball's slow
+    "speed_ulti": ({"speed"}, (("st:SpeedBoostPercent", "%", "speed"),)),   # Grom's Foot Patrol: while his super is full
+    "grow_damage_shrapnel": ({"damage_dealt"}, ((1, "%", "damage"),)),   # Grom's X-Factor: up to V1 % more by the shrapnel's flight
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
         "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
@@ -364,9 +375,9 @@ def star_text_effects(text):
     return {k for k, rx in STAR_WORDS.items() if re.search(rx, t)}
 
 
-def star_host(name, ctype, values):
+def star_host(name, ctype, values, status=None):
     """a star_check.LIVE card -> (the effects the host runs, its numbers [(value, unit "%" / "s" / "", role)]); None: not one
-    the host runs itself. values: the card's Value .. Value3 as numbers"""
+    the host runs itself. values: the card's Value .. Value3 as numbers; status: its StatusEffect row (a dict) for the "st:" numbers"""
     import star_check as SC
     if name not in SC.LIVE: return None
     if name in STAR_TRAIT:
@@ -377,7 +388,8 @@ def star_host(name, ctype, values):
     if not fx: return set(), []
     import desc_values as DV
     conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    st = status or {}
+    return set(fx[0]), [conv[u](_num(st.get(i[3:])) if isinstance(i, str) else values[i - 1]) + (r,) for i, u, r in fx[1]]
 
 
 def _clause(text, nums, k):
@@ -560,11 +572,18 @@ def _gadget_row(S, V, T, tx, cards, acc, b, cid, an, kind):
             "host_count": host_count(kind, a, sk) if kind else None, "flags": fl}
 
 
+def _status_row(name):
+    """a status_effects_logic.csv row by Name ({} for none)"""
+    if not name: return {}
+    from nbpc import diversity as D
+    return next((x for x in D._rows("status_effects_logic.csv") if x.get("Name") == name), {})
+
+
 def _star_row(SA, V, tx, r, cid):
     """one star power card's row (r: its cards.csv row, cid: its card data id)"""
     tid, text = _desc(tx, r); nums = V.values(r["Name"], text)
     vals = [r.get("Value", ""), r.get("Value2", ""), r.get("Value3", "")]
-    host = star_host(r["Name"], r.get("Type", ""), [_num(v) for v in vals])
+    host = star_host(r["Name"], r.get("Type", ""), [_num(v) for v in vals], _status_row(r.get("StatusEffect")))
     kind = "live" if r["Name"] in SA.LIVE else ("trait" if r["Name"] in STAR_TRAIT and r["Name"] != "TrickshotDude_unique_2" else "host") if host else "off"
     hfx, hnums = host or (set(), [])
     return {"type": "star", "brawler": r["Target"], "card": r["Name"], "id": cid, "kind": kind, "masked": False,

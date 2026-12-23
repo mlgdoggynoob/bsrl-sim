@@ -220,8 +220,11 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
-int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
-void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
+int starfx_tick_player(int i, uint8_t *ch, uint8_t *pl, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
+void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed);
+int starfx_proj_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick, int own);   /* Bad Karma, X-Factor, Hype */
+void starfx_super_start(int i, uint8_t *ch, int tick); void starfx_super_end(int i, uint8_t *ch);   /* a super's charge (sp2) */
+void starfx_super_hit(int i, uint8_t *ch, uint8_t *pl, uint8_t *vch, int killed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
 /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
 extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
@@ -561,6 +564,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         if (pa || pv) {
             int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
             if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
+            if (pa && E.in_own_call != 1) nd += starfx_proj_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10), E.in_own_call);
             if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
         }
     }
@@ -609,7 +613,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
     if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
-        starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
+        starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
@@ -1157,6 +1161,7 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
         g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(sim, 0x10), 0, I32(ch, 0x6d8) == 2 || type == 16, type, push, -1000000, -1000000,
                               area1, area_end, PTR(ch, 0x550), area2, {0}, hit_st, tx - x0, ty - y0, 0, pct > 0 ? pct : 0, x0, y0,
                               speed, 0};
+        if (g_cj[k].ulti) starfx_super_start(g_cj[k].owner, ch, I32(sim, 0x10));   /* star powers (sp2): Rolling Reload */
         /* trail (Stu's fire, Berry's paint, Trunk's ants): while +0x490 is set and +0x550 holds area data, the character tick
          * spawns it through 0xb47360 each time the charger is farther than the area's Radius (+0x12c) from the last spawn point
          * (+0xc98/+0xc9c); the far point makes the first one land at the start. Only the client constructor writes +0x550. */
@@ -1228,6 +1233,7 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
                      * charge-end listeners, hypercharge refill or pull */
         if (superfix_status_charge_end) superfix_status_charge_end(ch);
         return; }
+    if (j->ulti) starfx_super_end(j->owner, ch);   /* star powers (sp2): Steel Hoops, Meteor Rush */
     if (j->type == 16) charge_land(sim, j, ch, x, y);
     /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
      * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
@@ -1314,7 +1320,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
              * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
             if (j->pct > 0 && j->dmg > 0) d = ((int (*)(int, int, int, int, int, int, void *))B(0xc70898))(j->pct, d, 1, 0, d, -1, c);
             if (just_popped(c)) continue;
-            int hp0 = I32(c, 0x3c4); E.in_own_call = 3;
+            int hp0 = I32(c, 0x3c4), vb = brawler_owner(sim, c) >= 0; E.in_own_call = 3;
             /* a super's hits do not recharge that super (as the leap bombs: sf_explode restores the owner's charge) */
             int np_; void **ps_ = players(sim, &np_); uint8_t *pl_ = j->owner >= 0 && j->owner < np_ ? ps_[j->owner] : NULL;
             int charge0 = pl_ ? I32(pl_, 0x54) : 0;
@@ -1325,7 +1331,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
             int sp = j->dmg > 0 && j->ulti && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84) ? hyper_spirit_damage(ch, d) : 0;
             if (sp > 0) o_root(c, j->owner, sp, sp, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);
             if (pl_ && j->ulti) I32(pl_, 0x54) = charge0;
-            int pc = mech_pop(sim, c, hp0);
+            int pc = mech_pop(sim, c, hp0), dead = I32(c, 0x3c4) <= 0;
             /* the skill's OnChargeHitStatusEffect on the hit enemy, through the status store (superfix_status.c) with the
              * arguments of the area enemy call 0xb2a71c (source player, team, source object, source character, kind 2 = super) */
             if (j->hit_st && !pc && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84))
@@ -1337,6 +1343,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
             /* a negative ChargePushback (El Primo's hypercharged OverchargedChargePushback -100, "brings enemies to the
              * Epicenter") pulls: charge_end draws the hit enemies to the landing point */
             E.in_own_call = 0; record_event(c, ch, pc ? hp0 + 1 : hp0, pc ? 1 : I32(c, 0x3c4)); g_charge_hits++;
+            if (j->ulti && j->dmg > 0 && !pc) starfx_super_hit(j->owner, ch, pl_, c, vb && dead);   /* sp2: El Fuego, Fresh Kicks */
             if (!pc) split_link(sim, c, hp0, ch, j->owner, NULL);
             v = objvec(sim, &n);
         }
@@ -2049,7 +2056,7 @@ static void hyper_tick(void *sim) {   /* hypercharge round: drain / end (hyper.c
         int alive = c && I32(c, 0x3c4) > 0 && !waiting(i);   /* gear round: the shield's regeneration; a bush change re-sends the move */
         if (alive) hyper_trail_tick(i, c);
         if (gear_tick_player(i, c, alive, c && alive && gear_has(i, 0) ? bush_at(sim, I32(c, 0x38), I32(c, 0x3c)) : 0)) E.sent_valid[i] = 0;
-        if (starfx_tick_player(i, c, alive, I32(sim, 0x10))) E.sent_valid[i] = 0;   /* star power round (issue #47): heal over time; a speed line crossed */
+        if (starfx_tick_player(i, c, ps[i], alive, I32(sim, 0x10))) E.sent_valid[i] = 0;   /* star power round (issue #47): heal over time; a speed line crossed */
     }
 }
 void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick + afterState */
