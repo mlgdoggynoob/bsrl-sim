@@ -315,7 +315,7 @@ STAR_WORDS = {
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
     "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
-    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
+    "damage_taken": r"damage (?:\w+ ){0,2}(?:takes?|receives?)\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
@@ -341,9 +341,19 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    # sp1 (starfx.c; sp1_check)
+    "ulti_defense": ({"damage_taken"}, ((2, "%", "damage"),)),          # Carl's Protective Pirouette: V2 % less damage taken in his super
+    "speed_full_ammo": ({"speed"}, ()),                                 # Bibi's Home Run: the status row's SpeedBoostPercent with a full bar (STAR_STATUS)
+    "shield_homerun": ({"shield"}, ((1, "%", "damage"),)),              # Bibi's Batting Stance: V1 % less damage taken with a full bar
+    "shield_while_charged_shots": ({"shield"}, ((1, "%", "shield"),)),  # Bea's Honeycomb: V1 % less damage taken while charged
+    "electro_shield": ({"shield"}, ((1, "%", "shield"),)),              # Belle's Positive Feedback: V1 % less damage taken after a hit
+    "cripple": ({"damage_dealt"}, ((1, "%", "damage"),)),               # Crow's Extra Toxic: his victims deal V1 % less (status CrowCrippleSP)
+    "suppress_heals": ({"heal"}, ((1, "%", "heal"), (2, "ticks", "time"))),   # Byron's Malaise: V1 % less healing for V2 ticks
+    "attack_range": (set(), ((1, "", "range"),)),                       # Colt's Magnum Special: V1 range units farther, as much faster
 }
+STAR_STATUS = {"speed_full_ammo": ("BaseballStarPowerSpeedBoost", "SpeedBoostPercent", "%", "speed")}   # card Type -> its status row's number
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
+        "super": r"super", "tokens": r"tokens?", "heal": r"heal", "heat": r"heat", "range": r"range", "shield": r"shield"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -377,7 +387,17 @@ def star_host(name, ctype, values):
     if not fx: return set(), []
     import desc_values as DV
     conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    out = [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    if ctype in STAR_STATUS:   # a number of the card's status row that starfx.c reads (the text's <!card.statuseffect.*>)
+        row, col, u, r = STAR_STATUS[ctype]
+        try: out.append((_num(next(x for x in _rows_of("status_effects_logic.csv") if x["Name"] == row).get(col)), u, r))
+        except (OSError, StopIteration): pass
+    return set(fx[0]), out
+
+
+def _rows_of(name):
+    from nbpc import diversity as D
+    return D._rows(name)
 
 
 def _clause(text, nums, k):
