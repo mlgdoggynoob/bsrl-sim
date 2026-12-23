@@ -5,11 +5,9 @@
 # a missing cell skipped and logged); live_numbers_on() for the rest of the host (nbhost.h). starfx.c: Robo Retreat's
 # speed SPEED_LOWHP_PCT is LN_SPEED_LOWHP_PCT (25) with the switch on, 35 off. py/nbpc/diversity.py: _rows / table take
 # live (default: the same switch) and apply the same cells through bsrl-sim's live_numbers.apply.
-diff --git a/native/loader/android_shim.c b/native/loader/android_shim.c
-index 6e6a4c8..2bf111f 100644
 --- a/native/loader/android_shim.c
 +++ b/native/loader/android_shim.c
-@@ -24,12 +24,87 @@ static int s_log_print(int prio, const char *tag, const char *fmt, ...) {
+@@ -24,12 +24,87 @@
  const char *g_asset_root = ".";
  typedef struct { int fd; off_t len; char name[256]; long nread; int trace; } AAsset;
  static int g_asset_opens, g_asset_missing;
@@ -97,10 +95,7 @@ index 6e6a4c8..2bf111f 100644
      AAsset *a = calloc(1, sizeof *a); a->fd = fd; struct stat st; fstat(fd, &st); a->len = st.st_size;
      snprintf(a->name, sizeof a->name, "%s", name);
      g_asset_opens++; VLOG("[asset] open %s (%ld bytes)\n", name, (long)a->len);
-diff --git a/native/loader/live_numbers_gen.h b/native/loader/live_numbers_gen.h
-new file mode 100644
-index 0000000..994f04b
---- /dev/null
+--- a/native/loader/live_numbers_gen.h
 +++ b/native/loader/live_numbers_gen.h
 @@ -0,0 +1,59 @@
 +/* Written by `python -m live_numbers --gen` (bsrl-sim live_numbers.py): the balance changes newer than this build,
@@ -162,11 +157,9 @@ index 0000000..994f04b
 +};
 +#endif
 +#endif
-diff --git a/native/loader/nbhost.h b/native/loader/nbhost.h
-index 16e25eb..11594a6 100644
 --- a/native/loader/nbhost.h
 +++ b/native/loader/nbhost.h
-@@ -51,6 +51,7 @@ typedef struct { const char *name; void *addr; } Shim;
+@@ -51,6 +51,7 @@
  void *shim_lookup(const char *name);
  void shims_init(void);
  extern const char *g_asset_root;
@@ -174,11 +167,9 @@ index 16e25eb..11594a6 100644
  
  /* fake JNI */
  void *jni_vm(void);
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index e304f0d..1f38f91 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
-@@ -322,7 +322,8 @@ int env_ground(void *sim, int x, int y) __attribute__((weak));      /* env.c: 1
+@@ -322,7 +322,8 @@
  int superfix_storm_area(uint8_t *a) __attribute__((weak));          /* superfix.c: a is one of Ziggy's storm areas */
  #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
  #define SPEED_LOWHP_BELOW_PCT 40
@@ -188,11 +179,9 @@ index e304f0d..1f38f91 100644
  #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
  
  typedef struct {
-diff --git a/py/nbpc/diversity.py b/py/nbpc/diversity.py
-index 1a362b9..152e479 100644
 --- a/py/nbpc/diversity.py
 +++ b/py/nbpc/diversity.py
-@@ -19,27 +19,39 @@ ASSETS = os.path.join(os.environ.get("NBHOST_APK", os.path.join(os.path.dirname(
+@@ -19,27 +19,39 @@
  T_CHAR, T_SKIN, T_LOC, T_THEME, T_TILE = 16, 29, 15, 47, 27
  
  
