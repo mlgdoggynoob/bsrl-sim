@@ -1836,6 +1836,7 @@ def effect_tree(sk_name, s, hyper=False):
 def tree_features(tr):
     """effect_tree -> {feature: (value, row that gives it)} for the claim features the tables carry (bigger = more of it)"""
     s = tr["skill"]; P, A, I, C = tr["proj"], tr["area"], tr["item"], tr["summon"]; f = {}
+    status = sorted(tr["status"])   # a set: sorted so a tie in best() names the same row on every run (hash seed)
     best = lambda xs: max(xs, key=lambda x: x[0], default=(0.0, ""))
     nb = max(1.0, _num(s, "NumBulletsInOneAttack")); top = len([p for p in (s.get("Projectiles") or "").split(";") if p])
     cnt = top * nb + sum(_num(r, "Value") for n, r in I if _num(r, "Value") > 1) + len(C) * max(1.0, _num(s, "MaxSpawns"))
@@ -1847,13 +1848,13 @@ def tree_features(tr):
     f["radius"] = best([(_num(lg, "Radius"), n) for n, lg in A] + [(_num(lg, "Radius") + _num(sk, "Scale"), n) for n, sk, lg in P]
                        + [(_num(lg, "ScaleEnd"), n) for n, _, lg in P] + [(_num(c, "Scale"), n) for n, c in C])
     f["speed"] = best([(_num(lg, "Speed"), n) for n, _, lg in P] + [(_num(s, "ChargeSpeed"), "ChargeSpeed")] + [(_num(c, "Speed"), n) for n, c in C]
-                      + [(1.0, x) for x in tr["status"] if "speed" in _status_kinds(x)])
+                      + [(1.0, x) for x in status if "speed" in _status_kinds(x)])
     f["range"] = best([(_num(s, "CastingRange") * 100 + _num(s, "MaxCastingRange") * 100, "CastingRange")]
                       + [(_num(lg, "DistanceAddFromBounce") * max(1, _num(lg, "MaxDistanceBounces")) + _num(lg, "ChainTravelDistance") * 10, n) for n, _, lg in P])
     f["duration"] = best([(_num(lg, "TimeMs"), n) for n, lg in A] + [(_num(r, "Lifetime"), n) for n, r in I])
     f["homing"] = best([(1.0, n) for n, _, lg in P if lg.get("TravelType") == "4" or lg.get("IsHomingMissile") == "true" or _num(lg, "SteerStrength") > 0])
     f["boomerang"] = best([(_num(lg, "BoomerangType"), n) for n, _, lg in P])
-    st = {x: _status_kinds(x) for x in tr["status"]}
+    st = {x: _status_kinds(x) for x in status}
     pier = [(sum(lg.get(k) == "true" for k in ("PiercesCharacters", "PiercesEnvironment", "PassesEnvironment", "PiercesEnvironmentLikeButter")), n)
             for n, _, lg in P] + [(1.0, x) for x, ks in st.items() if "pierce" in ks]
     f["pierce"] = (sum(v for v, _ in pier), best(pier)[1])
@@ -2335,6 +2336,14 @@ def _check_spots():
     assert track_spots(sp[:5], DIST_MAX) and track_spots(sp[5:], DIST_MAX)   # each phase has a spot for it
 
 
+def _check_tree_order():
+    # two speed statuses tie in best(): the row named is the first by name, whatever the set's (hash-seeded) order
+    names = ["ChronomancerTimebendSpeedBoost", "ChronomancerTimebendBoostSelf"]
+    if not all(n in _hd_rows()["status"] for n in names): return
+    tr = {"skill": {}, "proj": [], "area": [], "item": [], "summon": [], "status": set(names)}
+    assert tree_features(tr)["speed"] == (1.0, "ChronomancerTimebendBoostSelf"), tree_features(tr)["speed"]
+
+
 def _check():
     _check_judging()
     n_tab = 0
@@ -2345,7 +2354,7 @@ def _check():
         print("super_audit: game tables not available (%s): table checks skipped" % type(e).__name__)
     else:
         n_tab = len(hs)
-        _check_supers(hs); _check_gadgets(); _check_summons(); _check_moves(); _check_spots()
+        _check_supers(hs); _check_gadgets(); _check_summons(); _check_moves(); _check_spots(); _check_tree_order()
     print("super_audit ok: classification%s" % (", tables of %d brawlers and forms, %d spots on %s" % (n_tab, 10, MAP) if n_tab else ""))
 
 
