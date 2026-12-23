@@ -427,6 +427,13 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `meeple_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Meeple. Her super's wall pierce (MeepleCheatArea 44)
+  is libg's own and was already right: measured, her shots and her teammates' from inside the zone go through walls, an
+  enemy's do not, and none after the zone's 10 s. Her star powers had no reader: Rule Bending (Meeple_unique_2) gives brawlers
+  of her team inside the zone the card's 20 % faster reload (`superfix_status.c` `cheat_zone`, `starfx.c`
+  `starfx_area_reload`); Do Not Pass Go (Meeple_unique) adds its 300 at the power level (600) to a hit of her projectile
+  whose line from its start to the victim crosses environment (`starfx.c` `starfx_pierce_bonus`, from env.c's root).
+  `python -m meeple_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
