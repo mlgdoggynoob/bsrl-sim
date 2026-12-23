@@ -315,7 +315,7 @@ STAR_WORDS = {
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
     "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
-    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage",
+    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
@@ -336,9 +336,14 @@ STAR_FX = {
     "takedown_reload": ({"reload"}, ()),                   # Clancy's Pumping Up: all of his ammo on a takedown (the text has no number)
     "heal_on_blink": ({"heal"}, ((1, "lvl", "heal"),)),     # Gigi's A Helping Hand: V1 at power 11 healed at her blink (starfx_blink)
     "portal_healing": ({"heal"}, ((1, "%", "hp"),)),        # Gray's New Perspective: V1 % of max hp at a pass through his doors (starfx_portal)
+    "environment_pierce_damage": ({"damage_dealt"}, ((1, "lvl", "damage"),)),   # Meeple's Do Not Pass Go: V1 at power 11 more through walls (starfx_pierce_bonus)
+    "super_area_recharge_buff": ({"reload"}, ((1, "%", "ammo"),)),   # Meeple's Rule Bending: V1 % faster reload in her zone (cheat_zone)
+    "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
+    "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
+    "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super", "tokens": r"tokens?", "heal": r"heals?"}
+        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -489,9 +494,9 @@ def _area_row(T, nm):
 
 
 def _proj_cols(T, p):
-    """a projectile name -> its projectiles_skin columns with the projectiles_logic row of the same name over them (skin +
-    logic columns; projectiles_skin names its logic row in LogicProjectile, which this does not follow)"""
-    return {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("Logic") or p, {})}
+    """a projectile name -> its projectiles_skin columns with the projectiles_logic row they name in LogicProjectile (else
+    the row of the same name) over them"""
+    return {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("LogicProjectile") or p, {})}
 
 
 def _gadget_data(S, T, a, kind):
@@ -610,6 +615,10 @@ def markdown(rs):
 
 def _check():
     ok = lambda kind, text, **kw: flags_for(kind, text, **kw)
+    # a skin projectile reads the logic row its LogicProjectile names
+    T = {"pskin": {"SkinP": {"LogicProjectile": "LogicP", "FileName": "f"}}, "plog": {"LogicP": {"Speed": "3000"}}}
+    assert _proj_cols(T, "SkinP") == {"LogicProjectile": "LogicP", "FileName": "f", "Speed": "3000"}
+    assert _proj_cols(T, "LogicP") == {"Speed": "3000"}
     # effect: a heal text on a damage shot; damage text on a heal
     assert "effect" in ok("shot", "Throws a healing potion", hfx=host_effects("shot"))
     assert "effect" not in ok("shot", "Fires a shot dealing <VALUE1> damage", hfx=host_effects("shot"))

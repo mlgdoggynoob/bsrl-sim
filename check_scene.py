@@ -1,7 +1,7 @@
 """Shared pieces of the one-boot live checks of brawler scenes: charge_check, bolt_check, ash_check, chester_check,
-clancy_check, rail_check and berry_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
-draco_check, gray_check and pierce_check (scripted scenes). Here: the actions (fire kinds, IDLE, act), the command line, the
-host boot, a battle's div and reset (`battle`: a runner after SETTLE ticks; `new_battle`: the div of a battle with these brawlers,
+clancy_check, rail_check, berry_check and meeple_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
+draco_check, gray_check, surge_check, nani_check, pearl_check, jae_yong_check, nori_check and pierce_check (scripted scenes). Here: the actions (fire kinds, IDLE, act), the command line, the host boot,
+a battle's div and reset (`battle`: a runner after SETTLE ticks; `new_battle`: the div of a battle with these brawlers,
 teams of two by default), the scene runner `Scene` (every player idle and every native AI off unless a scene says
 otherwise, the state read every step; step, teleport, place, fill a super, cast it, read the live map), aim angles and
 move_dirs, the lane picks on super_audit.find_spots spots, start positions, HP deltas and the scene report (one ok / FAIL
@@ -15,7 +15,7 @@ import super_audit as SA
 TILE = SA.TILE
 PLAYERS = 10                  # Showdown slots; a check battle fills all of them
 # NbeAction (move_dir, fire, aim_deg, super_dist): move_dir -1 stands still; fire 0 nothing, 1 the main attack, 2 the super,
-# 3 the gadget, 4 the hypercharge
+# 3 the gadget, 4 the hypercharge (5, the main attack held: Nori's rod cast, nori_check)
 STAND = -1
 NONE, ATTACK, SUPER, GADGET, HYPER = 0, 1, 2, 3, 4
 IDLE = (STAND, NONE, 0.0, 0.0)   # stand still, fire nothing

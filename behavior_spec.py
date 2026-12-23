@@ -592,10 +592,10 @@ SPEC = {
     ]),
     "Alternator": B("Jae-Yong", "ranged", [
         T("attack", "damage", "wide piercing shot damages the enemy", "confirmed"),
-        U("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed", "likely has it (superfix rebuilds the trail areas); not measured"),
+        T("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed"),
         T("super", "heal", "switching to party mode heals him and mates nearby", "confirmed"),
     ], unprobed=[
-        "super swaps attack and next super between work and party modes (sim probably never swaps)",
+        "super swaps attack and next super between work and party modes (superfix_cc.c jae_*, jae_yong_check)",
         "party-mode shot heals mates it passes through",
         "work-mode super burst speeds him and mates up",
         "shot pierces every character",
@@ -760,10 +760,10 @@ SPEC = {
     ]),
     "Meeple": B("Meeple", "ranged", [
         T("attack", "damage", "shot hurts the enemy hit", "confirmed"),
-        W("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed", "zone spawns but its wall-pierce status has no reader: the super has no effect"),
+        T("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed"),
     ], unprobed=[
         "shot homes slightly toward the nearest enemy",
-        "shots from inside the zone pass walls (sim missing)",
+        "shots from inside the zone pass walls (meeple_check)",
         "super is lobbed over walls",
         "super deals no damage by itself",
     ]),
@@ -865,9 +865,9 @@ SPEC = {
         T("super", "push", "Peep's explosion knocks enemies back", "single-source"),
     ], unprobed=[
         "orbs converge: all three hit only near the aimed distance",
-        "Peep is steered by the player (sim flies straight)",
+        "Peep is steered by the player's joystick, straight without it; a steered Peep hits an enemy off the line (nani_check)",
         "Peep's explosion breaks walls",
-        "Nani stands still while steering Peep",
+        "Nani stands still while steering Peep (nani_check)",
     ]),
     "Shaman": B("Nita", "ranged", [
         T("attack", "damage", "shockwave damages the enemy", "confirmed"),
@@ -882,11 +882,11 @@ SPEC = {
     ]),
     "KatanaKid": B("Nori", "melee", [
         T("attack", "damage", "wide slash damages the enemy in front", "confirmed"),
-        W("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed", "jump path also deals contact damage (env.c); live hits only at the burst"),
+        T("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed"),
         T("super", "move", "super jumps him to the aimed spot", "confirmed"),
     ], unprobed=[
-        "hold to charge a rod cast that pulls him to a wall or brawler (sim missing)",
-        "max-charge cast jumps him over walls (charging up)",
+        "hold to charge a rod cast that pulls him to a wall or brawler (a held attack, NbeAction.fire 5: nori_check)",
+        "max-charge cast jumps him over walls (charging up: nori_check)",
         "hidden and untouchable under water during the super",
         "main-attack hits catch fish that grow the super's size and damage",
         "super jump goes straight over walls",
@@ -923,8 +923,8 @@ SPEC = {
         T("super", "damage", "blast around her damages nearby enemies", "confirmed"),
         T("super", "push", "blast knocks enemies back", "confirmed"),
     ], unprobed=[
-        "Heat bar fills over time and raises attack and super damage (sim unknown)",
-        "super spends all Heat",
+        "Heat bar fills over time and raises attack and super damage; each cookie spends Heat (sim has it: pearl_check)",
+        "super spends all Heat (sim has it: pearl_check)",
         "super breaks walls and bushes in its radius",
         "super is a self-centred blast with no aim",
     ]),
@@ -1119,9 +1119,9 @@ SPEC = {
         T("super", "move", "super jumps him toward the aim", "confirmed"),
         T("super", "push", "landing knocks enemies back", "confirmed"),
     ], unprobed=[
-        "shot splits into 2 on an enemy hit (sim may also split at max range)",
-        "each super raises a stage: speed, range, 6 splits (sim unknown)",
-        "stages are lost on death",
+        "shot splits into 2 at right angles on an enemy hit, not at its range end (host, surge_check)",
+        "each super raises a stage: speed, range, 6 splits (host, surge_check)",
+        "stages are lost on death (host, surge_check)",
         "immune to direct damage while airborne (sim unknown)",
     ]),
     "BlackHole": B("Tara", "ranged", [
@@ -1216,7 +1216,6 @@ XFAIL = {
     ("HookDude", "super.pull"): gap("no host code for Gene's grab, only a client flag", "hand projectile, target not pulled"),
     ("CrossBomber", "super.push"): gap("push lives in the area row, not measured", "6800 damage, no knockback"),
     ("SoulCollector", "super.push"): gap("pushback object on the card, size not measured", "projectile, no knockback"),
-    ("Alternator", "attack.area"): gap("likely has the trail, not measured", "speed shot hit, no trail area seen"),
     ("JetpackGirl", "super.move"): gap("no flight code found for Janet", "bombs dropped, Janet did not travel"),
     ("Samurai", "super.move"): gap("Kenji's position during the super is unmeasured", "slash hit, no dash seen"),
     ("Attacher", "super.stun"): gap("the normal super does not stun (the sim stuns only when hypercharged)", "target walked 805 u/s"),

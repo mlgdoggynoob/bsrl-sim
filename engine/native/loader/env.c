@@ -219,6 +219,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 /* star power round (issue #47, starfx.c) */
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
+int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
@@ -236,6 +237,7 @@ int superfix_status_hp_boost(uint8_t *ch) __attribute__((weak)); int hyper_stalk
 int superfix_status_redirect(uint8_t *ch, uint8_t **src) __attribute__((weak));   /* issue #113: Wendy's dome */
 int superfix_status_blocked(uint8_t *ch) __attribute__((weak));
 int superfix_status_silenced(uint8_t *ch) __attribute__((weak));
+int superfix_nori_cast(void *sim, int pidx, uint8_t *ch, double deg, double share) __attribute__((weak));   /* superfix_moves.c: Nori's rod cast */
 int superfix_status_taunt(uint8_t *ch, int *x, int *y) __attribute__((weak));   /* issue #19: 1 taunted, 2 feared */
 /* issue #19: where a taunted (1) / feared (2) character is made to walk: to its source, or 1000 u straight away from it */
 static int taunt_target(uint8_t *ch, int *tx, int *ty) {
@@ -500,6 +502,8 @@ static long g_redirects;   /* issue #113: hits on a character in Wendy's dome wh
 static int mech_pop(void *sim, uint8_t *c, int before);   /* Meg's mech at 0 HP: she ejects (below, after dig_ok) */
 static int just_popped(uint8_t *c);                       /* ... and takes no other hit in that tick */
 static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1, int *lost);   /* R-T's legs at 0 HP: the head goes too (below) */
+void superfix_surge_super(void *ch) __attribute__((weak));   /* superfix_status.c: Surge's stage ladder (charge start) */
+void superfix_surge_down(void *ch) __attribute__((weak));    /* superfix_status.c: Surge knocked out (teammate respawn) */
 void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
 void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
@@ -548,7 +552,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         if (vm && (mv.recv_bp || mv.recv_ba)) nd = nd * (100 + mv.recv_bp) / 100 + mv.recv_ba;
         if (nd != dmg) { if (a3 == dmg) a3 = (int)nd; dmg = (int)nd; E.st_dmg++; }
     }
-    if (dmg > 0 && !E.split_hit && mode3 && superfix_rage_damage && victim) {   /* issue #113: Ash's Rage scales his wave (KnightProjectile2 / 3) */
+    if (dmg > 0 && !E.split_hit && mode3 && superfix_rage_damage && victim) {   /* issue #113: Ash's Rage scales his wave (KnightProjectile2 / 3), Pearl's Heat her super */
         int nd = superfix_rage_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
     int stalk_heal = 0;
     if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
@@ -556,6 +560,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
         if (pa || pv) {
             int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
+            if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
             if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
         }
     }
@@ -630,6 +635,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         I32(victim, 0x874) = 0;
         I32(victim, 0x3c4) = I32(victim, 0x3c8); U8(victim, 0x469) = 0; I32(victim, 0x38) = PARK_X; I32(victim, 0x3c) = PARK_Y;
         if (superfix_split_drop) superfix_split_drop(victim);   /* R-T knocked out: his legs go with him */
+        if (superfix_surge_down) superfix_surge_down(victim);   /* Surge knocked out: his stages go */
     }
     if (vchar && mode3 && !pop) split_link(E.sim, victim, before, attacker, a1, NULL);
     E.charge_level = saved_level;
@@ -1090,6 +1096,11 @@ static void *fang_trail_area(void) {   /* getAreaEffectByName 0xad2af0(String, r
         LOG("[env] Fang's hypercharged trail area: %p\n", a); }
     return a;
 }
+static int is_nori(uint8_t *ch) {   /* ch has a Brawler_KatanaKid component (type 27; char +0xa60, count +0xa6c) */
+    int nc = I32(ch, 0xa6c); void **c = PTR(ch, 0xa60);
+    for (int i = 0; c && i < nc && i < 64; i++) if (c[i] && I32(c[i], 0x10) == 27 && PTR(c[i], 8) == ch) return 1;
+    return 0;
+}
 static int dig_ok(void);
 static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int dmg, int push, void *area1, void *area_end,
                                 void *area2) {
@@ -1207,6 +1218,11 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
     if (j->type == 3) charge_break(sim, ch, x, y, CHARGE_LAND_WALL_R);
     if (j->area1 && j->type == 2) charge_area(sim, ch, j->area1, x, y);
     if (j->area_end) { uint8_t *ea = charge_area(sim, ch, j->area_end, x, y);   /* AreaEffect2AtEndOfCharge: Bull's slow, Nori, Ollie, Damian */
+        /* issue #113: Nori's dive. Its end area KatanaKidUltiWarning (KatanaKidHide on him) chains KatanaKidUltiDamage when it
+         * expires (superfix_items.c), which takes the warning's damage pair: charge_area leaves it 0, so the burst dealt
+         * nothing (his jump's contact did the damage, on the path). The pair is the skill's Damage (1250, power 1; my_root
+         * scales the burst's hits), as Bonnie's landing area gets hers */
+        if (ea && j->type == 11 && j->ulti && j->dmg > 0 && is_nori(ch)) I32(ea, 0xe8) = I32(ea, 0xec) = j->dmg;
         if (ea && I32(ch, 0x3c4) > 0 && !j->gad) charge_end_event(ch, ea); }
     if (j->gad) {   /* a gadget's charge: its end area and its CancelOnChargeEnd statuses (Max's shield) only; no super
                      * charge-end listeners, hypercharge refill or pull */
@@ -1276,6 +1292,8 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
         if (j->dmg <= 0 && j->push <= 0) continue;
         if (j->type == 16) continue;   /* Bonnie is in the air: she hits where she lands (charge_end) */
         if (j->type == 22) continue;   /* Moe is underground (0xb5033c: untouchable while +0x490 and type 22): he hits when he surfaces (dig_change) */
+        if (j->type == 11) continue;   /* issue #113: Nori's dive (the one damaging type-11 jump) is in the air: he hits at the burst
+                                        * (KatanaKidUltiWarning -> KatanaKidUltiDamage), TID_KATANA_KID_ULTI_DESC */
         for (int i = 0; i < n; i++) {
             uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
             if (I32(c, 0x80) == j->owner && j->owner >= 0) continue;
@@ -1540,6 +1558,7 @@ static int rail_dash(void *sim, int pidx, uint8_t *ch, uint8_t *sd) {
 static void sf_start_hook(uint64_t *ctx) {   /* 0xb475cc (the one-instruction ret stub = charge start) onEnter */
     if (I32(g_libg->base, 0x12eefb4) != 3 || !E.sim) return;
     uint8_t *ch = (uint8_t *)ctx[0]; int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[3], speed = (int)ctx[6];
+    if (superfix_surge_super) superfix_surge_super(ch);   /* his super's jump: one stage up */
     uint64_t *sp = (uint64_t *)((uint8_t *)ctx + 160); int type = (int)sp[0]; void *item = (void *)sp[2];
     if (type != 6) {   /* diversity round: every other charge (Bull, Darryl, El Primo, ...) through the native per-tick charge code */
         E.sf_ignored++;
@@ -2038,6 +2057,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
     if (--E.depth > 0) return;
     record_positions(sim);
     hyper_tick(sim);
+    { extern void superfix_proj_trail(void *) __attribute__((weak)); if (superfix_proj_trail) superfix_proj_trail(sim); }   /* #113: Jae-Yong's slipstream */
     if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
     item_tick(sim);
     elimination_tick(sim);
@@ -2158,6 +2178,12 @@ int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
  * listeners) whose charge contact (charge_contact_tick) hits every enemy the brawler passes within CHARGE_HIT_R once for `dmg`
  * (raw, scaled there as every charge contact: x2 power level, +10 % per cube) and knocks it back with strength `push`
  * (6 x push u away from the brawler). Without --native-charge 1 the dash moves only. */
+/* superfix_moves.c (Nori's pull through the brawler his rod hooked, which the rod's projectile already hit): v is not hit by
+ * the contact of ch's dash job */
+void env_dash_mark(uint8_t *ch, uint8_t *v) {
+    if (!ch || !v) return;
+    for (int k = 0; k < g_ncj; k++) if (g_cj[k].id == I32(ch, 8) && g_cj[k].nhit < 32) { g_cj[k].hit[g_cj[k].nhit++] = I32(v, 8); return; }
+}
 void env_dash_hits(uint8_t *ch, int dmg, int push) {
     if (!ch || !E.sim || g_native_charge != 1 || !U8(ch, 0x490) || (dmg <= 0 && push <= 0) || g_ncj >= NBE_MAXP) return;
     int id = I32(ch, 8), k; for (k = 0; k < g_ncj && g_cj[k].id != id; k++) {}
@@ -2260,13 +2286,29 @@ static int client_intents(void *sim, int i, uint8_t *ch, const NbeAction *a) {
     else if (a->fire == 2) { fire_input_at(sim, i, ch, 1, a->aim_deg, a->super_dist > 0 && a->super_dist <= 1 ? a->super_dist : 1, cx, cy); E.cl_attacks++; }
     else if (a->fire == 3) gadget_input(sim, i, ch, a->aim_deg, a->super_dist);   /* diversity round */
     else if (a->fire == 4) hyper_input(sim, i, ch);                /* hypercharge round */
+    else if (a->fire == 5) { if (superfix_nori_cast) superfix_nori_cast(sim, i, ch, a->aim_deg, a->super_dist); }   /* issue #113: Nori's held attack */
     else if (a->fire >= 200) skill_idx_input(sim, i, ch, a->fire - 200, a->aim_deg);   /* rl round (tests) */
         else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
     (void)cc; return 1;
 }
+/* issue #113 (Nani): a guided projectile (projectiles_logic TravelType 5: Peep) of brawler ch still flies -> 1. While it does,
+ * the player's joystick steers it (hyper.c on_travel reads env_steer_dir) and the brawler stands (the super's skill has no
+ * CanMoveAtSameTime). */
+static int g_steer_dir1[NBE_MAXP];   /* joystick direction + 1 this step (0 = none) of a player whose guided projectile flies */
+static long g_guided_steps;
+static int guided_flying(void *sim, uint8_t *ch) {
+    int n; void **o = objvec(sim, &n); if (!o || n < 0 || n > MAXOBJ) return 0;
+    for (int k = 0; k < n; k++)
+        if (o[k] && VTOF(o[k]) == VT_PROJ && PTR(o[k], 0xe0) == ch && PTR(o[k], 0x10) && !I32(o[k], 0x90)
+            && ((int (*)(void *))B(0xb7625c))(o[k]) == 5) return 1;
+    return 0;
+}
+int env_guided(uint8_t *ch) { return E.sim && ch ? guided_flying(E.sim, ch) : 0; }   /* starfx.c: Tempered Steel */
+int env_steer_dir(int i) { return i >= 0 && i < NBE_MAXP ? g_steer_dir1[i] - 1 : -1; }
 static void apply_actions(void *sim, const NbeCmd *c) {
     int np; void **ps = players(sim, &np);
     for (int i = 0; i < np && i < NBE_MAXP; i++) {
+        g_steer_dir1[i] = 0;
         if (E.pf[i].n) {   /* last step's attacks (g_fire_delay) arrive first, like the client's queued inputs */
             uint8_t *ch0 = ps[i] ? obj_by_id(sim, player_char_id(ps[i])) : NULL;
             if (ch0 && VTOF(ch0) == VT_CHAR && I32(ch0, 0x3c4) > 0 && !waiting(i)) apply_pending_fires(sim, i, ch0); else E.pf[i].n = 0;
@@ -2293,6 +2335,11 @@ static void apply_actions(void *sim, const NbeCmd *c) {
                 a = &q;
             }
         }
+        if (guided_flying(sim, ch)) {   /* Peep flies: the joystick steers him, Nani stands */
+            g_steer_dir1[i] = a->move_dir >= 0 && a->move_dir < 16 ? a->move_dir + 1 : 0;
+            if (a->move_dir >= 0) { q = *a; q.move_dir = -1; a = &q; }
+            if (g_guided_steps++ < 4) LOG("[env] player %d steers a guided projectile: joystick %d\n", i, g_steer_dir1[i] - 1);
+        }
         if (client_intents(sim, i, ch, a)) continue;
         if (a->move_dir >= 0 && a->move_dir < 16) {
             double r = a->move_dir * M_PI / 8; int tx, ty, cx, cy, jf = g_joy_flag_override; client_pos(i, ch, &cx, &cy);
@@ -2311,6 +2358,7 @@ static void apply_actions(void *sim, const NbeCmd *c) {
         }
         if (a->fire == 3) gadget_input(sim, i, ch, a->aim_deg, a->super_dist);   /* diversity round */
         else if (a->fire == 4) hyper_input(sim, i, ch);                /* hypercharge round */
+        else if (a->fire == 5) { if (superfix_nori_cast) superfix_nori_cast(sim, i, ch, a->aim_deg, a->super_dist); }   /* issue #113: Nori's held attack */
         else if (a->fire >= 200) skill_idx_input(sim, i, ch, a->fire - 200, a->aim_deg);   /* rl round (tests) */
         else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
         if (a->fire == 1) fire_input(sim, i, ch, 0, a->aim_deg, 1);

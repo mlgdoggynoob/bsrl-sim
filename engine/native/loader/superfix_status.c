@@ -50,8 +50,12 @@
  * MountUp (Draco): the component's tick 0xba0048 is never called in this libg; it is run from the character tick (below).
  * Brawler_Rock (Bolt: his speed ramp, ram, vent and the super's speed boost and trail; its component tick 0xb99070 is a bare
  *   `ret`): re-implemented from the character tick (rock_tick, below).
+ * Brawler_PowerLeveler (Surge's stage ladder: speed, range, splits; its component tick 0xb98aa8 is a bare `ret`): re-implemented
+ *   from the character tick and the charge start (surge_tick, superfix_surge_*, below).
  * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
  *   superfix_status_speed (superfix_rage_*, below).
+ * Pearl's Heat (libg fills her bar and reads it for her damage; nothing spends it): her cookies spend it at the projectile
+ *   spawn, her super scales by it and empties it (superfix_heat_*, below).
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
 #include "nbhost.h"
 #include <stdlib.h>
@@ -61,6 +65,7 @@ extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+void hook_bl(Module *m, uint64_t off, void *fn);
 #define B(off) ((uint8_t *)g_libg->base + (off))
 #define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
 #define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
@@ -683,9 +688,13 @@ static void rage_add(uint8_t *ch, int add, const char *why) {
     if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
                             I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
 }
-/* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack */
+static int heat_is(void *c); static int heat_damage(void *attacker, void *src, int dmg);   /* Pearl's Heat (below) */
+/* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack, or
+ * by Pearl's Heat when it is her super's area */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
-    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
+    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !is_char(victim)) return dmg;
+    if (heat_is(attacker)) return heat_damage(attacker, src, dmg);   /* Pearl's super (her Heat, below) */
+    if (!src || !rage_is(attacker)) return dmg;
     if (!rage_wave(src)) return dmg;
     int l = rage_level(attacker); if (!l) return dmg;
     g_nrage_dmg++;
@@ -702,6 +711,151 @@ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int
     }
     if (rage_is(attacker)) { if (rage_wave(src)) rage_add(attacker, RAGE_HIT, "hit"); }
     else { uint8_t *a = rage_owner(attacker); if (a) rage_add(a, RAGE_RAT, "rat"); }
+}
+
+/* Surge (PowerLeveler): his stage ladder (bsrl-sim #113). His Brawler_PowerLeveler component (type 36, the type-name table
+ * 0xaaddd8; factory 0xb9e688 -> ctor 0xb988b0, vtable 0x120a3c0) keeps nothing of it in this build: its tick (vtable +0x40 =
+ * 0xb98aa8) is a bare `ret`, the stage getter 0xb38fe0 is `mov w0, wzr; ret` (its four callers: the component's listener
+ * 0xb98aac, the buddy trait PowerLevelerStatusOnUltiAtStage, and three HUD reads), and nothing reads CharacterData
+ * PowerLevelsType (+0x288, loader 0xaaf524) or PowerLevelsSpeedBuff (+0x28c, 0xaaf538) but the loader. In a host run his
+ * speed stayed 680 and his shot 2 splits after any number of supers. RE-IMPLEMENTED from the texts and the data:
+ * - each super raises his stage by one, up to SURGE_MAX ("every time Surge uses his Super he upgrades", fandom + ldshop;
+ *   superfix_surge_super, from env.c's charge start of the jump); the stages are lost when he is knocked out (env.c's
+ *   teammate respawn and Doug's revive keep his character: superfix_surge_down; else surge_tick: HP 0, a gap in his
+ *   updates, a new character id).
+ * - stage 1+: + PowerLevelsSpeedBuff (140 -> 820 u/s) move speed (superfix_status_speed);
+ * - stage 2+: his main attack reaches SURGE_RANGE instead of its CastingRange (superfix_surge_aim, from hyper.c's projectile
+ *   spawn: the shot that has a ChainBullet is aimed SURGE_RANGE out);
+ * - stage 3: the shot splits into SURGE_SPLITS instead of ChainBullets (2); and at every stage the shot splits only on an
+ *   enemy hit, not at its range end (fandom; superfix_surge_chain, from spawnfix.c's chain at the projectile end).
+ * Not modelled: the stage reset on a Brawl Ball goal or a Knockout round end (no such modes here), the hypercharge's extra
+ *   stage (overcharge_powerleveler), the buddy trait PowerLevelerSpeedBurstOnUltiAt2 (no buddies here), immunity while
+ *   airborne in the jump. Not in the observation: the stage is not an obs field (an OBS_VERSION change). */
+#define CT_SURGE 36
+#define SURGE_TICK 0xb98aa8   /* the component's tick (vtable 0x120a3c0 +0x40): `ret` */
+#define CD_PL_TYPE 0x288      /* CharacterData PowerLevelsType (1 = Surge's ladder) */
+#define CD_PL_SPEED 0x28c     /* CharacterData PowerLevelsSpeedBuff (Surge 140) */
+#define SURGE_MAX 3           /* stages: speed, range, splits (fandom + ldshop; no table column) */
+#define SURGE_RANGE 2600      /* [?] stage 2+ attack range: 8.67 tiles (fandom + ldshop; no table column) */
+#define SURGE_SPLITS 6        /* [?] stage 3 split shots (fandom + ldshop; no table column) */
+typedef struct { uint8_t *ch; int id, pt, stage; } Surge;
+static Surge g_surge[16];   /* one per Surge */
+static long g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end;
+static int surge_is(uint8_t *ch) {
+    if (!is_char(ch)) return 0;
+    uint8_t *cd = ((getp_t)B(0xb6a384))(ch); return cd && I32(cd, CD_PL_TYPE) == 1;
+}
+static Surge *surge_of(uint8_t *ch, int make) {
+    int k; for (k = 0; k < 16 && g_surge[k].ch && !(g_surge[k].ch == ch && g_surge[k].id == I32(ch, 8)); k++) {}
+    if (k < 16 && g_surge[k].ch) return &g_surge[k];
+    if (!make) return NULL;
+    if (k == 16) k = (int)(g_nsurge_up % 16);   /* full: reuse a slot (never with 10 brawlers) */
+    g_surge[k] = (Surge){.ch = ch, .id = I32(ch, 8), .pt = now_tick(ch)};
+    return &g_surge[k];
+}
+static void surge_tick(uint8_t *ch, int t) {   /* once per update of a Surge: the stages go when he is knocked out */
+    Surge *s = surge_of(ch, 1);
+    if ((I32(ch, 0x3c4) <= 0 || t > s->pt + 1) && s->stage) {
+        if (g_superfix_dbg) LOG("[superfix] Surge: ch %d loses stage %d (hp %d, last update %d) tick %d\n", s->id, s->stage, I32(ch, 0x3c4), s->pt, t);
+        s->stage = 0; g_nsurge_reset++; }
+    s->pt = t;
+}
+void superfix_surge_down(void *ch) {   /* env.c: knocked out and kept for a teammate respawn (or Doug's revive) */
+    if (!g_superfix || !mode() || !surge_is(ch)) return;
+    Surge *s = surge_of(ch, 0);
+    if (s && s->stage) { if (g_superfix_dbg) LOG("[superfix] Surge: ch %d knocked out at stage %d\n", s->id, s->stage); s->stage = 0; g_nsurge_reset++; }
+}
+int superfix_surge_stage(void *ch) {   /* Surge's stage, -1 if ch is not a Surge */
+    if (!g_superfix || !mode() || !surge_is(ch)) return -1;
+    Surge *s = surge_of(ch, 0); return s ? s->stage : 0;
+}
+void superfix_surge_super(void *ch) {   /* env.c: a charge (his super's jump) starts */
+    if (!g_superfix || !mode() || !surge_is(ch) || I32(ch, 0x3c4) <= 0) return;
+    Surge *s = surge_of(ch, 1);
+    if (s->stage < SURGE_MAX) { s->stage++; g_nsurge_up++; }
+    if (g_superfix_dbg) LOG("[superfix] Surge: ch %d super -> stage %d, tick %d\n", s->id, s->stage, now_tick(ch));
+}
+/* hyper.c's projectile spawn: a stage-2+ Surge's main shot (the projectile with a ChainBullet, data +0x180; its splits have
+ * none) aimed SURGE_RANGE out along its aim from (x, y) (-1, -1: from him) -> 1 if *tx / *ty changed */
+int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) {
+    if (!data || !PTR(data, 0x180) || superfix_surge_stage(ch) < 2) return 0;
+    if (x == -1 && y == -1) { x = I32(ch, 0x38); y = I32(ch, 0x3c); }
+    double dx = *tx - x, dy = *ty - y, len = sqrt(dx * dx + dy * dy);
+    if (len < 1 || len >= SURGE_RANGE) return 0;
+    *tx = x + (int)lround(dx * SURGE_RANGE / len); *ty = y + (int)lround(dy * SURGE_RANGE / len);
+    g_nsurge_aim++;
+    return 1;
+}
+/* spawnfix.c's chain at a projectile end: how many splits a Surge's shot makes (hit: it ended on an enemy it hit), n its
+ * ChainBullets; n itself when the owner is not a Surge */
+int superfix_surge_chain(void *owner, int hit, int n) {
+    int st = superfix_surge_stage(owner);
+    if (st < 0) return n;
+    if (!hit) { g_nsurge_end++; return 0; }
+    return st >= 3 ? SURGE_SPLITS : n;
+}
+int superfix_surge_speed(uint8_t *ch) {   /* the speed his stage adds (u/s), 0 below stage 1 */
+    if (superfix_surge_stage(ch) < 1) return 0;
+    uint8_t *cd = ((getp_t)B(0xb6a384))(ch); return cd ? I32(cd, CD_PL_SPEED) : 0;
+}
+
+/* Pearl (Cooker): her Heat (bsrl-sim #113). Her CharacterData UniqueProperty 17 gives her the special bar of type 6, max
+ * UniquePropertyValue1 9000 (bar_fix.c). libg still fills it 50 a tick (the character update's 0xb420ac, type 6 in its
+ * mask 0x1844) and still adds value x UniquePropertyValue2 (75) / max to her damage percent (0xb4b660, read when a cookie
+ * is fired: +75 % at a full bar). What is compiled out is the spending, so the bar stayed full and every cookie hit for
+ * x1.75 (a host run: 980 per cookie at power 11, volley after volley), and her super never used it:
+ * - cookies (superfix_heat_spend): the projectile spawn 0xb4b79c reads a UniqueProperty 15 projectile's
+ *   CustomUniquePropertyValue (CookerProjectile -380, plus a card of type 0x137) through 0xbb0d40 at 0xb4c31c and drops the
+ *   result. The bl is redirected: the value is added to her bar (clamped to 0..max), after the cookie took its damage.
+ * - super (superfix_heat_vent, from superfix.c's area spawn: her only area is her super's): the area takes her Heat percent
+ *   at the spawn ("damage grows with the Heat spent", the guides; libg's area damage has no Heat term: 3100 at a full bar in
+ *   a host run), its hits are scaled by it at env.c's damage root (heat_damage, through superfix_rage_damage: the area apply
+ *   0xb2a4c0 passes the area's owner and no source object, so a hit of hers with no source in the spawn tick or the next;
+ *   the Damage area hits once, at its start in the spawn), and
+ *   the bar is emptied ("the super empties the Heat bar"), or keeps the share of a Heat Retention card (starfx_heat_keep:
+ *   "Super will consume 50% less Heat"). */
+#define HEAT_AREAS 16
+#define HEAT_AREA_TICKS 1    /* ticks after the spawn tick a super's Heat percent is kept (its area hits at the start) */
+static struct { void *owner; int pct, until; } g_heat_area[HEAT_AREAS];
+static long g_nheat_spend, g_nheat_vent, g_nheat_dmg;
+int starfx_heat_keep(int i) __attribute__((weak)); int env_char_owner(void *ch) __attribute__((weak));
+static int heat_is(void *c) {   /* Pearl: a character whose data has UniqueProperty 17 and a bar (bar_fix.c's type 6) */
+    if (!is_char(c)) return 0;
+    void *d = ((getp_t)B(0xb6a384))(c);
+    return d && ((geti_t)B(0xab3d04))(d) == 17 && I32(c, 0xc0c) > 0;
+}
+static int heat_pct(uint8_t *ch) {   /* libg's Heat term of 0xb4b660: value x UniquePropertyValue2 / max */
+    void *d = ((getp_t)B(0xb6a384))(ch);
+    return d ? ((geti_t)B(0xab436c))(d) * I32(ch, 0xbf8) / I32(ch, 0xc0c) : 0;
+}
+static int my_heat_spend(void *pdata, uint8_t *cards) {   /* at 0xb4c31c: x1 = the firing character + 0x48 (its card list) */
+    int v = ((int (*)(void *, void *))B(0xbb0d40))(pdata, cards);
+    if (!g_superfix || !g_st_on || !mode() || !cards || !v) return v;
+    uint8_t *ch = cards - 0x48; if (!heat_is(ch)) return v;
+    int mx = I32(ch, 0xc0c), h0 = I32(ch, 0xbf8), h = h0 + v;
+    I32(ch, 0xbf8) = h < 0 ? 0 : h > mx ? mx : h; g_nheat_spend++;
+    if (g_superfix_dbg) LOG("[superfix] Pearl's Heat: ch %d cookie %+d: %d -> %d of %d\n", I32(ch, 8), v, h0, I32(ch, 0xbf8), mx);
+    return v;
+}
+/* superfix.c my_spawn_area: area a of owner ch was spawned (Pearl's: it takes her Heat percent; her bar is spent) */
+void superfix_heat_vent(void *owner, void *a) {
+    uint8_t *ch = owner;
+    if (!g_superfix || !g_st_on || !mode() || !a || !heat_is(ch)) return;
+    int p = heat_pct(ch), h0 = I32(ch, 0xbf8), t = now_tick(ch), k = 0;
+    int keep = starfx_heat_keep && env_char_owner ? starfx_heat_keep(env_char_owner(ch)) : 0;
+    for (int i = 0; i < HEAT_AREAS; i++) if (!g_heat_area[i].owner || g_heat_area[i].until < t) { k = i; break; }
+    if (p > 0) { g_heat_area[k].owner = ch; g_heat_area[k].pct = p; g_heat_area[k].until = t + HEAT_AREA_TICKS; }
+    I32(ch, 0xbf8) = keep > 0 && keep < 100 ? h0 * keep / 100 : 0; g_nheat_vent++;
+    if (g_superfix_dbg) LOG("[superfix] Pearl's super: ch %d Heat %d -> %d, area %p +%d %%, tick %d\n", I32(ch, 8), h0, I32(ch, 0xbf8), a, p, t);
+}
+/* a hit of Pearl (`attacker`) with no source object (an area's): x the Heat percent her super took (superfix_heat_vent) */
+static int heat_damage(void *attacker, void *src, int dmg) {
+    if (src || !attacker) return dmg;
+    for (int i = 0; i < HEAT_AREAS; i++)
+        if (g_heat_area[i].owner == attacker && g_heat_area[i].until >= now_tick(attacker)) {
+            g_nheat_dmg++; return (int)((long)dmg * (100 + g_heat_area[i].pct) / 100);
+        }
+    return dmg;
 }
 
 static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (below, before area_extra) */
@@ -748,6 +902,7 @@ static void on_char_update(uint64_t *ctx) {
             if (I32(c[i], 0x10) == 19 && tk == (void *)B(0xb855ac)) { ((void (*)(void *))B(0xb855ac))(c[i]); g_ntrail++; }
             else if (I32(c[i], 0x10) == CT_ROCK && tk == (void *)B(ROCK_TICK)) rock_tick(ch, c[i], t);   /* Bolt's super (above) */
             else if (I32(c[i], 0x10) == CT_MENDER && tk == (void *)B(MENDER_TICK)) mender_tick(ch, c[i], t);   /* Glowy's tethers (above) */
+            else if (I32(c[i], 0x10) == CT_SURGE && tk == (void *)B(SURGE_TICK)) surge_tick(ch, t);   /* Surge's stages (above) */
             else if (I32(c[i], 0x10) == 28 && tk == (void *)B(0xb95154) && U8(c[i], 76)) {
                 ((void (*)(void *))B(0xb95214))(c[i]); g_nmech++;
                 if (g_superfix_dbg) LOG("[superfix] mech deploy areas: ch %d tick %d\n", I32(ch, 8), t);
@@ -921,7 +1076,9 @@ int superfix_status_speed(uint8_t *ch, int base) {
     if (rq > 1000) base = (int)((long)base * rq / 1000);
     int rl = g_superfix && g_st_on && mode() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
     if (rl) base += RAGE_SPEED * rl;
-    int own = rq > 1000 || rl;
+    int sb = g_superfix && mode() && ch ? superfix_surge_speed(ch) : 0;   /* Surge's stage 1+ speed (surge_tick) */
+    base += sb;
+    int own = rq > 1000 || rl || sb;
     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
     if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return own ? base : -1; memset(&m, 0, sizeof m); }
     m.spd_ba += extra > 0 ? extra : 0;   /* added like a status's SpeedBoostAbsolute */
@@ -1093,9 +1250,9 @@ static int same_area_immune(uint8_t *d, uint8_t *o, int t) {   /* 1 = skip o; el
  *   HotAndOverheals 45 (Pam's hypercharged turret, MinigunOverchargedHealingStationHeal): the data's type is set to Hot 4 at
  *     its first area tick (and the apply run once), so libg heals with it as with the normal turret's HealingStationHeal;
  *     the overheal shield (OverHealTicks / MaxOverHeal / OverHealMultiplier) is superfix.c's turret heal + hyper.c's hyper_overheal.
+ *   MeepleCheatArea 44 (Meeple's super, bsrl-sim #113): its wall pierce is libg's; Rule Bending's reload (cheat_zone).
  * Not done: SpeedBuff 11 / IncreaseHealth 22 (no row in use), ReloadSpeedBuff 12 (only MechaDudeReloadTower's area, a
- *   summon nothing spawns), MeepleCheatArea 44 (its statuses' AttackThroughWalls / MoveThroughWalls / pierce have no
- *   reader here), ShootsProjectileToSource 51 (Mortis's hypercharged dash: its MortisOverchargedBulletSpawner area is
+ *   summon nothing spawns), ShootsProjectileToSource 51 (Mortis's hypercharged dash: its MortisOverchargedBulletSpawner area is
  *   never spawned in this build). Walls (MeepleWallSpawn 42, GladiatorWallSpawn 55) and HpBasedStun 43: spawnfix.c and
  *   superfix_cc.c. Notes: notes/issue19-final.md. */
 #define SC_TICKS 20   /* super charge areas: CustomValue once a second (a guess: the rate is server code, not in the client) */
@@ -1206,10 +1363,33 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
         }
     }
 }
+/* bsrl-sim #113: Meeple's Critical Success (MeepleCheatArea 44: MeepleSuperArea r 1000, the hypercharged
+ * MeepleOverchargedSuperArea r 1300, 10 s). Its wall pierce ("allowing all team projectiles in the Super area to pierce
+ * through environment", TID_MEEPLE_ULTI_DESC) is libg's own: measured (meeple_check), her shots and her teammates' from inside
+ * the zone go through walls, an enemy's from inside do not, and none once the zone is gone. Rule Bending (Meeple_unique_2,
+ * super_area_recharge_buff, Value 20: "Critical success also increases allies reload speed within the area by 20%") has no
+ * reader in this libg: here, at every tick of the area, every live brawler of the owner's team within libg's reach of the
+ * area (0xb2b298; Meeple too) gets the Value in the reload aggregate (zone mark ZN_RELOAD, already r: T x 100 / (100 + r))
+ * when the area's owner carries the card (starfx.c starfx_area_reload).
+ * Not done: the hypercharged MeepleOverchargedPassWall status's MoveThroughWalls / Water (no mover reader). */
+static long g_ncheat_reload;
+int starfx_area_reload(int i);   /* starfx.c: Rule Bending's Value of player i's card, 0 without it */
+static void cheat_zone(uint8_t *a, uint8_t *d, uint8_t *owner, int t) {
+    int rb = is_char(owner) ? starfx_area_reload(env_char_owner(owner)) : 0;
+    if (rb <= 0) return;
+    int n, team = ((geti_t)B(0xb6a820))(a), ax = I32(a, 0x38), ay = I32(a, 0x3c); void **v = objects(owner, &n);
+    for (int i = 0; v && i < n; i++) {
+        uint8_t *o = v[i];
+        if (!is_char(o) || I32(o, 0x3c4) <= 0 || ((geti_t)B(0xb6a820))(o) != team || !(((geti_t)B(0xb34de4))(o) & 1)) continue;
+        long dx = I32(o, 0x38) - ax, dy = I32(o, 0x3c) - ay, rr = ((int (*)(void *, void *))B(0xb2b298))(d, o);
+        if (dx * dx + dy * dy <= rr * rr) { zone_mark(o, ZN_RELOAD, rb, t); g_ncheat_reload++; }
+    }
+}
 static void area_extra(uint8_t *a, uint8_t *d, int type) {
     uint8_t *owner = PTR(a, 0x108);
     if (!owner) return;
     int t = now_tick(a); if (t < 0) return;
+    if (type == 44) { cheat_zone(a, d, owner, t); return; }   /* Meeple's super (above) */
     if (type == 3 && I32(d, 0x154) > 0) return;   /* libg's gate let it through */
     if (type == 19) { AreaRec *r = area_rec(a, d, t, t); if (r->n++ == 0) oil_add(a, d, t); return; }   /* Amber's oil (above) */
     if (type == 32 || type == 33) {   /* issue #19 final: the owner's marks, every tick of the area */
@@ -1289,6 +1469,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
     }
 }
 
+static int ptrail_area(void *a);   /* (below) a projectile trail area */
 void superfix_status_area(uint8_t *a) {
     if (!g_superfix || !mode() || !a) return;
     uint8_t *d = ((getp_t)B(0xb6a384))(a);
@@ -1300,7 +1481,7 @@ void superfix_status_area(uint8_t *a) {
     }
     if (d) { int ty = I32(d, 0x118);   /* issue #19 leftovers: the dropped types above */
         if (ty == 1 || ty == 3 || ty == 10 || ty == 17 || ty == 23 || ty == 26 || ty == 29 || ty == 31 ||
-            ty == 18 || ty == 19 || ty == 32 || ty == 33 || ty == 40 || ty == 45 || ty == 57) { area_extra(a, d, ty); return; } }
+            ty == 18 || ty == 19 || ty == 32 || ty == 33 || ty == 40 || ty == 44 || ty == 45 || ty == 57) { area_extra(a, d, ty); return; } }
     if (!d || I32(d, 0x118) != 36) return;
     void *self = PTR(d, 0x88), *ally = PTR(d, 0x90), *enemy = PTR(d, 0x98);
     uint8_t *owner = PTR(a, 0x108);
@@ -1315,7 +1496,7 @@ void superfix_status_area(uint8_t *a) {
     /* issue #64: so does a summon's own area (superfix_summon_area: it lives as long as its summon) whose Self / Ally status is
      * Refreshable: Starr Nova's MagicalGirlFlyArea (MagicalGirlLevitation, 10 ticks, "float inside of the area") */
     int summon_own = !(((geti_t)B(0xb34de4))(owner) & 1) && ((self && U8(self, SE_REFRESH)) || (ally && U8(ally, SE_REFRESH)));
-    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own), again = ar->n++ > 0;
+    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own || ptrail_area(a)), again = ar->n++ > 0;
     ar->next = interval > 0 ? t + interval : rep ? t + 1 : 0x7fffffff;
     int n; void **v = objects(owner, &n); if (!v) return;
     int team = ((geti_t)B(0xb6a820))(a), player = ((geti_t)B(0xb6a754))(a), ax = I32(a, 0x38), ay = I32(a, 0x3c);
@@ -1334,6 +1515,49 @@ void superfix_status_area(uint8_t *a) {
         ((apply_t)B(0xb35dd0))(o, st, player, team, a, owner, I32(a, 0xf8), 0, -1, -1, 0);
         hits++; g_narea_hits++;
         v = objects(owner, &n); if (!v) break;   /* a trigger cannot run here (deferred to the char tick), but stay safe */
+    }
+}
+
+/* Projectile trails (bsrl-sim #113, Jae-Yong's slipstream; RE-IMPLEMENTED): ProjectileData +0x158 is the skin's
+ * SpawnAreaEffectTrail (table loader 0xaf9284, getter 0xafa814; AlternatorProjectileSpeedTrail) and +0x160 its
+ * AreaEffectTrailMinDistance (0xafa81c; 300); the projectile init at 0xb6ff58 copies them into the projectile, but nothing
+ * in this libg spawns the areas (none was ever seen live). Here, once per tick (env.c env_tick_leave), every flying
+ * projectile (+0x90 finished 0) whose trail area is a StatusEffect area (+0x118 == 36) and whose source (+0xe0) is a live
+ * character drops that area at its position when first seen and again each MinDistance units it travelled since the last
+ * one (the shipped helper 0xb35c40, kind 2, as Bolt's trail); superfix_status_area then gives its StatusEffectSelf / Ally
+ * (AlternatorProjectileSpeedTrail: +20 % speed for 15 ticks) every tick while it lives to the owner and his teammates
+ * inside (a trail speeds whoever walks on it later; such an area has no TickInterval, so it would apply only once). Other trail kinds
+ * (Amber's PetrolDistribution flask trail, Berry's HotAndDot paint) keep their own code. */
+#define PTRAIL_MAX 64
+typedef struct { uint8_t *pj; int id, x, y, seen; } PTrail;
+static PTrail g_ptrail[PTRAIL_MAX]; static long g_nptrail;
+#define PTAREA_MAX 128   /* trail areas this file spawned (2.5 s each: a few shots' worth), so superfix_status_area repeats them */
+static struct { void *a; int id; } g_ptarea[PTAREA_MAX]; static int g_ptarea_pos;
+static int ptrail_area(void *a) {
+    for (int k = 0; k < PTAREA_MAX; k++) if (g_ptarea[k].a == a && g_ptarea[k].id == I32(a, 8)) return 1;
+    return 0;
+}
+void superfix_proj_trail(void *sim) {
+    if (!g_superfix || !g_st_on || !sim || !PTR(sim, 0)) return;
+    void *h = PTR(sim, 0); int n = I32(h, 0xc); void **o = PTR(h, 0);
+    static int stamp; stamp++;
+    for (int i = 0; o && i < n; i++) {
+        uint8_t *pj = o[i];
+        if (!pj || (int)((uint8_t *)PTR(pj, 0) - g_libg->base) != VT_PROJ || I32(pj, 0x90)) continue;
+        uint8_t *d = PTR(pj, 0x10), *ad = d ? PTR(d, 0x158) : NULL, *src = PTR(pj, 0xe0);
+        if (!ad || I32(ad, 0x118) != 36 || !is_char(src) || I32(src, 0x3c4) <= 0 || !PTR(src, 0x20)) continue;
+        int x = I32(pj, 0x38), y = I32(pj, 0x3c), md = I32(d, 0x160), k, f = -1;
+        for (k = 0; k < PTRAIL_MAX && !(g_ptrail[k].pj == pj && g_ptrail[k].id == I32(pj, 8)); k++)
+            if (f < 0 && (!g_ptrail[k].pj || g_ptrail[k].seen != stamp - 1)) f = k;   /* empty, or a projectile gone */
+        int fresh = k == PTRAIL_MAX;
+        if (fresh) { if (f < 0) continue; k = f; g_ptrail[k] = (PTrail){pj, I32(pj, 8), x, y, stamp}; }
+        PTrail *t = &g_ptrail[k]; t->seen = stamp;
+        long dx = x - t->x, dy = y - t->y;
+        if (!fresh && (md <= 0 || dx * dx + dy * dy < (long)md * md)) continue;
+        t->x = x; t->y = y;
+        void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(src, ad, x, y, 0, 2, NULL);
+        if (a) { g_nptrail++; g_ptarea[g_ptarea_pos].a = a; g_ptarea[g_ptarea_pos].id = I32(a, 8); g_ptarea_pos = (g_ptarea_pos + 1) % PTAREA_MAX; }
+        if (g_superfix_dbg) LOG("[superfix] st: projectile %d trail area %d at %d,%d (%p)\n", I32(pj, 8), data_id(ad), x, y, a);
     }
 }
 
@@ -1363,6 +1587,8 @@ void superfix_status_install(void) {
     if (*(uint32_t *)B(0xba3258) == 0x2a1f03e0 && *(uint32_t *)B(0xba325c) == 0xd65f03c0) hook_replace(g_libg, 0xba3258, (void *)my_lifesteal_pct);
     else LOG("[superfix] status: lifesteal query 0xba3258 bytes differ, lifesteal left out\n");
     if (g_superfix_dbg && *(uint32_t *)B(0xba0244) == 0xa9bd7bfd) hook_enter(g_libg, 0xba0244, on_mount_trigger);
+    if (*(uint32_t *)B(0xb4c31c) == 0x94019289) hook_bl(g_libg, 0xb4c31c, (void *)my_heat_spend);   /* bl 0xbb0d40 (Pearl's Heat) */
+    else LOG("[superfix] status: heat spend 0xb4c31c bytes differ, Pearl's Heat stays full\n");
     if (*(uint32_t *)B(0xb8fa54) == 0xa9be7bfd && *(uint32_t *)B(0xb8faa0) == 0x97fffe89)   /* stp x29, x30, [sp, #-32]!; bl 0xb8f4c4 */
         o_pierce_hit = (hitl_t)hook_replace(g_libg, 0xb8fa54, (void *)my_pierce_hit);
     else LOG("[superfix] status: Pierce's hit listener 0xb8fa54 bytes differ, his auto shots drop shells\n");
@@ -1374,10 +1600,10 @@ void superfix_status_status(void) {
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld), "
         "reloads %ld, last-shot swaps %ld (back %ld), shells %ld, auto shots %ld (hits with no shell %ld); "
-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
+        "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
         g_npierce_mark, g_npierce_wave2, g_npierce_drop,
-        g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto, g_npierce_noshell, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
-        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break);
+        g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto, g_npierce_noshell, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
 }

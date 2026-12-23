@@ -31,7 +31,8 @@ enum { NBE_ST_BOOT = 0, NBE_ST_READY = 1, NBE_ST_RUNNING = 2, NBE_ST_DEAD = 9 };
 typedef struct {
     int32_t move_dir;     /* -1 = joystick released (stop if moving), 0..15 = direction k*22.5 deg (x right, y down) */
     int32_t fire;         /* 0 none, 1 attack (attack_angle), 2 super (super_angle + super_dist), 3 gadget (input kind 8, diversity round),
-                             4 hypercharge (hypercharge round, hyper.c; no aim) */
+                             4 hypercharge (hypercharge round, hyper.c; no aim), 5 the main attack held (Nori's rod cast,
+                             superfix_moves.c: aim_deg, super_dist = the charge share; other brawlers: nothing) */
     float aim_deg;        /* any degrees, x right / y down */
     float super_dist;     /* (0, 1] -> leap length 2600 * dist; fire 3: a thrown gadget lands this share of its CastingRange out
                              (gadget.c aimed_range; 0 = full range) */
