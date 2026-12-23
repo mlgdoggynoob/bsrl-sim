@@ -163,7 +163,11 @@ static int my_is_oc(void *ch) {
  * towards the nearest live enemy character within HomeDistance (data +0x228) x 100 units of the projectile (Doug's hot dog,
  * UniqueProperty 14 (data +0x234): the nearest live teammate of the thrower other than himself; "extreme homing towards
  * teammates", release notes June 2025, TID_REVIVER_ULTI_DESC "for a target ally"). The game's own
- * code then sweeps to that position (walls, hits, damage) and ends the flight at SteerLifeTime (its end tick +0x2c). */
+ * code then sweeps to that position (walls, hits, damage) and ends the flight at SteerLifeTime (its end tick +0x2c).
+ * A guided projectile (TravelType 5: Nani's Peep, ControllerUltiProjectile, HomeDistance 0) is steered by its thrower's
+ * player instead (TID_CONTROLLER_ULTI_DESC "can steer him remotely"): from SteerIgnoreTicks on it turns by at most
+ * SteerStrength degrees per tick towards the joystick direction that player's action sends (env.c env_steer_dir; the
+ * move does not walk the thrower while the projectile flies), straight on while that player sends none. */
 #define STEER_MAX 64
 static struct { uint8_t *pr; int start, last, heading; } g_steer[STEER_MAX];
 static long g_nsteer, g_nsteer_turn;
@@ -172,6 +176,10 @@ static int angle_to(int dx, int dy) { return (dx | dy) ? ((int (*)(int, int))B(0
 #define UP_LIFESAVER 14   /* projectiles_logic UniqueProperty of Doug's hot dog (ReviverUltiProjectile; env.c life_mark) */
 /* nearest live enemy character of projectile pr within r of (x, y) (the object list and tests of spawnfix.c nearest_enemy);
  * for a hot dog the nearest live teammate */
+int env_char_owner(void *ch) __attribute__((weak));   /* env.c: player index of a brawler, -1 */
+int env_steer_dir(int i) __attribute__((weak));       /* env.c: player i's joystick direction 0..15 this step, -1 none */
+#define TRAVEL_GUIDED 5   /* projectiles_logic TravelType of a player-steered projectile (Nani's Peep) */
+static long g_nguided_turn;
 static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
     uint8_t *mgr = PTR(pr, 0x20); void **arr = mgr ? PTR(mgr, 0x28) : NULL; int cnt = mgr ? I32(mgr, 0x34) : 0;
     if (!arr || cnt < 1 || cnt > 512) return NULL;
@@ -233,6 +241,8 @@ static void on_travel(uint64_t *c) {
     if (!d) return;
     if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
     int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
+    int guided = ((int (*)(void *))B(0xb7625c))(pr) == TRAVEL_GUIDED, gdir = -1;
+    if (guided && env_char_owner && env_steer_dir && PTR(pr, 0xe0)) { int o = env_char_owner(PTR(pr, 0xe0)); gdir = o >= 0 ? env_steer_dir(o) : -1; }
     int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr)), start = I32(pr, 0x28);
     int k = 0, fr = -1;
     for (; k < STEER_MAX && !(g_steer[k].pr == pr && g_steer[k].start == start); k++)
@@ -246,10 +256,14 @@ static void on_travel(uint64_t *c) {
     }
     int x = I32(pr, 0x38), y = I32(pr, 0x3c), step = I32(pr, 0x14c) / 20, h = g_steer[k].heading;
     for (int t = g_steer[k].last + 1; t <= now && t <= g_steer[k].last + 8; t++) {   /* one step per tick (the first call: none) */
-        uint8_t *tg = t - start >= I32(d, 0x224) ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;
-        if (tg) {
-            int want = angle_to(I32(tg, 0x38) - x, I32(tg, 0x3c) - y), diff = ((want - h) % 360 + 540) % 360 - 180;
+        int steer = t - start >= I32(d, 0x224), want = 0, have = 0;
+        uint8_t *tg = steer && !guided ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;
+        if (tg) { want = angle_to(I32(tg, 0x38) - x, I32(tg, 0x3c) - y); have = 1; }
+        else if (steer && gdir >= 0) { want = gdir * 45 / 2; have = 1; }   /* move_dir: 22.5 degree steps, x right, y down (as the heading) */
+        if (have) {
+            int diff = ((want - h) % 360 + 540) % 360 - 180;
             h += diff > str ? str : diff < -str ? -str : diff; h = (h % 360 + 360) % 360; g_nsteer_turn++;
+            if (guided && g_nguided_turn++ < 6) LOG("[hyper] guided projectile %d: heading %d -> %d (joystick %d)\n", I32(pr, 8), h, want, gdir);
         }
         x += (sin1024(h + 90) * step) >> 10; y += (sin1024(h) * step) >> 10;
     }

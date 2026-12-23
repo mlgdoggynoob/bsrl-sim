@@ -2270,9 +2270,24 @@ static int client_intents(void *sim, int i, uint8_t *ch, const NbeAction *a) {
         else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
     (void)cc; return 1;
 }
+/* issue #113 (Nani): a guided projectile (projectiles_logic TravelType 5: Peep) of brawler ch still flies -> 1. While it does,
+ * the player's joystick steers it (hyper.c on_travel reads env_steer_dir) and the brawler stands (the super's skill has no
+ * CanMoveAtSameTime). */
+static int g_steer_dir1[NBE_MAXP];   /* joystick direction + 1 this step (0 = none) of a player whose guided projectile flies */
+static long g_guided_steps;
+static int guided_flying(void *sim, uint8_t *ch) {
+    int n; void **o = objvec(sim, &n); if (!o || n < 0 || n > MAXOBJ) return 0;
+    for (int k = 0; k < n; k++)
+        if (o[k] && VTOF(o[k]) == VT_PROJ && PTR(o[k], 0xe0) == ch && PTR(o[k], 0x10) && !I32(o[k], 0x90)
+            && ((int (*)(void *))B(0xb7625c))(o[k]) == 5) return 1;
+    return 0;
+}
+int env_guided(uint8_t *ch) { return E.sim && ch ? guided_flying(E.sim, ch) : 0; }   /* starfx.c: Tempered Steel */
+int env_steer_dir(int i) { return i >= 0 && i < NBE_MAXP ? g_steer_dir1[i] - 1 : -1; }
 static void apply_actions(void *sim, const NbeCmd *c) {
     int np; void **ps = players(sim, &np);
     for (int i = 0; i < np && i < NBE_MAXP; i++) {
+        g_steer_dir1[i] = 0;
         if (E.pf[i].n) {   /* last step's attacks (g_fire_delay) arrive first, like the client's queued inputs */
             uint8_t *ch0 = ps[i] ? obj_by_id(sim, player_char_id(ps[i])) : NULL;
             if (ch0 && VTOF(ch0) == VT_CHAR && I32(ch0, 0x3c4) > 0 && !waiting(i)) apply_pending_fires(sim, i, ch0); else E.pf[i].n = 0;
@@ -2298,6 +2313,11 @@ static void apply_actions(void *sim, const NbeCmd *c) {
                 if ((long)(tx - I32(ch, 0x38)) * (tx - I32(ch, 0x38)) + (long)(ty - I32(ch, 0x3c)) * (ty - I32(ch, 0x3c)) < 150L * 150) q.move_dir = -1;
                 a = &q;
             }
+        }
+        if (guided_flying(sim, ch)) {   /* Peep flies: the joystick steers him, Nani stands */
+            g_steer_dir1[i] = a->move_dir >= 0 && a->move_dir < 16 ? a->move_dir + 1 : 0;
+            if (a->move_dir >= 0) { q = *a; q.move_dir = -1; a = &q; }
+            if (g_guided_steps++ < 4) LOG("[env] player %d steers a guided projectile: joystick %d\n", i, g_steer_dir1[i] - 1);
         }
         if (client_intents(sim, i, ch, a)) continue;
         if (a->move_dir >= 0 && a->move_dir < 16) {

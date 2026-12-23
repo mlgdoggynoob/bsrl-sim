@@ -443,6 +443,13 @@ result with `engine/`:
   `starfx_area_reload`); Do Not Pass Go (Meeple_unique) adds its 300 at the power level (600) to a hit of her projectile
   whose line from its start to the victim crosses environment (`starfx.c` `starfx_pierce_bonus`, from env.c's root).
   `python -m meeple_check`.
+- `nani_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Nani's Peep (`hyper.c` `on_travel`, `env.c`
+  `guided_flying` / `env_steer_dir`). Peep (TravelType 5, HomeDistance 0) flew straight along the aim: the player steer
+  is server code, compiled out. Now, while a guided projectile of a brawler flies, its player's joystick turns it from
+  SteerIgnoreTicks (10) on by at most SteerStrength (7) degrees a tick towards the joystick direction, and the brawler stands
+  (her super has no CanMoveAtSameTime); no joystick, straight on. `starfx.c`: her star power Tempered Steel
+  (Controller_unique_2, shield_while_ulti) takes Value1 % (80) off the damage she takes while Peep flies.
+  `python -m nani_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
