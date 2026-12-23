@@ -1,0 +1,113 @@
+knob,cls,family,values,rules,brawlers,buildable_now,needs_enemy_id,needs_new_perception,median_guess,median_vs_own_range,kind,lo,start,hi,why
+K01,?,ammo and resource gate,2,1,1,0,2,0,1.5,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K02,?,cover and bush distance,4,3,1,4,0,0,3.0,0.31,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K03,?,fight band,6,4,1,4,2,0,7.0,0.72,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K04,?,finish cutoff,1,1,1,0,1,0,40.0,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K05,?,mate hp cutoff,1,1,1,0,0,1,60.0,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K06,?,mate leash,1,1,1,0,0,1,7.0,0.72,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K07,?,self hp cutoff,1,1,1,1,0,0,40.0,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K08,?,strike distance,5,4,1,2,1,2,9.0,0.93,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K09,?,threat radius,3,2,1,0,2,1,6.0,0.62,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K10,?,timing,2,2,1,1,1,0,0.65,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K11,artillery,ammo and resource gate,24,23,11,13,4,7,1.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K12,artillery,case by case,7,7,6,3,2,2,0.0,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K13,artillery,cover and bush distance,21,20,9,6,11,4,3.0,0.47,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K14,artillery,fight band,25,23,11,6,14,5,6.0,0.75,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K15,artillery,finish cutoff,8,8,8,3,2,3,32.5,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K16,artillery,macro distance,10,8,8,7,0,3,6.5,1.0,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K17,artillery,mate hp cutoff,7,6,4,4,2,1,0.5,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K18,artillery,mate leash,10,10,6,6,2,2,4.0,0.62,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K19,artillery,reach margin,6,6,5,1,4,1,2.0,0.32,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K20,artillery,self hp cutoff,25,25,11,7,5,13,40.0,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K21,artillery,strike distance,32,30,14,8,10,14,5.0,0.68,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K22,artillery,threat radius,30,26,13,5,10,15,4.0,0.55,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K23,artillery,timing,6,6,4,0,0,6,1.0,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K24,assassin,ammo and resource gate,37,34,11,17,1,19,1.5,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K25,assassin,case by case,2,2,2,1,0,1,5.5,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K26,assassin,cover and bush distance,22,22,14,13,3,6,3.5,1.06,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K27,assassin,fight band,95,81,19,37,17,41,5.0,1.31,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K28,assassin,finish cutoff,54,50,18,21,8,25,0.5,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K29,assassin,macro distance,13,12,9,6,1,6,6.0,1.2,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K30,assassin,mate hp cutoff,6,6,5,3,0,3,0.5,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K31,assassin,mate leash,14,14,9,3,4,7,5.5,1.1,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K32,assassin,reach margin,6,6,4,0,3,3,1.5,0.31,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K33,assassin,self hp cutoff,58,57,19,15,10,33,0.5,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K34,assassin,strike distance,66,59,16,23,5,38,4.5,1.39,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K35,assassin,threat radius,34,29,18,9,4,21,4.0,1.11,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K36,assassin,timing,19,19,11,6,1,12,2.0,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K37,controller,ammo and resource gate,37,32,16,24,3,10,1.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K38,controller,case by case,4,4,4,2,0,2,9.0,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K39,controller,cover and bush distance,29,26,14,16,3,10,5.0,0.56,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K40,controller,fight band,90,65,17,34,22,34,6.0,0.78,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K41,controller,finish cutoff,18,14,9,5,4,9,40.0,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K42,controller,macro distance,22,18,11,9,0,13,6.0,0.9,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K43,controller,mate leash,20,19,11,10,3,7,5.0,0.65,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K44,controller,reach margin,1,1,1,0,1,0,1.0,0.17,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K45,controller,self hp cutoff,25,25,14,7,3,15,40.0,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K46,controller,strike distance,35,29,13,12,7,16,7.0,1.0,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K47,controller,threat radius,38,27,17,1,15,22,4.0,0.55,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K48,controller,timing,7,7,5,4,0,3,2.0,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K49,damage dealer,ammo and resource gate,28,24,9,16,1,11,1.5,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K50,damage dealer,case by case,3,2,2,1,0,2,6.0,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K51,damage dealer,cover and bush distance,34,32,14,16,6,12,5.0,0.56,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K52,damage dealer,fight band,71,52,16,18,10,43,6.0,0.68,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K53,damage dealer,finish cutoff,18,18,12,6,0,12,25.0,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K54,damage dealer,macro distance,23,17,11,13,3,7,8.0,0.98,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K55,damage dealer,mate hp cutoff,2,2,2,2,0,0,25.25,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K56,damage dealer,mate leash,9,9,7,5,0,4,5.0,0.49,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K57,damage dealer,reach margin,4,4,2,0,2,2,2.5,0.26,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K58,damage dealer,self hp cutoff,39,32,15,11,3,25,0.8,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K59,damage dealer,strike distance,41,39,15,14,3,24,7.0,0.86,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K60,damage dealer,threat radius,36,28,13,6,13,17,5.0,0.58,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K61,damage dealer,timing,8,8,6,1,3,4,4.0,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K62,marksman,ammo and resource gate,10,9,7,2,1,7,1.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K63,marksman,case by case,1,1,1,0,0,1,30.0,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K64,marksman,cover and bush distance,25,24,8,12,7,6,6.0,0.8,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K65,marksman,fight band,47,37,10,14,10,23,6.0,0.8,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K66,marksman,finish cutoff,17,15,7,7,4,6,25.0,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K67,marksman,macro distance,10,7,5,2,2,6,8.0,0.8,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K68,marksman,mate hp cutoff,1,1,1,1,0,0,50.0,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K69,marksman,mate leash,4,4,3,0,1,3,5.0,0.53,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K70,marksman,reach margin,3,3,3,0,1,2,2.0,0.22,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K71,marksman,self hp cutoff,16,15,8,5,2,9,0.85,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K72,marksman,strike distance,16,14,8,7,3,6,4.0,0.45,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K73,marksman,threat radius,23,17,10,7,7,9,5.0,0.56,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K74,marksman,timing,11,9,7,2,2,7,1.1,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K75,shared,ammo and resource gate,18,15,0,5,5,8,2.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K76,shared,case by case,6,6,0,4,2,0,13.25,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K77,shared,cover and bush distance,14,14,0,6,0,8,2.0,,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K78,shared,fight band,38,34,0,18,10,10,2.0,,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K79,shared,finish cutoff,18,18,0,9,1,8,25.0,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K80,shared,macro distance,9,8,0,5,0,4,4.0,,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K81,shared,mate hp cutoff,3,2,0,3,0,0,60.0,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K82,shared,mate leash,10,10,0,5,1,4,4.5,,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K83,shared,reach margin,25,23,0,5,6,14,2.0,,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K84,shared,self hp cutoff,35,29,0,19,0,16,0.7,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K85,shared,strike distance,7,6,0,2,0,5,4.0,,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K86,shared,threat radius,9,8,0,2,4,3,5.0,,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K87,shared,timing,17,16,0,5,2,10,3.0,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K88,support,ammo and resource gate,13,9,6,9,2,2,2.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K89,support,case by case,1,1,1,1,0,0,65.0,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K90,support,cover and bush distance,10,10,6,3,2,5,5.0,0.83,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K91,support,fight band,43,34,10,12,18,13,6.0,0.75,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K92,support,finish cutoff,28,24,7,9,7,12,0.45,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K93,support,macro distance,17,13,7,8,0,9,6.0,0.72,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K94,support,mate hp cutoff,22,21,8,9,0,13,0.8,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K95,support,mate leash,28,26,10,11,3,14,5.0,0.67,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K96,support,self hp cutoff,28,22,9,7,1,20,0.6,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K97,support,strike distance,23,22,7,6,3,14,6.0,0.89,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K98,support,threat radius,26,24,10,5,5,16,5.0,0.63,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K99,support,timing,8,8,4,4,0,4,1.75,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"
+K100,tank,ammo and resource gate,40,36,18,11,4,25,1.0,,shift,-1,0,1,"bars (or charges, notes, rage) needed before a rule commits; whole bars only, clamped to 0 and the brawler max"
+K101,tank,case by case,6,6,5,4,0,2,8.5,,per value,,,,"odd units (speed, angle, damage multiple, hit chance): tuned one by one in stage 3 if the rule fires often, else left"
+K102,tank,cover and bush distance,41,40,17,15,6,20,5.0,0.82,scale,0.7,1.0,1.3,"how far the brawler goes for a wall or bush; short trips keep tempo, long ones waste time"
+K103,tank,fight band,118,93,24,32,29,57,5.0,0.92,scale,0.7,1.0,1.3,"where the brawler stands while trading; guides only give words like edge of range, so +/-30 % of the guess covers inside-range to just outside it"
+K104,tank,finish cutoff,52,48,20,13,7,32,0.5,,shift,-0.15,0.0,0.15,"enemy hp below which a rule commits for the kill; the bot reads hp bars with some noise, so steps smaller than 0.05 are not worth testing"
+K105,tank,macro distance,29,24,16,7,1,21,7.0,1.5,scale,0.7,1.0,1.3,"gas margins and map-level distances; the planner already uses 2-7 tiles from the poison, so +/-30 % stays inside sane play"
+K106,tank,mate hp cutoff,9,9,7,4,0,5,0.5,,shift,-0.15,0.0,0.15,"teammate hp that triggers a heal, protect or save"
+K107,tank,mate leash,37,36,16,17,3,17,4.0,0.9,scale,0.7,1.0,1.3,"distance kept to a teammate (duo / trio); the sim regroup leash is 1.5-4 tiles, so this stays close to the guess"
+K108,tank,reach margin,3,3,3,2,0,1,2.0,0.33,offset,-1.0,0.0,1.0,tiles added to an enemy reach (stay outside its range + N); one tile each way spans hugging the edge to a safe gap
+K109,tank,self hp cutoff,76,69,22,17,11,48,0.5,,shift,-0.15,0.0,0.15,own hp below which a rule disengages or above which it commits; 0.15 each way spans cautious to greedy without reaching nonsense like 0.05 or 0.95
+K110,tank,strike distance,73,59,20,25,6,42,5.0,1.0,scale,0.7,1.0,1.3,how far a kill or ability rule reaches for a target; bounded below by wasting the chance and above by missing or overextending
+K111,tank,threat radius,42,36,18,13,4,25,5.0,1.0,scale,0.7,1.0,1.3,"how close a threat must be before a survival or defensive rule fires; too small reacts late, too big flees from fights it wins"
+K112,tank,timing,10,10,8,2,1,7,0.75,,scale,0.5,1.0,2.0,"windows and waits in seconds; reaction times are the least known, so the range is widest (half to double)"

@@ -1,8 +1,8 @@
-# Cosmo and Vince (issue #31), a diff on top of pearl_super.patch. Paths relative to engine/. newbrawl.c: what the
+# Cosmo and Vince (issue #31), a diff on top of pierce_super.patch. Paths relative to engine/. newbrawl.c: what the
 # rows v70_port.py appends name and libg 68 has no code for (Cosmo's orbiters around his carrier, his magnet's homing;
-# Vince's caterpillars, moths, super stages, the super's damage per moth and mark). Weak hooks in env.c (damage root,
-# proj_pct, battle reset), hyper.c (spawn, circling, steer target), superfix_status.c (character tick), superfix.c
-# (install, counts); gadget.c exports its summon call. Off with NB_NEWBRAWL=0, and inert without the ported rows.
+# Vince's caterpillars kept host-side, moths, super stages, the super's damage per moth and mark). Weak hooks in env.c
+# (damage root, proj_pct, battle reset), hyper.c (spawn, circling, steer target), superfix_status.c (character tick),
+# superfix.c (install, counts). Off with NB_NEWBRAWL=0, and inert without the ported rows.
 diff --git a/native/loader/build.sh b/native/loader/build.sh
 index 220bfc3..8c039d7 100755
 --- a/native/loader/build.sh
@@ -15,10 +15,10 @@ index 220bfc3..8c039d7 100755
 +  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c newbrawl.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c botfx.c showdown_mods.c trace.c thunk.S -lm -lpthread
  mv -f nbhost_spawnfix2.tmp nbhost_spawnfix2 && echo "built native/loader/nbhost_spawnfix2"
 diff --git a/native/loader/env.c b/native/loader/env.c
-index d13892c..562988c 100644
+index 847933e..10872c1 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -440,8 +440,13 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
+@@ -441,8 +441,13 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
   * the flight: before the start promille the damage is unchanged (issue #113: Draco's lance, 200 / 200 from 700 to 1000,
   * "dealing more damage at max range", doubles only in the last 30 %; the other rows with a start promille > 0 and a start
   * percent other than 100 are MegaBoss ones), then from Start to End. */
@@ -32,7 +32,7 @@ index d13892c..562988c 100644
      uint8_t *d = PTR(src, 0x10); if (!d) return -1;
      int s0 = I32(d, 0x1bc), e0 = I32(d, 0x1c0); if (!s0) s0 = 100; if (!e0) e0 = 100;
      if (s0 == 100 && e0 == 100) return 100;
-@@ -533,6 +538,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -534,6 +539,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
          }
          E.charge_level = lvl;
      }
@@ -41,7 +41,7 @@ index d13892c..562988c 100644
      if (dmg > 0 && !E.split_hit && E.sim && attacker && victim) {   /* hypercharge round: +damage of a hypercharged attacker, shield of a hypercharged victim */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
          if ((pa && hyper_active(pa)) || (pv && hyper_active(pv))) {
-@@ -611,6 +618,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+@@ -612,6 +619,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
          starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
      if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
          superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
@@ -50,7 +50,7 @@ index d13892c..562988c 100644
      int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
      if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
      if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
-@@ -2542,6 +2551,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
+@@ -2564,6 +2573,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
      g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
      { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
      { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
@@ -58,18 +58,6 @@ index d13892c..562988c 100644
      int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
      int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
      NbeCmd cur = E.cur;
-diff --git a/native/loader/gadget.c b/native/loader/gadget.c
-index 519c267..c8d52a3 100644
---- a/native/loader/gadget.c
-+++ b/native/loader/gadget.c
-@@ -873,6 +873,7 @@ static void *summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int ma
-             I32(ch, 0x3c), s ? I32(s, 8) : -1, s ? I32(s, 0x38) : 0, s ? I32(s, 0x3c) : 0, s ? I32(s, 0x80) : -1, s ? I32(s, 0x3c4) : 0, s ? I32(s, 0x3c8) : 0);
-     return s;
- }
-+void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) { return summon_at(sim, ch, cd, x, y, maxn); }   /* newbrawl.c: Vince's caterpillars */
- static int summon_classify(void *ad, int type) {
-     if (type != ACC_SPAWN || !custom_char(ad)) return 0;
-     int sub = ad_get(ad, AD_SUBTYPE);
 diff --git a/native/loader/hyper.c b/native/loader/hyper.c
 index 6715792..a450eb4 100644
 --- a/native/loader/hyper.c
@@ -117,10 +105,10 @@ index 6715792..a450eb4 100644
      if (g_spawn_rec || !p || !(card = oc_card(ch))) return p;
 diff --git a/native/loader/newbrawl.c b/native/loader/newbrawl.c
 new file mode 100644
-index 0000000..7e5ec9e
+index 0000000..3a06c56
 --- /dev/null
 +++ b/native/loader/newbrawl.c
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,415 @@
 +/* newbrawl.c (bsrl-sim #31): Cosmo (Attractor) and Vince (Stacker), the two brawlers newer than this libg (v68.279) whose
 + * rows v70_port.py appends to the tables (the v70 rows, mapped to 68's columns). What their rows name that this libg has no
 + * code for (characters Components, actions, the CirclingProjectiles component) is done here. Every number below is from
@@ -148,13 +136,12 @@ index 0000000..7e5ec9e
 + *     (their TravelType 8 path comes first) [?].
 + * Vince:
 + *   - Caterpillars (component Brawler_Stacker): every PetSpawnMinTicks 80 .. PetSpawnMaxTicks 140 ticks a StackerPet
-+ *     (Minion_Building, 1 HP) appears at a random walkable spot within StackerAmmoSpawnArea's Radius 2400 of him, at most
-+ *     MaxPetsAlive 5 at a time (libg's summon factory, as gadget.c's summons) [?] the spot rule.
++ *     appears at a random walkable spot within StackerAmmoSpawnArea's Radius 2400 of him, at most MaxPetsAlive 5 at a time
++ *     [?] the spot rule. They are kept here, not as libg characters: StackerPetStatus makes them Untargetable, and a summon
++ *     here stops every enemy shot that meets it (no such flag in this libg). So the observation does not show them.
 + *   - Moths: a caterpillar his main attack touches (StackerProjectile OnAllyHitActions Stacker_CollectPet; the shot ends
 + *     there) or that he walks over (Clutchpoints' guide, single source) becomes MothsPerCaterpillar 1 moth, up to
 + *     MaxPowerLevel 99. A knock-out loses UniquePropertyValue1 50 % of them (Supercell's August 2026 notes: half).
-+ *     Caterpillars are Untargetable for enemies (StackerPetStatus); here an enemy hit on one deals nothing, but the shot
-+ *     still stops on it [?].
 + *   - Barista Barrage (StackerUlti): at SuperPowerThreshold1 / 2 / 3 = 5 / 10 / 20 moths his super slot holds the row's
 + *     SecondarySkill / 2 / 3 (StackerUltiLevel1 / 2 / 3: 3 / 5 / 7 projectiles), swapped while it is idle (as Clancy's
 + *     stages, superfix_cc.c). Each projectile deals Damage 400 + SuperExtraDamagePerMoth 20 per moth (component Brawler_
@@ -182,7 +169,6 @@ index 0000000..7e5ec9e
 +void *div_data(int id);                                       /* env.c */
 +int env_char_owner(void *ch) __attribute__((weak));           /* env.c: player index of a brawler, -1 */
 +void superfix_valid_spot(void *sim, int x0, int y0, int *tx, int *ty) __attribute__((weak));   /* superfix_moves.c */
-+void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) __attribute__((weak));   /* gadget.c */
 +
 +/* the numbers (v70 tables; see the header) */
 +#define ORB_N 3              /* components AttractorWeaponCirclingProjectiles Values[0] */
@@ -214,12 +200,15 @@ index 0000000..7e5ec9e
 +#define BOUNCE_R 2000        /* SuperBounceRadius */
 +
 +static int g_on, g_dbg, g_init;
-+static uint8_t *g_cosmo, *g_vince, *g_pet, *g_carrier, *g_orb[ORB_N], *g_magnet, *g_vshot, *g_vsuper, *g_mag_area, *g_slow;
++static int g_tick;   /* the battle tick, from the character update (a projectile's sim clock does not move) */
++static uint8_t *g_cosmo, *g_vince, *g_carrier, *g_orb[ORB_N], *g_magnet, *g_vshot, *g_vsuper, *g_mag_area, *g_slow;
 +static long g_norb, g_nmag, g_nhome, g_npet, g_ncollect, g_nlost, g_nswap, g_nbounce, g_nreload, g_nslow;
 +static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
 +static int on(void) { return g_on && g_init > 0 && mode(); }
 +static void *sim_of(void *o) { return ((void *(*)(void *))B(0xb6a378))(o); }
 +static int now(void *o) { uint8_t *s = sim_of(o); return s ? I32(s, 0x10) : -1; }
++/* a projectile's own clock (hyper.c on_travel's: proj +0x410 + 0xc26bd8(sim)); its start tick is proj +0x28 */
++static int pnow(void *pr) { return I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(sim_of(pr)); }
 +static uint8_t *cdata(void *ch) { return ((uint8_t *(*)(void *))B(0xb6a384))(ch); }
 +static int sin1024(int deg) { return ((int (*)(int))B(0xd005e0))(deg); }
 +static int angle_to(int dx, int dy) { return (dx | dy) ? ((int (*)(int, int))B(0xd00960))(dx, dy) : 0; }
@@ -249,7 +238,7 @@ index 0000000..7e5ec9e
 +static void init(void) {
 +    if (g_init) return;
 +    /* the characters by a table scan first (div_data is NULL-safe): the name lookups below only once the port's rows exist */
-+    g_cosmo = table_named(16, "Attractor"); g_vince = table_named(16, "Stacker"); g_pet = g_vince ? table_named(16, "StackerPet") : NULL;
++    g_cosmo = table_named(16, "Attractor"); g_vince = table_named(16, "Stacker");
 +    if (!g_cosmo && !g_vince) { g_init = -1; LOG("[newbrawl] Cosmo / Vince not in the tables: off (python -m v70_port adds them)\n"); return; }
 +    g_carrier = by_name(0xad2f1c, "AttractorCarrierProjectile"); g_magnet = by_name(0xad2f1c, "AttractorSuperProjectileMagnet");
 +    g_orb[0] = by_name(0xad2f1c, "AttractorOrbiterProjectile"); g_orb[1] = by_name(0xad2f1c, "AttractorOrbiterProjectile2");
@@ -257,10 +246,10 @@ index 0000000..7e5ec9e
 +    g_vshot = by_name(0xad2f1c, "StackerProjectile"); g_vsuper = by_name(0xad2f1c, "StackerUltiProjectile");
 +    g_mag_area = table_named(17, "AttractorProjectileMagnetAreaStatuses"); g_slow = table_named(117, "StackerDebuffSlow");
 +    g_init = 1;
-+    LOG("[newbrawl] Cosmo %s (orbiters %s, magnet %s / area %s), Vince %s (caterpillar %s, shots %s / %s, slow %s)%s\n",
++    LOG("[newbrawl] Cosmo %s (orbiters %s, magnet %s / area %s), Vince %s (shots %s / %s, slow %s)%s\n",
 +        g_cosmo ? "loaded" : "not in the tables", g_orb[0] && g_orb[1] && g_orb[2] && g_carrier ? "ok" : "missing",
 +        g_magnet ? "ok" : "missing", g_mag_area ? "ok" : "missing", g_vince ? "loaded" : "not in the tables",
-+        g_pet ? "ok" : "missing", g_vshot ? "ok" : "missing", g_vsuper ? "ok" : "missing", g_slow ? "ok" : "missing", "");
++        g_vshot ? "ok" : "missing", g_vsuper ? "ok" : "missing", g_slow ? "ok" : "missing", "");
 +}
 +static int is_cosmo(void *ch) { return g_cosmo && ch && VTOF(ch) == VT_CHAR && cdata(ch) == g_cosmo; }
 +static int is_vince(void *ch) { return g_vince && ch && VTOF(ch) == VT_CHAR && cdata(ch) == g_vince; }
@@ -277,7 +266,7 @@ index 0000000..7e5ec9e
 +static int g_in_spawn;
 +void newbrawl_spawned(uint64_t *a, uint64_t p) {
 +    if (!on() || g_in_spawn || !p || !g_carrier || (void *)a[4] != g_carrier || !is_cosmo((void *)a[2])) return;
-+    int k = 0, t = now((void *)p);
++    int k = 0, t = pnow((void *)p);
 +    while (k < ORBIT_MAX && g_orbit[k].carrier && obj_id(sim_of((void *)p), g_orbit[k].cid) == g_orbit[k].carrier) k++;
 +    if (k == ORBIT_MAX) return;   /* more live carriers than a battle can have: leave this one bare */
 +    Orbit *o = &g_orbit[k]; memset(o, 0, sizeof *o);
@@ -287,7 +276,8 @@ index 0000000..7e5ec9e
 +        if (!g_orb[j]) continue;
 +        uint8_t *q = (uint8_t *)((spawn16_t)B(0xb78190))(a[0], a[1], a[2], a[3], (uint64_t)g_orb[j], a[5], a[6], ORB_DMG, ORB_DMG,
 +                                                        a[9], a[10], a[11], a[12], a[13], a[14], a[15]);
-+        if (q) { o->orb[j] = I32(q, 8); o->turn[j] = 360L * 1000 * j / ORB_N; o->last[j] = t; g_norb++; }
++        if (q) { o->orb[j] = I32(q, 8); o->turn[j] = 360L * 1000 * j / ORB_N; o->last[j] = t; g_norb++;
++                 int life = I32(g_orb[j], 0x22c) > 0 ? I32(g_orb[j], 0x22c) : 31; I32(q, 0x2c) = I32(q, 0x28) + life; }   /* ends at SteerLifeTime */
 +    }
 +    g_in_spawn = 0;
 +    if (g_dbg || g_norb <= 3) LOG("[newbrawl] Cosmo carrier %d at %d,%d: orbiters %d %d %d, tick %d\n", o->cid, I32(p, 0x38), I32(p, 0x3c),
@@ -302,7 +292,7 @@ index 0000000..7e5ec9e
 +int newbrawl_orbit(uint8_t *pr, uint8_t *d) {
 +    if (!on()) return 0;
 +    int j; Orbit *o = orbit_of(pr, &j); if (!o) return 0;
-+    int t = now(pr), life = I32(d, 0x22c) > 0 ? I32(d, 0x22c) : 31, e = t - o->start; e = e < 0 ? 0 : e > life ? life : e;
++    int t = pnow(pr), life = I32(d, 0x22c) > 0 ? I32(d, 0x22c) : 31, e = t - o->start; e = e < 0 ? 0 : e > life ? life : e;
 +    uint8_t *c = obj_id(sim_of(pr), o->cid);
 +    int cx, cy;
 +    if (c == o->carrier) { o->cx = cx = I32(c, 0x38); o->cy = cy = I32(c, 0x3c); }   /* the carrier gone: its last spot */
@@ -323,7 +313,7 @@ index 0000000..7e5ec9e
 +int newbrawl_proj_pct(uint8_t *src) {
 +    if (!on() || !src || VTOF(src) != VT_PROJ) return -1;
 +    int j; Orbit *o = orbit_of(src, &j); uint8_t *d = PTR(src, 0x10); if (!o || !d) return -1;
-+    int life = I32(d, 0x22c) > 0 ? I32(d, 0x22c) : 31, pm = (now(src) - o->start) * 1000 / life;
++    int life = I32(d, 0x22c) > 0 ? I32(d, 0x22c) : 31, pm = (pnow(src) - o->start) * 1000 / life;
 +    int s0 = I32(d, 0x1bc) ? I32(d, 0x1bc) : 100, e0 = I32(d, 0x1c0) ? I32(d, 0x1c0) : 100, ps = I32(d, 0x1c4), pe = I32(d, 0x1c8);
 +    if (pm <= ps) return s0;
 +    if (pm >= pe) return e0;
@@ -379,19 +369,20 @@ index 0000000..7e5ec9e
 +static int (*o_steer)(void *);
 +static int my_steer(uint8_t *pr) {
 +    int s = o_steer(pr);
-+    if (on() && pr && VTOF(pr) == VT_PROJ && ((int (*)(void *))B(0xb7625c))(pr) != 8 && (magnet_for(pr, now(pr)) || homed(pr))) s += MAG_STEER;
++    if (on() && pr && VTOF(pr) == VT_PROJ && ((int (*)(void *))B(0xb7625c))(pr) != 8 && (magnet_for(pr, g_tick) || homed(pr))) s += MAG_STEER;
 +    return s;
 +}
 +/* hyper.c on_travel asks for a steering projectile: the magnet's target, its ignore ticks, home distance and speed percent */
 +uint8_t *newbrawl_magnet(uint8_t *pr, int *ignore, int *home, int *speed_pct) {
 +    if (!on()) return NULL;
-+    uint8_t *v = magnet_for(pr, now(pr));
++    uint8_t *v = magnet_for(pr, g_tick);
 +    if (v) { *ignore = MAG_IGNORE; *home = MAG_HOME * 100; *speed_pct = 100 + MAG_SPEED; }
 +    return v;
 +}
 +
 +/* ------------------------------------------------------------------ Vince */
-+typedef struct { int ch_id, moths, next, pets[PET_ALIVE], down; uint32_t rng; } Vin;
++typedef struct { int ch_id, moths, next, n, px[PET_ALIVE], py[PET_ALIVE], pid[PET_ALIVE], down; uint32_t rng; } Vin;   /* pid 0 = free */
++static int g_pet_id;
 +static Vin g_vin[NBE_MAXP];
 +typedef struct { int victim, until, owner; } Mark;
 +#define MARK_MAX 32
@@ -401,45 +392,44 @@ index 0000000..7e5ec9e
 +static int rnd(Vin *v, int n) { v->rng = v->rng * 1103515245u + 12345u; return n > 0 ? (int)((v->rng >> 8) % (uint32_t)n) : 0; }
 +static int stage_of(int moths) { return moths >= STAGE_AT[2] ? 3 : moths >= STAGE_AT[1] ? 2 : moths >= STAGE_AT[0] ? 1 : 0; }
 +static int pid_of(uint8_t *ch) { int i = env_char_owner ? env_char_owner(ch) : -1; return i >= 0 && i < NBE_MAXP ? i : -1; }
-+static void collect(Vin *v, uint8_t *vch, uint8_t *pet, int k, const char *how) {
-+    I32(pet, 0x3c4) = 0; U8(pet, 3273) = 1;   /* retired (gadget.c retire_char) */
-+    v->pets[k] = 0;
++static void collect(Vin *v, uint8_t *vch, int k, const char *how) {
++    int id = v->pid[k]; v->pid[k] = 0;
 +    int before = stage_of(v->moths);
 +    v->moths = v->moths + MOTHS_PER < MOTHS_MAX ? v->moths + MOTHS_PER : MOTHS_MAX; g_ncollect++;
 +    if (g_dbg || g_ncollect <= 5 || stage_of(v->moths) != before)
-+        LOG("[newbrawl] Vince ch %d: caterpillar %s -> %d moths (stage %d), tick %d\n", I32(vch, 8), how, v->moths, stage_of(v->moths) + 1, now(vch));
++        LOG("[newbrawl] Vince ch %d: caterpillar %d %s -> %d moths (stage %d), tick %d\n", I32(vch, 8), id, how, v->moths, stage_of(v->moths) + 1, now(vch));
 +}
 +static void vince_tick(uint8_t *ch, int i) {
 +    Vin *v = &g_vin[i]; void *sim = sim_of(ch); int t = now(ch);
-+    if (v->ch_id != I32(ch, 8)) { int m = v->moths; memset(v, 0, sizeof *v); v->moths = m; v->ch_id = I32(ch, 8); v->rng = 0x9e3779b9u ^ (uint32_t)(i * 7919 + t);
++    if (v->ch_id != I32(ch, 8)) { int m = v->moths; memset(v, 0, sizeof *v); v->moths = m;   /* a new brawler object: its caterpillars go */ v->ch_id = I32(ch, 8); v->rng = 0x9e3779b9u ^ (uint32_t)(i * 7919 + t);
 +        v->next = t + PET_MIN + rnd(v, PET_MAX - PET_MIN + 1); }
 +    if (I32(ch, 0x3c4) <= 0) return;
 +    v->down = 0;
-+    /* caterpillars: drop the gone ones, spawn the next */
++    /* caterpillars: kept here, not as libg characters (Untargetable: a summon would stop enemy shots), spawn the next */
 +    int n = 0;
-+    for (int k = 0; k < PET_ALIVE; k++) { uint8_t *p = v->pets[k] ? obj_id(sim, v->pets[k]) : NULL; if (!alive(p)) v->pets[k] = 0; else n++; }
-+    if (t >= v->next && g_pet && gadget_summon_at) {
++    for (int k = 0; k < PET_ALIVE; k++) n += v->pid[k] != 0;
++    if (t >= v->next) {
 +        v->next = t + PET_MIN + rnd(v, PET_MAX - PET_MIN + 1);
 +        if (n < PET_ALIVE) {
 +            int a = rnd(v, 360), r = PET_TOUCH * 2 + rnd(v, PET_AREA - PET_TOUCH * 2), X = I32(ch, 0x38), Y = I32(ch, 0x3c);
 +            int x = X + ((sin1024(a + 90) * r) >> 10), y = Y + ((sin1024(a) * r) >> 10);
-+            if (superfix_valid_spot) superfix_valid_spot(sim, X, Y, &x, &y);
-+            uint8_t *s = gadget_summon_at(sim, ch, g_pet, x, y, 99);
-+            if (s) { for (int k = 0; k < PET_ALIVE; k++) if (!v->pets[k]) { v->pets[k] = I32(s, 8); break; } g_npet++;
-+                     if (g_dbg || g_npet <= 3) LOG("[newbrawl] Vince ch %d: caterpillar %d at %d,%d (%d alive), tick %d\n", I32(ch, 8), I32(s, 8), I32(s, 0x38), I32(s, 0x3c), n + 1, t); }
++            if (superfix_valid_spot) superfix_valid_spot(sim, X, Y, &x, &y);   /* walkable, not across a wall */
++            for (int k = 0; k < PET_ALIVE; k++) if (!v->pid[k]) { v->pid[k] = ++g_pet_id; v->px[k] = x; v->py[k] = y; break; }
++            g_npet++;
++            LOG("[newbrawl] Vince ch %d: caterpillar %d at %d,%d (%d alive), tick %d\n", I32(ch, 8), g_pet_id, x, y, n + 1, t);
 +        }
 +    }
 +    /* collection: walking over, or his main attack's shot (which ends there) */
 +    int nob; void **ob = objvec(sim, &nob);
 +    for (int k = 0; k < PET_ALIVE; k++) {
-+        uint8_t *p = v->pets[k] ? obj_id(sim, v->pets[k]) : NULL; if (!alive(p)) continue;
-+        long dx = I32(p, 0x38) - I32(ch, 0x38), dy = I32(p, 0x3c) - I32(ch, 0x3c), rr = PET_TOUCH + VINCE_R;
-+        if (dx * dx + dy * dy <= rr * rr) { collect(v, ch, p, k, "walked over"); continue; }
++        if (!v->pid[k]) continue;
++        long dx = v->px[k] - I32(ch, 0x38), dy = v->py[k] - I32(ch, 0x3c), rr = PET_TOUCH + VINCE_R;
++        if (dx * dx + dy * dy <= rr * rr) { collect(v, ch, k, "walked over"); continue; }
 +        for (int j = 0; ob && j < nob; j++) {
 +            uint8_t *q = ob[j];
 +            if (!proj_is(q, g_vshot) || PTR(q, 0xe0) != ch || I32(q, 0x90)) continue;
-+            long qx = I32(q, 0x38) - I32(p, 0x38), qy = I32(q, 0x3c) - I32(p, 0x3c), qr = PET_TOUCH + SHOT_R;
-+            if (qx * qx + qy * qy <= qr * qr) { collect(v, ch, p, k, "shot"); I32(q, 0x2c) = t; break; }   /* the shot ends (its end tick) */
++            long qx = I32(q, 0x38) - v->px[k], qy = I32(q, 0x3c) - v->py[k], qr = PET_TOUCH + SHOT_R;
++            if (qx * qx + qy * qy <= qr * qr) { collect(v, ch, k, "shot"); I32(q, 0x2c) = I32(q, 0x28); break; }   /* the shot ends (its end tick) */
 +        }
 +    }
 +    /* the super slot on the stage's row (Clancy's swap: the instance's data pointer, once it is idle) */
@@ -458,13 +448,14 @@ index 0000000..7e5ec9e
 +void newbrawl_tick(uint8_t *ch) {
 +    if (!g_on || !mode()) return;
 +    if (!g_init) init();
-+    if (g_init < 0 || !is_vince(ch)) return;
++    if (g_init < 0) return;
++    g_tick = now(ch);
++    if (!is_vince(ch)) return;
 +    int i = pid_of(ch); if (i >= 0) vince_tick(ch, i);
 +}
 +/* env.c my_root, before libg's root: the damage of a hit, scaled -> new damage */
 +int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) {
 +    if (!on() || dmg <= 0 || !victim) return dmg;
-+    if (g_pet && VTOF(victim) == VT_CHAR && cdata(victim) == g_pet && attacker && I32(attacker, 0x84) != I32(victim, 0x84)) return 0;   /* Untargetable */
 +    if (!src || VTOF(src) != VT_PROJ || !is_vince(attacker)) return dmg;
 +    int i = pid_of(attacker); if (i < 0) return dmg;
 +    if (PTR(src, 0x10) == g_vsuper) return (int)((long)dmg * (SUPER_BASE + SUPER_PER_MOTH * g_vin[i].moths) / SUPER_BASE);
@@ -553,10 +544,10 @@ index 7033c26..11e7f7e 100644
 +    extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status();
 +    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status(); }
 diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 4e4c82f..2015861 100644
+index 3e73f66..085e1dc 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
-@@ -868,6 +868,7 @@ static void on_char_update(uint64_t *ctx) {
+@@ -955,6 +955,7 @@ static void on_char_update(uint64_t *ctx) {
          U8(ch, CH_CCIMM) = cc; U8(ch, CH_LOSECTL) = lose; U8(ch, CH_STASIS) = stasis; U8(ch, CH_SILENCE) = silence;
          U8(ch, CH_FULLSTUN) = full; U8(ch, CH_TAUNT) = taunt; U8(ch, CH_FEAR) = fear;
          extern void superfix_cc_tick(uint8_t *) __attribute__((weak)); if (superfix_cc_tick) superfix_cc_tick(ch);

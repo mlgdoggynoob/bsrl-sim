@@ -237,6 +237,7 @@ int superfix_status_hp_boost(uint8_t *ch) __attribute__((weak)); int hyper_stalk
 int superfix_status_redirect(uint8_t *ch, uint8_t **src) __attribute__((weak));   /* issue #113: Wendy's dome */
 int superfix_status_blocked(uint8_t *ch) __attribute__((weak));
 int superfix_status_silenced(uint8_t *ch) __attribute__((weak));
+int superfix_nori_cast(void *sim, int pidx, uint8_t *ch, double deg, double share) __attribute__((weak));   /* superfix_moves.c: Nori's rod cast */
 int superfix_status_taunt(uint8_t *ch, int *x, int *y) __attribute__((weak));   /* issue #19: 1 taunted, 2 feared */
 /* issue #19: where a taunted (1) / feared (2) character is made to walk: to its source, or 1000 u straight away from it */
 static int taunt_target(uint8_t *ch, int *tx, int *ty) {
@@ -1104,6 +1105,11 @@ static void *fang_trail_area(void) {   /* getAreaEffectByName 0xad2af0(String, r
         LOG("[env] Fang's hypercharged trail area: %p\n", a); }
     return a;
 }
+static int is_nori(uint8_t *ch) {   /* ch has a Brawler_KatanaKid component (type 27; char +0xa60, count +0xa6c) */
+    int nc = I32(ch, 0xa6c); void **c = PTR(ch, 0xa60);
+    for (int i = 0; c && i < nc && i < 64; i++) if (c[i] && I32(c[i], 0x10) == 27 && PTR(c[i], 8) == ch) return 1;
+    return 0;
+}
 static int dig_ok(void);
 static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int dmg, int push, void *area1, void *area_end,
                                 void *area2) {
@@ -1221,6 +1227,11 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
     if (j->type == 3) charge_break(sim, ch, x, y, CHARGE_LAND_WALL_R);
     if (j->area1 && j->type == 2) charge_area(sim, ch, j->area1, x, y);
     if (j->area_end) { uint8_t *ea = charge_area(sim, ch, j->area_end, x, y);   /* AreaEffect2AtEndOfCharge: Bull's slow, Nori, Ollie, Damian */
+        /* issue #113: Nori's dive. Its end area KatanaKidUltiWarning (KatanaKidHide on him) chains KatanaKidUltiDamage when it
+         * expires (superfix_items.c), which takes the warning's damage pair: charge_area leaves it 0, so the burst dealt
+         * nothing (his jump's contact did the damage, on the path). The pair is the skill's Damage (1250, power 1; my_root
+         * scales the burst's hits), as Bonnie's landing area gets hers */
+        if (ea && j->type == 11 && j->ulti && j->dmg > 0 && is_nori(ch)) I32(ea, 0xe8) = I32(ea, 0xec) = j->dmg;
         if (ea && I32(ch, 0x3c4) > 0 && !j->gad) charge_end_event(ch, ea); }
     if (j->gad) {   /* a gadget's charge: its end area and its CancelOnChargeEnd statuses (Max's shield) only; no super
                      * charge-end listeners, hypercharge refill or pull */
@@ -1290,6 +1301,8 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
         if (j->dmg <= 0 && j->push <= 0) continue;
         if (j->type == 16) continue;   /* Bonnie is in the air: she hits where she lands (charge_end) */
         if (j->type == 22) continue;   /* Moe is underground (0xb5033c: untouchable while +0x490 and type 22): he hits when he surfaces (dig_change) */
+        if (j->type == 11) continue;   /* issue #113: Nori's dive (the one damaging type-11 jump) is in the air: he hits at the burst
+                                        * (KatanaKidUltiWarning -> KatanaKidUltiDamage), TID_KATANA_KID_ULTI_DESC */
         for (int i = 0; i < n; i++) {
             uint8_t *c = v[i]; if (!c || c == ch || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
             if (I32(c, 0x80) == j->owner && j->owner >= 0) continue;
@@ -2053,6 +2066,7 @@ void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick
     if (--E.depth > 0) return;
     record_positions(sim);
     hyper_tick(sim);
+    { extern void superfix_proj_trail(void *) __attribute__((weak)); if (superfix_proj_trail) superfix_proj_trail(sim); }   /* #113: Jae-Yong's slipstream */
     if (I32(sim, 0x104) != VAR_SOLO && I32(sim, 0x104) != VAR_TRIO) return;   /* Showdown rules: Solo underneath (duo / trio faked by teams) or the real Trio */
     item_tick(sim);
     elimination_tick(sim);
@@ -2173,6 +2187,12 @@ int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
  * listeners) whose charge contact (charge_contact_tick) hits every enemy the brawler passes within CHARGE_HIT_R once for `dmg`
  * (raw, scaled there as every charge contact: x2 power level, +10 % per cube) and knocks it back with strength `push`
  * (6 x push u away from the brawler). Without --native-charge 1 the dash moves only. */
+/* superfix_moves.c (Nori's pull through the brawler his rod hooked, which the rod's projectile already hit): v is not hit by
+ * the contact of ch's dash job */
+void env_dash_mark(uint8_t *ch, uint8_t *v) {
+    if (!ch || !v) return;
+    for (int k = 0; k < g_ncj; k++) if (g_cj[k].id == I32(ch, 8) && g_cj[k].nhit < 32) { g_cj[k].hit[g_cj[k].nhit++] = I32(v, 8); return; }
+}
 void env_dash_hits(uint8_t *ch, int dmg, int push) {
     if (!ch || !E.sim || g_native_charge != 1 || !U8(ch, 0x490) || (dmg <= 0 && push <= 0) || g_ncj >= NBE_MAXP) return;
     int id = I32(ch, 8), k; for (k = 0; k < g_ncj && g_cj[k].id != id; k++) {}
@@ -2275,6 +2295,7 @@ static int client_intents(void *sim, int i, uint8_t *ch, const NbeAction *a) {
     else if (a->fire == 2) { fire_input_at(sim, i, ch, 1, a->aim_deg, a->super_dist > 0 && a->super_dist <= 1 ? a->super_dist : 1, cx, cy); E.cl_attacks++; }
     else if (a->fire == 3) gadget_input(sim, i, ch, a->aim_deg, a->super_dist);   /* diversity round */
     else if (a->fire == 4) hyper_input(sim, i, ch);                /* hypercharge round */
+    else if (a->fire == 5) { if (superfix_nori_cast) superfix_nori_cast(sim, i, ch, a->aim_deg, a->super_dist); }   /* issue #113: Nori's held attack */
     else if (a->fire >= 200) skill_idx_input(sim, i, ch, a->fire - 200, a->aim_deg);   /* rl round (tests) */
         else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
     (void)cc; return 1;
@@ -2346,6 +2367,7 @@ static void apply_actions(void *sim, const NbeCmd *c) {
         }
         if (a->fire == 3) gadget_input(sim, i, ch, a->aim_deg, a->super_dist);   /* diversity round */
         else if (a->fire == 4) hyper_input(sim, i, ch);                /* hypercharge round */
+        else if (a->fire == 5) { if (superfix_nori_cast) superfix_nori_cast(sim, i, ch, a->aim_deg, a->super_dist); }   /* issue #113: Nori's held attack */
         else if (a->fire >= 200) skill_idx_input(sim, i, ch, a->fire - 200, a->aim_deg);   /* rl round (tests) */
         else if (a->fire >= 100) apply_input(sim, i, a->fire - 100, 1, 1, NULL);   /* rl round: raw input kind (tests) */
         if (a->fire == 1) fire_input(sim, i, ch, 0, a->aim_deg, 1);
