@@ -1,8 +1,8 @@
 """Shared pieces of the one-boot live checks of brawler scenes: charge_check, bolt_check, ash_check, chester_check,
-clancy_check, rail_check and berry_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
-draco_check, gray_check and nani_check (scripted scenes). Here: the actions (fire kinds, IDLE, act), the command line, the
-host boot, a battle's div and reset (`battle`: a runner after SETTLE ticks; `new_battle`: the div of a battle with these
-brawlers, teams of two by default), the scene runner `Scene` (every player idle and every native AI off unless a scene says
+clancy_check, rail_check, berry_check and meeple_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
+draco_check, gray_check, surge_check and nani_check (scripted scenes). Here: the actions (fire kinds, IDLE, act), the command line, the host boot,
+a battle's div and reset (`battle`: a runner after SETTLE ticks; `new_battle`: the div of a battle with these brawlers,
+teams of two by default), the scene runner `Scene` (every player idle and every native AI off unless a scene says
 otherwise, the state read every step; step, teleport, place, fill a super, cast it, read the live map), aim angles and
 move_dirs, the lane picks on super_audit.find_spots spots, start positions, HP deltas and the scene report (one ok / FAIL
 line a scene, then the exit code). No scene and no judging lives here: those stay in each check script.

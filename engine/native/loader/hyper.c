@@ -739,8 +739,13 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
                                           I32((uint8_t *)a[4], 0x20), tx, ty, r);
     return n;
 }
+int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
 static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
+    if (!g_spawn_rec && superfix_surge_aim) {   /* a stage-2+ Surge's shot reaches farther */
+        int tx = (int)a5, ty = (int)a6;
+        if (superfix_surge_aim((void *)a2, (void *)a4, (int)a0, (int)a1, &tx, &ty)) { a5 = (uint32_t)tx; a6 = (uint32_t)ty; }
+    }
     uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
     uint8_t *ch = (uint8_t *)a2, *card;
     if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }

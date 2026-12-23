@@ -336,6 +336,8 @@ STAR_FX = {
     "takedown_reload": ({"reload"}, ()),                   # Clancy's Pumping Up: all of his ammo on a takedown (the text has no number)
     "heal_on_blink": ({"heal"}, ((1, "lvl", "heal"),)),     # Gigi's A Helping Hand: V1 at power 11 healed at her blink (starfx_blink)
     "portal_healing": ({"heal"}, ((1, "%", "hp"),)),        # Gray's New Perspective: V1 % of max hp at a pass through his doors (starfx_portal)
+    "environment_pierce_damage": ({"damage_dealt"}, ((1, "lvl", "damage"),)),   # Meeple's Do Not Pass Go: V1 at power 11 more through walls (starfx_pierce_bonus)
+    "super_area_recharge_buff": ({"reload"}, ((1, "%", "ammo"),)),   # Meeple's Rule Bending: V1 % faster reload in her zone (cheat_zone)
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",

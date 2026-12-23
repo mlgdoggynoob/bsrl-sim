@@ -219,6 +219,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 /* star power round (issue #47, starfx.c) */
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
+int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
@@ -500,6 +501,8 @@ static long g_redirects;   /* issue #113: hits on a character in Wendy's dome wh
 static int mech_pop(void *sim, uint8_t *c, int before);   /* Meg's mech at 0 HP: she ejects (below, after dig_ok) */
 static int just_popped(uint8_t *c);                       /* ... and takes no other hit in that tick */
 static uint8_t *split_link(void *sim, uint8_t *c, int before, void *atk, int a1, int *lost);   /* R-T's legs at 0 HP: the head goes too (below) */
+void superfix_surge_super(void *ch) __attribute__((weak));   /* superfix_status.c: Surge's stage ladder (charge start) */
+void superfix_surge_down(void *ch) __attribute__((weak));    /* superfix_status.c: Surge knocked out (teammate respawn) */
 void superfix_split_drop(uint8_t *head) __attribute__((weak));   /* superfix_moves.c: a knocked-out R-T head's legs go */
 void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribute__((weak));   /* superfix_moves.c: Sirius's hit listener */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
@@ -556,6 +559,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
         if (pa || pv) {
             int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
+            if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
             if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
         }
     }
@@ -630,6 +634,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         I32(victim, 0x874) = 0;
         I32(victim, 0x3c4) = I32(victim, 0x3c8); U8(victim, 0x469) = 0; I32(victim, 0x38) = PARK_X; I32(victim, 0x3c) = PARK_Y;
         if (superfix_split_drop) superfix_split_drop(victim);   /* R-T knocked out: his legs go with him */
+        if (superfix_surge_down) superfix_surge_down(victim);   /* Surge knocked out: his stages go */
     }
     if (vchar && mode3 && !pop) split_link(E.sim, victim, before, attacker, a1, NULL);
     E.charge_level = saved_level;
@@ -1540,6 +1545,7 @@ static int rail_dash(void *sim, int pidx, uint8_t *ch, uint8_t *sd) {
 static void sf_start_hook(uint64_t *ctx) {   /* 0xb475cc (the one-instruction ret stub = charge start) onEnter */
     if (I32(g_libg->base, 0x12eefb4) != 3 || !E.sim) return;
     uint8_t *ch = (uint8_t *)ctx[0]; int tx = (int)ctx[1], ty = (int)ctx[2], dmg = (int)ctx[3], speed = (int)ctx[6];
+    if (superfix_surge_super) superfix_surge_super(ch);   /* his super's jump: one stage up */
     uint64_t *sp = (uint64_t *)((uint8_t *)ctx + 160); int type = (int)sp[0]; void *item = (void *)sp[2];
     if (type != 6) {   /* diversity round: every other charge (Bull, Darryl, El Primo, ...) through the native per-tick charge code */
         E.sf_ignored++;
