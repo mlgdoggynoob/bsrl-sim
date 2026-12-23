@@ -29,6 +29,7 @@ import obs_v5 as O, planner as PL
 NONE, ATTACK, SUPER, GADGET, HYPER = 0, 1, 2, 3, 4
 JUKE_HIGH = 2.0                # "juking" / "enemy.juke high": >= 2 direction flips in the last ~3 s (Mem.juke)
 DT = 0.1                       # s per decision (env ticks = 2 of the host's 20 per s)
+TICKS_S = 20.0                 # host ticks per s: obs velocities (ent VEL, self 6-7) are tiles per tick (obs_v5 ObsV5.build)
 _BLOCK = np.isin(np.arange(len(O.SEG) + 1), [O.SEG.index(c) for c in ("indestructible", "destructible_wall", "fragile_wall", "destructible")])
 
 
@@ -233,8 +234,8 @@ class W(PL.View):
         cc = np.asarray(cond)[O.COND_CLS]; self.cls = O.CLASSES[int(np.argmax(cc))] if cc.max() > 0.5 else None
         self.wp = weapon(self.me); self.max_bars = self.wp["ammo"]; self.bars = self.ammo * self.max_bars
         self.gad, self.hyp = bool(self8[3] > 0.5), bool(self8[4] > 0.5)
-        self.myvel = np.asarray(self8[6:8], np.float64) * 10.0 / DT if len(self8) > 7 else np.zeros(2)
-        self.vel = self.e[:, O.VEL:O.VEL + 2] * 10.0 / DT
+        self.myvel = np.asarray(self8[6:8], np.float64) * TICKS_S if len(self8) > 7 else np.zeros(2)   # tiles / s
+        self.vel = self.e[:, O.VEL:O.VEL + 2] * TICKS_S
         cls = 1 + np.argmax(self.e[:, 1:1 + len(O.ENT)], 1); on = self.e[:, 0] > 0.5
         rows = lambda k: np.flatnonzero(on & (cls == 1 + O.ENT.index(k)))
         self.shots, self.areas, self.summons = rows("enemy_projectile"), rows("enemy_area_effect"), rows("enemy_summon")

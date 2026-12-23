@@ -612,7 +612,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
-    if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
+    if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping, sp1's hit cards */
         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);

@@ -214,7 +214,7 @@ CHECKS = [
     dict(rule="emz_sticky_target", me="Emz", scene=dict(foes=[((4, 0), 1.0, "Colt")]), expect="none"),
     dict(rule="emz_cloud_hold_or_slow", me="Emz", scene=dict(foes=[((3, 0), 1.0, "Rosa")], vel={0: (0, 0)}, sup=True), expect="fire"),
     dict(rule="emz_cloud_hold_or_slow", me="Emz", scene=dict(foes=[((3, 0), 0.4, "Rosa")], mates=[((4, 2), 1.0, "Colt")], team=2, sup=True), expect="fire"),
-    dict(rule="emz_cloud_hold_or_slow", me="Emz", scene=dict(foes=[((3, 0), 1.0, "Rosa")], sup=True), expect="none"),
+    dict(rule="emz_cloud_hold_or_slow", me="Emz", scene=dict(foes=[((3, 0), 1.0, "Rosa")], vel={0: (0, 2.5)}, sup=True), expect="none"),
     dict(rule="emz_friendzoner_hold", me="Emz", scene=dict(foes=[((2, 0), 1.0, "Edgar")], gadget=True), expect="none"),   # loadout unknown in scenes
     dict(rule="emz_friendzoner_escape_check", me="Emz", scene=dict(foes=[((2, 0), 1.0, "Colt")], gadget=True), expect="none"),
     dict(rule="emz_acid_over_wall", me="Emz", scene=dict(foes=[((5, 0), 1.0, "Barley", True)], gadget=True), expect="none"),
