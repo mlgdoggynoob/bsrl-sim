@@ -163,7 +163,11 @@ static int my_is_oc(void *ch) {
  * towards the nearest live enemy character within HomeDistance (data +0x228) x 100 units of the projectile (Doug's hot dog,
  * UniqueProperty 14 (data +0x234): the nearest live teammate of the thrower other than himself; "extreme homing towards
  * teammates", release notes June 2025, TID_REVIVER_ULTI_DESC "for a target ally"). The game's own
- * code then sweeps to that position (walls, hits, damage) and ends the flight at SteerLifeTime (its end tick +0x2c). */
+ * code then sweeps to that position (walls, hits, damage) and ends the flight at SteerLifeTime (its end tick +0x2c).
+ * A guided projectile (TravelType 5: Nani's Peep, ControllerUltiProjectile, HomeDistance 0) is steered by its thrower's
+ * player instead (TID_CONTROLLER_ULTI_DESC "can steer him remotely"): from SteerIgnoreTicks on it turns by at most
+ * SteerStrength degrees per tick towards the joystick direction that player's action sends (env.c env_steer_dir; the
+ * move does not walk the thrower while the projectile flies), straight on while that player sends none. */
 #define STEER_MAX 64
 static struct { uint8_t *pr; int start, last, heading; } g_steer[STEER_MAX];
 static long g_nsteer, g_nsteer_turn;
@@ -172,6 +176,10 @@ static int angle_to(int dx, int dy) { return (dx | dy) ? ((int (*)(int, int))B(0
 #define UP_LIFESAVER 14   /* projectiles_logic UniqueProperty of Doug's hot dog (ReviverUltiProjectile; env.c life_mark) */
 /* nearest live enemy character of projectile pr within r of (x, y) (the object list and tests of spawnfix.c nearest_enemy);
  * for a hot dog the nearest live teammate */
+int env_char_owner(void *ch) __attribute__((weak));   /* env.c: player index of a brawler, -1 */
+int env_steer_dir(int i) __attribute__((weak));       /* env.c: player i's joystick direction 0..15 this step, -1 none */
+#define TRAVEL_GUIDED 5   /* projectiles_logic TravelType of a player-steered projectile (Nani's Peep) */
+static long g_nguided_turn;
 static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
     uint8_t *mgr = PTR(pr, 0x20); void **arr = mgr ? PTR(mgr, 0x28) : NULL; int cnt = mgr ? I32(mgr, 0x34) : 0;
     if (!arr || cnt < 1 || cnt > 512) return NULL;
@@ -236,6 +244,8 @@ static void on_travel(uint64_t *c) {
     if (!d) return;
     if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
     int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
+    int guided = ((int (*)(void *))B(0xb7625c))(pr) == TRAVEL_GUIDED, gdir = -1;
+    if (guided && env_char_owner && env_steer_dir && PTR(pr, 0xe0)) { int o = env_char_owner(PTR(pr, 0xe0)); gdir = o >= 0 ? env_steer_dir(o) : -1; }
     int now = I32(pr, 0x410) + ((int (*)(void *))B(0xc26bd8))(((void *(*)(void *))B(0xb6a378))(pr)), start = I32(pr, 0x28);
     int k = 0, fr = -1;
     for (; k < STEER_MAX && !(g_steer[k].pr == pr && g_steer[k].start == start); k++)
@@ -251,10 +261,14 @@ static void on_travel(uint64_t *c) {
     int mi = 0, mh = 0, msp = 100; uint8_t *mt = newbrawl_magnet ? newbrawl_magnet(pr, &mi, &mh, &msp) : NULL;   /* Cosmo's magnet: its target */
     if (mt) step = step * msp / 100;
     for (int t = g_steer[k].last + 1; t <= now && t <= g_steer[k].last + 8; t++) {   /* one step per tick (the first call: none) */
-        uint8_t *tg = mt ? (t - start >= mi ? mt : NULL) : t - start >= I32(d, 0x224) ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;
-        if (tg) {
-            int want = angle_to(I32(tg, 0x38) - x, I32(tg, 0x3c) - y), diff = ((want - h) % 360 + 540) % 360 - 180;
+        int steer = t - start >= I32(d, 0x224), want = 0, have = 0;
+        uint8_t *tg = mt ? (t - start >= mi ? mt : NULL) : steer && !guided ? steer_target(pr, x, y, I32(d, 0x228) * 100) : NULL;   /* Cosmo's magnet first */
+        if (tg) { want = angle_to(I32(tg, 0x38) - x, I32(tg, 0x3c) - y); have = 1; }
+        else if (steer && gdir >= 0) { want = gdir * 45 / 2; have = 1; }   /* move_dir: 22.5 degree steps, x right, y down (as the heading) */
+        if (have) {
+            int diff = ((want - h) % 360 + 540) % 360 - 180;
             h += diff > str ? str : diff < -str ? -str : diff; h = (h % 360 + 360) % 360; g_nsteer_turn++;
+            if (guided && g_nguided_turn++ < 6) LOG("[hyper] guided projectile %d: heading %d -> %d (joystick %d)\n", I32(pr, 8), h, want, gdir);
         }
         x += (sin1024(h + 90) * step) >> 10; y += (sin1024(h) * step) >> 10;
     }
@@ -731,8 +745,13 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
     return n;
 }
 void newbrawl_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters at his carrier's spawn */
+int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
 static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
+    if (!g_spawn_rec && superfix_surge_aim) {   /* a stage-2+ Surge's shot reaches farther */
+        int tx = (int)a5, ty = (int)a6;
+        if (superfix_surge_aim((void *)a2, (void *)a4, (int)a0, (int)a1, &tx, &ty)) { a5 = (uint32_t)tx; a6 = (uint32_t)ty; }
+    }
     uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
     if (newbrawl_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_spawned(a, p); }
     uint8_t *ch = (uint8_t *)a2, *card;
