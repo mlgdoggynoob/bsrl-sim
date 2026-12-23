@@ -8,7 +8,7 @@
                                    (the policy's own shots, as the det labels them), enemy_projectile. HUD and area
                                    classes are not drawn.
   path(walk, a, b)              -> [(tx, ty)] 8-neighbour A* over the walkable tiles from tile a to tile b (no corner
-                                   cutting past a wall); [] when b cannot be reached
+                                   cutting past a wall); [] when b cannot be reached (planner.path, the planner's search)
   ground(tiles, view?, cam, W, H) -> image pixels of tile centres at z = 0
   wedges(x, y, cam, W, H)       -> 8 ground wedges (image-pixel polygons) around world point (x, y), sector k centred on
                                    45 k degrees (atan2(dy, dx), world axes), as env_v5.aux_now's bush sectors
@@ -21,12 +21,13 @@ Projection: engine/py/proj.py (the PC client's fitted battle camera, 2400 x 1080
 camera anchor from the host response (cam_x, cam_y), entity positions from the client object's rendered position when
 the client has one (labels.entity_points does the same). Box sizes are world-unit extents per class (EXT), projected as
 a cuboid and boxed in screen space."""
-import heapq, os, sys
+import os, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "engine", "py"))
 import proj, state2 as S
+from planner import path   # the rule planner's own A* (one search: a drawn path and a planner target agree)
 
 TILE = 300
 SIDE = 240                     # black side bars of the 2400 x 1080 screen, full-res px (engine/py/labels.HUD_BOXES_FULL)
@@ -106,32 +107,6 @@ def boxes(view, pidx, cam, W, H, P=None):
     return [(c, max(u0, x0), v0, min(u1, x1), v1) for c, u0, v0, u1, v1 in out if u1 > x0 and u0 < x1 and v1 > 0 and v0 < H]
 
 
-def path(walk, a, b):
-    """8-neighbour A* on walk (H, W) bool from tile a = (tx, ty) to b; diagonals only when both side tiles are walkable"""
-    Hh, Ww = walk.shape; a = (int(a[0]), int(a[1])); b = (int(b[0]), int(b[1]))
-    ok = lambda t: 0 <= t[0] < Ww and 0 <= t[1] < Hh and bool(walk[t[1], t[0]])
-    if not ok(b): return []
-    if not ok(a) and a != b: pass                  # start tile may be a bush edge / spawn: search from it anyway
-    hfn = lambda t: max(abs(t[0] - b[0]), abs(t[1] - b[1])) + 0.414 * min(abs(t[0] - b[0]), abs(t[1] - b[1]))
-    g = {a: 0.0}; prev = {}; q = [(hfn(a), a)]
-    while q:
-        _, t = heapq.heappop(q)
-        if t == b:
-            out = [t]
-            while t in prev: t = prev[t]; out.append(t)
-            return out[::-1]
-        for ddx in (-1, 0, 1):
-            for ddy in (-1, 0, 1):
-                if not ddx and not ddy: continue
-                n = (t[0] + ddx, t[1] + ddy)
-                if not ok(n): continue
-                if ddx and ddy and not (ok((t[0] + ddx, t[1])) and ok((t[0], t[1] + ddy))): continue
-                c = g[t] + (1.414 if ddx and ddy else 1.0)
-                if c < g.get(n, np.inf):
-                    g[n] = c; prev[n] = t; heapq.heappush(q, (c + hfn(n), n))
-    return []
-
-
 def ground(tiles, cam, W, H, P=None):
     """[(u, v)] image pixels of tile centres on the ground"""
     if not tiles: return []
@@ -142,13 +117,11 @@ def ground(tiles, cam, W, H, P=None):
 
 def wedges(x, y, cam, W, H, r0=360.0, r1=1500.0, P=None):
     """[polygon] x 8: ground wedges from r0 to r1 world units around (x, y); r1 = env_v5.BUSH_NEAR (the label's 5 tiles)"""
-    P = P or params(); out = []
-    for k in range(8):
-        a = np.radians(np.linspace(45 * k - 22.5, 45 * k + 22.5, 7))
-        rr = np.concatenate([np.full(7, r1), np.full(7, r0)]); aa = np.concatenate([a, a[::-1]])
-        u, v = proj.project(x + rr * np.cos(aa), y + rr * np.sin(aa), np.zeros(14), cam, P)
-        out.append(list(zip((u * W / proj.FULL[0]).tolist(), (v * H / proj.FULL[1]).tolist())))
-    return out
+    P = P or params()
+    a = np.radians(np.stack([np.linspace(45 * k - 22.5, 45 * k + 22.5, 7) for k in range(8)]))   # (8, 7): sector k's arc
+    rr = np.concatenate([np.full(7, r1), np.full(7, r0)]); aa = np.concatenate([a, a[:, ::-1]], 1)   # out along r1, back along r0
+    u, v = proj.project(x + rr * np.cos(aa), y + rr * np.sin(aa), np.zeros(aa.shape), cam, P)        # all 8 in one call
+    return [list(zip(uk, vk)) for uk, vk in zip((u * W / proj.FULL[0]).tolist(), (v * H / proj.FULL[1]).tolist())]
 
 
 _FONT = {}
