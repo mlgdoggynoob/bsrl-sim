@@ -28,6 +28,8 @@
  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+ *   shield_while_ulti 80 (Controller_unique_2, Tempered Steel) V1 % less damage taken while Nani's super is active: while her
+ *                                                   guided Peep flies (env.c env_guided); by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -39,7 +41,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_ULTI_SHIELD };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -61,6 +63,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_HEAL_BLINK 23001069
 /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
 #define CARD_HEAL_PORTAL 23000536
+/* Nani's Tempered Steel (Controller_unique_2, row 23000235, Type shield_while_ulti) */
+#define CARD_ULTI_SHIELD 23000235
+int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projectile (Peep) of this brawler still flies */
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -83,6 +88,7 @@ static int kind_of(int etype, int card) {
     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
     if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+    if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -118,6 +124,7 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         if (V->kind == K_REDUCE_ALL) red = V->v[0];
         else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
+        else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
         if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
     }
     return (int)nd;

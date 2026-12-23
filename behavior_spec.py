@@ -865,9 +865,9 @@ SPEC = {
         T("super", "push", "Peep's explosion knocks enemies back", "single-source"),
     ], unprobed=[
         "orbs converge: all three hit only near the aimed distance",
-        "Peep is steered by the player (sim flies straight)",
+        "Peep is steered by the player's joystick, straight without it; a steered Peep hits an enemy off the line (nani_check)",
         "Peep's explosion breaks walls",
-        "Nani stands still while steering Peep",
+        "Nani stands still while steering Peep (nani_check)",
     ]),
     "Shaman": B("Nita", "ranged", [
         T("attack", "damage", "shockwave damages the enemy", "confirmed"),

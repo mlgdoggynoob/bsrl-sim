@@ -315,7 +315,7 @@ STAR_WORDS = {
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
     "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
-    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage",
+    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
@@ -336,6 +336,7 @@ STAR_FX = {
     "takedown_reload": ({"reload"}, ()),                   # Clancy's Pumping Up: all of his ammo on a takedown (the text has no number)
     "heal_on_blink": ({"heal"}, ((1, "lvl", "heal"),)),     # Gigi's A Helping Hand: V1 at power 11 healed at her blink (starfx_blink)
     "portal_healing": ({"heal"}, ((1, "%", "hp"),)),        # Gray's New Perspective: V1 % of max hp at a pass through his doors (starfx_portal)
+    "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
         "super": r"super", "tokens": r"tokens?", "heal": r"heals?"}
