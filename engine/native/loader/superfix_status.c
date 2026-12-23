@@ -360,12 +360,15 @@ static int pulse_on(const St *s, int t) {
     int on = I32(s->data, SE_PON), off = I32(s->data, SE_POFF);
     return on <= 0 || off <= 0 || (t - s->start) % (on + off) < on;
 }
+int superfix_status_tick_dmg;   /* 1 while a status's Damage tick runs through the root (starfx.c) */
 static void trigger(St *s, int t) {
     uint8_t *ch = s->ch, *src = s->src_id >= 0 ? by_id(ch, s->src_id) : NULL;
     int dmg = I32(s->data, SE_DMG), heal = I32(s->data, SE_HEAL) * P11_SCALE, hp0 = I32(ch, 0x3c4);   /* Healing: power 1 (#22) */
     if (dmg > 0) {   /* the argument pattern of env.c's own root calls (charge contact, leap bombs) */
+        superfix_status_tick_dmg = 1;   /* starfx.c: a status tick, not a hit (Malaise) */
         ((uint64_t (*)(void *, int, int, int, int, void *, void *, int, int, int, void *, int, int, int, int, int, int, int))B(0xb422d0))(
             ch, s->src_player, dmg, dmg, 0, src, NULL, 1, I32(ch, 0x38), I32(ch, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
+        superfix_status_tick_dmg = 0;
         g_ndmg++;
     }
     if (heal > 0 && I32(ch, 0x3c4) > 0) {
@@ -1271,7 +1274,7 @@ long superfix_area_reach(uint8_t *a, uint8_t *d, uint8_t *o) __attribute__((weak
  * PetrolFireOvercharged (2000 ms: "Oil keeps burning for 3 seconds after being lit on fire" - the data says 2 s) when the oil
  * came from the hypercharged OverchargedPetrolDistributionArea ("Super's oil spill area is increased"), and the oil is gone.
  * The StatusEffect areas then burn enemies through superfix_status_area. [?] the grid, OIL_GAP; the oil lasts until it is
- * lit or replaced (no lifetime in the data). Not modelled: burning bushes, the star powers' second puddle and reload. */
+ * lit or replaced (no lifetime in the data). Lit oil burns the bushes under it (bsrl-sim sp1, oil_ignite). Not modelled: the star powers' second puddle and reload. */
 void *div_data(int id);   /* env.c: data row by global id */
 #define OIL_MAX 48
 #define OIL_GAP 40       /* [?] ticks: the flask's flight (CastingRange 22 at Speed 1750, ~1.3 s) leaves trail areas, a gap
@@ -1281,7 +1284,7 @@ void *div_data(int id);   /* env.c: data row by global id */
 typedef struct { uint8_t *owner; int owner_id, x, y, r, oc, kind, t; } Oil;
 static Oil g_oil[OIL_MAX]; static int g_noil;
 static void *g_fire, *g_fire_oc, *g_oil_oc; static int g_oil_init;
-static long g_noil_add, g_nignite, g_nfire;
+static long g_noil_add, g_nignite, g_nfire, g_noil_bush;
 static void *row_named(int table, const char *name) {   /* hyper.c data_named: column 0 (0xcf6a28(row, 0)) == name */
     for (int idx = 0, miss = 0; idx < 4000 && miss < 64; idx++) {
         uint8_t *d = div_data(table * 1000000 + idx);
@@ -1327,6 +1330,14 @@ static void oil_ignite(uint8_t *ch, int t) {
         int k = 0;   /* a small circle no grid point falls in (a trail area): its centre */
         while (k < np && (long)(px[k] - o->x) * (px[k] - o->x) + (long)(py[k] - o->y) * (py[k] - o->y) > (long)o->r * o->r) k++;
         if (k == np && np < FIRE_MAX) { px[np] = o->x; py[np] = o->y; np++; }
+    }
+    /* bsrl-sim sp1: lit oil burns the bushes under it ("burns bushes": the research's card text and guides, no table column):
+     * libg's circle tile destroy 0xa53b60 (env.c charge_break's call) with onlyBushes over each oil circle of ch */
+    uint8_t *sim = ((getp_t)B(0xb6a378))(ch); void *map = sim ? PTR(sim, 0x68) : NULL;
+    for (int i = 0; map && PTR(ch, 0x20) && i < g_noil; i++) if (g_oil[i].owner == ch && g_oil[i].owner_id == I32(ch, 8)) {
+        ((int (*)(void *, int, int, int, int, int, int, int, int, void *))B(0xa53b60))(map, g_oil[i].x, g_oil[i].y, g_oil[i].r, 0,
+            I32(ch, 0x80), I32(ch, 0x84), 0, 1, PTR(ch, 0x20));
+        g_noil_bush++;
     }
     for (int i = g_noil - 1; i >= 0; i--) if (g_oil[i].owner == ch && g_oil[i].owner_id == I32(ch, 8)) g_oil[i] = g_oil[--g_noil];
     void *fd = oc && g_fire_oc ? g_fire_oc : g_fire;
@@ -1600,10 +1611,10 @@ void superfix_status_status(void) {
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld), "
         "reloads %ld, last-shot swaps %ld (back %ld), shells %ld, auto shots %ld (hits with no shell %ld); "
-        "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
+        "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld, bush burns %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
         g_npierce_mark, g_npierce_wave2, g_npierce_drop,
-        g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto, g_npierce_noshell, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+        g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto, g_npierce_noshell, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_noil_bush, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
         g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
 }

@@ -488,7 +488,34 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
-- `sp4.patch` (issue #47, a diff on top of `pierce_super.patch`): six star powers in `starfx.c` (their readers are compiled
+- `sp1.patch` (bsrl-sim sp1, a diff on top of `pierce_super.patch`): eight star powers whose reader is compiled out, re-implemented
+  in `starfx.c` from their Value columns (each measured missing first: `NB_STAR_FX=0` gives the control's numbers): Carl's
+  Protective Pirouette (Value2 35 % less damage taken while his super runs), Bibi's Batting Stance (20 % less) and Home Run
+  (the card's status BaseballStarPowerSpeedBoost, +12 % speed) while her Home Run bar is full, Bea's Honeycomb (30 % less
+  while her next shot is charged: a hit of hers, no shot since), Belle's Positive Feedback (20 % less for Value2 20 ticks [?]
+  after her bolt hits), Crow's Extra Toxic (his dagger hits give the status CrowCrippleSP: 15 % less damage dealt for 80
+  ticks), Byron's Malaise (his super's hit: 75 % less healing for 180 ticks, cut in `hyper.c`'s heal wrapper; libg's regen
+  heals through it too) and Colt's Magnum Special (main attack aim 3 range units = 300 u farther, speed and end tick by the
+  same ratio [?], from `hyper.c`'s spawn wrapper). `superfix_status.c` `oil_ignite`: Amber's lit oil burns the bushes under
+  it (libg's circle tile destroy with onlyBushes). `env.c` passes the victim to `starfx_hit`. `python -m sp1_check`.
+- `sp2.patch` (bsrl-sim sp2, a diff on top of `sp1.patch`): ten star powers of Darryl, El Primo, Emz, Fang, Gale and
+  Grom that had no reader (`starfx.c`, hooks in `env.c`'s damage root, super charge start / end / contact and per-player
+  tick). A card with a StatusEffect row puts that row into `superfix_status.c`'s store: Steel Hoops (BarrelbotAfterChargeShield
+  after his roll), El Fuego (LuchadorFire on the enemies El Primo's super hits), Meteor Rush (his speed boost after the super),
+  Freezing Snow (the slow on an enemy Gale's snowball hits), Foot Patrol (Grom's speed boost while his super is full). The
+  others: Rolling Reload doubles Darryl's reload for Value1 ticks from his super, Bad Karma adds Value1 % per spray hit in a
+  row, Fresh Kicks gives Fang Value1 % of his super back when it defeats an enemy brawler, Divine Soles takes Value2 % of his
+  max hp [?] (at most Value3 % of the hit) off one hit every Value1 ticks, X-Factor adds up to Value1 % to a shrapnel hit by
+  its flight [?]. `python -m sp2_check` (`--off`: the same scenes with NB_STAR_FX=0 show no change).
+- `sp3.patch` (issue #113, a diff on top of `sp2.patch`): star powers whose readers this libg compiles out
+  (`starfx.c`, `env.c`). Hank's Take Cover: 20 % less damage with a wall within 450 u [?] (libg's line test). Kenji's Nigiri
+  Nemesis: after 5 s untouched the next enemy hit is 60 % less (SamuraiShield). Larry's Protect: 30 % of a hit on Larry goes
+  to Lawrie within 8 tiles (env.c's damage root, as Wendy's dome); Assist: a Lawrie hit within 8 tiles gives Larry 0.3 of an
+  ammo bar, once a tick [?]. Jacky's Counter Crush: 30 % of the hp she loses hits every enemy within 1200 (DrillerReflectArea;
+  not for the storm [?]). Leon's Smoke Trails: 30 % faster while invisible (NinjaUltiSpeedBoost); Invisiheal: 20 % of his
+  max hp a second while invisible. Kaze's Geisha_unique_2: her storm takes 34 % of a full magazine [?] from enemies within
+  1200 of it at its first tick (GeishaStormLoseAmmo). `python -m sp3_check`.
+- `sp4.patch` (issue #47, a diff on top of `sp3.patch`): six star powers in `starfx.c` (their readers are compiled
   out of this libg): Lola's Improvise (her main attack's hit while she has under one ammo bar deals Value2 30 % more [?] read
   at the hit, through `starfx_shot_damage` at env.c's damage root), Meg's Force Field (Value1 40 % less damage taken for
   Value2 100 ticks after `mech_pop`) and Heavy Metal (each hit of the mech on an enemy brawler while its super runs heals the
