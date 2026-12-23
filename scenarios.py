@@ -4,6 +4,7 @@ per-episode numbers (not the reward, so results stay comparable when reward weig
     python -m scenarios --check                               # specs, layouts, scores / pass rules (no host)
     python -m scenarios --ckpt X --n 2 [--seeds 4] [--only a,b] # standalone: every scenario, the checkpoint as player 0
     python -m scenarios --native 1 --n 2                      # the native AI as player 0 (reference)
+    python -m scenarios --rules 1 --n 2 [--params arm.json]   # the judgment rule player (rule_player.py) as player 0
 
 Each scenario = 2 maps (MAPS) x 2 brawler picks x --seeds layouts (default 4) = 16 episodes (seeds past 4 reuse the
 layouts with other battle seeds). Player 0 is the agent.
@@ -839,7 +840,13 @@ def run(a):
     from model import Policy, HID, dist_logp_ent
     from train_ppo import priv, policy_s
     its = items([x for x in a.only.split(",") if x] or None, a.seeds); queue = list(its)
-    out = a.out or os.path.join(E.WORK, "scenarios", "native" if a.native else os.path.splitext(os.path.basename(a.ckpt or "fresh"))[0])
+    rules = getattr(a, "rules", 0)
+    out = a.out or os.path.join(E.WORK, "scenarios", "native" if a.native else "rules" if rules else os.path.splitext(os.path.basename(a.ckpt or "fresh"))[0])
+    rp = None
+    if rules:                                            # the judgment rule player acts instead of the policy (still built: rec)
+        import rule_player as RP
+        from judgment.params import Params
+        rp = RP.RulePlayer(Params.load(a.params) if getattr(a, "params", "") else Params())
     os.makedirs(out, exist_ok=True)
     net = Policy().eval()
     if a.ckpt: net.load_state_dict(torch.load(a.ckpt, map_location="cpu", weights_only=False)["model"], strict=False)
@@ -860,6 +867,7 @@ def run(a):
         while len(rows) < len(its):
             obs, ids, _ = env.poll(min_ready=1, max_wait=0.003)
             for r in env.episodes[n_ep:]:
+                if rp is not None: rp.reset()                # a new scenario battle: fresh rule memory
                 if r.get("scn"): rows.append(r); idx.add([rec.finish(r)])
                 elif r["tag"].get("kind") == "evalscn": rows.append({**r, "scn": None})
             n_ep = len(env.episodes)
@@ -867,6 +875,8 @@ def run(a):
             if not len(ids): continue
             if t0 is None: t0 = time.time()
             o = ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who); s = policy_s(env, ids, o)
+            if rp is not None:
+                A = rp.act_batch(o, s, ids, env.last_meta); rec.frame(env, ids, o, A); env.send(ids, A); continue
             h = np.stack([hid.get(int(x), z) for x in ids])
             with torch.no_grad():
                 lg, _, h2 = net(T(s), T(o["ent"]), T(o["grid"], torch.uint8), T(h), T(priv(env, ids)))
@@ -876,8 +886,9 @@ def run(a):
     finally:
         env.close()
     dt = time.time() - (t0 or time.time()); good = [r for r in rows if r.get("scn")]
-    sm = {"ckpt": a.ckpt, "native": bool(a.native), "lead": a.lead, "profile": a.profile, "instances": a.n, "seconds": round(dt, 1), "episodes": len(rows),
+    sm = {"ckpt": a.ckpt, "native": bool(a.native), "rules": bool(rules), "params": getattr(a, "params", "") or None, "lead": a.lead, "profile": a.profile, "instances": a.n, "seconds": round(dt, 1), "episodes": len(rows),
           "invalid": len(rows) - len(good), "restarts": env.stats["restarts"], **summary(good)}
+    if rp is not None: sm["rule_census"] = {"%s/%s" % k: v for k, v in rp.census.most_common()}; sm["rule_errors"] = {"%s/%s" % k: v for k, v in rp.errors.items()}
     open(os.path.join(out, "scenarios.jsonl"), "a").write(json.dumps(sm) + "\n")
     with open(os.path.join(out, "scenario_episodes.jsonl"), "a") as f:
         for r in good: f.write(json.dumps(episode_row(r)) + "\n")
@@ -895,6 +906,8 @@ def main():
     ap.add_argument("--check", action="store_true", help="self-check (no host)")
     ap.add_argument("--ckpt", default="", help="checkpoint (train_ppo / train_fast); '' = a fresh policy")
     ap.add_argument("--native", type=int, default=0, help="1 = the native AI plays player 0 (reference)")
+    ap.add_argument("--rules", type=int, default=0, help="1 = the judgment rule player plays player 0 (rule_player.py)")
+    ap.add_argument("--params", default="", help="--rules: knob / value file (judgment.params.Params.load); '' = the rules as written")
     ap.add_argument("--n", type=int, default=2, help="game host instances")
     ap.add_argument("--seeds", type=int, default=4, help="layouts per (scenario, map, pick)")
     ap.add_argument("--only", default="", help="comma list of scenario names")
