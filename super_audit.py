@@ -121,7 +121,8 @@ TILE = 300
 CORR = 8                                 # corridor length in tiles from the shooter's tile: targets up to 7 tiles (2100 u)
 SPACING = 13                             # tiles between spot centres (3900 u: a long super past its target stays clear)
 WATCH = 50                               # ticks watched after the fire (2.5 s at 20 ticks/s; regen starts 3 s after a hit)
-LONG_WATCH = {"BowDude": 160, "Leaper": 160}   # Bo's mines arm and go off after 2.5 s; Mico's jump lasts 6 s: watched 8 s
+LONG_WATCH = {"BowDude": 160, "Leaper": 160,   # Bo's mines arm and go off after 2.5 s; Mico's jump lasts 6 s: watched 8 s
+              "Tracker": 100}                  # Rey's super channels 3 s before its shots fly (newbrawl_nov.c)
 TRAP_WALK = 40       # ticks after the fire: the target walks to the nearest of the shooter's armed proximity traps (Bo's mines
                      # land in a ring ~500 u around the aim point and arm 25-32 ticks after the fire: host run, items log)
 TRAP_RANGE = 10      # items.csv TriggerRangeSubTiles up to this is a proximity trap (Bo's Mine 3; Tick's 200 is a timer)

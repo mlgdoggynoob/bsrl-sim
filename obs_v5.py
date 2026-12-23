@@ -889,7 +889,10 @@ def _check_projectiles(hs, st):
     for h in seven:   # Chester, Bea, Griff, Eve, Finx, Sirius, Starr Nova
         v = brawler_stats(h); assert v[7] == 0 and v[3] > 0 and v[6] == (h == "Shadowdemon"), (h, v)
     assert np.isclose(brawler_stats("BeeSniper")[3], 3255 / 4000) and brawler_stats("MagicalGirl")[3] == 2.0   # 15000: clipped
-    mv = stats_v512(); assert set(mv) == set(seven), sorted(mv)   # Morningstar's list is its super's: no stats column reads it
+    import v70_port   # the v70 brawlers (once ported): newer than every v5.12 checkpoint, and not in the counts below
+    ported = set(v70_port.PORTED_HEROES)
+    mv = {h: v for h, v in stats_v512().items() if h not in ported}
+    assert set(mv) == set(seven), sorted(mv)   # Morningstar's list is its super's: no stats column reads it
     for h, (old, new) in mv.items():
         assert np.array_equal(new, brawler_stats(h)) and old[7] == 1 and old[3] == 0 and np.array_equal(np.delete(old, [3, 6, 7]), np.delete(new, [3, 6, 7]))
     for h in ("Undertaker", "Leaper", "Baseball", "Samurai"):   # Mortis, Mico, Bibi, Kenji: melee, no projectile
@@ -897,7 +900,8 @@ def _check_projectiles(hs, st):
     assert brawler_stats("Enrager")[7] == 0 and "Enrager" not in mv   # Edgar's punch is a 2-tile projectile (EnragerProjectile)
     for h in ("BullDude", "ShotgunGirl", "Sniper", "Barkeep"):  # Bull's shotgun is ranged; Barley lobs
         assert brawler_stats(h)[7] == 0 and brawler_stats(h)[3] > 0, h
-    assert st[:, 7].sum() == 15 and st[:, 6].sum() == 11, (st[:, 7].sum(), st[:, 6].sum())   # 22 melee / 10 thrown before v5.13
+    k68 = np.array([h not in ported for h in hs], bool)
+    assert st[k68, 7].sum() == 15 and st[k68, 6].sum() == 11, (st[k68, 7].sum(), st[k68, 6].sum())   # 22 melee / 10 thrown before v5.13
 
 
 def _check_id(vec, grid, meta):
