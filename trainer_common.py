@@ -73,10 +73,17 @@ def pfsp_flags(ap):
 
 
 def native_flags(ap):
-    """--native-profile, --native-lead"""
+    """--native-profile, --native-lead, --live-numbers"""
     ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
                     "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
     ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
+    ap.add_argument("--live-numbers", type=int, default=0, help="1 = the balance changes newer than the build (live_numbers.py: "
+                    "NB_LIVE_NUMBERS=1 for the hosts and the Python table readers; the observation is unchanged). Default 0: the build's numbers")
+
+
+def live_env(a):
+    """--live-numbers 1: NB_LIVE_NUMBERS=1 in this process's environment (the hosts it boots inherit it); 0 leaves it unset"""
+    if getattr(a, "live_numbers", 0): os.environ["NB_LIVE_NUMBERS"] = "1"
 
 
 def card_flags(ap, order):
@@ -307,6 +314,9 @@ def _check():
     a = ap.parse_args(["--run", "t"])
     assert (a.n, a.rollout, a.epochs, a.seq, a.chunks, a.lr, a.bc_lr, a.gamma, a.clip, a.seed, a.opp_slots, a.sp) == (12, 32768, 3, 8, 512, 1e-4, 5e-4, 0.995, 0.15, 0, 3, 0.8)
     assert a.gadgets == a.star_powers == a.gears == a.hyper == 0 and a.native_lead == 0 and a.native_profile == "" and a.resume is None
+    assert a.live_numbers == 0; old = os.environ.pop("NB_LIVE_NUMBERS", None); live_env(a); assert "NB_LIVE_NUMBERS" not in os.environ
+    live_env(NS(live_numbers=1)); assert os.environ.pop("NB_LIVE_NUMBERS") == "1"
+    if old is not None: os.environ["NB_LIVE_NUMBERS"] = old
     a.scenario_seeds = 3; smoke(a, 5); assert a.n == 12 and a.scenario_seeds == 3                      # off: unchanged
     a.smoke = True; smoke(a, 5); assert (a.n, a.rollout, a.chunks, a.bc_updates, a.eval_episodes, a.hours, a.scenario_seeds) == (5, 2048, 64, 1, 4, 0.2, 1)
     # battles: flags off = the cfg as given; an eval item's cfg

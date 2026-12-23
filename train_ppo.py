@@ -828,6 +828,7 @@ def main():
     TC.card_flags(ap, ("gadgets", "star-powers", "gears", "hyper"))
     a = ap.parse_args()
     TC.smoke(a, 2)
+    TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
     torch.manual_seed(a.seed); np.random.seed(a.seed)
     out = os.path.join(E.WORK, "runs", a.run); os.makedirs(out, exist_ok=True)
     loc = a.loc or E.locations()[0]

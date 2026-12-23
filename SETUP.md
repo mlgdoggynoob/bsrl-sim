@@ -570,6 +570,12 @@ result with `engine/`:
   (Fury_unique_1, ulti_area_status) gives the card's status FurySlowdown to an enemy brawler Ziggy's storm hits
   (superfix.c `superfix_storm_area`); Spooky Speedster (Ghost_unique, melee_dead_center_reward) answers libg's dead-centre
   trait-133 status lookup (bl at 0xb5ae10) with the card's status GhostDeadCenterReward. `python -m sp6_check`.
+- `live_numbers.patch` (issue #113 part 3, a diff on top of `sp6.patch`): the balance changes newer than this build, off by
+  default. With `NB_LIVE_NUMBERS=1` libg's csv_logic tables that hold cells of bsrl-sim's `live_numbers.py` are served with
+  those cells set to their live value (`android_shim.c` `ln_open`, from the new generated `live_numbers_gen.h`: table, row,
+  column, line under the row, build and live value; a missing cell is skipped and logged), and Rico's Robo Retreat speed
+  (`starfx.c` `SPEED_LOWHP_PCT`) is 25 % instead of 35 %. `py/nbpc/diversity.py`: `_rows` / `table` take `live` (default:
+  the same switch) and apply the same cells. `python -m live_numbers`, `python -m live_numbers_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

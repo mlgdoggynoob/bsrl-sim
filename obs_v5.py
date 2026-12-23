@@ -258,7 +258,7 @@ def _area_lut():
     (10-tile units, as dx / dy), harms enemies, helps allies, slows enemies; row 0 / unknown = 0. From area_effects_skin
     (Logic) -> area_effects_logic (Radius, Type, Damage) + status_effects_logic of StatusEffectEnemy / Ally; an item
     through its TriggerAreaEffect (the bomb's explosion)."""
-    named = lambda f: [r for r in D._rows(f) if r.get("Name")]
+    named = lambda f: [r for r in D._rows(f, live=False) if r.get("Name")]   # the build's (as the identity)
     lg = {r["Name"]: r for r in named("area_effects_logic.csv")}; se = {r["Name"]: r for r in named("status_effects_logic.csv")}
     num = lambda r, k: int((r.get(k) or "0").split(";")[0] or 0)   # one row has Radius '720;1200' (first = the base)
 
@@ -632,7 +632,8 @@ class ObsV5:
 
 @functools.lru_cache(None)
 def _tables():
-    return ({r["Name"]: r for r in D._rows("skills.csv")}, {r["Name"]: r for r in D._rows("projectiles_logic.csv")})
+    """(skills, projectiles_logic) by name: the build tables (live=False: the identity does not follow live_numbers)"""
+    return ({r["Name"]: r for r in D._rows("skills.csv", live=False)}, {r["Name"]: r for r in D._rows("projectiles_logic.csv", live=False)})
 
 
 def skill_projectile(s):
@@ -650,7 +651,7 @@ def brawler_stats(name):
     super range; from characters.csv / skills.csv / projectiles_logic.csv (the weapon's projectile: skill_projectile),
     scaled to about 0-1. Melee = the weapon has no projectile."""
     sk = _tables()[0]
-    c = D.table("characters.csv")[name][1]
+    c = D.table("characters.csv", live=False)[name][1]   # the build's numbers, live_numbers' switch on or off
     w, u = sk.get(c.get("WeaponSkill"), {}), sk.get(c.get("UltimateSkill"), {})
     p = skill_projectile(w)
     num = lambda r, k: float(r.get(k) or 0)
@@ -667,7 +668,7 @@ def stats_v512():
     """{name: (v5.12 brawler_stats, current)} of the identity brawlers (hero_names) whose row v5.13 changed: a weapon
     whose `;` Projectiles list v5.12 looked up whole read projectile speed 0, not thrown, melee. model.Policy.load_state_dict
     moves an older checkpoint's hero_stats rows (its per-brawler embedding) to the current rows."""
-    sk, pj = _tables(); t = D.table("characters.csv"); out = {}
+    sk, pj = _tables(); t = D.table("characters.csv", live=False); out = {}
     for n in hero_names():
         pr = sk.get(t[n][1].get("WeaponSkill"), {}).get("Projectiles") or ""
         if pr and pr not in pj and skill_projectile({"Projectiles": pr}):
