@@ -154,6 +154,63 @@ for a dash super), cap 12.
   B14 cloak_engage (before engage) team size > 1, my super ready, a mate within 4 tiles, an enemy 6-10 tiles off that
                    passes the engage test -> super (mode place) 5-6 tiles toward it
                                                                        "Gunslinger 8 tiles E, mate 2 tiles W: sandstorm ahead"
+  The attack_super round (notes/super_research/attack_super/<brawler>.md; numbers: the constants block, [?] = research
+  only). Mode place = a point super, achieved once fired (it does no damage of its own); "behind a wall" = ent LOS.
+  B15 cocoon_escape (Charlie) my super ready, hp < 0.4, an enemy within 4 tiles in the open -> cocoon it (place)
+  B16 grapple_escape (Buzz) my super ready, hp < 0.35, an enemy within 1.2 x its reach -> super at a wall tile 5 tiles ..
+                   my super range off on its far side, the farthest from every enemy (mode escape)
+  B17 bee_peel     (Bea) my super ready, a diver within 5 tiles -> super it (the bees slow it)
+  B18 mine_retreat (Bo) my super ready, hp < 0.5, an enemy walking toward me within 5 tiles -> mines halfway (place)
+  B19 tailspin     (Carl) my super ready: hp < 0.3 and the nearest enemy within 5 tiles -> spin to a tile 3-6 tiles off
+                   on its far side (escape); hp > 0.4 and it within 3 tiles -> super it
+  B20 overdrive    (Bolt) my super ready: hp < 0.35 and an enemy within its reach + 2 -> super toward a tile 3-6 tiles off
+                   on its far side (escape); hp >= 0.5 and an enemy within 6 tiles that passes the engage test -> super (place)
+  B21 swamp        (Angelo) my super ready, an enemy within 3 tiles, or a known healer (profile heal_team, R < 1.5)
+                   within 10 -> super at my feet (place)
+  B22 tax_dash     (Colette) my super ready, an enemy within my super range with no wall between: its hit points <=
+                   POWER x sdmg -> super it (finish); else me below 0.4 -> super the nearest (the dash comes back)
+  B23 pounce       (Alli) >= 1 ammo bar, in a bush or on water, an enemy one dash .. one dash + 1 tile off, R < 1.5 -> engage
+  B24 long_stun    (Buzz) my super ready, an enemy 6 tiles .. my super range, no wall, below 70 % -> grapple onto it (place)
+  B25 stalk_open   (Alli) my super ready, an enemy within 6 tiles above 70 %, R < 1.5 -> stealth (place, my tile)
+  B26 star_dive    (Bonnie) my super ready, hp > 0.5, an enemy 4 tiles .. my super range below 50 % or with another
+                   within 2 tiles, never one with 2 more within 4 -> super it
+  B27 dash_heal    (Berry) team, my super ready, a mate below 50 % within my super range, no wall -> dash through it (heal)
+  B28 reflect_wall (Buster) my super ready, a known non-thrower of range >= 4, 4-9 tiles off with me in its range, no wall
+                   -> super toward it (place)
+  B29 torrent_band (Clancy) my attack super ready, an enemy 0.75-1 x my super range (its full damage) -> super it; rule 4
+                   skips targets within 0.4 x my super range (half damage)
+  B30 cocoon_pick  (Charlie) my super ready, an enemy in my super range, no wall, above 50 % or within 3 tiles of a mate
+                   below 50 % -> cocoon it (place; the one on a hurt mate, else the most hit points)
+  B31 mark_target  (Belle) my super ready, an enemy in my super range above 50 % -> super the one with the most hit points
+  B32 spitball     (Bibi) my attack super ready, an enemy 4 .. min(super range, 15) tiles behind a wall (it bounces) or
+                   with another enemy within 1 tile of the line through it (it pierces) -> super it
+  B33 rain_cover   (Brock) my attack super ready, an enemy in my super range behind a wall -> super it
+  B34 wall_storm   (Colt) my attack super ready, an enemy in my super range behind a wall whose line crosses a
+                   breakable wall tile, or one with another enemy on its line -> super it
+  B35 oil_zone     (Amber) my super ready, an enemy in my super range in a bush or with >= 3 of 8 neighbours blocked ->
+                   oil on it (place; her flame lights it)
+  B36 rat_pack     (Ash) my attack super ready, an enemy beyond my range within 8 tiles behind a wall or walking away -> super it
+  B37 plant_booster (8-Bit) my super ready, an enemy within 10 tiles -> booster 2-4 tiles behind me (place)
+  B38 wall_lob     (Barley) >= 2/3 ammo, an enemy in my range behind a wall, R < 1.5, no thrower -> engage (lob over)
+  B39 splash_pair  (Berry) team, >= 1 ammo bar, a mate below 70 % in my range with an enemy within 1.67 tiles of it ->
+                   engage that enemy (one lob heals and hurts)
+  B40 blood_hunt   (Alli) an enemy below 50 % within 8 tiles, R < 1.5 -> engage it (her enrage)
+  B41 hover_charge (Buzz) no super, the nearest enemy 3-7 tiles off, R < 1 -> hold a reachable tile 4-6 tiles from it
+                   (his super charges near enemies)
+  B42 lay_post     (Chuck) my super ready, no enemy within 6 tiles -> a post 3-6 tiles off next to a wall / bush, the
+                   farthest from the enemies in view (place)
+  snipe_band also holds the research's keep-range band of 8-Bit, Bea, Belle, Byron (7-10), Bonnie, Brock (7-9), Colt (6-9).
+  Left out (the observation lacks the state, the play is an aim or a hold, a gadget, or a needed mechanic is missing):
+  8-Bit stay in the aura (the booster is not in the rows); Alli none; Amber the piercing line and fuel (aim / the ammo
+  gate); Angelo charged draws (a hold), water retreat (move_to snaps to walkable tiles); Ash Rage, the broom line;
+  Barley Herbal Tonic (gadget); Bea the charged shot; Belle the chain bolt (engage already shoots the nearest);
+  Berry the puddle zone (no objective / choke in the obs); Bibi the Home Run bar; Bo mine_zone (no objective), arrow
+  splash (aim); Bolt speed ramp / ram / vent / hyper wall break (no speed state, engage covers the vent); Bonnie the
+  form switch (the small form is not a profile); Brock splash rocket (aim), Rocket Fuel (gadget); Buster the cone and
+  stay-close (engage / regroup); Buzz the close waves (engage); Byron the heal dart (a main attack on a mate: no intent
+  kind); Carl the boomerang / wall throw (aim); Charlie the yo-yo return (aim); Chester all (the rolled super and the
+  bells are not in the obs); Chuck the rail dash (the posts are not in the rows); Clancy the token stages, Pumping Up
+  (engage's finish); Colette the %-HP shot (target choice inside engage).
   Guard no_dive_grouped: ambush, super_engage and dive_ranged skip a target above 90 % with another enemy within 4 tiles.
   snipe_band also takes an enemy within 6 tiles that fails the engage test but is below R 1.5 (>= 1 ammo bar): step
   back to the band while shooting.
@@ -192,10 +249,14 @@ import functools, heapq, sys
 import numpy as np
 import obs_v5 as O, intent as I
 
-RULES = ("gas", "rotate", "super_escape", "dash_escape", "cloak_escape", "heal_panic", "point_blank", "lurk", "low_hp",
-         "avoid_brawl", "ambush", "charge_cover", "super_engage", "dive_ranged", "heal_mate", "super_finish", "finish_jump",
-         "super", "barrel_zone", "thrower_wall", "keep_away", "outclassed", "fight", "cloak_endgame", "endgame", "regroup",
-         "snipe_band", "cloak_engage", "engage", "pin", "check_bush", "farm", "hide", "explore", "none")
+RULES = ("gas", "rotate", "super_escape", "dash_escape", "cloak_escape", "cocoon_escape", "grapple_escape", "heal_panic",
+         "point_blank", "bee_peel", "mine_retreat", "tailspin", "overdrive", "swamp", "tax_dash", "lurk", "low_hp", "avoid_brawl", "pounce",
+         "ambush", "charge_cover", "super_engage", "long_stun", "stalk_open", "dive_ranged", "star_dive",
+         "heal_mate", "dash_heal", "reflect_wall", "super_finish", "finish_jump", "torrent_band", "super", "cocoon_pick",
+         "mark_target", "spitball", "barrel_zone", "rain_cover", "wall_storm", "oil_zone", "rat_pack", "plant_booster",
+         "thrower_wall", "keep_away", "outclassed", "fight", "cloak_endgame", "endgame", "regroup", "snipe_band", "wall_lob",
+         "splash_pair", "blood_hunt", "cloak_engage", "engage", "hover_charge", "pin", "lay_post", "check_bush", "farm", "hide",
+         "explore", "none")
 GUARDS = ("no_dive_grouped",)   # brawler guards: a profile `rules` name that changes shared rules, never picks itself
 PRI = {r: k for k, r in enumerate(RULES)}
 TILE = 300.0
@@ -231,6 +292,38 @@ CLOAK_FAR = 8.0           # cloak_escape: the nearest enemy 4.5-8 tiles off (far
 BARREL_R, BARREL_GAS = 8 / 3, 3.0   # barrel_zone: blast radius 2.67 tiles; the knockback pushes 3 tiles (dynamike.md)
 FIN_SUP_HP = 0.5          # super_finish: below this my super is also a heal (Mortis's bats heal by the damage dealt)
 GROUP_D = 4.0             # no_dive_grouped: another enemy this close to the target
+# the attack_super round (notes/super_research/attack_super/<brawler>.md; [?] = a number only the research gives; the
+# table numbers come from the profile / the observation: super range, adash, sdmg, asserted in roles._check)
+LINE_W = 1.0              # tiles: an enemy this close to the line through another is "in a line" (pierce) [?]
+BOOST_SEE, BOOST_BACK = 10.0, (2.0, 4.0)   # plant_booster: an enemy within 10 tiles; the booster 2-4 tiles behind me [?] (8_bit.md)
+POUNCE_X = 1.0            # pounce: an enemy from one dash (2.67) to 1 tile beyond it: the longer leap from cover [?] (alli.md)
+STALK_D, STALK_HP = 6.0, 0.7   # stalk_open: the nearest enemy within 6 tiles above 70 % (the +25 % of its hp) [?] (alli.md)
+HUNT_D, HUNT_HP = 8.0, 0.5     # blood_hunt: an enemy below 50 % within 8 tiles (her enrage) [?] (alli.md)
+OIL_WALL = 3              # oil_zone: >= 3 of the enemy tile's 8 neighbours blocked (a wall / choke) [?] (amber.md)
+SWAMP_D, HEALER_D = 3.0, 10.0  # swamp: an enemy within 3 tiles (the cloud r 2.33 + a step), a healer within 10 [?] (angelo.md)
+RAT_D = 8.0               # rat_pack: the rats chase up to ~8 tiles (thrown 5) [?] (ash.md)
+PEEL_D = 5.0              # bee_peel: a diver within 5 tiles [?] (bea.md)
+MARK_HP = 0.5             # mark_target: never on a target below 50 % (it dies before the mark pays) [?] (belle.md)
+DASH_HEAL = 0.5           # dash_heal: a mate below 50 % [?] (berry.md)
+SPLASH_MATE, SPLASH_R = 0.7, 5.0 / 3   # splash_pair: a mate below 70 %, an enemy within the 1.67-tile splash [?] (berry.md)
+SPIT_NEAR, SPIT_FAR = 4.0, 15.0   # spitball: 4-15 tiles (the table's 40 is clipped to 20 in the obs) [?] (bibi.md)
+MINE_HP, MINE_D = 0.5, 5.0     # mine_retreat: below 50 %, a chaser within 5 tiles [?] (bo.md)
+OD_ESC, OD_HP, OD_IN, OD_RUN = 0.35, 0.5, 6.0, (3.0, 6.0)   # overdrive: out below 35 %, in at >= 50 % on an enemy within
+                          # 6 tiles that passes the engage test; the escape tile 3-6 tiles off [?] (bolt.md)
+STAR_HP, STAR_MIN, STAR_LOW, STAR_PAIR = 0.5, 4.0, 0.5, 2.0   # star_dive: me above 50 %, 4 tiles .. the jump, a target below
+                          # 50 % or with another enemy within 2 tiles, never one with 2 more within 4 [?] (bonnie.md)
+REFLECT = (4.0, 9.0)      # reflect_wall: a straight-shooting enemy 4-9 tiles off with me in its range [?] (buster.md)
+STUN_MIN, STUN_HP = 6.0, 0.7   # long_stun: a target 6 tiles .. the grapple, below 70 % (a long pull = a long stun) [?] (buzz.md)
+GRAPPLE_HP, GRAPPLE_MIN = 0.35, 5.0   # grapple_escape: below 35 %, a wall 5 tiles .. the grapple away [?] (buzz.md)
+HOVER = (4.0, 6.0)        # hover_charge: 4-6 tiles from the nearest enemy (the super charges near enemies) [?] (buzz.md)
+SPIN_ESC, SPIN_FLEE, SPIN_RUN, SPIN_HP, SPIN_D = 0.3, 5.0, (3.0, 6.0), 0.4, 3.0   # tailspin: away below 30 % from an enemy within
+                          # 5 tiles (3-6 tiles off), in above 40 % on one within 3 tiles [?] (carl.md)
+COCOON_ESC, COCOON_D, COCOON_HP, COCOON_MATE = 0.4, 4.0, 0.5, 0.5   # cocoon_escape below 40 % at one within 4 tiles; cocoon_pick
+                          # a target above 50 %, or one within 3 tiles of a mate below 50 % [?] (charlie.md)
+POST_CLEAR, POST_TILES = 6.0, (3.0, 6.0)   # lay_post: no enemy within 6 tiles; a post 3-6 tiles off next to cover [?] (chuck.md)
+TORRENT = 0.75            # torrent_band: full damage from 75 % of the super range (CrabUltiProjectile DamageChangeEndPromille 750)
+TORRENT_NEAR = 0.4        # rule 4 not within 0.4 x the super range (half damage there) [?] (clancy.md)
+TAX_HP = 0.4              # tax_dash: below 40 % the dash hits and comes back [?] (colette.md)
 CB_EVERY = 8.0            # s: at most one bush check this often (a check_bush intent lasts <= 2 s; the rest of the time
                           # farm / hide / explore run)
 _C = 12                   # my grid cell (row and column)
@@ -242,6 +335,8 @@ _CUBES, _LEFT = _T0 + 3, _T0 + 4
 _SL = {k: int(i) for k, i in zip(O.SLIDERS, O.COND_SLIDERS)}
 _E = {k: 1 + O.ENT.index(k) for k in ("enemy", "teammate", "power_box", "power_cube")}   # class one-hot columns
 _D8 = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dx or dy]
+_BREAK = np.isin(np.arange(len(O.SEG) + 1), [_S(c) for c in ("destructible_wall", "fragile_wall", "destructible")])   # wall_storm
+_WALLS = _BREAK | (np.arange(len(O.SEG) + 1) == _S("indestructible"))   # grapple_escape: a wall tile to pull to
 _JJ, _II = np.mgrid[0:O.G, 0:O.G]
 _OX0, _OY0 = _II - _C + 0.5, _JJ - _C + 0.5    # tile centre - my tile's corner (View: - sub = tile centre - me)
 _SOL3 = np.array([_S("poison"), _S("bush"), _S("out_of_bounds")])[:, None, None]   # View: poison, bush, edge
@@ -794,6 +889,310 @@ class RulePlanner:
         return pick("cloak_engage", "super", *t, mode="place", reason="%s, mate %s %s: sandstorm ahead" % (
             self._who(v, k), tiles(v.d[m]), dir8(*v.xy[m])))
 
+    # ---------------------------------------------------------------- the attack_super round's brawler rules (module doc B15-B42)
+    def _closing(self, v, k):
+        """enemy row k walks toward me (its velocity against its offset); _leaving: away from me (velocity 0: neither)"""
+        return float(v.e[k, O.VEL] * v.xy[k, 0] + v.e[k, O.VEL + 1] * v.xy[k, 1]) < 0.0
+
+    def _leaving(self, v, k):
+        return float(v.e[k, O.VEL] * v.xy[k, 0] + v.e[k, O.VEL + 1] * v.xy[k, 1]) > 0.0
+
+    def _near_line(self, v, k, j):
+        """enemy row j (not k) within LINE_W tiles of the straight line from me through row k, ahead of me"""
+        ux, uy = v.xy[k] / max(v.d[k], 1e-6); t = v.xy[j, 0] * ux + v.xy[j, 1] * uy
+        return bool(j != k and t > 0 and abs(v.xy[j, 0] * uy - v.xy[j, 1] * ux) <= LINE_W)
+
+    def _line_has(self, v, ex, ey, lut):
+        """the straight line from me to (ex, ey) crosses a tile whose class lut marks (_BREAK: a breakable wall)"""
+        for f in np.linspace(0.1, 0.9, 9):
+            i = int(np.clip(np.floor(_C + v.sub[0] + f * ex), 0, O.G - 1)); j = int(np.clip(np.floor(_C + v.sub[1] + f * ey), 0, O.G - 1))
+            if lut[v.g[j, i]]: return True
+        return False
+
+    def _cell(self, v, k):
+        """row k's grid cell (column, row), or None off the grid"""
+        ci, cj = int(np.floor(_C + v.sub[0] + v.xy[k, 0])), int(np.floor(_C + v.sub[1] + v.xy[k, 1]))
+        return (ci, cj) if 0 <= ci < O.G and 0 <= cj < O.G else None
+
+    def _away_tile(self, v, ex, ey, lo, hi, reach=True):
+        """a walkable tile lo-hi tiles from me on the far side of (ex, ey), the farthest from every enemy (reach: by steps)"""
+        de = np.min([np.hypot(v.ox - v.xy[j, 0], v.oy - v.xy[j, 1]) for j in v.foes], 0)
+        ok = v.walk & (v.td >= lo) & (v.td <= hi) & (v.ox * ex + v.oy * ey < 0)
+        if reach: ok &= np.isfinite(v.steps)
+        if v.poison.any(): ok &= v.dist_to(v.poison) >= 2.0
+        return v.tile_pick(ok, -de)
+
+    def _plant_booster(self, v):
+        if not (self._has(v, "plant_booster") and v.sup and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= BOOST_SEE]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        t = self._away_tile(v, ex, ey, BOOST_BACK[0], min(BOOST_BACK[1], v.srng), reach=False)   # lobbed: over walls
+        if t is None: return None
+        return pick("plant_booster", "super", *t, mode="place", reason="%s: booster %s %s behind me (super)" % (
+            self._who(v, k), tiles(np.hypot(*t)), dir8(*t)))
+
+    def _pounce(self, v):
+        if not (self._has(v, "pounce") and v.ammo >= 1.0 / 3 - 1e-3 and len(v.foes)): return None
+        if not (v.inbush or v.g[_C, _C] == _S("water")): return None
+        dash = float(v.prof.get("adash") or 0.0)
+        ks = [k for k in v.foes if dash < v.d[k] <= dash + POUNCE_X and v.R[k] < OUT_R]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("pounce", "engage", *v.xy[k], slot=k, reason="%s: pouncing from cover (attack)" % self._who(v, k))
+
+    def _stalk_open(self, v):
+        if not (self._has(v, "stalk_open") and v.sup and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= STALK_D and v.ehp[k] > STALK_HP and v.R[k] < OUT_R]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("stalk_open", "super", *self._mytile(v), mode="place", reason="%s at %d %%: stealth, a big first hit (super)" % (
+            self._who(v, k), round(100 * v.ehp[k])))
+
+    def _blood_hunt(self, v):
+        if not (self._has(v, "blood_hunt") and len(v.foes)): return None
+        ks = [k for k in v.foes if v.ehp[k] < HUNT_HP and v.d[k] <= HUNT_D and v.R[k] < OUT_R]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("blood_hunt", "engage", *v.xy[k], slot=k, reason="%s at %d %%: blood hunt, chasing" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _oil_zone(self, v):
+        if not (self._has(v, "oil_zone") and v.sup and v.srng > 0 and len(v.foes)): return None
+        blk = ~_PASS[v.g]
+        def why(k):
+            c = self._cell(v, k)
+            if c is None: return None
+            ci, cj = c
+            if v.bush[cj, ci]: return "in a bush"
+            if 1 <= ci < O.G - 1 and 1 <= cj < O.G - 1 and blk[cj - 1:cj + 2, ci - 1:ci + 2].sum() - blk[cj, ci] >= OIL_WALL: return "against a wall"
+            return None
+        ks = [(k, why(k)) for k in v.foes if v.d[k] <= v.srng]; ks = [(k, w) for k, w in ks if w]
+        if not ks: return None
+        k, w = min(ks, key=lambda kw: v.d[kw[0]])
+        return pick("oil_zone", "super", *v.xy[k], mode="place", reason="%s %s: oil on it, then light it (super)" % (self._who(v, k), w))
+
+    def _healer(self, v, k):
+        """a known enemy whose profile heals (roles heal_team: Poco, Pam, Byron, Berry, ...)"""
+        import roles as RO
+        return bool(v.known[k]) and "heal_team" in RO.profile(_name(v.e[k]))["roles"]
+
+    def _swamp(self, v):
+        if not (self._has(v, "swamp") and v.sup and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= SWAMP_D]
+        if ks:
+            k = min(ks, key=lambda j: v.d[j])
+            return pick("swamp", "super", *self._mytile(v), mode="place", reason="%s: poison swamp at my feet (super)" % self._who(v, k))
+        ks = [k for k in v.foes if v.d[k] <= HEALER_D and v.R[k] < OUT_R and self._healer(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("swamp", "super", *self._mytile(v), mode="place", reason="healer %s: poison swamp, my arrows cut its heals (super)" % self._who(v, k))
+
+    def _rat_pack(self, v):
+        if not (self._has(v, "rat_pack") and v.sup and v.satk and len(v.foes)): return None
+        ks = [k for k in v.foes if v.rng < v.d[k] <= RAT_D and (v.wall[k] or self._leaving(v, k))]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("rat_pack", "super", *v.xy[k], slot=k, reason="%s %s: rats find it (super)" % (
+            self._who(v, k), "behind a wall" if v.wall[k] else "kiting me"))
+
+    def _wall_lob(self, v):
+        if not (self._has(v, "wall_lob") and v.ammo >= AMMO_MIN and len(v.foes)): return None
+        ks = [k for k in v.foes if v.wall[k] and v.d[k] <= v.rng and v.R[k] < OUT_R and not (v.known[k] and v.thrown[k])]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("wall_lob", "engage", *v.xy[k], slot=k, reason="%s at %d %% behind a wall: lobbing over it" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _bee_peel(self, v):
+        if not (self._has(v, "bee_peel") and v.sup and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.diver(k) and v.d[k] <= PEEL_D]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("bee_peel", "super", *v.xy[k], slot=k, reason="%s diving: bees to slow it (super)" % self._who(v, k))
+
+    def _mark_target(self, v):
+        if not (self._has(v, "mark_target") and v.sup and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= v.srng and v.ehp[k] > MARK_HP]
+        if not ks: return None
+        k = max(ks, key=lambda j: (v.hit_points(j), -v.d[j]))   # the most hit points: the mark's +35 % pays the most
+        return pick("mark_target", "super", *v.xy[k], slot=k, reason="%s at %d %%: mark it (super)" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _dash_heal(self, v):
+        if not (self._has(v, "dash_heal") and v.sup and v.srng > 0 and v.team > 1 and len(v.mates)): return None
+        ms = [m for m in v.mates if v.d[m] <= v.srng and v.ehp[m] < DASH_HEAL and not v.wall[m]]
+        if not ms: return None
+        m = min(ms, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("dash_heal", "super", *v.xy[m], slot=m, mode="heal", reason="mate %s %s at %d %%: dashing through to heal (super)" % (
+            tiles(v.d[m]), dir8(*v.xy[m]), round(100 * v.ehp[m])))
+
+    def _splash_pair(self, v):
+        if not (self._has(v, "splash_pair") and v.ammo >= 1.0 / 3 - 1e-3 and v.team > 1 and len(v.mates) and len(v.foes)): return None
+        pr = [(k, m) for m in v.mates if v.ehp[m] < SPLASH_MATE and v.d[m] <= v.rng for k in v.foes
+              if v.d[k] <= v.rng and np.hypot(*(v.xy[k] - v.xy[m])) <= SPLASH_R]
+        if not pr: return None
+        k, m = min(pr, key=lambda km: (v.ehp[km[1]], v.d[km[0]]))
+        return pick("splash_pair", "engage", *v.xy[k], slot=k, reason="%s next to my mate at %d %%: one lob heals and hurts" % (
+            self._who(v, k), round(100 * v.ehp[m])))
+
+    def _spitball(self, v):
+        if not (self._has(v, "spitball") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        def why(k):
+            if v.wall[k]: return "behind a wall: the bubble bounces"
+            if any(self._near_line(v, k, j) for j in v.foes): return "two in a line: the bubble pierces"
+            return None
+        ks = [(k, why(k)) for k in v.foes if SPIT_NEAR <= v.d[k] <= min(v.srng, SPIT_FAR)]; ks = [(k, w) for k, w in ks if w]
+        if not ks: return None
+        k, w = min(ks, key=lambda kw: v.d[kw[0]])
+        return pick("spitball", "super", *v.xy[k], slot=k, reason="%s, %s (super)" % (self._who(v, k), w))
+
+    def _mine_retreat(self, v):
+        if not (self._has(v, "mine_retreat") and v.sup and v.srng > 0 and v.hp < MINE_HP and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= MINE_D and self._closing(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        return pick("mine_retreat", "super", 0.5 * ex, 0.5 * ey, mode="place", reason="hp %d %%, %s chasing: mines between us (super)" % (
+            round(100 * v.hp), self._who(v, k)))
+
+    def _overdrive(self, v):
+        if not (self._has(v, "overdrive") and v.sup and len(v.foes)): return None
+        if v.hp < OD_ESC:
+            th = [k for k in v.foes if v.d[k] <= v.reach[k] + 2.0]
+            if th:
+                k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]; t = self._away_tile(v, ex, ey, *OD_RUN)
+                if t is not None:
+                    return pick("overdrive", "super", *t, slot=k, mode="escape", threat=(float(ex), float(ey)),
+                                reason="hp %d %%, %s: overdrive out %s (super)" % (round(100 * v.hp), self._who(v, k), dir8(*t)))
+            return None
+        agg = v.w["aggressive"] >= 1.2; ks = [k for k in v.foes if v.d[k] <= OD_IN and v.engage_ok(k, agg)]
+        if v.hp < OD_HP or not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("overdrive", "super", *self._mytile(v), mode="place", reason="%s at %d %%: overdrive in (super)" % (
+            self._who(v, k), round(100 * v.ehp[k])))
+
+    def _star_dive(self, v):
+        if not (self._has(v, "star_dive") and v.sup and v.srng > 0 and v.hp > STAR_HP and len(v.foes)): return None
+        near = lambda k, r: sum(np.hypot(*(v.xy[j] - v.xy[k])) <= r for j in v.foes if j != k)
+        ks = [k for k in v.foes if STAR_MIN <= v.d[k] <= v.srng and (v.ehp[k] < STAR_LOW or near(k, STAR_PAIR) >= 1)
+              and near(k, 4.0) < 2 and not self._grouped(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("star_dive", "super", *v.xy[k], slot=k, reason="%s at %d %%%s: jumping on it (super)" % (
+            self._who(v, k), round(100 * v.ehp[k]), ", with a mate next to it" if near(k, STAR_PAIR) else ""))
+
+    def _rain_cover(self, v):
+        if not (self._has(v, "rain_cover") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= v.srng and v.wall[k]]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("rain_cover", "super", *v.xy[k], slot=k, reason="%s at %d %% behind cover: rocket rain (super)" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _reflect_wall(self, v):
+        if not (self._has(v, "reflect_wall") and v.sup and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.known[k] and not v.thrown[k] and not v.wall[k] and v.erng[k] >= REFLECT[0]
+              and REFLECT[0] <= v.d[k] <= min(REFLECT[1], v.erng[k])]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j]); u = v.srng / v.d[k]
+        return pick("reflect_wall", "super", v.xy[k, 0] * u, v.xy[k, 1] * u, mode="place", reason="%s, in its range: wall toward it (super)" % self._who(v, k))
+
+    def _long_stun(self, v):
+        if not (self._has(v, "long_stun") and v.sup and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if STUN_MIN <= v.d[k] <= v.srng and not v.wall[k] and v.ehp[k] < STUN_HP and not self._grouped(v, k)]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("long_stun", "super", *v.xy[k], mode="place", reason="%s at %d %%: long grapple, long stun (super)" % (
+            self._who(v, k), round(100 * v.ehp[k])))
+
+    def _grapple_escape(self, v):
+        if not (self._has(v, "grapple_escape") and v.sup and v.srng > 0 and v.hp < GRAPPLE_HP and len(v.foes)): return None
+        th = [k for k in v.foes if v.d[k] <= 1.2 * v.reach[k]]
+        if not th: return None
+        k = min(th, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        de = np.min([np.hypot(v.ox - v.xy[j, 0], v.oy - v.xy[j, 1]) for j in v.foes], 0)
+        t = v.tile_pick(_WALLS[v.g] & (v.td >= GRAPPLE_MIN) & (v.td <= v.srng) & (v.ox * ex + v.oy * ey < 0), -de)
+        if t is None: return None
+        return pick("grapple_escape", "super", *t, slot=k, mode="escape", threat=(float(ex), float(ey)),
+                    reason="hp %d %%, %s: grappling to the wall %s %s (super)" % (round(100 * v.hp), self._who(v, k), tiles(np.hypot(*t)), dir8(*t)))
+
+    def _hover_charge(self, v):
+        if not (self._has(v, "hover_charge") and not v.sup and len(v.foes)): return None
+        k = min(v.foes, key=lambda j: v.d[j]); ex, ey = v.xy[k]; lo, hi = HOVER
+        if not (lo - 1.0 <= v.d[k] <= hi + 1.0 and v.R[k] < 1.0): return None
+        dk = np.hypot(v.ox - ex, v.oy - ey)
+        t = v.reach_pick(v.walk & (dk >= lo) & (dk <= hi))
+        if t is None: return None
+        return pick("hover_charge", "hold", *t, reason="%s: hovering %s off it to charge the super" % (self._who(v, k), tiles(0.5 * (lo + hi))))
+
+    def _tailspin(self, v):
+        if not (self._has(v, "tailspin") and v.sup and len(v.foes)): return None
+        k = min(v.foes, key=lambda j: v.d[j]); ex, ey = v.xy[k]
+        if v.hp < SPIN_ESC and v.d[k] <= SPIN_FLEE:
+            t = self._away_tile(v, ex, ey, *SPIN_RUN)
+            if t is None: return None
+            return pick("tailspin", "super", *t, slot=k, mode="escape", threat=(float(ex), float(ey)),
+                        reason="hp %d %%, %s: spinning away %s (super)" % (round(100 * v.hp), self._who(v, k), dir8(*t)))
+        if v.hp > SPIN_HP and v.d[k] <= SPIN_D:
+            return pick("tailspin", "super", ex, ey, slot=k, reason="%s at %d %%: spinning into it (super)" % (self._who(v, k), round(100 * v.ehp[k])))
+        return None
+
+    def _cocoon_escape(self, v):
+        if not (self._has(v, "cocoon_escape") and v.sup and v.srng > 0 and v.hp < COCOON_ESC and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= COCOON_D and not v.wall[k]]
+        if not ks: return None
+        k = min(ks, key=lambda j: v.d[j])
+        return pick("cocoon_escape", "super", *v.xy[k], mode="place", reason="hp %d %%, %s: cocoon it and run (super)" % (round(100 * v.hp), self._who(v, k)))
+
+    def _cocoon_pick(self, v):
+        if not (self._has(v, "cocoon_pick") and v.sup and v.srng > 0 and len(v.foes)): return None
+        hurt = [m for m in v.mates if v.ehp[m] < COCOON_MATE]
+        diver = lambda k: any(np.hypot(*(v.xy[k] - v.xy[m])) <= COCOON_D - 1.0 for m in hurt)   # on a hurt mate (3 tiles)
+        ks = [k for k in v.foes if v.d[k] <= v.srng and not v.wall[k] and (v.ehp[k] > COCOON_HP or diver(k))]
+        if not ks: return None
+        k = min(ks, key=lambda j: (not diver(j), -v.hit_points(j), v.d[j]))
+        return pick("cocoon_pick", "super", *v.xy[k], mode="place", reason="%s at %d %%%s: cocoon it (super)" % (
+            self._who(v, k), round(100 * v.ehp[k]), ", on my hurt mate" if diver(k) else ""))
+
+    def _lay_post(self, v):
+        if not (self._has(v, "lay_post") and v.sup and v.srng > 0): return None
+        if any(v.d[k] <= POST_CLEAR for k in v.foes): return None
+        m = ~_PASS[v.g] | v.bush; p = np.zeros((O.G + 2, O.G + 2), bool); p[1:-1, 1:-1] = m
+        cover = np.zeros(v.g.shape, bool)
+        for dx, dy in _D8: cover |= p[1 + dy:O.G + 1 + dy, 1 + dx:O.G + 1 + dx]
+        ok = v.walk & (v.td >= POST_TILES[0]) & (v.td <= min(POST_TILES[1], v.srng)) & cover
+        key = (-np.min([np.hypot(v.ox - v.xy[j, 0], v.oy - v.xy[j, 1]) for j in v.foes], 0)) if len(v.foes) else v.td
+        t = v.tile_pick(ok, key)
+        if t is None: return None
+        return pick("lay_post", "super", *t, mode="place", reason="no enemy close: post %s %s by cover (super)" % (tiles(np.hypot(*t)), dir8(*t)))
+
+    def _torrent_band(self, v):
+        if not (self._has(v, "torrent_band") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if TORRENT * v.srng <= v.d[k] <= v.srng]
+        if not ks: return None
+        k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+        return pick("torrent_band", "super", *v.xy[k], slot=k, reason="%s at %d %%: in the full-damage band (super)" % (self._who(v, k), round(100 * v.ehp[k])))
+
+    def _tax_dash(self, v):
+        if not (self._has(v, "tax_dash") and v.sup and v.srng > 0 and len(v.foes)): return None
+        dmg = POWER * float(v.prof.get("sdmg") or 0.0) * (1.0 + CUBE_DMG * v.cubes)   # skills.csv Damage (the sim's dash)
+        lane = [k for k in v.foes if v.d[k] <= v.srng and not v.wall[k]]
+        ks = [k for k in lane if v.hit_points(k) <= dmg]
+        if ks:
+            k = min(ks, key=lambda j: (v.ehp[j], v.d[j]))
+            return pick("tax_dash", "super", *v.xy[k], slot=k, reason="%s at %d %%: dash out and back (finish)" % (self._who(v, k), round(100 * v.ehp[k])))
+        if v.hp >= TAX_HP or not lane: return None
+        k = min(lane, key=lambda j: v.d[j])
+        return pick("tax_dash", "super", *v.xy[k], slot=k, reason="hp %d %%, %s: hit and dash back (super)" % (round(100 * v.hp), self._who(v, k)))
+
+    def _wall_storm(self, v):
+        if not (self._has(v, "wall_storm") and v.sup and v.satk and v.srng > 0 and len(v.foes)): return None
+        ks = [k for k in v.foes if v.d[k] <= v.srng]
+        cov = [k for k in ks if v.wall[k] and self._line_has(v, v.xy[k, 0], v.xy[k, 1], _BREAK)]
+        if cov:
+            k = min(cov, key=lambda j: v.d[j])
+            return pick("wall_storm", "super", *v.xy[k], slot=k, reason="%s behind a breakable wall: bullet storm through it (super)" % self._who(v, k))
+        ln = [k for k in ks if not v.wall[k] and any(self._near_line(v, k, j) and v.d[j] <= v.srng for j in v.foes)]
+        if not ln: return None
+        k = min(ln, key=lambda j: v.d[j])
+        return pick("wall_storm", "super", *v.xy[k], slot=k, reason="%s, two in a line: bullet storm pierces (super)" % self._who(v, k))
+
     def _lurk(self, v):
         if not (self.roles and v.prof is not None and v.prof["lurk"] and v.inbush and len(v.foes)): return None
         if any(v.finish(j) for j in v.foes): return None
@@ -839,6 +1238,8 @@ class RulePlanner:
         if self.roles and v.prof is not None and not self._role(v, "finisher"): return None   # a heal / cloak Attack super
         if self._has(v, "super_finish"): return None      # its own finish test (absolute hp)
         ks = [k for k in v.foes if v.d[k] <= v.srng and v.ehp[k] < SUPER_HP]
+        if self._has(v, "torrent_band"):                 # Clancy's super: half damage up close (torrent_band)
+            ks = [k for k in ks if v.d[k] >= TORRENT_NEAR * v.srng]
         if self._has(v, "point_blank"):                  # a shotgun super: full damage only within pb
             ks = [k for k in ks if v.d[k] <= v.prof["pb"] or v.ehp[k] < FINISH]
         if self._role(v, "escape_dash") and any(v.diver(j) and v.d[j] <= 10.0 for j in v.foes):
@@ -1474,6 +1875,119 @@ def _check_roles(k, fx):
     assert run(me="KickerDude", foes=[((4, 0), 1.0, "BullDude", False)])["rule"] != "avoid_brawl"
     # Piper snipe_band also kites an even Colt that walked within 6 tiles (no engage test): back to the band
     want(rrun(foes=[CO((5, 0), 1.0)]), "snipe_band", "engage", "Gunslinger 5 tiles E at 100 %: too close: stepping back to 9 tiles to snipe")
+    _check_round(want, rrun, run, grid, SN, ED, CO, SG)
+
+
+def _check_round(want, rrun, run, grid, SN, ED, CO, SG):
+    """the attack_super round's brawler rules (module doc B15-B42): each fires on its brawler's key play, not where its
+    research says it should not, and stays off with roles off (run) or for a brawler not listing it"""
+    U = lambda xy, hp=1.0, wall=False: (xy, hp, None, wall)
+    BU = lambda xy, hp=1.0, wall=False: (xy, hp, "BullDude", wall)
+    # 8-Bit: an enemy 7 tiles E -> the booster 2-4 tiles W (mode place); his keep-range band is snipe_band's (7-10)
+    pk = want(rrun(me="Arcade", sup=True, foes=[CO((7, 0), 1.0)]), "plant_booster", "super", "Gunslinger 7 tiles E: booster", sx=-1)
+    assert pk["mode"] == "place" and 2.0 <= np.hypot(pk["dx"], pk["dy"]) <= 4.0, pk
+    assert rrun(me="Arcade", sup=True, foes=[CO((11, 0), 1.0)])["rule"] != "plant_booster" and run(me="Arcade", sup=True, foes=[CO((7, 0), 1.0)])["rule"] != "plant_booster"
+    pk = rrun(me="Arcade", foes=[CO((5, 0))]); assert pk["rule"] == "snipe_band" and pk["band"] == (7.0, 10.0), pk
+    # Alli: pounce from a bush on Piper 3.2 tiles off (beyond one 2.67 dash); stealth opener on a full Piper 5 tiles off;
+    # blood hunt on a Piper at 40 % 7 tiles off
+    want(rrun(me="Stalker", inbush=True, foes=[SN((3.2, 0))]), "pounce", "engage", "Sniper 3 tiles E: pouncing from cover", sx=1)
+    assert rrun(me="Stalker", foes=[SN((3.2, 0))])["rule"] != "pounce" and rrun(me="Stalker", inbush=True, foes=[SN((2, 0))])["rule"] != "pounce"
+    pk = want(rrun(me="Stalker", sup=True, foes=[SN((5, 0))]), "stalk_open", "super", "Sniper 5 tiles E at 100 %: stealth, a big first hit")
+    assert pk["mode"] == "place" and rrun(me="Stalker", sup=True, foes=[SN((5, 0), 0.5)])["rule"] != "stalk_open"
+    want(rrun(me="Stalker", foes=[SN((7, 0), 0.4)]), "blood_hunt", "engage", "Sniper 7 tiles E at 40 %: blood hunt", sx=1)
+    assert run(me="Stalker", foes=[SN((7, 0), 0.4)])["rule"] == "engage"
+    # Amber: oil on an enemy in a bush 5 tiles E (her flame lights it); not on one in the open
+    gbu = grid(bush=[(11, 14, 16, 19)])
+    pk = want(rrun(me="FireDude", sup=True, foes=[U((5, 0))], grid=gbu), "oil_zone", "super", "enemy 5 tiles E in a bush: oil on it", sx=1)
+    assert pk["mode"] == "place" and rrun(me="FireDude", sup=True, foes=[U((5, 0))])["rule"] != "oil_zone"
+    gwl = grid(indestructible=[(10, 15, 18, 20)])         # a wall right behind an enemy 5 tiles E
+    want(rrun(me="FireDude", sup=True, foes=[U((5, 0))], grid=gwl), "oil_zone", "super", "against a wall")
+    # Angelo: the swamp at his feet with Edgar 2 tiles off, or vs a healer (Poco) 8 tiles off; not vs a Piper 8 tiles off
+    pk = want(rrun(me="InsectMan", sup=True, foes=[ED((2, 0))]), "swamp", "super", "Enrager 2 tiles E: poison swamp at my feet")
+    assert pk["mode"] == "place" and abs(pk["dx"]) < 0.6
+    want(rrun(me="InsectMan", sup=True, foes=[((8, 0), 1.0, "DeadMariachi", False)]), "swamp", "super", "healer DeadMariachi 8 tiles E")
+    assert rrun(me="InsectMan", sup=True, foes=[SN((8, 0))])["rule"] != "swamp"
+    # Ash: rats at a Piper 6 tiles E walking away (synth rows move E), or behind a wall W; not at one walking in from W
+    want(rrun(me="Knight", sup=True, foes=[SN((6, 0))]), "rat_pack", "super", "Sniper 6 tiles E kiting me: rats find it", sx=1)
+    want(rrun(me="Knight", sup=True, foes=[((-6, 0), 1.0, "Sniper", True)]), "rat_pack", "super", "behind a wall: rats", sx=-1)
+    assert rrun(me="Knight", sup=True, foes=[SN((-6, 0))])["rule"] != "rat_pack" and run(me="Knight", sup=True, foes=[SN((6, 0))])["rule"] != "rat_pack"
+    # Barley: lob over the wall at a Piper 6 tiles E behind it; barrel_zone on two together (confirmed by barley.md)
+    want(rrun(me="Barkeep", foes=[((6, 0), 1.0, "Sniper", True)]), "wall_lob", "engage", "Sniper 6 tiles E at 100 % behind a wall: lobbing over it", sx=1)
+    assert rrun(me="Barkeep", foes=[SN((6, 0))])["rule"] != "wall_lob"
+    assert rrun(me="Barkeep", sup=True, foes=[U((5, 0)), U((6, 1))])["rule"] == "barrel_zone"
+    # Bea: bees at Edgar 4 tiles off (a diver); not at a Colt there
+    want(rrun(me="BeeSniper", sup=True, foes=[ED((4, 0))]), "bee_peel", "super", "Enrager 4 tiles E diving: bees to slow it", sx=1)
+    assert rrun(me="BeeSniper", sup=True, foes=[CO((4, 0), 1.0)])["rule"] != "bee_peel"   # Colt: no diver
+    # Belle: mark the healthy Bull (most hit points), not the Piper at 30 %; no mark on the Piper alone
+    pk = want(rrun(me="ElectroSniper", sup=True, foes=[SN((8, 0), 0.3), BU((9, 2), 0.9)]), "mark_target", "super", "BullDude 9 tiles E at 90 %: mark it")
+    assert pk["slot"] == 1 and rrun(me="ElectroSniper", sup=True, foes=[SN((8, 0), 0.3)])["rule"] != "mark_target"
+    # Berry: dash through a mate at 40 % 6 tiles E (mode heal), not one behind a wall; one lob on an enemy next to a hurt mate
+    pk = want(rrun(me="Painter", sup=True, team=3, mates=[U((6, 0), 0.4)]), "dash_heal", "super", "mate 6 tiles E at 40 %: dashing through to heal", sx=1)
+    assert pk["mode"] == "heal" and rrun(me="Painter", sup=True, team=3, mates=[U((6, 0), 0.4, True)])["rule"] != "dash_heal"
+    want(rrun(me="Painter", team=3, mates=[U((3, 0), 0.6)], foes=[U((4, 1))]), "splash_pair", "engage", "next to my mate at 60 %: one lob heals and hurts", sx=1)
+    assert rrun(me="Painter", team=3, mates=[U((3, 0), 0.9)], foes=[U((4, 1))])["rule"] != "splash_pair"
+    # Bibi: the bubble at a Piper behind a wall 8 tiles E, or at two in a line; not at one in the open
+    want(rrun(me="Baseball", sup=True, foes=[((8, 0), 1.0, "Sniper", True)]), "spitball", "super", "behind a wall: the bubble bounces", sx=1)
+    want(rrun(me="Baseball", sup=True, foes=[SN((6, 0)), SN((9, 0.5))]), "spitball", "super", "two in a line: the bubble pierces", sx=1)
+    assert rrun(me="Baseball", sup=True, foes=[SN((6, 0))])["rule"] != "spitball"
+    # Bo: at hp 40 % Edgar walks in from 4 tiles W -> mines 2 tiles W (mode place); not one walking away
+    pk = want(rrun(me="BowDude", sup=True, hp=0.4, foes=[ED((-4, 0))]), "mine_retreat", "super", "hp 40 %, Enrager 4 tiles W chasing: mines between us", sx=-1)
+    assert pk["mode"] == "place" and np.isclose(pk["dx"], -2.0) and rrun(me="BowDude", sup=True, hp=0.4, foes=[ED((4, 0))])["rule"] != "mine_retreat"
+    # Bolt: overdrive in on a weak Piper 5 tiles off; at hp 30 % out away from a Shelly 3 tiles E (mode escape)
+    pk = want(rrun(me="Rock", sup=True, foes=[SN((5, 0), 0.4)]), "overdrive", "super", "Sniper 5 tiles E at 40 %: overdrive in")
+    assert pk["mode"] == "place"
+    pk = want(rrun(me="Rock", sup=True, hp=0.3, foes=[SG]), "overdrive", "super", "hp 30 %, ShotgunGirl 3 tiles E: overdrive out", sx=-1)
+    assert pk["mode"] == "escape" and rrun(me="Rock", hp=0.3, foes=[SG])["rule"] == "low_hp"
+    # Bonnie: the jump on a Piper at 40 % 6 tiles off, or on one with another enemy next to it; not into three
+    want(rrun(me="CannonGirl", sup=True, foes=[SN((6, 0), 0.4)]), "star_dive", "super", "Sniper 6 tiles E at 40 %: jumping on it", sx=1)
+    want(rrun(me="CannonGirl", sup=True, foes=[SN((6, 0)), U((6, 1.5))]), "star_dive", "super", "with a mate next to it")
+    assert rrun(me="CannonGirl", sup=True, foes=[SN((6, 0), 0.4), U((6, 1.5)), U((7, -1))])["rule"] != "star_dive"
+    assert rrun(me="CannonGirl", sup=True, hp=0.4, foes=[SN((6, 0), 0.4)])["rule"] != "star_dive"
+    # Brock: rocket rain on a Piper behind cover 7 tiles E; not in the open
+    want(rrun(me="RocketGirl", sup=True, foes=[((7, 0), 1.0, "Sniper", True)]), "rain_cover", "super", "behind cover: rocket rain", sx=1)
+    assert rrun(me="RocketGirl", sup=True, foes=[SN((7, 0))])["rule"] != "rain_cover"
+    # Buster: the wall toward a Piper 7 tiles E that has him in range (3 tiles out, mode place); not vs a thrower
+    pk = want(rrun(me="ShieldTank", sup=True, foes=[SN((7, 0))]), "reflect_wall", "super", "Sniper 7 tiles E, in its range: wall toward it", sx=1)
+    assert pk["mode"] == "place" and np.isclose(pk["dx"], 3.0) and rrun(me="ShieldTank", sup=True, foes=[((7, 0), 1.0, "TntDude", False)])["rule"] != "reflect_wall"
+    # Buzz: long grapple onto a Bull at 69 % 8 tiles off (not weak: no super_engage); not at 5 tiles; at hp 30 % a
+    # grapple to a wall 7-8 tiles W away from Edgar; with no super, hover 4-6 tiles from a Bull he does not out-duel
+    pk = want(rrun(me="RopeDude", sup=True, hp=0.9, foes=[BU((8, 0), 0.69)]), "long_stun", "super", "BullDude 8 tiles E at 69 %: long grapple")
+    assert pk["mode"] == "place" and rrun(me="RopeDude", sup=True, hp=0.9, foes=[BU((5, 0), 0.69)])["rule"] != "long_stun"
+    gwa = grid(indestructible=[(10, 15, 4, 6)])           # a wall 7-8 tiles W
+    pk = want(rrun(me="RopeDude", sup=True, hp=0.3, foes=[ED((3, 0))], grid=gwa), "grapple_escape", "super", "hp 30 %, Enrager 3 tiles E: grappling to the wall", sx=-1)
+    assert pk["mode"] == "escape" and rrun(me="RopeDude", sup=True, hp=0.3, foes=[ED((3, 0))])["rule"] != "grapple_escape"
+    pk = want(rrun(me="RopeDude", foes=[BU((6.5, 0), 0.8)]), "hover_charge", "hold", "BullDude 6 tiles E: hovering 5 tiles off it")
+    assert 4.0 <= np.hypot(pk["dx"] - 6.5, pk["dy"]) <= 6.0 and rrun(me="RopeDude", sup=True, foes=[BU((6.5, 0), 0.8)])["rule"] != "hover_charge"
+    # Byron keeps 7-10 tiles (snipe_band)
+    pk = rrun(me="SnakeOil", foes=[CO((5, 0))]); assert pk["rule"] == "snipe_band" and pk["band"] == (7.0, 10.0), pk
+    # Carl: spin into a Piper 2.5 tiles off; at hp 25 % spin away from Shelly (mode escape); at 35 % neither
+    want(rrun(me="Whirlwind", sup=True, foes=[SN((2.5, 0))]), "tailspin", "super", "Sniper 2 tiles E at 100 %: spinning into it", sx=1)
+    pk = want(rrun(me="Whirlwind", sup=True, hp=0.25, foes=[SG]), "tailspin", "super", "hp 25 %, ShotgunGirl 3 tiles E: spinning away", sx=-1)
+    assert pk["mode"] == "escape" and rrun(me="Whirlwind", sup=True, hp=0.35, foes=[SG])["rule"] != "tailspin"
+    # Charlie: at hp 30 % cocoon Edgar 3 tiles off; a full Piper 7 tiles off; the Piper at 30 % on my hurt mate first;
+    # not a lone Piper at 30 %
+    want(rrun(me="Cocooner", sup=True, hp=0.3, foes=[ED((3, 0))]), "cocoon_escape", "super", "hp 30 %, Enrager 3 tiles E: cocoon it and run")
+    want(rrun(me="Cocooner", sup=True, foes=[SN((7, 0))]), "cocoon_pick", "super", "Sniper 7 tiles E at 100 %: cocoon it")
+    pk = want(rrun(me="Cocooner", sup=True, team=3, mates=[U((5, 0), 0.3)], foes=[SN((7, 1), 0.3), U((-6, 0))]), "cocoon_pick", "super", "on my hurt mate", sx=1)
+    assert rrun(me="Cocooner", sup=True, foes=[SN((7, 0), 0.3)])["rule"] != "cocoon_pick"
+    # Chuck: no enemy close -> a post next to the wall 4 tiles W; not with an enemy 4 tiles off
+    gpw = grid(indestructible=[(10, 15, 8, 9)])
+    pk = want(rrun(me="Conductor", sup=True, grid=gpw), "lay_post", "super", "no enemy close: post", sx=-1)
+    assert pk["mode"] == "place" and rrun(me="Conductor", sup=True, grid=gpw, foes=[U((4, 0))])["rule"] != "lay_post"
+    # Clancy: the super at a Piper 5 tiles off (>= 0.75 x 5.67); rule 4 off for a Piper at 40 % 2 tiles off (half damage)
+    want(rrun(me="Crab", sup=True, foes=[SN((5, 0))]), "torrent_band", "super", "Sniper 5 tiles E at 100 %: in the full-damage band", sx=1)
+    assert rrun(me="Crab", sup=True, foes=[SN((2, 0), 0.4)])["rule"] not in ("super", "torrent_band") and run(me="Crab", sup=True, foes=[SN((2, 0), 0.4)])["rule"] == "super"
+    # Colette: a Piper at 30 % 10 tiles off (1680 hp < 2 x 2200): dash finish; at hp 30 % hit and return on a Piper 6
+    # tiles off; not on one behind a wall (low_hp)
+    want(rrun(me="Percenter", sup=True, foes=[SN((10, 0), 0.3)]), "tax_dash", "super", "Sniper 10 tiles E at 30 %: dash out and back (finish)", sx=1)
+    want(rrun(me="Percenter", sup=True, hp=0.3, foes=[SN((6, 0))]), "tax_dash", "super", "hp 30 %, Sniper 6 tiles E: hit and dash back")
+    assert rrun(me="Percenter", sup=True, hp=0.3, foes=[((6, 0), 1.0, "Sniper", True)])["rule"] == "low_hp"
+    # Colt: bullet storm through a breakable wall at a Piper 8 tiles E, or at two in a line; not through a solid wall
+    gdw = grid(destructible_wall=[(11, 14, 15, 16)])
+    want(rrun(me="Gunslinger", sup=True, grid=gdw, foes=[((8, 0), 1.0, "Sniper", True)]), "wall_storm", "super", "behind a breakable wall", sx=1)
+    want(rrun(me="Gunslinger", sup=True, foes=[SN((6, 0)), SN((9, 0.5))]), "wall_storm", "super", "two in a line: bullet storm pierces", sx=1)
+    assert rrun(me="Gunslinger", sup=True, grid=grid(indestructible=[(11, 14, 15, 16)]), foes=[((8, 0), 1.0, "Sniper", True)])["rule"] != "wall_storm"
+    assert run(me="Gunslinger", sup=True, foes=[SN((6, 0)), SN((9, 0.5))])["rule"] != "wall_storm"
 
 
 def _check_order(k, fx):
