@@ -36,8 +36,10 @@ STEP = 40      # ticks per env step: the native AI plays every player, nothing t
 # per card on main 7c84d84: each of the 15 answered on its carrier's own config (notes/issue20.md "Per-card hits")
 LIVE = frozenset({
     "Alternator_unique_2", "Blower_unique", "BowDude_unique_2", "Duelist_unique", "Duelist_unique_2", "FutureGirl_unique_2",
-    "JetpackGirl_unique", "Leaper_unique_2", "Maisie_unique", "Mechanic_unique_2", "Meeple_unique", "Samurai_unique",
+    "JetpackGirl_unique", "Leaper_unique_2", "Maisie_unique", "Mechanic_unique_2", "Samurai_unique",
     "Speedy_unique_2", "Voodoo_unique", "Voodoo_unique_2"})
+# Meeple_unique (Do Not Pass Go) was read too, but its bonus never came (meeple_check on main 5ec983e, 2026-12-23: 2520 through
+# a wall in her zone, no +600): starfx.c re-implements it now (star_check.LIVE)
 
 def equipped():
     """the card names env_v5.with_star_powers hands out (trainer --star-powers 1): LIVE (libg's own readers still run) plus
@@ -237,7 +239,7 @@ def _check():
     assert LOST_RE.search("[star] dump battle=4 types=20 cards=31 lost=3") and not LOST_RE.search("[star] dump battle=4 types=20 cards=31 lost=0")
     p = plan(rows, 3, per=2)
     assert sum(len(b) for b in p) == 15 and all(len({c[0] for c in b}) == len(b) for b in p)
-    assert all(isinstance(n, str) for n in LIVE) and len(LIVE) == 15
+    assert all(isinstance(n, str) for n in LIVE) and len(LIVE) == 14 and "Meeple_unique" not in LIVE   # 15 read, Meeple_unique now starfx.c
     import star_check; assert not (LIVE & star_check.LIVE) and equipped() == LIVE | star_check.LIVE   # a card is in one list only
     assert site_kind([0x52ccd4, 0xb30278]) == "sim" and site_kind([0x52ccd4]) == "ui" and site_kind([]) == "nosite"
     import numpy as np, tempfile                                   # a made-up code segment: two calls, one without a constant
