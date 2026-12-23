@@ -43,7 +43,15 @@ Profile fields:
                              brawler (Mortis; with a super_audit json every attack super of >= SFIN_MIN)
              finish_jump     a dash attack (`admg`) that kills an enemy within one dash (Mico)
              no_dive_grouped (guard) no ambush / super dive onto a full-hp enemy with another enemy within 4 tiles (Mico)
-  band     (lo, hi) tiles for snipe_band, else None
+             the attack_super round (planner module doc B15-B57): super_bail, door_escape, torpedo_heal, second_life,
+             spooky_shield, push_peel, fear_diver, slow_cloud, regen_wait, jae_burst, leap_finish, realm_pick, pit_trap,
+             roll_spend, mount_up, wall_leap, wall_slam, wall_crack, stun_slam, push_out, push_stun, pull_pick,
+             egg_over_wall, warp_trade, door_flank, cashback, quake_pull, bush_scout, snack_stay, pierce_line,
+             cross_line, hammer_cone, the band rules (charge_hover, spray_band, tip_band, split_poke, tether_band,
+             shoe_poke, shot_charge) and the close rules (shotgun_close, snack_ring, quake_close, spin_chase)
+  drop     table rules (MECHANIC) the research rules out for the brawler (Griff: point_blank, his super hits hardest at
+           max range); profile leaves them out
+  band     (lo, hi) tiles for snipe_band or the brawler's band rule, else None
   lane     dash_escape: prefer a straight lane for the first dash (a wall cuts the dash short: Mortis), default False
   sreach   tiles the planner takes as the super's reach when the table's super range does not say it (Mico's steered
            flight: CastingRange 0), else 0 (= the observation's super range)
@@ -142,6 +150,67 @@ BRAWLERS = {
                        " of steered invulnerable flight (table range 0: sreach)"),
     "TntDude": dict(roles=("zone", "finisher"), ambush=False, lurk=True, rules=("barrel_zone",), file="dynamike.md",
                     why="barrel lobs over walls (1.3 s fuse): zone / finish; no dash, so he lurks vs divers"),
+    # attack_super round (#113: notes/super_research/attack_super/<file>, section 4 rule sketches, section 6 planner note);
+    # bands: the table's range / damage columns where they say it, else [?] (the research alone)
+    "Duelist": dict(roles=("utility",), rules=("realm_pick", "charge_hover"), band=(4.0, 6.0), file="attack_super/cordelius.md",
+                    # band: hover 4 [?] .. 6 tiles (DuelistSuperChargeArea r 1800: the proximity charge's reach)
+                    why="Shadow Realm super (9 tiles, through walls, no damage): a forced 8 s 1v1; charges near enemies"),
+    "Crow": dict(rules=("leap_finish", "super_bail"), file="attack_super/crow.md",
+                 why="Swoop leap 8.67 tiles over walls with two dagger rings: dive a low target, or leap away at low hp"),
+    "Gladiator": dict(roles=("engage_dash", "zone"), rules=("pit_trap",), file="attack_super/damian.md",
+                      why="Mosh Pit: a 6-tile leap onto an enemy, then a 5 s ring that holds it in with him"),
+    "BarrelBot": dict(rules=("roll_spend", "shotgun_close", "super_bail"), file="attack_super/darryl.md",
+                      why="Barrel Roll 7 tiles refills itself (30 s): roll in freely, roll out at low hp; shells land up close"),
+    "Reviver": dict(roles=("utility", "heal_team"), rules=("second_life", "snack_ring", "snack_stay"), file="attack_super/doug.md",
+                    why="the hot dog super (no damage) revives its target once; his ring (3.33 tiles) hits enemies and heals mates"),
+    "DragonRider": dict(roles=("engage_dash",), rules=("tip_band", "pierce_line", "mount_up"), band=(2.8, 4.0),
+                        file="attack_super/draco.md",   # band: the lance's x2 tip (DamagePercent 200 from 700 promille of 4 tiles)
+                        why="lance x2 at its tip (2.8-4 tiles), pierces; the dragon mount (10 s flamethrower) near enemies"),
+    "Luchador": dict(rules=("wall_leap", "super_bail"), file="attack_super/el_primo.md",
+                     why="elbow drop 9 tiles over walls (knockback, breaks cover): engage, or jump away at low hp"),
+    "Mummy": dict(roles=("zone", "utility"), rules=("spray_band", "slow_cloud"), band=(3.5, 20 / 3), file="attack_super/emz.md",
+                  # band: 3.5 [?] .. her range 6.67 (the spray lingers on far targets)
+                  why="lingering spray best at 3.5-6.67 tiles; the super is a slowing cloud around her vs divers"),
+    "Flea": dict(roles=("summon", "zone"), rules=("snipe_band", "egg_over_wall"), band=(6.0, 28 / 3), file="attack_super/eve.md",
+                 # band: 6 [?] .. her range 9.33 (the egg volley's full damage needs the line to land)
+                 why="long-range egg volley (keep 6-9.33 tiles); the lobbed hatchery egg (5 tiles, no damage) over a wall"),
+    "KickerDude": dict(rules=("avoid_brawl", "shoe_poke"), band=(3.0, 9.33), file="attack_super/fang.md",
+                       # band: 3 [?] .. 9.33 [?] (the shoe a missed kick throws)
+                       why="kick up close, the shoe pokes at 3-9 tiles for charge; the chain dash's bounce is not in the sim"),
+    "Chronomancer": dict(roles=("zone", "utility"), rules=("warp_trade",), file="attack_super/finx.md",
+                         why="the lobbed time warp (no damage) slows enemy shots: between us and a shooter in a ranged trade"),
+    "HammerDude": dict(roles=("zone", "finisher"), rules=("hammer_cone", "stun_slam", "wall_slam"), file="attack_super/frank.md",
+                       why="1.3 s windup swing: only what cannot leave; the 7-tile stun cone (2 s) breaks walls"),
+    "Blower": dict(roles=("utility",), rules=("push_peel", "push_out", "push_stun"), file="attack_super/gale.md",
+                   why="the gust (10 tiles) pushes: a diver off me, an enemy into the gas / water, or into a wall (stun)"),
+    "HookDude": dict(roles=("utility",), rules=("split_poke", "pull_pick"), band=(17 / 3, 8.0), file="attack_super/gene.md",
+                     # band: his range 5.67 (the split) .. 8 [?]
+                     why="the blast splits at 5.67 tiles; the magic hand (7.67 tiles, through walls) pulls a pick onto the team"),
+    "Daredevil": dict(roles=("engage_dash",), rules=("shot_charge", "spin_chase", "super_bail"), band=(2.0, 4.0),
+                      file="attack_super/gigi.md",   # band: 2 [?] .. 4 [?] tiles from a shooter (its shots charge her super)
+                      why="blink 7.33 tiles in or out (the return hits); spins up close; enemy shots near her charge the super"),
+    "Mender": dict(roles=("utility", "zone"), rules=("tether_band", "fear_diver"), band=(4.0, 22 / 3), file="attack_super/glowy.md",
+                   # band: 4 [?] .. his range 7.33 (the tether breaks out of range)
+                   why="the glowbeam tether damages / heals in range; the fear cone (5.67 tiles) stops a diver"),
+    "DoorMan": dict(roles=("utility",), rules=("door_escape", "door_flank"), file="attack_super/gray.md",
+                    why="the door cast moves him up to 6.67 tiles through walls: out at low hp, or a flank on a low target"),
+    "AssaultShotgun": dict(rules=("cashback", "regen_wait"), drop=("point_blank",), file="attack_super/griff.md",
+                           why="the super's notes do x2 at max range (7-9 tiles) and return: never point-blank; regen when low"),
+    "CrossBomber": dict(roles=("finisher", "utility", "zone"), rules=("cross_line", "wall_crack"), file="attack_super/grom.md",
+                        why="the bomb's shrapnel runs along the axes (behind walls, rows / columns); the super breaks walls"),
+    "SoulCollector": dict(roles=("shield", "utility"), rules=("snipe_band", "spooky_shield"), band=(7.0, 28 / 3),
+                          file="attack_super/gus.md",   # band: 7 [?] .. his range 9.33
+                          why="long poke at 7-9.33 tiles; the shield super (no damage) over walls on a mate in trouble or himself"),
+    "FishTank": dict(roles=("heal_self", "zone", "finisher"), rules=("torpedo_heal",), file="attack_super/hank.md",
+                     why="the torpedo super (6 x 1320 around him) heals 50 % of his missing hp: low hp in the middle of enemies"),
+    "Driller": dict(roles=("utility",), rules=("quake_close", "quake_pull"), file="attack_super/jacky.md",
+                    why="the quake ring (3.33 tiles) hits through walls; the super pulls enemies within ~5 tiles into it"),
+    "Alternator": dict(roles=("heal_team", "utility"), rules=("jae_burst",), file="attack_super/jae_yong.md",
+                       why="the self-charging super swaps Work / Party: a Party burst heals mates within ~4 tiles"),
+    "JetpackGirl": dict(roles=("escape_dash", "engage_dash", "utility"), sreach=12.0,
+                        rules=("pierce_line", "bush_scout"), file="attack_super/janet.md",
+                        # sreach: the steered flight covers 28 tiles (ChargeSpeed 1400 u/s x ActiveTime 6 s); 12 = the view
+                        why="the 6 s steered flight (table range 2.33: the bomb drop) escapes or dives; the wave pierces"),
 }
 STATUS = {   # checklist columns that are not computed: checked (numbers vs game tables), scene (planner self-check), trained
     "Sniper": dict(checked=True, scene=True, trained="r51, r52"),
@@ -154,6 +223,10 @@ STATUS = {   # checklist columns that are not computed: checked (numbers vs game
     "Undertaker": dict(checked=True, scene=True),
     "Leaper": dict(checked=True, scene=True),
 }
+STATUS.update({n: dict(checked=True, scene=True) for n in (   # attack_super round: numbers in _check, a scene each in planner._check
+    "Duelist", "Crow", "Gladiator", "BarrelBot", "Reviver", "DragonRider", "Luchador", "Mummy", "Flea", "KickerDude", "Chronomancer",
+    "HammerDude", "Blower", "HookDude", "Daredevil", "Mender", "DoorMan", "AssaultShotgun", "CrossBomber", "SoulCollector", "FishTank",
+    "Driller", "Alternator", "JetpackGirl")})
 
 
 @functools.lru_cache(None)
@@ -285,7 +358,7 @@ def profile(name):
     f = facts(name); p = default(f); o = BRAWLERS.get(name)
     if o:
         p.update({k: v for k, v in o.items() if k in ("roles", "ambush", "trigger", "lurk", "band", "lane", "sreach")})
-        p["rules"] = tuple(dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))))   # table-derived + researched
+        p["rules"] = tuple(r for r in dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))) if r not in o.get("drop", ()))   # table + research
         if not p["ambush"]: p["trigger"] = 0.0
         p["src"] = NOTE + o["file"]
     # point_blank's full-damage distance: the ambush trigger, else half the super range (a shotgun's full-damage part)
@@ -424,6 +497,8 @@ def _check():
     assert dashers == ["Geisha", "Leaper", "Samurai", "Stalker", "Undertaker"] and all("dash_escape" in profile(n)["rules"] for n in dashers), dashers
     # Mortis / Mico (mortis.md, mico.md): the dash is the main attack; Mico's super has no table range (steered flight)
     _, sk = _rows(); ch = _rows()[0]; skl = lambda n, s: sk[ch[n][1][s]]
+    import obs_v5 as O
+    A_pct = lambda n: tuple(O.skill_projectile(skl(n, "UltimateSkill")).get(k) for k in ("DamagePercentStart", "DamagePercentEnd"))
     assert np.isclose(f["Undertaker"]["adash"], 8 / 3) and f["Undertaker"]["beh"] == "Attack" and np.isclose(f["Undertaker"]["srange"], 10)
     assert skl("Undertaker", "UltimateSkill")["Damage"] == "900" and ch["Undertaker"][1]["Hitpoints"] == "4000"
     assert np.isclose(f["Leaper"]["adash"], 4) and f["Leaper"]["beh"] == "FlyJump" and f["Leaper"]["srange"] == 0
@@ -444,8 +519,30 @@ def _check():
     assert np.isclose(default(dict(cls="tank", beh="Attack", range=5.33, srange=5, melee=False))["trigger"], 2.665)
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
-    assert unconfirmed("AssaultShotgun") == ("point_blank",) and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
-    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper"] and unconfirmed("Leaper") == ("avoid_brawl",)   # mico.md: no avoid_brawl
+    assert unconfirmed("AssaultShotgun") == () and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
+    # table rules the research does not back yet (mico.md: no avoid_brawl; damian / darryl / el_primo: no charge_cover play;
+    # gigi.md: no avoid_brawl; grom.md: the zone is a second use, not barrel_zone's pinned-enemy cases)
+    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper", "Gladiator", "BarrelBot", "Luchador", "Daredevil", "CrossBomber"], \
+        [n for n in BRAWLERS if unconfirmed(n)]
+    assert unconfirmed("Leaper") == unconfirmed("Daredevil") == ("avoid_brawl",) and unconfirmed("CrossBomber") == ("barrel_zone",)
+    # the attack_super round (notes/super_research/attack_super): the table numbers its rules use (ranges / super ranges in
+    # tiles = CastingRange / 3, the bands' table ends, Griff's dropped point_blank, Janet's flight, Frank's swing damage)
+    rs = lambda n: (round(f[n]["range"], 2), round(f[n]["srange"], 2))
+    assert [rs(n) for n in ("Duelist", "Crow", "Gladiator", "BarrelBot", "Reviver", "DragonRider", "Luchador", "Mummy")] == [
+        (5.33, 9.0), (8.67, 8.67), (2.67, 6.0), (6.0, 7.0), (3.33, 9.33), (4.0, 0.0), (3.0, 9.0), (6.67, 0.0)]
+    assert [rs(n) for n in ("Flea", "KickerDude", "Chronomancer", "HammerDude", "Blower", "HookDude", "Daredevil", "Mender")] == [
+        (9.33, 5.0), (2.67, 10.0), (8.33, 7.33), (6.0, 7.0), (8.33, 10.0), (5.67, 7.67), (3.33, 7.33), (7.33, 5.67)]
+    assert [rs(n) for n in ("DoorMan", "AssaultShotgun", "CrossBomber", "SoulCollector", "FishTank", "Driller", "Alternator", "JetpackGirl")] == [
+        (9.0, 6.67), (8.33, 9.0), (7.67, 8.33), (9.33, 9.33), (3.33, 0.0), (3.33, 0.0), (8.33, 0.0), (4.0, 2.33)]
+    for n in ("Mummy", "Flea", "HookDude", "Mender", "SoulCollector"): assert np.isclose(BRAWLERS[n]["band"][1 if n != "HookDude" else 0], f[n]["range"]), n
+    assert weapon("DragonRider")["pct"] == (200.0, 200.0, 700.0, 1000.0) and np.allclose(BRAWLERS["DragonRider"]["band"], (0.7 * 4.0, 4.0))
+    assert skl("AssaultShotgun", "UltimateSkill")["CastingRange"] == "27" and A_pct("AssaultShotgun") == ("50", "100")   # x2 at max range
+    assert "point_blank" in default(facts("AssaultShotgun"))["rules"] and "point_blank" not in profile("AssaultShotgun")["rules"]
+    js = skl("JetpackGirl", "UltimateSkill"); assert (js["ChargeSpeed"], js["ActiveTime"]) == ("1400", "6000") and profile("JetpackGirl")["sreach"] == 12.0
+    assert weapon("HammerDude")["dmg"] == 2320 and profile("BarrelBot")["trigger"] == 3.0   # one swing (2 x 1160); shells' full range
+    assert [facts(n)["beh"] for n in ("DragonRider", "Mummy", "Daredevil", "DoorMan", "Alternator")] == ["MountUp", "AreaBuff", "Blink", "Portals", "AreaBuff"]
+    assert all(f[n]["sdmg"] == 0 for n in ("Duelist", "Reviver", "Flea", "Chronomancer", "HookDude", "SoulCollector", "Driller"))   # no-damage supers: no finisher
+    assert not any("finisher" in profile(n)["roles"] for n in ("Duelist", "Reviver", "Flea", "Chronomancer", "HookDude", "SoulCollector", "Driller"))
     assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
