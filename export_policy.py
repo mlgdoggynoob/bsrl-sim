@@ -17,13 +17,15 @@ heroes {item name: {name, display, stats (13), speed (tiles / tick), cls (7, v5.
 the enemy / teammate rows' identity columns live, the countdown name reader's closed set of display names), ckpt.
 OUT.ref.npz: 64 random decisions through torch (the bot's test replays them through onnxruntime, atol 1e-4).
 --trained takes characters.csv names (Sniper) or item names (piper); the bot plays only those brawlers on the policy."""
-import argparse, json, os, sys
+import argparse, contextlib, json, os, sys
 import numpy as np
 import torch
 import obs_v5 as O
 import model as Mo
 
+INS = ("s", "ent", "grid", "h")                   # graph input names (the bot feeds these)
 OUTS = ("move", "fire", "aim", "dist", "h_out")
+OPSET = 17
 
 
 @torch.no_grad()
@@ -32,12 +34,12 @@ def hero_table():
     case on the countdown / brawler cards), speed = characters.csv Speed (units / s) -> tiles per 50 ms tick"""
     from nbpc import diversity as D
     t, tx = D.table("characters.csv"), _texts()
-    names, lut = O.id_lut(); out = {}
+    names, lut = O.id_lut(); cls = O.cls_lut(); out = {}
     for k, n in enumerate(names):
         r = t[n][1]; item = (r.get("ItemName") or n).strip().lower()
         out[item] = {"name": n, "display": tx.get(r.get("TID") or "", item.upper()), "row": k,
                      "stats": [round(float(v), 6) for v in lut[k]], "speed": float(r.get("Speed") or 0) / 20 / 300,
-                     "cls": [float(v) for v in O.cls_lut()[k]]}   # v5.11: the class one-hot (obs_v5.CLASSES) the bot writes
+                     "cls": [float(v) for v in cls[k]]}   # v5.11: the class one-hot (obs_v5.CLASSES) the bot writes
     return out
 
 
@@ -63,13 +65,16 @@ def resolve_trained(names, table):
 
 
 def spec(net_name, trained, table, team=1, ticks=2, gadgets=False, hyper=False):
-    return {"obs_version": O.OBS_VERSION, "gadgets": bool(gadgets), "hyper": bool(hyper), "n_self": O.N_SELF, "n_cond": O.N_COND, "n_int": O.N_INT, "n_s": O.N_S,
-            "n_ent": O.N_ENT, "f_ent": O.F_ENT, "g": O.G, "hid": Mo.HID, "fire": list(O.FIRE), "intents": list(O.INTENTS), "ticks": ticks,
-            "team_size": team, "sliders": list(O.SLIDERS), "presets": {k: O.preset_vec(k).tolist() for k in O.PRESETS},
+    """the `spec` metadata dict (key order = the JSON the bot reads)"""
+    return {"obs_version": O.OBS_VERSION, "gadgets": bool(gadgets), "hyper": bool(hyper),
+            "n_self": O.N_SELF, "n_cond": O.N_COND, "n_int": O.N_INT, "n_s": O.N_S, "n_ent": O.N_ENT, "f_ent": O.F_ENT, "g": O.G,
+            "hid": Mo.HID, "fire": list(O.FIRE), "intents": list(O.INTENTS), "ticks": ticks, "team_size": team,
+            "sliders": list(O.SLIDERS), "presets": {k: O.preset_vec(k).tolist() for k in O.PRESETS},
             "trained": trained, "heroes": table, "ckpt": net_name}
 
 
 class _One(torch.nn.Module):
+    """Policy.forward on one decision without priv -> the graph's outputs (OUTS order)"""
     def __init__(self, net): super().__init__(); self.net = net
 
     def forward(self, s, ent, grid, h):
@@ -80,7 +85,7 @@ class _One(torch.nn.Module):
 def sample_inputs(n, seed=0):
     """n random single decisions in the observation's ranges (super / gadget / hypercharge ready flags both ways)"""
     g = torch.Generator().manual_seed(seed)
-    s = torch.rand(n, O.N_S, generator=g); s[:, 2] = (s[:, 2] > 0.5).float(); s[:, 3] = (s[:, 3] > 0.5).float(); s[:, 4] = (s[:, 4] > 0.5).float()
+    s = torch.rand(n, O.N_S, generator=g); s[:, 2:5] = (s[:, 2:5] > 0.5).float()   # self 2 / 3 / 4: super / gadget / hypercharge ready
     ent = torch.zeros(n, O.N_ENT, O.F_ENT); here = torch.rand(n, O.N_ENT, generator=g) < 0.4
     cls = torch.randint(len(O.ENT), (n, O.N_ENT), generator=g)
     ent[..., 0] = here.float(); ent.scatter_(2, (1 + cls)[..., None], here[..., None].float())
@@ -91,23 +96,41 @@ def sample_inputs(n, seed=0):
     return s, ent, grid, h
 
 
-@torch.no_grad()
-def export(net, out, sp, n_ref=64):
-    import onnx
-    net = net.eval(); one = _One(net)
-    x = sample_inputs(1)
-    r2d, at2 = torch.rad2deg, torch.atan2   # while tracing: no ONNX symbolic for rad2deg (the same multiply), and the
-    torch.rad2deg = lambda t: t * (180.0 / np.pi)   # exported atan2 divides by x: NaN at (0, 0) (empty rows), torch 0
+@contextlib.contextmanager
+def _traceable():
+    """torch.rad2deg / torch.atan2 swapped while tracing: no ONNX symbolic for rad2deg (the same multiply), and the
+    exported atan2 divides by x: NaN at (0, 0) (empty rows), torch 0"""
+    r2d, at2 = torch.rad2deg, torch.atan2
+    torch.rad2deg = lambda t: t * (180.0 / np.pi)
     torch.atan2 = lambda y, x: at2(y, torch.where((x == 0) & (y == 0), torch.ones_like(x), x))
-    try:
-        torch.onnx.export(one, x, out, input_names=["s", "ent", "grid", "h"], output_names=list(OUTS), opset_version=17,
-                          dynamo=False, dynamic_axes={k: {0: "b"} for k in ("s", "ent", "grid", "h") + OUTS})
-    finally:
-        torch.rad2deg, torch.atan2 = r2d, at2
-    m = onnx.load(out); m.metadata_props.add(key="spec", value=json.dumps(sp)); onnx.save(m, out)
-    xs = sample_inputs(n_ref, seed=1); ref = {k: v.numpy() for k, v in zip(("s", "ent", "grid", "h"), xs)}
+    try: yield
+    finally: torch.rad2deg, torch.atan2 = r2d, at2
+
+
+def trace_onnx(one, out):
+    """write the graph of `one` (a _One) to out (no metadata yet); batch axis dynamic"""
+    with _traceable():
+        torch.onnx.export(one, sample_inputs(1), out, input_names=list(INS), output_names=list(OUTS), opset_version=OPSET,
+                          dynamo=False, dynamic_axes={k: {0: "b"} for k in INS + OUTS})
+
+
+def ref_rows(one, n_ref):
+    """{input / output name: array} of n_ref random decisions (sample_inputs seed 1) run one at a time through torch, as
+    the bot runs the graph"""
+    xs = sample_inputs(n_ref, seed=1); ref = {k: v.numpy() for k, v in zip(INS, xs)}
     rows = [one(*(t[i:i + 1] for t in xs)) for i in range(n_ref)]
     for j, k in enumerate(OUTS): ref[k] = torch.cat([r[j] for r in rows]).numpy()
+    return ref
+
+
+@torch.no_grad()
+def export(net, out, sp, n_ref=64):
+    """net -> out (.onnx with the `spec` metadata sp) + out's .ref.npz (ref_rows) -> the ref dict"""
+    import onnx
+    one = _One(net.eval())
+    trace_onnx(one, out)
+    m = onnx.load(out); m.metadata_props.add(key="spec", value=json.dumps(sp)); onnx.save(m, out)
+    ref = ref_rows(one, n_ref)
     np.savez(out[:-len(".onnx")] + ".ref.npz", **ref)
     return ref
 
@@ -118,7 +141,7 @@ def check_onnx(path, ref):
     sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     sp = json.loads(sess.get_modelmeta().custom_metadata_map["spec"])
     for i in range(len(ref["s"])):
-        got = sess.run(None, {k: ref[k][i:i + 1] for k in ("s", "ent", "grid", "h")})
+        got = sess.run(None, {k: ref[k][i:i + 1] for k in INS})
         for k, g in zip(OUTS, got):
             ok = ref[k][i:i + 1] > -1e8   # masked logits: compared by being masked
             assert ((g > -1e8) == ok).all(), (k, i)
@@ -127,13 +150,15 @@ def check_onnx(path, ref):
 
 
 def load_net(ckpt):
+    """a trainer checkpoint ({"model": state_dict, "update", "obs_version", "args"}) or a bare state_dict -> (Policy,
+    update or None, trained with --gadgets, trained with --hyper)"""
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
-    sd = ck.get("model", ck) if isinstance(ck, dict) else ck
-    net = Mo.Policy(); net.load_state_dict(sd, strict=False)
-    if isinstance(ck, dict) and ck.get("obs_version") not in (None, O.OBS_VERSION):
-        print("checkpoint obs %s, exporting as %s (new input columns zero-padded)" % (ck["obs_version"], O.OBS_VERSION))
-    args = (ck.get("args") or {}) if isinstance(ck, dict) else {}
-    return net, (ck.get("update") if isinstance(ck, dict) else None), int(args.get("gadgets") or 0) > 0, int(args.get("hyper") or 0) > 0
+    meta = ck if isinstance(ck, dict) else {}
+    net = Mo.Policy(); net.load_state_dict(meta.get("model", ck), strict=False)
+    if meta.get("obs_version") not in (None, O.OBS_VERSION):
+        print("checkpoint obs %s, exporting as %s (new input columns zero-padded)" % (meta["obs_version"], O.OBS_VERSION))
+    args = meta.get("args") or {}
+    return net, meta.get("update"), int(args.get("gadgets") or 0) > 0, int(args.get("hyper") or 0) > 0
 
 
 def _check():
