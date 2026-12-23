@@ -26,7 +26,8 @@ any fail, XPASS or error.
 
 Output: $SIM_WORK/behavior_check_<round>.json (super_audit's per-brawler attempts with measurements; with --only merged
 into the stored file) and $SIM_WORK/behavior_check.md / .json (every test with its outcome and what the scene saw).
-Not seen by these scenes (behavior_spec's unprobed lists): effects on teammates, steering, second presses, charge-up,
+Not seen by these scenes (behavior_spec's unprobed lists): effects on teammates, steering, second presses (but Gigi's recast,
+super_audit `recast`), charge-up,
 pierce, walls, invisibility, shields."""
 import argparse, json, os, sys
 import numpy as np

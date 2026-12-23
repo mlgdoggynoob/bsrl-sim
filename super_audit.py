@@ -28,6 +28,12 @@ displacement (pushback / pull), own HP gain (only when the pre-damage hit), new 
 Expected effects come from the game's tables (skills.csv UltimateSkill row, its projectiles_logic / projectiles_skin
 rows, area_effects_logic): damage, move, push, heal, projectile, summon, area, item, change (`expected()`).
 An EdgeCrossing area's PushbackStrength (Damian's arena) is not expected as a push: it pushes only at the arena's edge.
+Two supers hurt only after a second action, so their scenes add it (super round only, not --hyper / --gadget / --attack):
+an EdgeCrossing ring (Damian's Mosh Pit) bounces and hits an enemy inside only at its edge, so from EDGE_WALK[0] to
+EDGE_WALK[1] ticks after the fire the target walks out through the ring on the shooter's side (towards the shooter's start
+and past it: the corridor is clear both ways) and damage is expected (`edge_walk`); a Blink whose SecondarySkill is a
+BlinkReturn (Gigi) hurts only where she leaves on the return, so the shooter fires the super again RECAST_T ticks after the
+fire (the return, inside its window) and the return's Damage area is expected as damage (`recast`).
 Meg's row is her mech's super (START_FORM: the client spawns her as MechaDudeBig); the eject and small Meg's change back
 are charge_check's. R-T's split (Split) shows only its SplitterLegs summon here (unverified); his faster walk, the attack
 from head and legs, the rejoin (also onto water), his head's water walking, the head dying with the legs and the legs
@@ -267,6 +273,8 @@ def expected(name, hyper=False, attack=False):
     if hyper:
         base = expected(name); sk_name, s = hyper_skill(name)
     out = expected_skill(sk_name, s); ex, notes = out["expect"], out["notes"]
+    if not hyper:
+        _second_action(T, s, out)
     if hyper:
         names = lambda i: set(i["projectiles"]) | set(i["summons"]) | set(i["areas"]) | set(i["items"])
         out["hyper_names"] = sorted(names(out) - names(base)); out["own_skill"] = bool(ch.get("OverchargedUltimateSkill"))
@@ -274,6 +282,23 @@ def expected(name, hyper=False, attack=False):
         if out["hyper_names"]: ex.append("hyper")
         else: notes.append("hypercharged super: no projectile / summon / area / item of its own (its difference is not visible here)")
     return out
+
+
+def _second_action(T, s, out):
+    """a super that hurts only after a second action (super round): the target walks out through an EdgeCrossing ring
+    (`edge_walk`, Damian), a Blink recasts its BlinkReturn (`recast`, Gigi); either expects damage (module docstring)"""
+    ex = out["expect"]
+    if any(_alog_row(T, a).get("Type") == "EdgeCrossing" for a in out["areas"]):
+        out.update(edge_walk=EDGE_WALK, watch=EDGE_WATCH)
+        if "damage" not in ex: ex.append("damage")
+        out["notes"].append("EdgeCrossing ring: the target walks out through its edge (bounce damage at the edge)")
+    ret = T["skill"].get(s.get("SecondarySkill") or "", {})
+    if out["type"] == "Blink" and ret.get("BehaviorType") == "BlinkReturn":
+        hurts = _num(ret, "Damage") > 0 and any(_alog_row(T, a).get("Type") == "Damage"
+                                                 for a in (ret.get("AreaEffectObject"), ret.get("AreaEffectObject2")) if a)
+        out.update(recast=RECAST_T, watch=RECAST_WATCH)
+        if hurts and "damage" not in ex: ex.append("damage")
+        out["notes"].append("BlinkReturn: the super is fired again %d ticks after the fire (the return hits where she leaves)" % RECAST_T)
 
 
 def expected_skill(sk_name, s):
@@ -596,6 +621,12 @@ REWIND_CARD = "Speedy_Rewind"   # gadget.c REWIND (CARD_REWIND): the bolt, and t
 REWIND_HIT, REWIND_WATCH = 6, 70   # the target hits Max after the throw, the rewind heals that hit back
 REWIND_AGAIN, REWIND_EARLY = 16, 10   # the reactivation (fire 3) this many ticks after the throw (the target's hit has landed);
                                       # Max must be back within REWIND_EARLY ticks of it, long before the 3 s (60 ticks) end
+EDGE_WALK = (12, 70)   # ticks after the fire the target of an EdgeCrossing ring walks out: Damian lands ~9 ticks after the fire
+                       # (~1400 u at ChargeSpeed 3000); the ring (TimeMs 5000) lasts 100; ~1100 u to its edge at 770 u/s is ~30
+EDGE_WATCH = 80        # ... and the watch covers that walk
+RECAST_T = 40          # ticks after the fire a Blink with a BlinkReturn recasts (Gigi: the 0.8 s charge-up lands her at ~17;
+                       # her return window is 60 ticks after that, component Brawler_Daredevil Values; gigi_check recasts 20 after)
+RECAST_WATCH = 70      # ... and the watch covers the return and its leave area (TimeMs 700)
 REWIND_HEAL = 0.8   # at least this share of that hit healed back (regen adds, the hit sits inside the 3 s window)
 PICKUP_HIT, REGEN_T = 2, 55   # a pick-up heal (Damian's microphone): the target hits the shooter PICKUP_HIT ticks after the
                               # fire; HP rises count only REGEN_T ticks from that hit (regen waits 3 s = 60 ticks after damage
@@ -1488,6 +1519,9 @@ class Auditor:
                 acts[s] = _walk(q.y - p.y, q.x - p.x)
             if inf.get("walk_in") and q.alive and np.hypot(q.x - m["x0"], q.y - m["y0"]) > WALK_STOP:   # item gadgets: the target walks in
                 acts[t] = _walk(m["y0"] - q.y, m["x0"] - q.x)
+            ew = inf.get("edge_walk")
+            if not (self.gadget or self.attack or self.hyper) and ew and ew[0] <= n < ew[1] and q.alive:   # Damian's ring: the
+                acts[t] = _walk(m["y0"] - m["ty0"], m["x0"] - m["tx0"])   # target walks out on the shooter's side, past his start
             ww = inf.get("walk_win", SUM_WALK)
             if inf.get("walk") and ww[0] <= n < ww[1]:   # summon slow / speed, Maisie's stun: the target walks to the shooter's
                 w, gx, gy = (s, m["tx0"], m["ty0"]) if inf["walk"] == "s" else (t, m["x0"], m["y0"])   # spot, the shooter to the target's
@@ -1521,6 +1555,9 @@ class Auditor:
             ag = self.info[j.name].get("again")
             if self.gadget and ag and "again_n" not in M[j] and n >= ag:
                 M[j]["again_n"] = n; acts[s] = (-1, FIRE_GADGET, geo[j]["aim"], geo[j]["super_dist"])
+            rc = self.info[j.name].get("recast")   # Gigi: the super again inside the return window (the BlinkReturn)
+            if not (self.gadget or self.attack or self.hyper) and rc and "recast_n" not in M[j] and n >= rc:
+                M[j]["recast_n"] = n; acts[s] = (-1, FIRE_SUPER, geo[j]["aim"], geo[j]["super_dist"])
         look = [(j, s, t) for j, s, t in run if self.info[j.name].get("hide_t") and "seen1" not in M[j] and n >= self.info[j.name]["hide_t"]]
         rlook = [(j, s, t) for j, s, t in run if self.info[j.name].get("reveal_t") and "rseen1" not in M[j] and n >= self.info[j.name]["reveal_t"]]
         if (look or rlook) and not (due or fol):   # issue #64: the far target's observation, once the smoke is up; issue #46
@@ -2143,7 +2180,14 @@ def _check_supers(hs):
     assert "heal" in inf["DeadMariachi"]["expect"] and inf["Rosa"]["expect"] == [] and "change" in inf["CannonGirlSmall"]["expect"]
     assert inf["MechaDude"]["skill"] == "MechaDudeBigUlti" and "damage" in inf["MechaDude"]["expect"]   # Meg starts in her mech
     assert all(i["range"] > 0 and i["skill"] for i in inf.values())
-    assert inf["Gladiator"]["expect"] == ["move", "area"] and any("EdgeCrossing" in x for x in inf["Gladiator"]["notes"]), inf["Gladiator"]
+    assert inf["Gladiator"]["expect"] == ["move", "area", "damage"] and any("EdgeCrossing" in x for x in inf["Gladiator"]["notes"]), inf["Gladiator"]
+    assert inf["Gladiator"]["edge_walk"] == EDGE_WALK and inf["Gladiator"]["watch"] == EDGE_WATCH and "recast" not in inf["Gladiator"]
+    gg = expected("Daredevil")   # Gigi: no hit on arrival; the recast (BlinkReturn) hits where she leaves
+    assert gg["recast"] == RECAST_T and "damage" in gg["expect"] and "edge_walk" not in gg, gg
+    assert "recast" not in expected("Daredevil", hyper=True) and "edge_walk" not in expected("Gladiator", hyper=True)
+    assert EDGE_WALK[1] <= EDGE_WATCH <= 100 and RECAST_T < RECAST_WATCH and RECAST_T - 17 < 60   # ring 100 ticks, window 60
+    assert not any(inf[h].get("recast") or inf[h].get("edge_walk") for h in inf if h not in ("Gladiator", "Daredevil")), \
+        [h for h in inf if inf[h].get("recast") or inf[h].get("edge_walk")]
     assert inf["ShieldTank"]["post_hit"] == POST_HIT_SHIELD and inf["BullDude"]["post_hit"] == 0
     iid = {r[next(iter(r))]: 18000000 + i for i, r in enumerate(_tables()["rows"][18])}
     assert is_trap(iid["Mine"]) and is_trap(iid["OverchargedMine"]) and not is_trap(iid["BoxOfMines"]) and not is_trap(iid["ClusterMine"])
