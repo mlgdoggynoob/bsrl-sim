@@ -455,7 +455,8 @@ void superfix_cc_switch(uint8_t *ch, int inside) {
 }
 
 /* superfix_moves.c: Kit attached to a teammate throws his weapon's SecondarySkill (AttacherWeaponAlternate, the yarn balls;
- * hypercharged: SecondarySkill2), back on his own weapon (want NULL) once he lets go; the same swap (waits while it runs) */
+ * hypercharged: SecondarySkill2), back on his own weapon (want NULL) once he lets go; the same swap (waits while it runs).
+ * superfix_status.c pierce_ammo: Pierce's last ammo (BulletstormWeaponLastShot) and back. */
 void superfix_cc_weapon(uint8_t *ch, void *want) {
     if (!on() || !is_char(ch)) return;
     uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL;

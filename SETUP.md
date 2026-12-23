@@ -427,6 +427,14 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `pierce_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Pierce's clip and shells (`superfix_status.c`
+  `pierce_ammo`, `superfix_pierce_shell`, `my_pierce_hit`; `superfix_items.c`'s pick-up for item type 69). His weapon has no
+  RechargeTime and the rest of his component tick (libg never calls it) was missing: after three shots he had no ammo for the
+  rest of the battle, his last ammo fired the plain shot, and a picked-up shell gave nothing. Now 60 ticks (Values[0]) at 0
+  ammo give a full clip; at his last ammo slot 0 becomes BulletstormWeaponLastShot (superfix_cc.c's weapon swap) and back
+  once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
+  at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
+  `python -m pierce_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
