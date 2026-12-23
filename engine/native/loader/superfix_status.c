@@ -52,6 +52,8 @@
  *   `ret`): re-implemented from the character tick (rock_tick, below).
  * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
  *   superfix_status_speed (superfix_rage_*, below).
+ * Pearl's Heat (libg fills her bar and reads it for her damage; nothing spends it): her cookies spend it at the projectile
+ *   spawn, her super scales by it and empties it (superfix_heat_*, below).
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
 #include "nbhost.h"
 #include <stdlib.h>
@@ -61,6 +63,7 @@ extern Module *g_libg;
 extern int g_superfix, g_superfix_dbg;
 void *hook_replace(Module *m, uint64_t off, void *repl);
 void hook_enter(Module *m, uint64_t off, void (*fn)(uint64_t *ctx));
+void hook_bl(Module *m, uint64_t off, void *fn);
 #define B(off) ((uint8_t *)g_libg->base + (off))
 #define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
 #define U8(p, o) (*(uint8_t *)((uint8_t *)(p) + (o)))
@@ -596,9 +599,13 @@ static void rage_add(uint8_t *ch, int add, const char *why) {
     if (g_superfix_dbg) LOG("[superfix] Ash's Rage: ch %d +%d (%s) %d -> %d of %d, level %d, tick %d\n", I32(ch, 8), add, why, v0,
                             I32(ch, 0xbf8), mx, rage_level(ch), I32(ch, 0xbfc));
 }
-/* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack */
+static int heat_is(void *c); static int heat_damage(void *attacker, void *src, int dmg);   /* Pearl's Heat (below) */
+/* the damage of a hit of `attacker` (src: its projectile, if any) scaled by Ash's Rage level when it is his main attack, or
+ * by Pearl's Heat when it is her super's area */
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) {
-    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !src || !rage_is(attacker) || !is_char(victim)) return dmg;
+    if (!g_superfix || !g_st_on || !mode() || dmg <= 0 || !is_char(victim)) return dmg;
+    if (heat_is(attacker)) return heat_damage(attacker, src, dmg);   /* Pearl's super (her Heat, below) */
+    if (!src || !rage_is(attacker)) return dmg;
     if (!rage_wave(src)) return dmg;
     int l = rage_level(attacker); if (!l) return dmg;
     g_nrage_dmg++;
@@ -615,6 +622,65 @@ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int
     }
     if (rage_is(attacker)) { if (rage_wave(src)) rage_add(attacker, RAGE_HIT, "hit"); }
     else { uint8_t *a = rage_owner(attacker); if (a) rage_add(a, RAGE_RAT, "rat"); }
+}
+
+/* Pearl (Cooker): her Heat (bsrl-sim #113). Her CharacterData UniqueProperty 17 gives her the special bar of type 6, max
+ * UniquePropertyValue1 9000 (bar_fix.c). libg still fills it 50 a tick (the character update's 0xb420ac, type 6 in its
+ * mask 0x1844) and still adds value x UniquePropertyValue2 (75) / max to her damage percent (0xb4b660, read when a cookie
+ * is fired: +75 % at a full bar). What is compiled out is the spending, so the bar stayed full and every cookie hit for
+ * x1.75 (a host run: 980 per cookie at power 11, volley after volley), and her super never used it:
+ * - cookies (superfix_heat_spend): the projectile spawn 0xb4b79c reads a UniqueProperty 15 projectile's
+ *   CustomUniquePropertyValue (CookerProjectile -380, plus a card of type 0x137) through 0xbb0d40 at 0xb4c31c and drops the
+ *   result. The bl is redirected: the value is added to her bar (clamped to 0..max), after the cookie took its damage.
+ * - super (superfix_heat_vent, from superfix.c's area spawn: her only area is her super's): the area takes her Heat percent
+ *   at the spawn ("damage grows with the Heat spent", the guides; libg's area damage has no Heat term: 3100 at a full bar in
+ *   a host run), its hits are scaled by it at env.c's damage root (heat_damage, through superfix_rage_damage: the area apply
+ *   0xb2a4c0 passes the area's owner and no source object, so a hit of hers with no source in the spawn tick or the next;
+ *   the Damage area hits once, at its start in the spawn), and
+ *   the bar is emptied ("the super empties the Heat bar"), or keeps the share of a Heat Retention card (starfx_heat_keep:
+ *   "Super will consume 50% less Heat"). */
+#define HEAT_AREAS 16
+#define HEAT_AREA_TICKS 1    /* ticks after the spawn tick a super's Heat percent is kept (its area hits at the start) */
+static struct { void *owner; int pct, until; } g_heat_area[HEAT_AREAS];
+static long g_nheat_spend, g_nheat_vent, g_nheat_dmg;
+int starfx_heat_keep(int i) __attribute__((weak)); int env_char_owner(void *ch) __attribute__((weak));
+static int heat_is(void *c) {   /* Pearl: a character whose data has UniqueProperty 17 and a bar (bar_fix.c's type 6) */
+    if (!is_char(c)) return 0;
+    void *d = ((getp_t)B(0xb6a384))(c);
+    return d && ((geti_t)B(0xab3d04))(d) == 17 && I32(c, 0xc0c) > 0;
+}
+static int heat_pct(uint8_t *ch) {   /* libg's Heat term of 0xb4b660: value x UniquePropertyValue2 / max */
+    void *d = ((getp_t)B(0xb6a384))(ch);
+    return d ? ((geti_t)B(0xab436c))(d) * I32(ch, 0xbf8) / I32(ch, 0xc0c) : 0;
+}
+static int my_heat_spend(void *pdata, uint8_t *cards) {   /* at 0xb4c31c: x1 = the firing character + 0x48 (its card list) */
+    int v = ((int (*)(void *, void *))B(0xbb0d40))(pdata, cards);
+    if (!g_superfix || !g_st_on || !mode() || !cards || !v) return v;
+    uint8_t *ch = cards - 0x48; if (!heat_is(ch)) return v;
+    int mx = I32(ch, 0xc0c), h0 = I32(ch, 0xbf8), h = h0 + v;
+    I32(ch, 0xbf8) = h < 0 ? 0 : h > mx ? mx : h; g_nheat_spend++;
+    if (g_superfix_dbg) LOG("[superfix] Pearl's Heat: ch %d cookie %+d: %d -> %d of %d\n", I32(ch, 8), v, h0, I32(ch, 0xbf8), mx);
+    return v;
+}
+/* superfix.c my_spawn_area: area a of owner ch was spawned (Pearl's: it takes her Heat percent; her bar is spent) */
+void superfix_heat_vent(void *owner, void *a) {
+    uint8_t *ch = owner;
+    if (!g_superfix || !g_st_on || !mode() || !a || !heat_is(ch)) return;
+    int p = heat_pct(ch), h0 = I32(ch, 0xbf8), t = now_tick(ch), k = 0;
+    int keep = starfx_heat_keep && env_char_owner ? starfx_heat_keep(env_char_owner(ch)) : 0;
+    for (int i = 0; i < HEAT_AREAS; i++) if (!g_heat_area[i].owner || g_heat_area[i].until < t) { k = i; break; }
+    if (p > 0) { g_heat_area[k].owner = ch; g_heat_area[k].pct = p; g_heat_area[k].until = t + HEAT_AREA_TICKS; }
+    I32(ch, 0xbf8) = keep > 0 && keep < 100 ? h0 * keep / 100 : 0; g_nheat_vent++;
+    if (g_superfix_dbg) LOG("[superfix] Pearl's super: ch %d Heat %d -> %d, area %p +%d %%, tick %d\n", I32(ch, 8), h0, I32(ch, 0xbf8), a, p, t);
+}
+/* a hit of Pearl (`attacker`) with no source object (an area's): x the Heat percent her super took (superfix_heat_vent) */
+static int heat_damage(void *attacker, void *src, int dmg) {
+    if (src || !attacker) return dmg;
+    for (int i = 0; i < HEAT_AREAS; i++)
+        if (g_heat_area[i].owner == attacker && g_heat_area[i].until >= now_tick(attacker)) {
+            g_nheat_dmg++; return (int)((long)dmg * (100 + g_heat_area[i].pct) / 100);
+        }
+    return dmg;
 }
 
 static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (below, before area_extra) */
@@ -1276,6 +1342,8 @@ void superfix_status_install(void) {
     if (*(uint32_t *)B(0xba3258) == 0x2a1f03e0 && *(uint32_t *)B(0xba325c) == 0xd65f03c0) hook_replace(g_libg, 0xba3258, (void *)my_lifesteal_pct);
     else LOG("[superfix] status: lifesteal query 0xba3258 bytes differ, lifesteal left out\n");
     if (g_superfix_dbg && *(uint32_t *)B(0xba0244) == 0xa9bd7bfd) hook_enter(g_libg, 0xba0244, on_mount_trigger);
+    if (*(uint32_t *)B(0xb4c31c) == 0x94019289) hook_bl(g_libg, 0xb4c31c, (void *)my_heat_spend);   /* bl 0xbb0d40 (Pearl's Heat) */
+    else LOG("[superfix] status: heat spend 0xb4c31c bytes differ, Pearl's Heat stays full\n");
     LOG("[superfix] status effects installed (store, shield / invisibility aggregates, damage / heal triggers, type-36 areas, reload, lifesteal, taunt / fear, issue #19 area types)\n");
 }
 void superfix_status_status(void) {
@@ -1283,9 +1351,9 @@ void superfix_status_status(void) {
         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld\n",
+        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
         g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
-        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break);
+        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
 }

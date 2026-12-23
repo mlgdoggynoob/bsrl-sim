@@ -28,6 +28,11 @@
  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+ *   ulti_consume_heat 50 (Cooker_unique, Heat Retention) Pearl's super leaves V1 % of her Heat in the bar (the text: "Super
+ *                                                   will consume 50% less Heat"): starfx_heat_keep, from superfix_status.c
+ *                                                   superfix_heat_vent; by data id
+ *   heat_shield 80, 20 (Cooker_unique_2, Heat Shield) while her Heat bar (bar_fix.c type 6: +0xbf8 of max +0xc0c) is over V1 %,
+ *                                                   V2 % less damage taken; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -39,7 +44,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_HEAT_KEEP, K_HEAT_SHIELD };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -61,6 +66,9 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_HEAL_BLINK 23001069
 /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
 #define CARD_HEAL_PORTAL 23000536
+/* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
+#define CARD_HEAT_KEEP 23000601
+#define CARD_HEAT_SHIELD 23000602
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -83,6 +91,8 @@ static int kind_of(int etype, int card) {
     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
     if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+    if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
+    if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -118,6 +128,7 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         if (V->kind == K_REDUCE_ALL) red = V->v[0];
         else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
+        else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
         if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
     }
     return (int)nd;
@@ -165,6 +176,11 @@ int starfx_portal(int i, uint8_t *ch) {
     long v = (long)mx * S->v[0] / 100; int nh = hp + v < mx ? hp + (int)v : mx; I32(ch, 0x3c4) = nh; S->st[2]++;
     static int nlog; if (nlog++ < 12) LOG("[starfx] portal heal: player %d's door, hp %d -> %d of %d\n", i, hp, nh, mx);
     return nh - hp;
+}
+/* superfix_status.c superfix_heat_vent: the % of her Heat player i's super leaves in the bar (Heat Retention's V1, else 0) */
+int starfx_heat_keep(int i) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || g_s[i].kind != K_HEAT_KEEP) return 0;
+    g_s[i].st[2]++; return g_s[i].v[0];
 }
 /* superfix_cc.c crab_*: the tokens player i starts the match with (Recon's V1, else 0) */
 int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }

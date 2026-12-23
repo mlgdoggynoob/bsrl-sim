@@ -923,8 +923,8 @@ SPEC = {
         T("super", "damage", "blast around her damages nearby enemies", "confirmed"),
         T("super", "push", "blast knocks enemies back", "confirmed"),
     ], unprobed=[
-        "Heat bar fills over time and raises attack and super damage (sim unknown)",
-        "super spends all Heat",
+        "Heat bar fills over time and raises attack and super damage; each cookie spends Heat (sim has it: pearl_check)",
+        "super spends all Heat (sim has it: pearl_check)",
         "super breaks walls and bushes in its radius",
         "super is a self-centred blast with no aim",
     ]),

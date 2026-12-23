@@ -427,6 +427,15 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `pearl_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Pearl's Heat (`superfix_status.c`
+  `superfix_heat_*`, called from `superfix.c`'s area spawn and through `superfix_rage_damage` at env.c's damage root;
+  `starfx.c`). libg fills her Heat bar (bar type 6, max UniquePropertyValue1 9000) 50 a tick and adds Heat x
+  UniquePropertyValue2 (75) / max to her damage percent, but the spending is compiled out: the bar stayed full, every cookie
+  hit for x1.75 and her super never used it (3100 at power 11). Now each cookie spends its projectile's
+  CustomUniquePropertyValue (-380, libg's own read at 0xb4c31c, whose result was dropped); her super's hits get the Heat
+  percent at the cast and the cast empties the bar. Her star powers: Heat Retention (Cooker_unique, ulti_consume_heat) keeps
+  Value1 % (50) of the Heat at the super, Heat Shield (Cooker_unique_2, heat_shield) takes Value2 % (20) off the damage she
+  takes while her Heat is over Value1 % (80). `python -m pearl_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
