@@ -50,6 +50,8 @@
  * MountUp (Draco): the component's tick 0xba0048 is never called in this libg; it is run from the character tick (below).
  * Brawler_Rock (Bolt: his speed ramp, ram, vent and the super's speed boost and trail; its component tick 0xb99070 is a bare
  *   `ret`): re-implemented from the character tick (rock_tick, below).
+ * Brawler_PowerLeveler (Surge's stage ladder: speed, range, splits; its component tick 0xb98aa8 is a bare `ret`): re-implemented
+ *   from the character tick and the charge start (surge_tick, superfix_surge_*, below).
  * Ash's Rage meter (its fill and its damage and speed are server code): re-implemented at env.c's damage root and in
  *   superfix_status_speed (superfix_rage_*, below).
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_STATUS=0 this part alone; NB_SUPERFIX_DBG=1 logs adds, area hits, triggers and brawler HP drops. */
@@ -617,6 +619,92 @@ void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int
     else { uint8_t *a = rage_owner(attacker); if (a) rage_add(a, RAGE_RAT, "rat"); }
 }
 
+/* Surge (PowerLeveler): his stage ladder (bsrl-sim #113). His Brawler_PowerLeveler component (type 36, the type-name table
+ * 0xaaddd8; factory 0xb9e688 -> ctor 0xb988b0, vtable 0x120a3c0) keeps nothing of it in this build: its tick (vtable +0x40 =
+ * 0xb98aa8) is a bare `ret`, the stage getter 0xb38fe0 is `mov w0, wzr; ret` (its four callers: the component's listener
+ * 0xb98aac, the buddy trait PowerLevelerStatusOnUltiAtStage, and three HUD reads), and nothing reads CharacterData
+ * PowerLevelsType (+0x288, loader 0xaaf524) or PowerLevelsSpeedBuff (+0x28c, 0xaaf538) but the loader. In a host run his
+ * speed stayed 680 and his shot 2 splits after any number of supers. RE-IMPLEMENTED from the texts and the data:
+ * - each super raises his stage by one, up to SURGE_MAX ("every time Surge uses his Super he upgrades", fandom + ldshop;
+ *   superfix_surge_super, from env.c's charge start of the jump); the stages are lost when he is knocked out (env.c's
+ *   teammate respawn and Doug's revive keep his character: superfix_surge_down; else surge_tick: HP 0, a gap in his
+ *   updates, a new character id).
+ * - stage 1+: + PowerLevelsSpeedBuff (140 -> 820 u/s) move speed (superfix_status_speed);
+ * - stage 2+: his main attack reaches SURGE_RANGE instead of its CastingRange (superfix_surge_aim, from hyper.c's projectile
+ *   spawn: the shot that has a ChainBullet is aimed SURGE_RANGE out);
+ * - stage 3: the shot splits into SURGE_SPLITS instead of ChainBullets (2); and at every stage the shot splits only on an
+ *   enemy hit, not at its range end (fandom; superfix_surge_chain, from spawnfix.c's chain at the projectile end).
+ * Not modelled: the stage reset on a Brawl Ball goal or a Knockout round end (no such modes here), the hypercharge's extra
+ *   stage (overcharge_powerleveler), the buddy trait PowerLevelerSpeedBurstOnUltiAt2 (no buddies here), immunity while
+ *   airborne in the jump. Not in the observation: the stage is not an obs field (an OBS_VERSION change). */
+#define CT_SURGE 36
+#define SURGE_TICK 0xb98aa8   /* the component's tick (vtable 0x120a3c0 +0x40): `ret` */
+#define CD_PL_TYPE 0x288      /* CharacterData PowerLevelsType (1 = Surge's ladder) */
+#define CD_PL_SPEED 0x28c     /* CharacterData PowerLevelsSpeedBuff (Surge 140) */
+#define SURGE_MAX 3           /* stages: speed, range, splits (fandom + ldshop; no table column) */
+#define SURGE_RANGE 2600      /* [?] stage 2+ attack range: 8.67 tiles (fandom + ldshop; no table column) */
+#define SURGE_SPLITS 6        /* [?] stage 3 split shots (fandom + ldshop; no table column) */
+typedef struct { uint8_t *ch; int id, pt, stage; } Surge;
+static Surge g_surge[16];   /* one per Surge */
+static long g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end;
+static int surge_is(uint8_t *ch) {
+    if (!is_char(ch)) return 0;
+    uint8_t *cd = ((getp_t)B(0xb6a384))(ch); return cd && I32(cd, CD_PL_TYPE) == 1;
+}
+static Surge *surge_of(uint8_t *ch, int make) {
+    int k; for (k = 0; k < 16 && g_surge[k].ch && !(g_surge[k].ch == ch && g_surge[k].id == I32(ch, 8)); k++) {}
+    if (k < 16 && g_surge[k].ch) return &g_surge[k];
+    if (!make) return NULL;
+    if (k == 16) k = (int)(g_nsurge_up % 16);   /* full: reuse a slot (never with 10 brawlers) */
+    g_surge[k] = (Surge){.ch = ch, .id = I32(ch, 8), .pt = now_tick(ch)};
+    return &g_surge[k];
+}
+static void surge_tick(uint8_t *ch, int t) {   /* once per update of a Surge: the stages go when he is knocked out */
+    Surge *s = surge_of(ch, 1);
+    if ((I32(ch, 0x3c4) <= 0 || t > s->pt + 1) && s->stage) {
+        if (g_superfix_dbg) LOG("[superfix] Surge: ch %d loses stage %d (hp %d, last update %d) tick %d\n", s->id, s->stage, I32(ch, 0x3c4), s->pt, t);
+        s->stage = 0; g_nsurge_reset++; }
+    s->pt = t;
+}
+void superfix_surge_down(void *ch) {   /* env.c: knocked out and kept for a teammate respawn (or Doug's revive) */
+    if (!g_superfix || !mode() || !surge_is(ch)) return;
+    Surge *s = surge_of(ch, 0);
+    if (s && s->stage) { if (g_superfix_dbg) LOG("[superfix] Surge: ch %d knocked out at stage %d\n", s->id, s->stage); s->stage = 0; g_nsurge_reset++; }
+}
+int superfix_surge_stage(void *ch) {   /* Surge's stage, -1 if ch is not a Surge */
+    if (!g_superfix || !mode() || !surge_is(ch)) return -1;
+    Surge *s = surge_of(ch, 0); return s ? s->stage : 0;
+}
+void superfix_surge_super(void *ch) {   /* env.c: a charge (his super's jump) starts */
+    if (!g_superfix || !mode() || !surge_is(ch) || I32(ch, 0x3c4) <= 0) return;
+    Surge *s = surge_of(ch, 1);
+    if (s->stage < SURGE_MAX) { s->stage++; g_nsurge_up++; }
+    if (g_superfix_dbg) LOG("[superfix] Surge: ch %d super -> stage %d, tick %d\n", s->id, s->stage, now_tick(ch));
+}
+/* hyper.c's projectile spawn: a stage-2+ Surge's main shot (the projectile with a ChainBullet, data +0x180; its splits have
+ * none) aimed SURGE_RANGE out along its aim from (x, y) (-1, -1: from him) -> 1 if *tx / *ty changed */
+int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) {
+    if (!data || !PTR(data, 0x180) || superfix_surge_stage(ch) < 2) return 0;
+    if (x == -1 && y == -1) { x = I32(ch, 0x38); y = I32(ch, 0x3c); }
+    double dx = *tx - x, dy = *ty - y, len = sqrt(dx * dx + dy * dy);
+    if (len < 1 || len >= SURGE_RANGE) return 0;
+    *tx = x + (int)lround(dx * SURGE_RANGE / len); *ty = y + (int)lround(dy * SURGE_RANGE / len);
+    g_nsurge_aim++;
+    return 1;
+}
+/* spawnfix.c's chain at a projectile end: how many splits a Surge's shot makes (hit: it ended on an enemy it hit), n its
+ * ChainBullets; n itself when the owner is not a Surge */
+int superfix_surge_chain(void *owner, int hit, int n) {
+    int st = superfix_surge_stage(owner);
+    if (st < 0) return n;
+    if (!hit) { g_nsurge_end++; return 0; }
+    return st >= 3 ? SURGE_SPLITS : n;
+}
+int superfix_surge_speed(uint8_t *ch) {   /* the speed his stage adds (u/s), 0 below stage 1 */
+    if (superfix_surge_stage(ch) < 1) return 0;
+    uint8_t *cd = ((getp_t)B(0xb6a384))(ch); return cd ? I32(cd, CD_PL_SPEED) : 0;
+}
+
 static int g_noil; static void oil_tick(uint8_t *ch, int t);   /* Amber's oil (below, before area_extra) */
 /* enter hook on the character update 0xb3941c: ctx[0] = character */
 static int g_last_tick = -1;
@@ -661,6 +749,7 @@ static void on_char_update(uint64_t *ctx) {
             if (I32(c[i], 0x10) == 19 && tk == (void *)B(0xb855ac)) { ((void (*)(void *))B(0xb855ac))(c[i]); g_ntrail++; }
             else if (I32(c[i], 0x10) == CT_ROCK && tk == (void *)B(ROCK_TICK)) rock_tick(ch, c[i], t);   /* Bolt's super (above) */
             else if (I32(c[i], 0x10) == CT_MENDER && tk == (void *)B(MENDER_TICK)) mender_tick(ch, c[i], t);   /* Glowy's tethers (above) */
+            else if (I32(c[i], 0x10) == CT_SURGE && tk == (void *)B(SURGE_TICK)) surge_tick(ch, t);   /* Surge's stages (above) */
             else if (I32(c[i], 0x10) == 28 && tk == (void *)B(0xb95154) && U8(c[i], 76)) {
                 ((void (*)(void *))B(0xb95214))(c[i]); g_nmech++;
                 if (g_superfix_dbg) LOG("[superfix] mech deploy areas: ch %d tick %d\n", I32(ch, 8), t);
@@ -834,7 +923,9 @@ int superfix_status_speed(uint8_t *ch, int base) {
     if (rq > 1000) base = (int)((long)base * rq / 1000);
     int rl = g_superfix && g_st_on && mode() && rage_is(ch) ? rage_level(ch) : 0;   /* Ash's Rage level: + RAGE_SPEED each */
     if (rl) base += RAGE_SPEED * rl;
-    int own = rq > 1000 || rl;
+    int sb = g_superfix && mode() && ch ? superfix_surge_speed(ch) : 0;   /* Surge's stage 1+ speed (surge_tick) */
+    base += sb;
+    int own = rq > 1000 || rl || sb;
     int extra = superfix_split_speed ? superfix_split_speed(ch) : 0, slow = hyper_slow_pct ? hyper_slow_pct(ch) : 0;
     if (!superfix_status_mods(ch, &m)) { if (extra <= 0 && slow <= 0) return own ? base : -1; memset(&m, 0, sizeof m); }
     m.spd_ba += extra > 0 ? extra : 0;   /* added like a status's SpeedBoostAbsolute */
@@ -1306,9 +1397,9 @@ void superfix_status_status(void) {
         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Meeple's Rule Bending marks %ld\n",
+        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
         g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
-        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_ncheat_reload);
+        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload);
 }

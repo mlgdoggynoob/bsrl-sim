@@ -427,6 +427,15 @@ result with `engine/`:
   itself; the area hits nothing at the spawn (DelayFirstTick), then the skill's damage once a second (700, x2 power level)
   while it lives; the storm moves at TravelTypeVariable 50 % of its speed while an enemy brawler is inside; the area ends
   with its projectile (followTargetGone, not before MinTimeMs). `python -m fury_check`.
+- `surge_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Surge's stage ladder (`superfix_status.c`
+  `surge_tick`, `superfix_surge_*`; one call each in `env.c`'s charge start, `hyper.c`'s projectile spawn and `spawnfix.c`'s
+  chain). His Brawler_PowerLeveler component (type 36) has a bare `ret` tick and the stage getter returns 0, so he stayed
+  at 680 u/s with 2 splits after any number of supers; his shot also split at its range end, and both splits flew straight
+  on (ChainSpread 0). Now each super (its jump's start) raises his stage, up to 3, lost when he is knocked out: stage 1 adds
+  PowerLevelsSpeedBuff (140), stage 2 aims his shot 2600 u out (8.67 tiles, [?]), stage 3 splits it into 6 ([?]); the
+  shot splits only on an enemy hit, its splits evenly round the circle from a right angle to the flight ([?] the server's
+  rule). Not modelled: the hypercharge's extra stage, the reset on a goal / round end, immunity in the air.
+  `python -m surge_check`.
 - `meeple_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Meeple. Her super's wall pierce (MeepleCheatArea 44)
   is libg's own and was already right: measured, her shots and her teammates' from inside the zone go through walls, an
   enemy's do not, and none after the zone's 10 s. Her star powers had no reader: Rule Bending (Meeple_unique_2) gives brawlers
