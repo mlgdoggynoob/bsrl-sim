@@ -1492,7 +1492,9 @@ def _check_profiles():
 def _check_roster():
     """the battle pool (issue #23): the playable brawlers, not the other forms or event transforms (the game's tables)"""
     hs, fs = heroes(), forms()
-    assert len(hs) == 106 and len(fs) == 9 and not set(hs) & set(fs) and set(hs) | set(fs) == set(O.hero_names()), (len(hs), fs)
+    import v70_port
+    assert len(hs) == 106 + sum(n in hs for n in v70_port.PORTED_HEROES) and len(fs) == 9 and not set(hs) & set(fs) \
+        and set(hs) | set(fs) == set(O.hero_names()), (len(hs), fs)   # 106 + Cosmo / Vince once v70_port ran
     assert {"MechaDudeBig", "CannonGirlSmall", "DiggerDrill", "GeishaTransformed", "SuperNovaCactus"} <= set(fs)
     assert {"MechaDude", "CannonGirl", "Digger", "Geisha", "ShotgunGirl", "KatanaKid", "FutureGirl"} <= set(hs)
     assert all(O.id_row(f) >= 0 for f in fs)                                    # forms keep their identity rows

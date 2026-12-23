@@ -441,8 +441,13 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
  * the flight: before the start promille the damage is unchanged (issue #113: Draco's lance, 200 / 200 from 700 to 1000,
  * "dealing more damage at max range", doubles only in the last 30 %; the other rows with a start promille > 0 and a start
  * percent other than 100 are MegaBoss ones), then from Start to End. */
+int newbrawl_proj_pct(uint8_t *src) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters (their ramp over their life) */
+int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) __attribute__((weak));   /* newbrawl.c: Vince */
+void newbrawl_hit(uint8_t *attacker, uint8_t *victim, void *src, int removed) __attribute__((weak));
+void newbrawl_down(uint8_t *ch) __attribute__((weak));
 static int proj_pct(uint8_t *src) {
     if (!src || VTOF(src) != VT_PROJ) return -1;
+    if (newbrawl_proj_pct) { int p = newbrawl_proj_pct(src); if (p >= 0) return p; }
     uint8_t *d = PTR(src, 0x10); if (!d) return -1;
     int s0 = I32(d, 0x1bc), e0 = I32(d, 0x1c0); if (!s0) s0 = 100; if (!e0) e0 = 100;
     if (s0 == 100 && e0 == 100) return 100;
@@ -534,6 +539,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         }
         E.charge_level = lvl;
     }
+    if (dmg > 0 && !E.split_hit && mode3 && newbrawl_damage && victim) {   /* bsrl-sim #31: Vince's moths and debuff, his caterpillars untargetable */
+        int nd = newbrawl_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
     if (dmg > 0 && !E.split_hit && E.sim && attacker && victim) {   /* hypercharge round: +damage of a hypercharged attacker, shield of a hypercharged victim */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
         if ((pa && hyper_active(pa)) || (pv && hyper_active(pv))) {
@@ -612,6 +619,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
+    if (vchar && mode3 && attacker && newbrawl_hit) newbrawl_hit((uint8_t *)attacker, (uint8_t *)victim, src, before - I32(victim, 0x3c4));   /* #31: Cosmo's magnet, Vince's super */
+    if (vchar && mode3 && newbrawl_down && before > 0 && I32(victim, 0x3c4) <= 0) newbrawl_down((uint8_t *)victim);   /* #31: Vince's moths */
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
     if (vchar && mode3) record_event(victim, attacker, pop ? before + 1 : before, pop ? 1 : I32(victim, 0x3c4));   /* no kill */
     if (stalk_heal > 0 && vchar) stalk_heal_after(attacker, stalk_heal, before - I32(victim, 0x3c4));
@@ -2564,6 +2573,7 @@ void env_on_build(void *battle, void *sim) {   /* a new battle was built: forget
     g_ncj = 0;   /* a charge job left by an episode that ended mid-charge would end on a new battle's character of that id */
     { extern void superfix_cc_jester_clear(void) __attribute__((weak)); if (superfix_cc_jester_clear) superfix_cc_jester_clear(); }   /* Chester's super roll records (#113) */
     { extern void superfix_cc_crab_clear(void) __attribute__((weak)); if (superfix_cc_crab_clear) superfix_cc_crab_clear(); }   /* Clancy's tokens (#113) */
+    { extern void newbrawl_clear(void) __attribute__((weak)); if (newbrawl_clear) newbrawl_clear(); }   /* Cosmo's orbits, Vince's moths (#31) */
     int gen = E.gen + 1, hr = E.have_reset, seed = E.reset_seed, gas = E.gas_on, act = E.act_tick, sa = E.seed_applied, rr = E.reset_req;
     int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
     NbeCmd cur = E.cur;

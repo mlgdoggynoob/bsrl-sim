@@ -349,6 +349,10 @@ def main():
     a = ap.parse_args()
     if a.check: return _check()
     only = [x for x in a.only.split(",") if x] or None
+    if not only:   # Cosmo / Vince (bsrl-sim #31) only once v70_port put their rows in the tables
+        import env_v5, v70_port
+        hs = set(env_v5.heroes()); gone = [c for c in v70_port.PORTED_HEROES if c in S.SPEC and c not in hs]
+        if gone: print("behavior_check: %s not in the tables (python -m v70_port): left out" % ", ".join(gone)); only = [c for c in S.SPEC if c not in gone]
     if only:
         unknown = [x for x in only if x not in S.SPEC]
         if unknown: sys.exit("not in behavior_spec.SPEC: %s" % unknown)
