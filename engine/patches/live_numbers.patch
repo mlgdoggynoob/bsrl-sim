@@ -1,0 +1,231 @@
+# Live numbers (bsrl-sim #113 part 3), a diff on top of the other patches (after sp6.patch). Paths relative to engine/.
+# The balance changes newer than this build, off by default. android_shim.c: with NB_LIVE_NUMBERS=1, s_amgr_open serves a
+# csv_logic table that has cells in the new live_numbers_gen.h (written by bsrl-sim's `python -m live_numbers --gen`:
+# table, row, column, line under the row, build and live value) with those cells set (ln_open: a temp copy, one line a row,
+# a missing cell skipped and logged); live_numbers_on() for the rest of the host (nbhost.h). starfx.c: Robo Retreat's
+# speed SPEED_LOWHP_PCT is LN_SPEED_LOWHP_PCT (25) with the switch on, 35 off. py/nbpc/diversity.py: _rows / table take
+# live (default: the same switch) and apply the same cells through bsrl-sim's live_numbers.apply.
+--- a/native/loader/android_shim.c
++++ b/native/loader/android_shim.c
+@@ -24,12 +24,87 @@
+ const char *g_asset_root = ".";
+ typedef struct { int fd; off_t len; char name[256]; long nread; int trace; } AAsset;
+ static int g_asset_opens, g_asset_missing;
++
++/* Live numbers (bsrl-sim live_numbers.py, #113): with NB_LIVE_NUMBERS=1 a csv_logic table that has cells in
++ * live_numbers_gen.h is served with those cells set to their live value (balance changes from patch notes newer than this
++ * build); every other file, and every table with the switch off, is served as it is. A table is one line a row (CRLF,
++ * fields quoted, no line breaks inside a field); a cell is (row name in the first column, the line under it, column by
++ * header name). A cell whose row or column is missing is skipped, one whose old value is not the build's is set anyway;
++ * both are logged. */
++#define LN_WANT_CELLS
++#include "live_numbers_gen.h"
++int live_numbers_on(void) {
++    static int v = -1;
++    if (v < 0) { const char *e = getenv("NB_LIVE_NUMBERS"); v = e && !strcmp(e, "1"); if (v) LOG("[live] NB_LIVE_NUMBERS=1: %d table cells\n", (int)(sizeof LN_CELLS / sizeof LN_CELLS[0])); }
++    return v;
++}
++static int ln_field(const char *s, const char *e, int idx, const char **fs, const char **fe) {   /* field idx of line [s, e) */
++    for (int i = 0; s <= e; i++, s++) {
++        const char *b = s; int q = 0;
++        while (s < e && (q || *s != ',')) { if (*s == '"') q = !q; s++; }
++        if (i == idx) { *fs = b; *fe = s; return 1; }
++    }
++    return 0;
++}
++static int ln_is(const char *fs, const char *fe, const char *w) {   /* the field (quoted or not) is w */
++    if (fe - fs >= 2 && *fs == '"' && fe[-1] == '"') fs++, fe--;
++    return (size_t)(fe - fs) == strlen(w) && !memcmp(fs, w, fe - fs);
++}
++static const char *ln_end(const char *s, const char *e) {   /* line [s, e) without its \n or \r\n */
++    if (e > s && e[-1] == '\n') e--;
++    if (e > s && e[-1] == '\r') e--;
++    return e;
++}
++static int ln_open(const char *name, int fd) {   /* fd of the table, or a new fd of it with its live cells set */
++    const char *t = strncmp(name, "csv_logic/", 10) ? NULL : name + 10; int n = (int)(sizeof LN_CELLS / sizeof LN_CELLS[0]), any = 0;
++    if (!t || !live_numbers_on()) return fd;
++    for (int k = 0; k < n; k++) any |= !strcmp(LN_CELLS[k].table, t);
++    if (!any) return fd;
++    struct stat st; fstat(fd, &st); char *buf = malloc(st.st_size + 1); long got = 0, r;
++    while (got < st.st_size && (r = read(fd, buf + got, st.st_size - got)) > 0) got += r;
++    lseek(fd, 0, SEEK_SET); buf[got] = 0;
++    int nl = 0, cap = 4096; const char **ls = malloc(cap * sizeof *ls);   /* line starts (+ the end) */
++    for (char *p = buf; p < buf + got; ) { if (nl + 2 > cap) ls = realloc(ls, (cap *= 2) * sizeof *ls); ls[nl++] = p; char *q = memchr(p, '\n', buf + got - p); p = q ? q + 1 : buf + got; }
++    ls[nl] = buf + got;
++    #define LN_END(i) ln_end(ls[i], ls[(i) + 1])
++    int *cl = calloc(n, sizeof *cl), *cc = calloc(n, sizeof *cc);   /* per cell: its line and column (-1: not found) */
++    for (int k = 0; k < n; k++) {
++        cl[k] = cc[k] = -1; if (strcmp(LN_CELLS[k].table, t) || nl < 3) continue;
++        const char *fs, *fe;
++        for (int c = 0; ln_field(ls[0], LN_END(0), c, &fs, &fe); c++) if (ln_is(fs, fe, LN_CELLS[k].col)) { cc[k] = c; break; }
++        for (int i = 2; i < nl; i++) if (ln_field(ls[i], LN_END(i), 0, &fs, &fe) && ln_is(fs, fe, LN_CELLS[k].row)) { cl[k] = i + LN_CELLS[k].line; break; }
++        if (cl[k] >= nl || cc[k] < 0 || cl[k] < 0 || !ln_field(ls[cl[k]], LN_END(cl[k]), cc[k], &fs, &fe)) {
++            LOG("[live] %s %s.%s: not found, skipped\n", t, LN_CELLS[k].row, LN_CELLS[k].col); cl[k] = -1; continue; }
++        if (!ln_is(fs, fe, LN_CELLS[k].build)) LOG("[live] %s %s.%s: table has %.*s, not the build's %s (set anyway)\n", t, LN_CELLS[k].row, LN_CELLS[k].col, (int)(fe - fs), fs, LN_CELLS[k].build);
++    }
++    char tmp[] = "/tmp/nblive.XXXXXX"; int out = mkstemp(tmp); int done = 0;
++    if (out < 0) { LOG("[live] %s: no temp file (%s), served as it is\n", t, strerror(errno)); free(buf); free(ls); free(cl); free(cc); return fd; }
++    unlink(tmp);
++    FILE *f = fdopen(dup(out), "w");
++    for (int i = 0; i < nl; i++) {
++        int hit = 0; for (int k = 0; k < n; k++) hit |= cl[k] == i;
++        if (!hit) { fwrite(ls[i], 1, ls[i + 1] - ls[i], f); continue; }
++        const char *e = LN_END(i), *fs, *fe;
++        for (int c = 0; ln_field(ls[i], e, c, &fs, &fe); c++) {
++            int k = 0; while (k < n && !(cl[k] == i && cc[k] == c)) k++;
++            if (c) fputc(',', f);
++            if (k < n) { fprintf(f, "\"%s\"", LN_CELLS[k].live); done++; VLOG("[live] %s %s.%s[%d] = %s\n", t, LN_CELLS[k].row, LN_CELLS[k].col, LN_CELLS[k].line, LN_CELLS[k].live); }
++            else fwrite(fs, 1, fe - fs, f);
++        }
++        fwrite(e, 1, ls[i + 1] - e, f);   /* the line end as it was */
++    }
++    fclose(f); free(buf); free(ls); free(cl); free(cc);
++    #undef LN_END
++    LOG("[live] %s: %d cells set\n", t, done);
++    close(fd); lseek(out, 0, SEEK_SET); return out;
++}
+ static void *s_amgr_from_java(void *env, void *obj) { (void)env; LOG("[asset] AAssetManager_fromJava(%s)\n", jni_obj_desc(obj)); return (void *)0xa55e7; }
+ static AAsset *s_amgr_open(void *mgr, const char *name, int mode) {
+     (void)mgr; (void)mode;
+     char p[1024]; snprintf(p, sizeof p, "%s/assets/%s", g_asset_root, name);
+     int fd = open(p, O_RDONLY);
+     if (fd < 0) { g_asset_missing++; LOG("[asset] MISSING %s\n", name); return NULL; }
++    fd = ln_open(name, fd);   /* live numbers (off by default) */
+     AAsset *a = calloc(1, sizeof *a); a->fd = fd; struct stat st; fstat(fd, &st); a->len = st.st_size;
+     snprintf(a->name, sizeof a->name, "%s", name);
+     g_asset_opens++; VLOG("[asset] open %s (%ld bytes)\n", name, (long)a->len);
+--- a/native/loader/live_numbers_gen.h
++++ b/native/loader/live_numbers_gen.h
+@@ -0,0 +1,59 @@
++/* Written by `python -m live_numbers --gen` (bsrl-sim live_numbers.py): the balance changes newer than this build,
++ * applied only with NB_LIVE_NUMBERS=1. Do not edit by hand. */
++#ifndef LIVE_NUMBERS_GEN_H
++#define LIVE_NUMBERS_GEN_H
++#define LN_SPEED_LOWHP_PCT 25   /* rico: Robo Retreat speed (%), host, build 35 (11 Nov 2026) */
++#ifdef LN_WANT_CELLS
++/* table, row, column, line under the named row, build value, live value */
++static const struct { const char *table, *row, *col; int line; const char *build, *live; } LN_CELLS[] = {
++    {"characters.csv", "Arcade", "UltiChargeMul", 0, "99", "80"},   /* 8_bit: super charge rate (4 Aug 2026) */
++    {"skills.csv", "BowDudeWeapon", "Damage", 0, "640", "700"},   /* bo: main attack damage (1 Sep 2026) */
++    {"skills.csv", "CrabWeapon1", "RechargeTime", 0, "2000", "1800"},   /* clancy: main attack reload, stage 1 (1 Sep 2026) */
++    {"skills.csv", "CrabWeapon2", "RechargeTime", 0, "2000", "1800"},   /* clancy: main attack reload, stage 2 (1 Sep 2026) */
++    {"skills.csv", "CrabWeapon3", "RechargeTime", 0, "2000", "1800"},   /* clancy: main attack reload, stage 3 (1 Sep 2026) */
++    {"characters.csv", "Crab", "UniquePropertyValue1", 0, "6", "5"},   /* clancy: tokens for stage 2 (1 Sep 2026) */
++    {"characters.csv", "Crab", "UniquePropertyValue2", 0, "21", "24"},   /* clancy: tokens for stage 3 (1 Sep 2026) */
++    {"characters.csv", "Percenter", "UltiChargeMul", 0, "90", "99"},   /* colette: super charge rate (1 Sep 2026) */
++    {"skills.csv", "CrowWeapon", "Damage", 0, "380", "320"},   /* crow: main dagger damage (4 Aug 2026) */
++    {"skills.csv", "CrowThrowPoisonDagger", "Damage", 0, "800", "600"},   /* crow: Slowing Toxin gadget damage (4 Aug 2026) */
++    {"status_effects_logic.csv", "DragonRiderUltiSpeed", "ShieldPercent", 0, "20", "25"},   /* draco: mounted damage reduction (11 Nov 2026) */
++    {"characters.csv", "FleaBigEgg", "AutoAttackBulletsPerShot", 0, "3", "4"},   /* eve: hatchlings per super egg volley (1 Sep 2026) */
++    {"characters.csv", "Flea", "UltiChargeUltiMul", 0, "50", "59"},   /* eve: super charge from super (1 Sep 2026) */
++    {"characters.csv", "AssaultShotgun", "UltiChargeUltiMul", 0, "88", "70"},   /* griff: super charge from super (1 Sep 2026) */
++    {"skills.csv", "AssaultShotgunBonusSkillCoinShower", "BonusSkillCooldown", 0, "15000", "18000"},   /* griff: Coin Shower cooldown (ms) (1 Sep 2026) */
++    {"status_effects_logic.csv", "AlternatorProjectileHeal", "Healing", 0, "650", "750"},   /* jae_yong: Party heal per hit (1 Sep 2026) */
++    {"status_effects_logic.csv", "AlternatorStarPowerSpeedBoost", "SpeedBoostPercent", 0, "10", "15"},   /* jae_yong: Crowd Goes Mild speed per mate (%) (1 Sep 2026) */
++    {"characters.csv", "MechanicTurret", "AutoAttackDamage", 0, "260", "300"},   /* jessie: turret damage (1 Sep 2026) */
++    {"characters.csv", "NinjaFake", "AutoAttackDamage", 0, "200", "800"},   /* leon: Clone Projector clone damage (1 Sep 2026) */
++    {"characters.csv", "NinjaFake", "AutoAttackRange", 0, "5", "25"},   /* leon: Clone Projector clone range (tiles x 3) (1 Sep 2026) */
++    {"accessories.csv", "IceDude_Freeze", "ActiveTicks", 0, "20", "40"},   /* lou: Ice Block duration (ticks) (11 Nov 2026) */
++    {"accessories.csv", "IceDude_Freeze", "ShieldTicks", 0, "20", "40"},   /* lou: Ice Block shield (ticks) (11 Nov 2026) */
++    {"skills.csv", "MorningstarWeaponRecall", "Damage", 0, "900", "800"},   /* lumi: recall damage (1 Sep 2026) */
++    {"cards.csv", "MechaDude_unique", "Value", 0, "40", "30"},   /* meg: Force Field damage reduction (%) (1 Sep 2026) */
++    {"characters.csv", "AxeJuggler", "Hitpoints", 0, "3800", "4000"},   /* melodie: health (1 Sep 2026) */
++    {"skills.csv", "AxeJugglerWeapon", "Damage", 0, "460", "500"},   /* melodie: shot damage (11 Nov 2026) */
++    {"accessories.csv", "AxeJuggler_ProjectileSpeed", "CustomValue1", 0, "25", "35"},   /* melodie: Perfect Pitch note speed (%) (1 Sep 2026) */
++    {"accessories.csv", "AxeJuggler_ProjectileSpeed", "CustomValue2", 0, "60", "70"},   /* melodie: Perfect Pitch orbit (%) (1 Sep 2026) */
++    {"characters.csv", "KatanaKid", "Hitpoints", 0, "3800", "3500"},   /* nori: health (1 Sep 2026) */
++    {"skills.csv", "KatanaKidWeaponSlash", "Damage", 0, "1100", "1000"},   /* nori: slash damage (1 Sep 2026) */
++    {"accessories.csv", "KatanaKid_HealFish", "Cooldown", 0, "240", "360"},   /* nori: Sushi Snack cooldown (ticks) (1 Sep 2026) */
++    {"skills.csv", "BulletstormWeaponLastShot", "Damage", 0, "1500", "1400"},   /* pierce: last-shot damage (1 Sep 2026) */
++    {"projectiles_logic.csv", "SplitterProjectile", "Radius", 0, "50", "58"},   /* r_t: main attack projectile radius (11 Nov 2026) */
++    {"character_components_logic.csv", "TrickshotDudeStarPowerNormalAndBuddyComponent", "Values", 2, "35", "25"},   /* rico: Robo Retreat speed (%), table (11 Nov 2026) */
++    {"skills.csv", "TrickshotDudeGadgetSkillSplitterShot", "Damage", 0, "980", "900"},   /* rico: Multiball Launcher damage (11 Nov 2026) */
++    {"skills.csv", "TrickshotDudeGadgetSkillSpawnContainer", "BonusSkillCooldown", 0, "19000", "22000"},   /* rico: Bouncy Castle cooldown (ms) (11 Nov 2026) */
++    {"characters.csv", "Ghost", "Hitpoints", 0, "3700", "3400"},   /* shade: health (11 Nov 2026) */
++    {"status_effects_logic.csv", "GhostIncorporeal", "DurationTicks", 0, "120", "80"},   /* shade: super duration (ticks) (11 Nov 2026) */
++    {"characters.csv", "Ghost", "UltiChargeMul", 0, "100", "88"},   /* shade: super charge rate (11 Nov 2026) */
++    {"characters.csv", "MagicalGirl", "Hitpoints", 0, "4000", "3700"},   /* starr_nova: health (4 Aug 2026) */
++    {"skills.csv", "MagicalGirlWeapon", "RechargeTime", 0, "1400", "1600"},   /* starr_nova: attack reload (4 Aug 2026) */
++    {"status_effects_logic.csv", "MagicalGirlUltiAttackBuff", "DamageBoostPercent", 0, "5", "4"},   /* starr_nova: Power Level: Maximum per hit (%) (4 Aug 2026) */
++    {"characters.csv", "MagicalGirlFlyArea", "HealthPromilleLostPerSecond", 0, "100", "143"},   /* starr_nova: Floaty Time duration (4 Aug 2026) */
++    {"status_effects_logic.csv", "DomainOnAreaBuff", "SpeedBoostPercent", 0, "25", "30"},   /* trunk: ant speed boost (%) (16 Sep 2026) */
++    {"characters.csv", "Domain", "UltiChargeMul", 0, "70", "75"},   /* trunk: super charge rate (16 Sep 2026) */
++    {"skills.csv", "FuryWeapon", "Damage", 0, "950", "1050"},   /* ziggy: main attack damage (11 Nov 2026) */
++    {"skills.csv", "FuryWeaponSp", "Damage", 0, "1130", "1124"},   /* ziggy: Great Ziggini critical shot damage (11 Nov 2026) */
++    {"characters.csv", "Fury", "UltiChargeMul", 0, "80", "85"},   /* ziggy: super charge rate (1 Sep 2026) */
++};
++#endif
++#endif
+--- a/native/loader/nbhost.h
++++ b/native/loader/nbhost.h
+@@ -51,6 +51,7 @@
+ void *shim_lookup(const char *name);
+ void shims_init(void);
+ extern const char *g_asset_root;
++int live_numbers_on(void);   /* android_shim.c: NB_LIVE_NUMBERS=1 (bsrl-sim live_numbers.py; off by default) */
+ 
+ /* fake JNI */
+ void *jni_vm(void);
+--- a/native/loader/starfx.c
++++ b/native/loader/starfx.c
+@@ -322,7 +322,8 @@
+ int superfix_storm_area(uint8_t *a) __attribute__((weak));          /* superfix.c: a is one of Ziggy's storm areas */
+ #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
+ #define SPEED_LOWHP_BELOW_PCT 40
+-#define SPEED_LOWHP_PCT 35
++#include "live_numbers_gen.h"
++#define SPEED_LOWHP_PCT (live_numbers_on() ? LN_SPEED_LOWHP_PCT : 35)   /* Robo Retreat: 25 since 11 Nov 2026 (NB_LIVE_NUMBERS=1) */
+ #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
+ 
+ typedef struct {
+--- a/py/nbpc/diversity.py
++++ b/py/nbpc/diversity.py
+@@ -19,27 +19,39 @@
+ T_CHAR, T_SKIN, T_LOC, T_THEME, T_TILE = 16, 29, 15, 47, 27
+ 
+ 
+-def _rows(name):
++def _live(live):
++    """live None = the switch NB_LIVE_NUMBERS=1 (bsrl-sim live_numbers.py, off by default)"""
++    return os.environ.get("NB_LIVE_NUMBERS") == "1" if live is None else bool(live)
++
++
++def _rows(name, live=None):
++    """a csv_logic table's rows as dicts (the 2 header lines dropped); live (default: the NB_LIVE_NUMBERS switch) sets
++    the cells of bsrl-sim's live_numbers.py, as the host does with the switch on"""
+     with open(os.path.join(ASSETS, "csv_logic", name), newline="", encoding="utf-8") as f:
+         rows = list(csv.reader(f))
+     hdr = rows[0]
+-    return [dict(zip(hdr, r)) for r in rows[2:]]
++    out = [dict(zip(hdr, r)) for r in rows[2:]]
++    if _live(live):
++        import live_numbers   # bsrl-sim's repo root (run from there)
++        live_numbers.apply(name, out)
++    return out
+ 
+ 
+ _cache = {}
+ 
+ 
+-def table(name):
+-    """{row name: (global id, row)} of a csv_logic table (named rows; the row index is the data index)"""
+-    if name not in _cache:
++def table(name, live=None):
++    """{row name: (global id, row)} of a csv_logic table (named rows; the row index is the data index); live as _rows"""
++    key = (name, _live(live))
++    if key not in _cache:
+         T = {"characters.csv": T_CHAR, "skins.csv": T_SKIN, "locations.csv": T_LOC, "location_themes.csv": T_THEME, "tiles.csv": T_TILE}[name]
+         out = {}; k = 0
+-        for r in _rows(name):
++        for r in _rows(name, key[1]):
+             n = r[next(iter(r))]
+             if n:
+                 out[n] = (T * 1000000 + k, r); k += 1
+-        _cache[name] = out
+-    return _cache[name]
++        _cache[key] = out
++    return _cache[key]
+ 
+ 
+ def name_of(gid):

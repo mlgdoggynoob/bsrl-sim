@@ -109,6 +109,7 @@ def parse(argv=None):
     ap.add_argument("--curr-gate-off", type=int, default=0, help="1 = a step passes after --curr-gate-n episodes whatever the scores (plumbing tests)")
     a = ap.parse_args(argv)
     TC.smoke(a, a.smoke_n)
+    TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
     a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
     return a
 

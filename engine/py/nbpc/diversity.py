@@ -19,27 +19,39 @@ ASSETS = os.path.join(os.environ.get("NBHOST_APK", os.path.join(os.path.dirname(
 T_CHAR, T_SKIN, T_LOC, T_THEME, T_TILE = 16, 29, 15, 47, 27
 
 
-def _rows(name):
+def _live(live):
+    """live None = the switch NB_LIVE_NUMBERS=1 (bsrl-sim live_numbers.py, off by default)"""
+    return os.environ.get("NB_LIVE_NUMBERS") == "1" if live is None else bool(live)
+
+
+def _rows(name, live=None):
+    """a csv_logic table's rows as dicts (the 2 header lines dropped); live (default: the NB_LIVE_NUMBERS switch) sets
+    the cells of bsrl-sim's live_numbers.py, as the host does with the switch on"""
     with open(os.path.join(ASSETS, "csv_logic", name), newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     hdr = rows[0]
-    return [dict(zip(hdr, r)) for r in rows[2:]]
+    out = [dict(zip(hdr, r)) for r in rows[2:]]
+    if _live(live):
+        import live_numbers   # bsrl-sim's repo root (run from there)
+        live_numbers.apply(name, out)
+    return out
 
 
 _cache = {}
 
 
-def table(name):
-    """{row name: (global id, row)} of a csv_logic table (named rows; the row index is the data index)"""
-    if name not in _cache:
+def table(name, live=None):
+    """{row name: (global id, row)} of a csv_logic table (named rows; the row index is the data index); live as _rows"""
+    key = (name, _live(live))
+    if key not in _cache:
         T = {"characters.csv": T_CHAR, "skins.csv": T_SKIN, "locations.csv": T_LOC, "location_themes.csv": T_THEME, "tiles.csv": T_TILE}[name]
         out = {}; k = 0
-        for r in _rows(name):
+        for r in _rows(name, key[1]):
             n = r[next(iter(r))]
             if n:
                 out[n] = (T * 1000000 + k, r); k += 1
-        _cache[name] = out
-    return _cache[name]
+        _cache[key] = out
+    return _cache[key]
 
 
 def name_of(gid):

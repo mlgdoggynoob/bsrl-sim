@@ -24,12 +24,87 @@ static int s_log_print(int prio, const char *tag, const char *fmt, ...) {
 const char *g_asset_root = ".";
 typedef struct { int fd; off_t len; char name[256]; long nread; int trace; } AAsset;
 static int g_asset_opens, g_asset_missing;
+
+/* Live numbers (bsrl-sim live_numbers.py, #113): with NB_LIVE_NUMBERS=1 a csv_logic table that has cells in
+ * live_numbers_gen.h is served with those cells set to their live value (balance changes from patch notes newer than this
+ * build); every other file, and every table with the switch off, is served as it is. A table is one line a row (CRLF,
+ * fields quoted, no line breaks inside a field); a cell is (row name in the first column, the line under it, column by
+ * header name). A cell whose row or column is missing is skipped, one whose old value is not the build's is set anyway;
+ * both are logged. */
+#define LN_WANT_CELLS
+#include "live_numbers_gen.h"
+int live_numbers_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("NB_LIVE_NUMBERS"); v = e && !strcmp(e, "1"); if (v) LOG("[live] NB_LIVE_NUMBERS=1: %d table cells\n", (int)(sizeof LN_CELLS / sizeof LN_CELLS[0])); }
+    return v;
+}
+static int ln_field(const char *s, const char *e, int idx, const char **fs, const char **fe) {   /* field idx of line [s, e) */
+    for (int i = 0; s <= e; i++, s++) {
+        const char *b = s; int q = 0;
+        while (s < e && (q || *s != ',')) { if (*s == '"') q = !q; s++; }
+        if (i == idx) { *fs = b; *fe = s; return 1; }
+    }
+    return 0;
+}
+static int ln_is(const char *fs, const char *fe, const char *w) {   /* the field (quoted or not) is w */
+    if (fe - fs >= 2 && *fs == '"' && fe[-1] == '"') fs++, fe--;
+    return (size_t)(fe - fs) == strlen(w) && !memcmp(fs, w, fe - fs);
+}
+static const char *ln_end(const char *s, const char *e) {   /* line [s, e) without its \n or \r\n */
+    if (e > s && e[-1] == '\n') e--;
+    if (e > s && e[-1] == '\r') e--;
+    return e;
+}
+static int ln_open(const char *name, int fd) {   /* fd of the table, or a new fd of it with its live cells set */
+    const char *t = strncmp(name, "csv_logic/", 10) ? NULL : name + 10; int n = (int)(sizeof LN_CELLS / sizeof LN_CELLS[0]), any = 0;
+    if (!t || !live_numbers_on()) return fd;
+    for (int k = 0; k < n; k++) any |= !strcmp(LN_CELLS[k].table, t);
+    if (!any) return fd;
+    struct stat st; fstat(fd, &st); char *buf = malloc(st.st_size + 1); long got = 0, r;
+    while (got < st.st_size && (r = read(fd, buf + got, st.st_size - got)) > 0) got += r;
+    lseek(fd, 0, SEEK_SET); buf[got] = 0;
+    int nl = 0, cap = 4096; const char **ls = malloc(cap * sizeof *ls);   /* line starts (+ the end) */
+    for (char *p = buf; p < buf + got; ) { if (nl + 2 > cap) ls = realloc(ls, (cap *= 2) * sizeof *ls); ls[nl++] = p; char *q = memchr(p, '\n', buf + got - p); p = q ? q + 1 : buf + got; }
+    ls[nl] = buf + got;
+    #define LN_END(i) ln_end(ls[i], ls[(i) + 1])
+    int *cl = calloc(n, sizeof *cl), *cc = calloc(n, sizeof *cc);   /* per cell: its line and column (-1: not found) */
+    for (int k = 0; k < n; k++) {
+        cl[k] = cc[k] = -1; if (strcmp(LN_CELLS[k].table, t) || nl < 3) continue;
+        const char *fs, *fe;
+        for (int c = 0; ln_field(ls[0], LN_END(0), c, &fs, &fe); c++) if (ln_is(fs, fe, LN_CELLS[k].col)) { cc[k] = c; break; }
+        for (int i = 2; i < nl; i++) if (ln_field(ls[i], LN_END(i), 0, &fs, &fe) && ln_is(fs, fe, LN_CELLS[k].row)) { cl[k] = i + LN_CELLS[k].line; break; }
+        if (cl[k] >= nl || cc[k] < 0 || cl[k] < 0 || !ln_field(ls[cl[k]], LN_END(cl[k]), cc[k], &fs, &fe)) {
+            LOG("[live] %s %s.%s: not found, skipped\n", t, LN_CELLS[k].row, LN_CELLS[k].col); cl[k] = -1; continue; }
+        if (!ln_is(fs, fe, LN_CELLS[k].build)) LOG("[live] %s %s.%s: table has %.*s, not the build's %s (set anyway)\n", t, LN_CELLS[k].row, LN_CELLS[k].col, (int)(fe - fs), fs, LN_CELLS[k].build);
+    }
+    char tmp[] = "/tmp/nblive.XXXXXX"; int out = mkstemp(tmp); int done = 0;
+    if (out < 0) { LOG("[live] %s: no temp file (%s), served as it is\n", t, strerror(errno)); free(buf); free(ls); free(cl); free(cc); return fd; }
+    unlink(tmp);
+    FILE *f = fdopen(dup(out), "w");
+    for (int i = 0; i < nl; i++) {
+        int hit = 0; for (int k = 0; k < n; k++) hit |= cl[k] == i;
+        if (!hit) { fwrite(ls[i], 1, ls[i + 1] - ls[i], f); continue; }
+        const char *e = LN_END(i), *fs, *fe;
+        for (int c = 0; ln_field(ls[i], e, c, &fs, &fe); c++) {
+            int k = 0; while (k < n && !(cl[k] == i && cc[k] == c)) k++;
+            if (c) fputc(',', f);
+            if (k < n) { fprintf(f, "\"%s\"", LN_CELLS[k].live); done++; VLOG("[live] %s %s.%s[%d] = %s\n", t, LN_CELLS[k].row, LN_CELLS[k].col, LN_CELLS[k].line, LN_CELLS[k].live); }
+            else fwrite(fs, 1, fe - fs, f);
+        }
+        fwrite(e, 1, ls[i + 1] - e, f);   /* the line end as it was */
+    }
+    fclose(f); free(buf); free(ls); free(cl); free(cc);
+    #undef LN_END
+    LOG("[live] %s: %d cells set\n", t, done);
+    close(fd); lseek(out, 0, SEEK_SET); return out;
+}
 static void *s_amgr_from_java(void *env, void *obj) { (void)env; LOG("[asset] AAssetManager_fromJava(%s)\n", jni_obj_desc(obj)); return (void *)0xa55e7; }
 static AAsset *s_amgr_open(void *mgr, const char *name, int mode) {
     (void)mgr; (void)mode;
     char p[1024]; snprintf(p, sizeof p, "%s/assets/%s", g_asset_root, name);
     int fd = open(p, O_RDONLY);
     if (fd < 0) { g_asset_missing++; LOG("[asset] MISSING %s\n", name); return NULL; }
+    fd = ln_open(name, fd);   /* live numbers (off by default) */
     AAsset *a = calloc(1, sizeof *a); a->fd = fd; struct stat st; fstat(fd, &st); a->len = st.st_size;
     snprintf(a->name, sizeof a->name, "%s", name);
     g_asset_opens++; VLOG("[asset] open %s (%ld bytes)\n", name, (long)a->len);

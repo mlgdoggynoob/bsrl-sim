@@ -468,9 +468,9 @@ STATUS.update({n: dict(checked=True, scene=True) for n in (   # attack_super rou
 
 @functools.lru_cache(None)
 def _rows():
+    """characters / skills by name (with live_numbers' switch on: its live cells; obs_v5's identity keeps the build's)"""
     from nbpc import diversity as D
-    import obs_v5 as O
-    return D.table("characters.csv"), O._tables()[0]
+    return D.table("characters.csv"), {r["Name"]: r for r in D._rows("skills.csv")}
 
 
 def facts(name):
