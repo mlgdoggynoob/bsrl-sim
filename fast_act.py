@@ -18,12 +18,12 @@ Same math as model.act_stacked (HISTORY 68: one forward for learner / eval copy 
 
     python -m fast_act      # allclose check vs model.act_stacked + timing (GPU shared with a live run = inflated)
 """
-import time
+import time, weakref
 import numpy as np
 import torch
 import torch.nn.functional as F
 import obs_v5 as O
-from model import Policy, HID, PRIV, _CAND, _FOE, mask_fire, lead, lead_deg, hero_index, F_IN, HMAX, NONACT, acting_params, N_FX, _SUPER
+from model import Policy, HID, PRIV, _CAND, _FOE, mask_fire, lead, hero_index, F_IN, HMAX, NONACT, acting_params, N_FX, _SUPER, gru_step, aim_centre, aim_bump
 
 NS = O.N_S                                              # s = self | cond | intent (obs v5.5)
 _W = [NS, O.N_ENT * O.F_ENT, O.G * O.G, PRIV, HID]      # block layout: s | ent | grid | priv | h
@@ -43,11 +43,13 @@ class StackedActor:
         self.inp = torch.zeros((cap, int(_OFF[-1])), pin_memory=self.dev.type == "cuda"); self.inp_np = self.inp.numpy()
 
     def _stack(self, nets):
-        """stacked weights of these nets (+ the fused head matrix), rebuilt only when any of their parameters changed"""
+        """stacked weights of these nets (+ the fused head matrix), rebuilt only when any of their parameters changed. The
+        entry keeps weak references to its nets: a freed net's id can come back on a new net with the same version counts
+        (a new frozen eval copy), which must not get the old net's stack"""
         key = tuple(id(n) for n in nets)
         ver = tuple(_version(n) for n in nets)
         hit = self.cache.get(key)
-        if hit is not None and hit[0] == ver: return hit[1]
+        if hit is not None and hit[0] == ver and all(r() is n for r, n in zip(hit[2], nets)): return hit[1]
         if len(self.cache) > 32: self.cache.clear()
         with torch.no_grad():
             sd = [acting_params(n) for n in nets]
@@ -63,7 +65,7 @@ class StackedActor:
             P["hembf"] = P["hemb.weight"].reshape(-1, P["hemb.weight"].shape[-1])
             P["hero_stats"] = torch.stack([n.hero_stats for n in nets])[:, None]       # (G, 1, HMAX, 13)
             P["aim_lead"] = torch.stack([n.aim_lead for n in nets])[:, None, None]       # (G, 1, 1): model.lead_deg per net
-        self.cache[key] = (ver, P)
+        self.cache[key] = (ver, P, tuple(weakref.ref(n) for n in nets))
         return P
 
     def forward_padded(self, nets, X):
@@ -87,10 +89,8 @@ class StackedActor:
         g = F.relu(lin(g.reshape(G, Bm, -1), "grid.5"))
         hid = hero_index(s, P["hero_stats"]) + (torch.arange(G, device=X.device) * (HMAX + 1))[:, None]   # model.hemb
         x = F.relu(lin(torch.cat([F.relu(lin(s, "vec.0")), e, g], -1), "trunk.0") + F.embedding(hid, P["hembf"]))
-        # GRU step (nn.GRUCell math)
-        ir, iz, i_n = torch.baddbmm(P["gru.bias_ih"][:, None], x, P["gru.Tih"]).chunk(3, -1)
-        hr, hz, h_n = torch.baddbmm(P["gru.bias_hh"][:, None], h, P["gru.Thh"]).chunk(3, -1)
-        r, z = torch.sigmoid(ir + hr), torch.sigmoid(iz + hz); h = (1 - z) * torch.tanh(i_n + r * h_n) + z * h
+        gi, gh = torch.baddbmm(P["gru.bias_ih"][:, None], x, P["gru.Tih"]), torch.baddbmm(P["gru.bias_hh"][:, None], h, P["gru.Thh"])
+        h = gru_step(gi, gh, h)                                  # nn.GRUCell's update (model.gru_step)
         xc = torch.cat([x, h], -1)
         # heads (Policy.heads: nirkt's PointerAim + value + the critic's priv branch)
         pi, v, free, fsc, fx, cx, vx = torch.split(torch.baddbmm(P["headb"], xc, P["headW"]), [28, 1, 360, 1, N_FX, 128, P["vpP"].shape[-1]], -1)
@@ -99,9 +99,7 @@ class StackedActor:
         here = (c[..., 0] > 0.5) & (c.index_select(3, self.foe).sum(-1) > 0.5)
         o = F.relu(cx[:, :, None] + torch.bmm(c.reshape(G, Bm * K, -1), P["candE"]).view(G, Bm, K, -1))
         o = lin(o.view(G, Bm * K, -1), "cand.2").view(G, Bm, K, 3)
-        mu = torch.rad2deg(torch.atan2(c[..., O.XY + 1], c[..., O.XY])) % 360.0 + lead_deg(c, P["aim_lead"]) + 25.0 * torch.tanh(o[..., 1])
-        dd = (self.bins - mu[..., None]).abs() % 360.0; dd = torch.minimum(dd, 360.0 - dd)
-        bump = torch.log_softmax(-0.5 * (dd / (F.softplus(o[..., 2]) + 0.7)[..., None]) ** 2, -1)
+        bump = aim_bump(self.bins, aim_centre(c, o, P["aim_lead"]), o)               # model.Policy.heads' PointerAim
         mix = torch.log_softmax(torch.cat([o[..., 0].masked_fill(~here, -1e9), fsc], -1), -1)
         comp = torch.cat([bump, torch.log_softmax(free, -1)[:, :, None]], 2)
         aim = torch.logsumexp(mix[..., None] + comp, 2)
@@ -236,6 +234,13 @@ def _check(B=70, G=4, iters=100):
     assert all(torch.equal(x_, y_) for x_, y_ in zip(list(r0[0]) + list(r0[1:]), list(r1[0]) + list(r1[1:]))), "acting reads a non-acting head"
     assert not any(k.startswith(NONACT) for k in actor._stack(nets)), "non-acting heads stacked"
     d = compare(nets, gidx, s, ent, grid, h, pv, actor); assert ok(d), ("with non-acting heads", d)
+    import gc
+    tmp = [Policy().to(dev).eval() for _ in range(G)]; r = weakref.ref(tmp[0]); actor(tmp, gidx, s, ent, grid, h, pv)
+    old = actor._stack(tmp); del tmp; gc.collect(); assert r() is None, "a net that acted is kept alive"
+    new = [Policy().to(dev).eval() for _ in range(G)]; entry = next(v for v in actor.cache.values() if v[1] is old)
+    assert entry[0] == tuple(_version(n) for n in new)                        # fresh nets: the freed ones' version counts
+    actor.cache[tuple(id(n) for n in new)] = entry                            # as if their ids came back
+    assert actor._stack(new) is not old, "a new net got a freed net's stacked weights"
     lgt = torch.tensor([[0.0, 1.0, -1.0, 2.0]], device=dev).expand(200000, 4)   # sampler = Categorical.sample in distribution
     fr = torch.bincount(sample([lgt, lgt[:, :3], lgt, lgt])[0][:, 0], minlength=4).float() / 200000
     assert (fr - torch.softmax(lgt[0], -1)).abs().max() < 0.01, fr
