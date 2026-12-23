@@ -526,6 +526,16 @@ result with `engine/`:
   of max HP a hit. His shot through her heals her 800, her card through him 400; moving the same way, both get
   TrackerCardDealerSynergySpeedBoost. env.c adds `env_player_ptr`, `env_aim`, `env_hit`, `env_heal`. The guesses (side band,
   cone, card path, the zone's trigger, the bursts' geometry) are marked [?] in the code. `python -m newbrawl_check2`.
+- `newbrawl_kit.patch` (issue #31, a diff on top of `newbrawl_nov.patch`): Cosmo's and Vince's star powers, gadgets and
+  hypercharges, whose cards and rows `python -m v70_port` also appends (off without them). In `newbrawl.c`: the equipped star
+  card per player (env.c calls `newbrawl_reset_player` beside starfx's), Precession (the orbit turns 25 % faster), Ammo
+  Attractor (a magnet hit gives 2 ammo bars), Come to Papa (caterpillars within 2400 u [?] crawl to him at 220 u/s), Bug
+  Bandage (a caterpillar heals 1200); Hot Coffee's landing takes the caterpillars within 600 u (hyper.c's spawn hook gives
+  the throw), Telescope Trap grounds enemies inside its 1000 u for 6 s (env.c's dash and charge starts ask `newbrawl_grounded`),
+  Metamothosis takes every caterpillar within 2000 u as 2 moths (gadget.c's AREA kind calls `newbrawl_gadget_area`); Cosmic
+  Capture's hit attaches the magnet and roots 40 ticks, Bug Swarm's super deals max power (99 moths) with the last stage's
+  extras and summons 6 hypercharged caterpillars (gadget.c exports `gadget_summon_at`). Pushback, the trap's reveal and Hot
+  Coffee's damage are libg's own. `python -m newbrawl_kit_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
