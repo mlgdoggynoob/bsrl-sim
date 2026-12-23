@@ -25,7 +25,7 @@ import argparse, csv, io, os, shutil, sys
 PORTED_HEROES = ("Attractor", "Stacker")   # the brawlers this port adds (characters.csv codenames: Cosmo, Vince)
 # v70 rows to copy, per table, in order. Rows referenced from these but missing here or in build 68 are dropped.
 PORT = {
-    "characters.csv": ["Attractor", "Stacker", "StackerPet"],
+    "characters.csv": ["Attractor", "Stacker"],
     "skills.csv": ["AttractorWeapon", "AttractorUlti", "StackerWeapon", "StackerUlti", "StackerUltiLevel1",
                    "StackerUltiLevel2", "StackerUltiLevel3"],
     "projectiles_logic.csv": ["AttractorCarrierProjectile", "AttractorOrbiterProjectile", "AttractorOrbiterProjectile2",
@@ -46,8 +46,7 @@ PORT = {
 TEXTS = ["TID_ATTRACTOR", "TID_STACKER"]   # localization/texts.csv: the display names (export_policy, the bot's name reader)
 # skins: v70 skin -> build 68 skin whose model / animations it reuses (copied row, Name / Character changed)
 STAND_IN = {"AttractorDefault": ("MechanicDefault", "Attractor"),     # Jessie's model for Cosmo
-            "StackerDefault": ("GunSlingerDefault", "Stacker"),       # Colt's (Vince's VideoLink is ColtTutorial)
-            "StackerPetDefault": ("TurretDefault", "StackerPet")}     # a summon model for the caterpillar
+            "StackerDefault": ("GunSlingerDefault", "Stacker")}       # Colt's (Vince's VideoLink is ColtTutorial)
 # projectile skins: v70 projectile -> build 68 projectile skin whose sprites it reuses (v70's sprite files are not in 68)
 PROJ_SKIN = {"AttractorCarrierProjectile": "SniperProjectile", "AttractorOrbiterProjectile": "SniperProjectile",
              "AttractorOrbiterProjectile2": "SniperProjectile", "AttractorOrbiterProjectile3": "SniperProjectile",
@@ -59,8 +58,7 @@ LEFT_TO_HOST = {
     ("characters.csv", "Stacker", "Components"): "Brawler_Stacker: caterpillar spawns, moths, super stages (newbrawl.c)",
     ("characters.csv", "Stacker", "AreaEffect"): "StackerAmmoSpawnArea: only shows Vince the spawn ring (radius used by newbrawl.c)",
     ("characters.csv", "Stacker", "OverchargedUltimateSkill"): "hypercharged super (not ported)",
-    ("characters.csv", "Stacker", "Pet"): "StackerPet spawned by newbrawl.c, not libg's pet slot",
-    ("characters.csv", "StackerPet", "Traits"): "DisableVisionInBush: no such trait type in 68",
+    ("characters.csv", "Stacker", "Pet"): "StackerPet: newbrawl.c keeps the caterpillars itself (Untargetable)",
     ("skills.csv", "AttractorUlti", "OverchargedProjectiles"): "hypercharged super (not ported)",
     ("projectiles_logic.csv", "AttractorSuperProjectileMagnet", "OnEnemyHitActions"):
         "AttachAreaEffect_Target: newbrawl.c attaches the magnet area to the enemy hit",

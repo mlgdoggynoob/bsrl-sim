@@ -465,11 +465,11 @@ result with `engine/`:
   with a radius 100 -> 600 over their 31-tick life (hyper.c's circling hook asks first) and damage 25 -> 100 % over 0 -> 80 %
   of it (env.c's proj_pct asks first); his super's hit attaches the magnet area to the enemy (6 s, 1200 radius) and his and his
   teammates' projectiles inside it steer onto that enemy, 20 % faster (libg's steer strength getter 0xb7634c hooked, hyper.c's
-  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; gadget.c's
-  summon factory call, exported as `gadget_summon_at`), taken by walking over or his shot (1 moth each, 99 at most, half lost
+  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; kept by
+  newbrawl.c, not as libg summons, which would stop enemy shots: so the observation does not show them), taken by walking over or his shot (1 moth each, 99 at most, half lost
   at a knock-out), his super slot on StackerUltiLevel1 / 2 / 3 at 5 / 10 / 20 moths (Clancy's swap), the super's damage
   + 20 per moth per projectile and its 10 s mark (+50 % main attack [?] unit), and the stage 2-4 extras from one guide (one
-  ammo back per super hit, one bounce within 2000 u, the 20 % slow). Enemy hits on a caterpillar deal nothing (Untargetable).
+  ammo back per super hit, one bounce within 2000 u, the 20 % slow).
   The radius curve, the turn rate, the ramp's time base and the mark's unit are marked [?] in the code.
   `python -m newbrawl_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
