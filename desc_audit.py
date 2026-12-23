@@ -489,9 +489,9 @@ def _area_row(T, nm):
 
 
 def _proj_cols(T, p):
-    """a projectile name -> its projectiles_skin columns with the projectiles_logic row of the same name over them (skin +
-    logic columns; projectiles_skin names its logic row in LogicProjectile, which this does not follow)"""
-    return {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("Logic") or p, {})}
+    """a projectile name -> its projectiles_skin columns with the projectiles_logic row they name in LogicProjectile (else
+    the row of the same name) over them"""
+    return {**T["pskin"].get(p, {}), **T["plog"].get(T["pskin"].get(p, {}).get("LogicProjectile") or p, {})}
 
 
 def _gadget_data(S, T, a, kind):
@@ -610,6 +610,10 @@ def markdown(rs):
 
 def _check():
     ok = lambda kind, text, **kw: flags_for(kind, text, **kw)
+    # a skin projectile reads the logic row its LogicProjectile names
+    T = {"pskin": {"SkinP": {"LogicProjectile": "LogicP", "FileName": "f"}}, "plog": {"LogicP": {"Speed": "3000"}}}
+    assert _proj_cols(T, "SkinP") == {"LogicProjectile": "LogicP", "FileName": "f", "Speed": "3000"}
+    assert _proj_cols(T, "LogicP") == {"Speed": "3000"}
     # effect: a heal text on a damage shot; damage text on a heal
     assert "effect" in ok("shot", "Throws a healing potion", hfx=host_effects("shot"))
     assert "effect" not in ok("shot", "Fires a shot dealing <VALUE1> damage", hfx=host_effects("shot"))
