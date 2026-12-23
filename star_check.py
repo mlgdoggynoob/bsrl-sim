@@ -17,7 +17,12 @@ damage every time at the same distance) is the attacker for the cards that chang
   Gigi's heal_on_blink Daredevil_unique_2 too, gigi_check runs it; Gray's portal_healing DoorMan_unique_2 too, gray_check runs it;
   Meeple's environment_pierce_damage Meeple_unique and super_area_recharge_buff Meeple_unique_2 too, meeple_check runs them;
   Nani's shield_while_ulti Controller_unique_2 too, nani_check runs it;
-  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them;
+  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them; Carl's ulti_defense
+  Whirlwind_unique_2, Bibi's speed_full_ammo Baseball_unique and shield_homerun Baseball_unique_2, Bea's
+  shield_while_charged_shots BeeSniper_unique_2, Belle's electro_shield ElectroSniper_unique, Crow's cripple Crow_unique,
+  Byron's suppress_heals SnakeOil_unique and Colt's attack_range Gunslinger_unique_2 too, sp1_check runs them;
+  Darryl's BarrelBot_unique / _2, El Primo's Luchador_unique / _2, Emz's Mummy_unique, Fang's KickerDude_unique / _2, Gale's
+  Blower_unique_2 and Grom's CrossBomber_unique / _2 too, sp2_check runs them;
   Samurai_unique_2, FishTank_unique_2, Driller_unique, Twins_unique, Twins_unique_2, Ninja_unique, Ninja_unique_2 and
   Geisha_unique_2 too, sp3_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
@@ -51,6 +56,12 @@ LIVE = frozenset({
     "Meeple_unique", "Meeple_unique_2",   # Meeple's Do Not Pass Go / Rule Bending: 2026-12-23, starfx.c, confirmed by meeple_check (not here)
     "Controller_unique_2",    # Nani's Tempered Steel: 2026-12-23, starfx.c shield_while_ulti, confirmed by nani_check (not here)
     "Cooker_unique", "Cooker_unique_2",   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    "Whirlwind_unique_2", "Baseball_unique", "Baseball_unique_2", "BeeSniper_unique_2", "ElectroSniper_unique", "Crow_unique",
+    "SnakeOil_unique", "Gunslinger_unique_2",   # sp1 (Carl, Bibi x 2, Bea, Belle, Crow, Byron, Colt): 2026-12-23, starfx.c, confirmed by sp1_check (not here)
+    # sp2, 2026-12-23, starfx.c, confirmed by sp2_check (not here): Darryl's Steel Hoops / Rolling Reload, El Primo's El Fuego /
+    # Meteor Rush, Emz's Bad Karma, Fang's Fresh Kicks / Divine Soles, Gale's Freezing Snow, Grom's Foot Patrol / X-Factor
+    "BarrelBot_unique", "BarrelBot_unique_2", "Luchador_unique", "Luchador_unique_2", "Mummy_unique", "KickerDude_unique",
+    "KickerDude_unique_2", "Blower_unique_2", "CrossBomber_unique", "CrossBomber_unique_2",
     # sp3, 2026-12-23: starfx.c / env.c, confirmed by sp3_check (not here): Kenji's Nigiri Nemesis, Hank's Take Cover, Jacky's
     # Counter Crush, Larry's Protect / Assist, Leon's Smoke Trails / Invisiheal, Kaze's Fan Storm ammo card
     "Samurai_unique_2", "FishTank_unique_2", "Driller_unique", "Twins_unique", "Twins_unique_2", "Ninja_unique", "Ninja_unique_2",
@@ -77,6 +88,25 @@ CARDS = {
     "Controller_unique_2": ("shield_while_ulti", (80, 0, 0), "Controller"),   # scene in nani_check (it needs Peep in flight)
     "Cooker_unique": ("ulti_consume_heat", (50, 0, 0), "Cooker"),    # scenes in pearl_check (they need her Heat)
     "Cooker_unique_2": ("heat_shield", (80, 20, 0), "Cooker"),
+    "Whirlwind_unique_2": ("ulti_defense", (60, 35, 0), "Whirlwind"),   # scenes in sp1_check (they need a super, a bar, a hit)
+    "Baseball_unique": ("speed_full_ammo", (100, 0, 0), "Baseball"),
+    "Baseball_unique_2": ("shield_homerun", (20, 0, 0), "Baseball"),
+    "BeeSniper_unique_2": ("shield_while_charged_shots", (30, 0, 0), "BeeSniper"),
+    "ElectroSniper_unique": ("electro_shield", (20, 20, 0), "ElectroSniper"),
+    "Crow_unique": ("cripple", (15, 0, 0), "Crow"),
+    "SnakeOil_unique": ("suppress_heals", (75, 180, 0), "SnakeOil"),
+    "Gunslinger_unique_2": ("attack_range", (3, 0, 0), "Gunslinger"),
+    # sp2 (2026-12-23): scenes in sp2_check (supers, sprays, shrapnel)
+    "BarrelBot_unique": ("barrel_defense", (1, 0, 0), "BarrelBot"),
+    "BarrelBot_unique_2": ("super_reload", (100, 0, 0), "BarrelBot"),
+    "Luchador_unique": ("fire_dot_ulti", (0, 0, 0), "Luchador"),
+    "Luchador_unique_2": ("speed_after_ulti", (0, 0, 0), "Luchador"),
+    "Mummy_unique": ("increase_dmg_consecutive_dot", (25, 0, 0), "Mummy"),
+    "KickerDude_unique": ("charge_ulti_on_kill", (100, 0, 0), "KickerDude"),
+    "KickerDude_unique_2": ("reduce_damage_periodically", (60, 10, 90), "KickerDude"),
+    "Blower_unique_2": ("attack_gives_status_effect", (0, 0, 0), "Blower"),
+    "CrossBomber_unique": ("speed_ulti", (0, 0, 0), "CrossBomber"),
+    "CrossBomber_unique_2": ("grow_damage_shrapnel", (35, 0, 0), "CrossBomber"),
     # sp3 (2026-12-23): scenes in sp3_check
     "Samurai_unique_2": ("samurai_shield", (5, 0, 0), "Samurai"),
     "FishTank_unique_2": ("wall_shield", (20, 0, 0), "FishTank"),
