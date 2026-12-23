@@ -472,6 +472,21 @@ result with `engine/`:
   ammo back per super hit, one bounce within 2000 u, the 20 % slow). Enemy hits on a caterpillar deal nothing (Untargetable).
   The radius curve, the turn rate, the ramp's time base and the mark's unit are marked [?] in the code.
   `python -m newbrawl_check`.
+- `newbrawl_nov.patch` (issue #31, a diff on top of `newbrawl.patch`): Thunder Frogs, Rey and Ruby, whose rows `python -m
+  v70_port` also appends (off without them). New `newbrawl_nov.c`: Thunder Frogs' landed frogs (their lobs' targets, from
+  hyper.c's spawn hook) and, 8 ticks after the second is down, the triangle between the two frogs and him (1500 within 100 u
+  of a side, 1050 inside; through the damage root as a main attack's hit, `env_hit`), then both ammo bars back (the weapon's
+  reload is off in the port). Rey's marks (up to 3 enemies in sight within the 10 degree cone of the step's aim, 22 ticks to
+  fill, kept 60 ticks; env.c keeps each player's aim, `env_aim`): his shot deals 900 -> 1800 by the fill (env.c's root asks
+  first); his super input (env.c's `fire_input_now` asks first) starts a 60-tick channel with a 30 % shield
+  (`superfix_status_shield`) that marks every enemy in sight within 3000 u and blocks his attacks, a second press fires
+  early, and at the end a homing TrackerUltiMarkedProjectile flies at each such enemy. Ruby's cards as steered projectiles on a
+  figure eight (hyper.c's travel hook asks first; SteerStrength / SteerLifeTime set by the port), +400 when both hit one enemy
+  within 5 ticks; her super's zone (where the lob lands): 15 % of max HP on entry and every 21 ticks, grounded (env.c's dash,
+  charge and native charge starts ask `newbrawl_nov_grounded`), and every 21 ticks five cards on a pentagram through it, 15 %
+  of max HP a hit. His shot through her heals her 800, her card through him 400; moving the same way, both get
+  TrackerCardDealerSynergySpeedBoost. env.c adds `env_player_ptr`, `env_aim`, `env_hit`, `env_heal`. The guesses (side band,
+  cone, card path, the zone's trigger, the bursts' geometry) are marked [?] in the code. `python -m newbrawl_check2`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

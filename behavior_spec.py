@@ -102,6 +102,27 @@ SPEC = {
         "booster is lobbed over walls",
         "booster itself does not attack (only when hypercharged)",
     ]),
+    "FrogWizard": B("Thunder Frogs", "thrown", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "a lobbed frog hurts enemies where it lands", "confirmed"),
+        T("attack", "area", "the frog's landing area appears", "confirmed"),
+        T("super", "move", "Frogzilla jumps to the aimed spot", "confirmed"),
+        T("super", "damage", "the super's landing hurts enemies, more at its centre", "confirmed"),
+    ], unprobed=[
+        "after the second frog lands, a triangle between the two frogs and the brawler hurts enemies, the sides most (newbrawl_check2)",
+        "the frogs hop back with the ammo after the triangle (newbrawl_check2)",
+        "the super has three jumps, the third the longest; it ends on a timer (timer not modelled)",
+        "frogs are lobbed over walls",
+    ]),
+    "CardDealer": B("Ruby", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "two cards in a figure eight hurt the enemies they pass", "confirmed"),
+        T("super", "area", "the lobbed super leaves a zone where it lands", "confirmed"),
+        T("super", "damage", "the zone and its cards hurt enemies for a share of their max HP", "confirmed"),
+    ], unprobed=[
+        "an enemy hit by both cards takes extra damage (newbrawl_check2)",
+        "the zone grounds enemies: no dash, jump or charge inside (newbrawl_check2)",
+        "her card heals Rey on her team; moving the same way as him speeds both (newbrawl_check2)",
+        "the cards' path and its crossings are a guess from the table (TravelType 16 has no client code)",
+    ]),
     "Stalker": B("Alli", "melee", [
         T("attack", "damage", "dash swipe hurts enemies along the path", "confirmed"),
         T("attack", "move", "attack dashes her forward a fixed distance", "confirmed"),
@@ -269,6 +290,15 @@ SPEC = {
         "super vial is lobbed over walls",
         "super burst heals teammates in the area",
         "dart poison and heal stack",
+    ]),
+    "Tracker": B("Rey", "ranged", [   # bsrl-sim #31: in the tables once `python -m v70_port` ran (newbrawl_nov.c)
+        T("attack", "damage", "his shot hurts the first enemy hit", "confirmed"),
+        T("super", "damage", "after the channel, homing shots hurt every visible enemy in range", "confirmed"),
+    ], unprobed=[
+        "aiming on an enemy for 1.1 s fills its mark: the shot deals up to double (newbrawl_check2)",
+        "the super channel shields him 30 % and marks every enemy in sight; pressing again fires early (newbrawl_check2)",
+        "he cannot attack while the super channels (single source)",
+        "his shot heals Ruby on his team; moving the same way as her speeds both (newbrawl_check2)",
     ]),
     "Whirlwind": B("Carl", "ranged", [
         T("attack", "damage", "pickaxe hurts the target", "confirmed"),
@@ -1225,6 +1255,9 @@ def gap(research, scene):
 
 
 XFAIL = {
+    # the scene, not the sim: the sim throws a main attack at full range (env.c fire 1), the frog lands 2600 u out, and the
+    # scene's corridor puts the target at 2100 u (super_audit DIST_MAX); newbrawl_check2 checks the landing hit at 2600 u
+    ("FrogWizard", "attack.damage"): "the frog lands at full range (2600 u), past the scene's 2100 u target",
     # obs.kind: since v5.13 (#117) the ";" Projectiles list reads by its first row, which for Sirius is a lob
     ("Shadowdemon", "obs.kind"): R_OBS_SIRIUS,
     # obs.kind: melee brawlers whose attack is a projectile row
@@ -1273,7 +1306,7 @@ def _check():
     except Exception as e:   # no tables in this checkout
         print("behavior_spec: playable list not checked (%s)" % type(e).__name__)
     else:
-        import v70_port   # Cosmo / Vince: rows here, in the tables only once the port ran
+        import v70_port   # the v70 brawlers (Cosmo, Vince, Thunder Frogs, Rey, Ruby): rows here, in the tables only once the port ran
         assert heroes == set(SPEC) - (set(v70_port.PORTED_HEROES) - heroes), ("SPEC vs env_v5.heroes()", sorted(heroes ^ set(SPEC)))
     n = len(tests())
     print("behavior_spec ok: %d brawlers, %d tests (%d obs.kind), %d expected-fail, %d unprobed behaviours"
