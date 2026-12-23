@@ -43,7 +43,37 @@ Profile fields:
                              brawler (Mortis; with a super_audit json every attack super of >= SFIN_MIN)
              finish_jump     a dash attack (`admg`) that kills an enemy within one dash (Mico)
              no_dive_grouped (guard) no ambush / super dive onto a full-hp enemy with another enemy within 4 tiles (Mico)
-  band     (lo, hi) tiles for snipe_band, else None
+           the research round in notes/super_research/attack_super/ (#113; planner module doc B15-B42):
+             turret_lane     a thrown turret / base on the lane toward an enemy 5-12 tiles off, behind cover (Jessie, Mr. P)
+             chain_focus     shoot the enemy next to another one: the orb bounces 6.67 tiles (Jessie)
+             bounce_wall     shoot an enemy behind a wall: the suitcase hops over it (Mr. P)
+             pet_drop        a lobbed hunting pet on an enemy in my super range (Nita, Juju, Larry & Lawrie)
+             pet_focus       shoot the enemy fighting my summon (Nita)
+             ego_flank       the Ego 3-5 tiles off the line to an enemy 6-9 tiles away (Lola)
+             snake_flush     snakes on an enemy behind a wall or on two together (Najia)
+             storm_trap      Fan Storm on an enemy I can follow in on (Kaze)
+             cross_slash     the X 4+ tiles off on a hurt enemy or over a wall (Kenji)
+             lifesteal_trade trade up close with an enemy that has fewer hit points (Kenji)
+             kit_latch / kit_ride / idle_charge   latch a weak or lone enemy; ride a hurt mate or, low, a healthy one;
+                             charge the super in a bush with no enemy within 5 tiles (Kit)
+             stealth_escape / stealth_dive / close_burst   invisible away at low hp; invisible toward a hurt or squishy
+                             target 5-12 tiles off; all blades within 2 tiles (Leon)
+             seed_dive / charge_lurk   the seed on a killable or lone enemy in a clear line; hold still in a bush while an
+                             enemy 4-6 tiles off charges the super (Lily)
+             syrup_zone      the freeze pool on two together or under a melee diver (Lou)
+             slam_line       the slam line on an enemy 5-7.33 tiles off (Lumi)
+             shockwave       the self-centred shockwave on any enemy within its range (Maisie)
+             beam_line       Sugar Ray through two enemies in a line (Mandy; her finish is super_finish's)
+             speed_call      team speed with the mates close, into a fight or out of one (Max)
+             pierce_zone     the wall-pierce zone on me vs an enemy behind a wall in my range (Meeple)
+             mecha_drop      the Mecha onto an enemy within 3 tiles (Meg)
+             chorus_dive     the note dash through an enemy within 5 tiles (Melodie)
+             knockup_peel    knock up a diver on me or a mate (Mina)
+             dive_group      a dive with a blast of `burst` tiles onto two enemies together (Moe, Nori)
+             peep_strike     Peep at an enemy it kills, no enemy within 6 tiles (Nani); replaces rule 4 for her
+             hypnotize       dash onto an enemy hitting a hurt mate, or onto one without 2 others near it (Ollie)
+  band     (lo, hi) tiles for snipe_band, else None (Piper; Maisie, Max, Meg: the research's kite band)
+  burst    dive_group: tiles of the dive's end blast (Moe 2.67, Nori 2.33 [research]); only where set
   lane     dash_escape: prefer a straight lane for the first dash (a wall cuts the dash short: Mortis), default False
   sreach   tiles the planner takes as the super's reach when the table's super range does not say it (Mico's steered
            flight: CastingRange 0), else 0 (= the observation's super range)
@@ -142,6 +172,60 @@ BRAWLERS = {
                        " of steered invulnerable flight (table range 0: sreach)"),
     "TntDude": dict(roles=("zone", "finisher"), ambush=False, lurk=True, rules=("barrel_zone",), file="dynamike.md",
                     why="barrel lobs over walls (1.3 s fuse): zone / finish; no dash, so he lurks vs divers"),
+    # research round notes/super_research/attack_super/ (#113 part 2): the lobbed summons are no finishers (rule 4 fired them)
+    "Mechanic": dict(roles=("summon", "zone"), rules=("turret_lane", "chain_focus"), file="attack_super/jessie.md",
+                     why="Scrappy is a stationary 9-tile turret thrown 5 tiles: hold a lane; her orb bounces 6.67 tiles"),
+    "Voodoo": dict(roles=("summon", "zone"), rules=("pet_drop",), file="attack_super/juju.md",
+                   why="Gris-Gris is a lobbed doll that hunts the nearest enemy (as Nita's bear), no damage of its own"),
+    "Geisha": dict(roles=("zone", "utility"), rules=("dash_escape", "avoid_brawl", "storm_trap"), file="attack_super/kaze.md",
+                   why="Fan Storm is a lobbed 5-tile trap to fight inside, not a finisher; the main attack dashes 2.67 tiles"),
+    "Samurai": dict(roles=("finisher", "utility"), rules=("dash_escape", "cross_slash", "lifesteal_trade"), file="attack_super/kenji.md",
+                    why="two 1300 slashes over walls, untouchable while it runs, back at his start (no escape); lifesteal trades"),
+    "Attacher": dict(roles=("engage_dash", "heal_team"), rules=("kit_latch", "kit_ride", "idle_charge"), file="attack_super/kit.md",
+                     why="one 6.67-tile jump: a latch on an enemy, or a heal ride on a mate (his escape); the super fills over time"),
+    "Twins": dict(roles=("summon", "zone"), rules=("pet_drop",), file="attack_super/larry_lawrie.md",
+                  why="Lawrie is a lobbed shotgun twin that fights near Larry (as Nita's bear)"),
+    "Ninja": dict(roles=("stealth", "utility"), trigger=2.5, rules=("stealth_escape", "stealth_dive", "close_burst"),
+                  file="attack_super/leon.md",   # trigger: full blade damage within ~2 tiles (skills DamagePercent 100 -> 35)
+                  why="6 s invisible (seen within 4 tiles), no damage: dive or escape unseen; blades hit hardest within 2 tiles"),
+    "Ambusher": dict(roles=("engage_dash", "finisher"), rules=("avoid_brawl", "seed_dive", "charge_lurk"), file="attack_super/lily.md",
+                     why="the seed (9 tiles, aimed) teleports her behind what it hits; an enemy within 6 tiles charges her super"),
+    "Duplicator": dict(roles=("summon", "utility"), rules=("ego_flank",), file="attack_super/lola.md",
+                       why="Ego is a lobbed copy that shoots where she shoots: put it to the side so both lines cross the enemy"),
+    "IceDude": dict(roles=("zone", "utility"), rules=("syrup_zone",), file="attack_super/lou.md",
+                    why="a lobbed 3.67-tile pool that freezes who stays (40 damage): on a group or under a melee diver"),
+    "Morningstar": dict(rules=("slam_line",), file="attack_super/lumi.md",
+                        why="three slams in a line 5-7.33 tiles ahead over walls, the last one roots (finisher + zone)"),
+    "Maisie": dict(roles=("zone", "finisher"), rules=("shockwave", "snipe_band"), band=(6.0, 26 / 3), file="attack_super/maisie.md",
+                   why="self-centred 3.33-tile shockwave pushes divers off and refunds itself; the rocket is slow up close"),
+    "Beamer": dict(roles=("finisher", "zone"), rules=("super_finish", "beam_line"), file="attack_super/mandy.md",
+                   why="Sugar Ray: a 40-tile beam through walls (2500): finish anything below 5000 hp, or two in a line"),
+    "Speedy": dict(rules=("speed_call", "snipe_band"), band=(6.0, 8.0), file="attack_super/max.md",
+                   why="team speed for 4 s, no damage: into or out of a fight with mates close; pokes from 6-8 tiles"),
+    "Meeple": dict(roles=("utility", "zone"), rules=("pierce_zone",), file="attack_super/meeple.md",
+                   why="a lobbed 3.33-tile zone where her team's shots pass walls (measured: 2520 through a wall), no damage"),
+    "MechaDude": dict(roles=("summon", "zone"), ambush=False, lurk=True, rules=("mecha_drop", "snipe_band"), band=(7.0, 9.0),
+                      file="attack_super/meg.md",
+                      why="small Meg (9 tiles, fragile) calls the Mecha onto herself: its landing blasts within ~3 tiles"),
+    "AxeJuggler": dict(roles=("engage_dash", "escape_dash"), rules=("chorus_dive",), file="attack_super/melodie.md",
+                       why="three no-damage dashes that carry her note ring through enemies; a spare dash gets her out"),
+    "Dancer": dict(roles=("utility",), rules=("knockup_peel",), file="attack_super/mina.md",
+                   why="the super knocks up (no move, attack or super): an interrupt for a diver, not a finisher"),
+    "Digger": dict(roles=("engage_dash", "escape_dash"), rules=("dive_group",), burst=8 / 3, file="attack_super/moe.md",
+                   why="an invulnerable 7.33-tile dive with a 2.67-tile blast at the end: onto a group, or away"),
+    "SpawnerDude": dict(roles=("summon", "zone"), rules=("turret_lane", "bounce_wall"), file="attack_super/mr_p.md",
+                        why="the porter base (lobbed 5 tiles) keeps sending porters; his suitcase hops over cover"),
+    "Redirecter": dict(roles=("summon", "zone"), rules=("snake_flush",), file="attack_super/najia.md",
+                       why="three lobbed jars of short-lived snakes that hunt and poison: flush a wall or a pair"),
+    "Controller": dict(roles=("finisher", "utility"), sreach=12.0, rules=("peep_strike",), file="attack_super/nani.md",
+                       # sreach: Peep is steered (#113 nani_super), ~15 tiles [?]; capped at the 12-tile view
+                       why="Peep (1800) is a steered drone: a remote finish while no enemy is near her (she stands still)"),
+    "Shaman": dict(roles=("summon", "zone"), rules=("pet_drop", "pet_focus"), file="attack_super/nita.md",
+                   why="the bear (lobbed, no damage on landing) hunts the nearest enemy; fight next to it"),
+    "KatanaKid": dict(roles=("engage_dash", "escape_dash"), rules=("avoid_brawl", "dive_group"), burst=7 / 3, file="attack_super/nori.md",
+                      why="a 6.67-tile dive, hidden and untouchable ~1.35 s, then a 2.33-tile burst: onto a group, or a dodge"),
+    "Skater": dict(roles=("engage_dash", "utility"), rules=("hypnotize",), file="attack_super/ollie.md",
+                   why="a 5.67-tile dash that makes enemies within 3.33 tiles walk to him 2.5 s; he cannot shoot 1.5 s after"),
 }
 STATUS = {   # checklist columns that are not computed: checked (numbers vs game tables), scene (planner self-check), trained
     "Sniper": dict(checked=True, scene=True, trained="r51, r52"),
@@ -153,6 +237,9 @@ STATUS = {   # checklist columns that are not computed: checked (numbers vs game
     "TntDude": dict(checked=True, scene=True),
     "Undertaker": dict(checked=True, scene=True),
     "Leaper": dict(checked=True, scene=True),
+    **{n: dict(checked=True, scene=True) for n in ("Mechanic", "Voodoo", "Geisha", "Samurai", "Attacher", "Twins", "Ninja", "Ambusher",
+       "Duplicator", "IceDude", "Morningstar", "Maisie", "Beamer", "Speedy", "Meeple", "MechaDude", "AxeJuggler", "Dancer", "Digger",
+       "SpawnerDude", "Redirecter", "Controller", "Shaman", "KatanaKid", "Skater")},
 }
 
 
@@ -284,7 +371,7 @@ def profile(name):
     """the planner profile of a brawler (module doc): the class default with the research overrides on top"""
     f = facts(name); p = default(f); o = BRAWLERS.get(name)
     if o:
-        p.update({k: v for k, v in o.items() if k in ("roles", "ambush", "trigger", "lurk", "band", "lane", "sreach")})
+        p.update({k: v for k, v in o.items() if k in ("roles", "ambush", "trigger", "lurk", "band", "lane", "sreach", "burst")})
         p["rules"] = tuple(dict.fromkeys(p["rules"] + tuple(o.get("rules", ()))))   # table-derived + researched
         if not p["ambush"]: p["trigger"] = 0.0
         p["src"] = NOTE + o["file"]
@@ -445,7 +532,30 @@ def _check():
     assert profile("Sniper")["src"] == NOTE + "piper.md" and not profile("Sniper")["ambush"] and profile("Sniper")["lurk"]
     assert profile("ShotgunGirl")["ambush"] and profile("ShotgunGirl")["trigger"] == 3.0 and not profile("TntDude")["ambush"]
     assert unconfirmed("AssaultShotgun") == ("point_blank",) and unconfirmed("HammerDude") == () and unconfirmed("ShotgunGirl") == () and unconfirmed("Sniper") == ()
-    assert [n for n in BRAWLERS if unconfirmed(n)] == ["Leaper"] and unconfirmed("Leaper") == ("avoid_brawl",)   # mico.md: no avoid_brawl
+    # left `?` (the research names another play): mico.md no avoid_brawl; kenji.md trades up close (lifesteal_trade); lumi.md's
+    # slams are a line, not barrel_zone's pinned target; ollie.md's dash engages (hypnotize), no charge_cover
+    assert [(n, unconfirmed(n)) for n in BRAWLERS if unconfirmed(n)] == [("Leaper", ("avoid_brawl",)), ("Samurai", ("avoid_brawl",)),
+                                                                     ("Morningstar", ("barrel_zone",)), ("Skater", ("charge_cover",))]
+    # attack_super round (#113): the table numbers its rules use (CastingRange / 3 tiles, skills Damage); the lobbed summons
+    # (ssum) are no finishers now (rule 4 fired them at a weak enemy)
+    tab = {"Mechanic": (9, 5, 0), "Voodoo": (19 / 3, 5, 0), "Geisha": (8 / 3, 22 / 3, 650), "Samurai": (8 / 3, 22 / 3, 1300),
+           "Attacher": (11 / 3, 20 / 3, 1000), "Twins": (22 / 3, 5, 0), "Ninja": (29 / 3, 0, 0), "Ambusher": (2, 9, 500),
+           "Duplicator": (9, 5, 0), "IceDude": (28 / 3, 23 / 3, 40), "Morningstar": (8, 22 / 3, 1000), "Maisie": (26 / 3, 10 / 3, 0),
+           "Beamer": (9, 40, 2500), "Speedy": (25 / 3, 0, 0), "Meeple": (23 / 3, 5, 0), "MechaDude": (9, 0, 0), "AxeJuggler": (8, 16 / 3, 0),
+           "Dancer": (8, 7, 1000), "Digger": (5, 22 / 3, 600), "SpawnerDude": (7, 5, 0), "Redirecter": (6, 16 / 3, 750),
+           "Controller": (26 / 3, 10 / 3, 1800), "Shaman": (6, 5, 0), "KatanaKid": (11 / 3, 20 / 3, 1250), "Skater": (19 / 3, 17 / 3, 0)}
+    for n, (r, sr, sd) in tab.items():
+        assert np.isclose(f[n]["range"], r, atol=0.01) and np.isclose(f[n]["srange"], sr, atol=0.01) and f[n]["sdmg"] == sd, (n, f[n])
+    assert set(tab) == set(BRAWLERS) - {"Sniper", "ShotgunGirl", "BullDude", "Enrager", "DeadMariachi", "Sandstorm", "Undertaker", "Leaper", "TntDude"}
+    summ = [n for n in tab if f[n]["ssum"]]
+    assert sorted(summ) == ["Duplicator", "Mechanic", "Redirecter", "Shaman", "SpawnerDude", "Twins", "Voodoo"], summ
+    assert all("finisher" not in profile(n)["roles"] for n in summ) and all("finisher" in default(f[n])["roles"] for n in summ)
+    assert [f[n]["beh"] for n in ("Ninja", "Speedy", "MechaDude", "Attacher", "Skater")] == ["Invisibility", "AreaBuff", "ChangeCharacter", "Charge", "Charge"]
+    assert f["Ninja"]["cls"] == "assassin" and weapon("Ninja")["pct"][:2] == (100.0, 35.0) and profile("Ninja")["trigger"] == 2.5
+    _, pj = O._tables(); assert pj["MechanicProjectile1"]["ChainTravelDistance"] == "20"   # Jessie's bounce: 2000 u = 6.67 tiles
+    assert ch["Attacher"][1]["Hitpoints"] == "3100" and weapon("Ambusher")["dmg"] == 1060   # kit_latch's 2500 is research [?]
+    assert profile("Digger")["burst"] == 8 / 3 and profile("KatanaKid")["burst"] == 7 / 3 and profile("Controller")["sreach"] == 12.0
+    assert profile("Maisie")["band"] == (6.0, 26 / 3) and profile("MechaDude")["lurk"] and not profile("MechaDude")["ambush"]
     assert all(set(BRAWLERS[n]["rules"]) <= set(profile(n)["rules"]) for n in BRAWLERS)
     nk = len({kind(facts(n)) for n in names})
     md = checklist(names); assert md.count("\n| ") == len(CLASSES) + 1 + nk + 1 + len(names) + 1, md.count("\n| ")
