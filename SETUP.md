@@ -526,6 +526,50 @@ result with `engine/`:
   of max HP a hit. His shot through her heals her 800, her card through him 400; moving the same way, both get
   TrackerCardDealerSynergySpeedBoost. env.c adds `env_player_ptr`, `env_aim`, `env_hit`, `env_heal`. The guesses (side band,
   cone, card path, the zone's trigger, the bursts' geometry) are marked [?] in the code. `python -m newbrawl_check2`.
+- `sp2.patch` (bsrl-sim sp2, a diff on top of `sp1.patch`): ten star powers of Darryl, El Primo, Emz, Fang, Gale and
+  Grom that had no reader (`starfx.c`, hooks in `env.c`'s damage root, super charge start / end / contact and per-player
+  tick). A card with a StatusEffect row puts that row into `superfix_status.c`'s store: Steel Hoops (BarrelbotAfterChargeShield
+  after his roll), El Fuego (LuchadorFire on the enemies El Primo's super hits), Meteor Rush (his speed boost after the super),
+  Freezing Snow (the slow on an enemy Gale's snowball hits), Foot Patrol (Grom's speed boost while his super is full). The
+  others: Rolling Reload doubles Darryl's reload for Value1 ticks from his super, Bad Karma adds Value1 % per spray hit in a
+  row, Fresh Kicks gives Fang Value1 % of his super back when it defeats an enemy brawler, Divine Soles takes Value2 % of his
+  max hp [?] (at most Value3 % of the hit) off one hit every Value1 ticks, X-Factor adds up to Value1 % to a shrapnel hit by
+  its flight [?]. `python -m sp2_check` (`--off`: the same scenes with NB_STAR_FX=0 show no change).
+- `sp3.patch` (issue #113, a diff on top of `sp2.patch`): star powers whose readers this libg compiles out
+  (`starfx.c`, `env.c`). Hank's Take Cover: 20 % less damage with a wall within 450 u [?] (libg's line test). Kenji's Nigiri
+  Nemesis: after 5 s untouched the next enemy hit is 60 % less (SamuraiShield). Larry's Protect: 30 % of a hit on Larry goes
+  to Lawrie within 8 tiles (env.c's damage root, as Wendy's dome); Assist: a Lawrie hit within 8 tiles gives Larry 0.3 of an
+  ammo bar, once a tick [?]. Jacky's Counter Crush: 30 % of the hp she loses hits every enemy within 1200 (DrillerReflectArea;
+  not for the storm [?]). Leon's Smoke Trails: 30 % faster while invisible (NinjaUltiSpeedBoost); Invisiheal: 20 % of his
+  max hp a second while invisible. Kaze's Geisha_unique_2: her storm takes 34 % of a full magazine [?] from enemies within
+  1200 of it at its first tick (GeishaStormLoseAmmo). `python -m sp3_check`.
+- `sp4.patch` (issue #47, a diff on top of `sp3.patch`): six star powers in `starfx.c` (their readers are compiled
+  out of this libg): Lola's Improvise (her main attack's hit while she has under one ammo bar deals Value2 30 % more [?] read
+  at the hit, through `starfx_shot_damage` at env.c's damage root), Meg's Force Field (Value1 40 % less damage taken for
+  Value2 100 ticks after `mech_pop`) and Heavy Metal (each hit of the mech on an enemy brawler while its super runs heals the
+  mech Value1 at power 11, 1200), Mandy's Hard Candy (Value1 50 % less damage taken while her Focus bar is full [?]), Lily's
+  Vigilance (AmbusherStarPowerSpeedBoost 15 % faster while an enemy brawler is within AmbusherSuperChargeArea's 1800 u) and
+  Lou's Hypothermia (a brawler with a freeze meter deals IceDudeHypothermia's 50 % x meter / 1000 less, `superfix_cc.c`
+  `superfix_freeze_pm`; [?] the meter does not keep who froze it). `python -m sp4_check`.
+- `sp5.patch` (round sp5, a diff on top of the other patches, after `sp4.patch`): five star powers whose reader
+  is compiled out (`starfx.c`, by data id). Thorny Gloves (Rosa_unique_2): her main attack projectile does Value1 % (30)
+  more while her super runs [?] (the text's "+<VALUE1> damage" read as a percent: 30 % of her 1000 punch is the wiki's
+  +300). Handle With Care (SpawnerDude_unique): every Value1 ms (4000) the next suitcase explosion (his damage with no
+  source object) does Value2 % (40) more on every target it hits [?] (the timer from the start, then from the charged
+  explosion). Recording (Splitter_unique_2): R-T's head while his legs live and the legs take Value1 % (20) less
+  (`superfix_moves.c` `superfix_split_partner`, `starfx_pet_taken` from env.c's root). Kick, Push (Skater_unique): 20 %
+  faster (status SkaterStarPowerSpeedBoost) while a wall tile is within one tile [?] (`env.c` `env_wall_near`). Renegade
+  (Skater_unique_2): from the end of his super dash (`env.c` `charge_end`) a Value1 (3000) shield that decays to 0 over
+  Value2 ticks (80) takes damage first. `python -m sp5_check`.
+- `sp6.patch` (issue #47, a diff on top of `sp5.patch`): star powers of Stu, Sprout, Willow, Ziggy and Shade, and
+  Stu's dash (`starfx.c`, `env.c`, `superfix.c`). Stu's dash pushed the enemies it passed 600 u (the table's ChargePushback
+  100; game8: "can't knockback enemies anymore"): ChargeType 12 now pushes no one. Gaso-Heal (Roller_unique_2,
+  heal_on_charge) heals Value1 % (8) of his max HP at his super's dash; Photosynthesis (Wally_unique_2, bush_shield) takes
+  Value1 % (30) off the damage Sprout takes on a bush tile and Value2 (60) ticks after; Love Is Blind (Puppeteer_unique,
+  reload_debuff) slows the reload of an enemy brawler Willow damages by Value1 % (30) for Value2 (60) ticks; Thunderstruck
+  (Fury_unique_1, ulti_area_status) gives the card's status FurySlowdown to an enemy brawler Ziggy's storm hits
+  (superfix.c `superfix_storm_area`); Spooky Speedster (Ghost_unique, melee_dead_center_reward) answers libg's dead-centre
+  trait-133 status lookup (bl at 0xb5ae10) with the card's status GhostDeadCenterReward. `python -m sp6_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
