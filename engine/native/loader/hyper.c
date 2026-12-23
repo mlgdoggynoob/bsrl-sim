@@ -239,9 +239,11 @@ static void circle_travel(uint8_t *pr, uint8_t *d) {
     if (g_ncircle++ < 6) LOG("[hyper] circling projectile %d (data %d): owner %d, radius %d, angle %d at tick %d\n", I32(pr, 8), I32(d, 0x20),
                              I32(o, 8), r, a, now);
 }
+int newbrawl_nov_path(uint8_t *pr, uint8_t *d) __attribute__((weak));   /* newbrawl_nov.c: Ruby's cards on their figure eight */
 static void on_travel(uint64_t *c) {
     uint8_t *pr = (uint8_t *)c[0], *d = pr ? PTR(pr, 0x10) : NULL;
     if (!d) return;
+    if (newbrawl_nov_path && newbrawl_nov_path(pr, d)) return;
     if (((int (*)(void *))B(0xb7625c))(pr) == 8) { circle_travel(pr, d); return; }
     int str = ((int (*)(void *))B(0xb7634c))(pr); if (str < 1) return;
     int guided = ((int (*)(void *))B(0xb7625c))(pr) == TRAVEL_GUIDED, gdir = -1;
@@ -745,6 +747,7 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
     return n;
 }
 void newbrawl_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters at his carrier's spawn */
+void newbrawl_nov_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl_nov.c: frogs, Ruby's cards and super */
 int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
 int starfx_aim(void *ch, int kind, int x, int y, int *tx, int *ty) __attribute__((weak));   /* starfx.c: Colt's Magnum Special */
 void starfx_shot(void *ch, int kind, uint8_t *p, int len0) __attribute__((weak));
@@ -764,6 +767,7 @@ static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uin
     uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
     if (mlen && p && starfx_shot) starfx_shot((void *)a2, (int)a14, (uint8_t *)p, mlen);
     if (newbrawl_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_spawned(a, p); }
+    if (newbrawl_nov_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_nov_spawned(a, p); }
     uint8_t *ch = (uint8_t *)a2, *card;
     if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }
     if (g_spawn_rec || !p || !(card = oc_card(ch))) return p;

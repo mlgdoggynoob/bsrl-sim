@@ -242,7 +242,8 @@ static void slippery_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {
  *   - followTargetGone: once +0x118 no longer holds the projectile, the area ends at once, or at its MinTimeMs end
  *     (+0xd4) if that is later (it was living on to TimeMs, 10 s, at the end of the line).
  * The table is emptied when a new battle is built (superfix_summon_area_clear), when the tick goes back, and an entry goes
- * with its area. [?] the storm's own pierce hit at the cast (none here) and Thunderstruck (Fury_unique_1) are not done. */
+ * with its area. [?] the storm's own pierce hit at the cast (none here) is not done; Thunderstruck (Fury_unique_1) is starfx.c's, on the hits of
+ * these areas (superfix_storm_area). */
 #define STORM_TT 14       /* projectiles_logic TravelType of the three storm projectiles (no other row has it) */
 #define STORM_EVERY 20    /* [?] the Dot row has no interval: 1 s, the wiki's "per second" */
 #define STORM_MAX 16
@@ -258,6 +259,14 @@ static int storm_tt(uint8_t *pr) {   /* TravelType of a live projectile (data +0
     return pd ? I32(pd, 0x210) : -1;
 }
 int superfix_storm_contact(uint8_t *src) { return g_superfix && storm_tt(src) == STORM_TT; }   /* env.c's root: no contact hit */
+static uint8_t *g_storm_cur;   /* the storm area whose apply (storm_tick) runs now */
+int superfix_storm_area(uint8_t *a) {   /* starfx.c (Thunderstruck): a hit of a storm: a is one of the live storm areas or its
+                                         * projectile, or a storm's apply runs now (its hits may come with no source) */
+    if (g_storm_cur && (!a || a == g_storm_cur || a == PTR(g_storm_cur, 0x118))) return 1;
+    for (int k = 0; a && k < g_nstorm; k++) if (g_storm[k].a == a && g_storm[k].a_id == I32(a, 8)) return 1;
+    return 0;
+}
+uint8_t *superfix_storm_owner(void) { return g_storm_cur ? PTR(g_storm_cur, 0x108) : NULL; }   /* env.c: that storm's owner */
 static int storm_enemy_inside(uint8_t *a, uint8_t *pr, uint8_t *sim, int r) {   /* a live enemy brawler within r of pr */
     void *h = PTR(sim, 0); int n = h ? I32(h, 0xc) : 0, team = ((geti_t)B(0xb6a820))(a); void **v = h ? PTR(h, 0) : NULL;
     long r2 = (long)r * r;
@@ -289,7 +298,7 @@ static int storm_tick(uint8_t *a, uint8_t *d, uint8_t *sim) {   /* -> 1 if a is 
     int el = now - d0;
     if (el > 0 && el % STORM_EVERY == 0 && now <= d8) {
         I32(a, 0xe8) = s->dmg; I32(a, 0xec) = s->dmg;
-        ((void (*)(void *))B(0xb29494))(a);
+        g_storm_cur = a; ((void (*)(void *))B(0xb29494))(a); g_storm_cur = NULL;
         I32(a, 0xe8) = 0; I32(a, 0xec) = 0;   /* the client's own applies (if any) hit for nothing */
         I32(a, 0xd0) = d0; I32(a, 0xd4) = d4; I32(a, 0xd8) = d8; g_storm_hits++;
         if (g_superfix_dbg) LOG("[superfix] storm area %d hit after %d ticks, dmg %d\n", I32(a, 8), el, s->dmg);
@@ -359,6 +368,7 @@ void superfix_install(void) {
     extern void superfix_status_install(void) __attribute__((weak)); if (superfix_status_install) superfix_status_install();
     extern void superfix_cc_install(void) __attribute__((weak)); if (superfix_cc_install) superfix_cc_install();   /* issue #19 */
     extern void newbrawl_install(void) __attribute__((weak)); if (newbrawl_install) newbrawl_install();   /* bsrl-sim #31: Cosmo, Vince */
+    extern void newbrawl_nov_install(void) __attribute__((weak)); if (newbrawl_nov_install) newbrawl_nov_install();   /* #31: Thunder Frogs, Rey, Ruby */
 }
 void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; delayed damage %ld; slippery hits %ld; heal own %ld projectiles, %ld owners; "
                                  "summon areas %ld (ended %ld, Hot heals %ld, Dot hits %ld)\n", g_narea, g_narea_skip, g_ndelayed, g_nslip, g_nheal,
@@ -368,4 +378,5 @@ void superfix_status(void) { LOG("[superfix] areas spawned %ld, skipped %ld; del
     extern void superfix_moves_status(void) __attribute__((weak)); if (superfix_moves_status) superfix_moves_status();
     extern void superfix_status_status(void) __attribute__((weak)); if (superfix_status_status) superfix_status_status();
     extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status();
-    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status(); }
+    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status();
+    extern void newbrawl_nov_status(void) __attribute__((weak)); if (newbrawl_nov_status) newbrawl_nov_status(); }
