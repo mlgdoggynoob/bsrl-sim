@@ -221,7 +221,7 @@ void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
-void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
+void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed); int starfx_charge(int i, uint8_t *ch); int env_char_owner(void *ch);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
 /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
 extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
@@ -509,6 +509,7 @@ void superfix_hit_event(uint8_t *victim, uint8_t *attacker, void *src) __attribu
 int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
 int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((weak));   /* superfix_status.c: Glowy's tethers */
 int superfix_storm_contact(uint8_t *src) __attribute__((weak));   /* superfix.c: Ziggy's storm projectile */
+uint8_t *superfix_storm_owner(void) __attribute__((weak));   /* superfix.c: the owner of the storm whose apply runs now */
 void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
 static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
                         int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
@@ -608,8 +609,10 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
-    if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping */
-        starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
+    { uint8_t *ha = attacker && VTOF(attacker) == VT_CHAR ? (uint8_t *)attacker : superfix_storm_owner ? superfix_storm_owner() : NULL;   /* a storm's hit: its owner */
+      if (vchar && mode3 && ha && VTOF(ha) == VT_CHAR && before - I32(victim, 0x3c4) > 0) {   /* star power round: Snappy Sniping, ... */
+        int hv = env_char_owner(victim); hv = hv >= 0 && hv < NBE_MAXP && E.hid[hv] == I32(victim, 8) ? hv : -1;   /* a player's brawler (not a pet) */
+        starfx_hit(ha, I32(ha, 0x80), (uint8_t *)victim, hv, (uint8_t *)src, before - I32(victim, 0x3c4)); } }
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
@@ -1134,6 +1137,9 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
      * else it pathfinds around walls (0xb51550): Bull, Fang's hypercharged super and Bonnie's launch set both for the call,
      * everyone else keeps the pathfinder */
     uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e);
+    /* Stu (RollerUlti, the only ChargeType 12): no knockback on the enemies he dashes through (game8, Sep 2021: "can't
+     * knockback enemies anymore"); the table still has ChargePushback 100 */
+    if (type == 12) push = 0;
     if (full && (type == 1 || oc_fang || hop)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
     U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
@@ -1144,6 +1150,7 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
     { uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
       for (int k = 1; k >= 0; k--) if (sk && k < n && sk[k]) { uint8_t *d = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[k], 0);
           if (d && I32(d, 0x1a8) == 2) { I32(ch, 0x6d8) = k + 1; break; } } }
+    if (I32(ch, 0x6d8) == 2) starfx_charge(env_char_owner(ch), ch);   /* star power round: Stu's Gaso-Heal at his super's dash */
     /* OnChargeHitStatusEffect (SkillData +0x1f0, the resolved StatusEffectData: loader 0xb0b410; no libg reader in this build):
      * the active skill's data as the skill code sees it (+49 = overcharged: Trunk's DomainOverchargedUlti, DomainOverchargedUltiDamage) */
     void *hit_st = NULL; int pct = 0;

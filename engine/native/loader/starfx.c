@@ -42,6 +42,23 @@
  *                                                   superfix_heat_vent; by data id
  *   heat_shield 80, 20 (Cooker_unique_2, Heat Shield) while her Heat bar (bar_fix.c type 6: +0xbf8 of max +0xc0c) is over V1 %,
  *                                                   V2 % less damage taken; by data id
+ *   heal_on_charge 8 (Roller_unique_2, Gaso-Heal) Stu's super (his dash: env.c native_charge_start with the super's slot
+ *                                                   active) heals him V1 % of his max hp at its start: starfx_charge (the text
+ *                                                   "restores <VALUE1> of Stu's health" names no unit; V1 % of max: 8 % x 7000 =
+ *                                                   560, the official Feb 2026 notes' 560); by data id
+ *   bush_shield 30, 60 (Wally_unique_2, Photosynthesis) V1 % less damage taken while Sprout stands on a bush tile (env.c
+ *                                                   env_ground) and for V2 ticks after the last tick on one; by data id
+ *   reload_debuff 30, 60 (Puppeteer_unique, Love Is Blind) an enemy brawler Willow damages (her Lantern's Curse and its poison
+ *                                                   ticks) reloads V1 % slower for V2 ticks after that damage (the text: "for 3
+ *                                                   seconds", ticksasseconds): -V1 in that brawler's reload aggregate; by data id
+ *   ulti_area_status (Fury_unique_1, Thunderstruck) an enemy brawler Ziggy's storm (superfix.c superfix_storm_area) damages
+ *                                                   gets the card's StatusEffect FurySlowdown (status_effects_logic: 20 %
+ *                                                   slower for 20 ticks) through libg's add 0xb35dd0; by data id
+ *   melee_dead_center_reward 1 (Ghost_unique, Spooky Speedster) libg's dead-centre branch of the melee hit (0xb5ad54..) asks
+ *                                                   0xba98b0(attacker +0x48, 133) for the status of the attacker's trait 133 and
+ *                                                   adds it (0xba3230); no trait 133 is built from the card in this libg, so
+ *                                                   that call (bl at 0xb5ae10) answers the card's StatusEffect
+ *                                                   GhostDeadCenterReward (15 % faster for 20 ticks) for a carrier; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -53,7 +70,8 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD,
+       K_HEAL_CHARGE, K_BUSH_SHIELD, K_RELOAD_DEBUFF, K_STORM_SLOW, K_DC_REWARD };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -85,6 +103,16 @@ int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projecti
 /* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
 #define CARD_HEAT_KEEP 23000601
 #define CARD_HEAT_SHIELD 23000602
+/* Stu's Gaso-Heal (Roller_unique_2, row 23000363), Sprout's Photosynthesis (Wally_unique_2, 23000241), Willow's Love Is Blind
+ * (Puppeteer_unique, 23000561), Ziggy's Thunderstruck (Fury_unique_1, 23001047), Shade's Spooky Speedster (Ghost_unique,
+ * 23000832) */
+#define CARD_HEAL_CHARGE 23000363
+#define CARD_BUSH_SHIELD 23000241
+#define CARD_RELOAD_DEBUFF 23000561
+#define CARD_STORM_SLOW 23001047
+#define CARD_DC_REWARD 23000832
+int env_ground(void *sim, int x, int y) __attribute__((weak));      /* env.c: 1 = a bush tile at world (x, y) */
+int superfix_storm_area(uint8_t *a) __attribute__((weak));          /* superfix.c: a is one of Ziggy's storm areas */
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -96,9 +124,11 @@ typedef struct {
     int buff_until, buff_pct;      /* steal_souls2: damage dealt +buff_pct % until that tick */
     int st[4];                     /* counts: hits reduced, hits boosted, heals / reload answers, kills used */
     int low;                       /* K_SPEED_LOWHP: below the hp line at the last tick */
+    int bush_tick;                 /* K_BUSH_SHIELD: the last tick on a bush tile */
+    int rd_until, rd_pct;          /* any player: Love Is Blind's slower reload (rd_pct %) until that tick */
 } SFx;
 static SFx g_s[NBE_MAXP];
-static int g_on = 1;
+static int g_on = 1, g_tick;
 
 static int kind_of(int etype, int card) {
     if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
@@ -112,6 +142,11 @@ static int kind_of(int etype, int card) {
     if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
     if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
     if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
+    if (card == CARD_HEAL_CHARGE) return K_HEAL_CHARGE;
+    if (card == CARD_BUSH_SHIELD) return K_BUSH_SHIELD;
+    if (card == CARD_RELOAD_DEBUFF) return K_RELOAD_DEBUFF;
+    if (card == CARD_STORM_SLOW) return K_STORM_SLOW;
+    if (card == CARD_DC_REWARD) return K_DC_REWARD;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -123,13 +158,30 @@ void starfx_clear(void) { memset(g_s, 0, sizeof g_s); }
 /* RESET response (env.c div_publish): the card in the player's config (+0x08) */
 void starfx_reset_player(int i, void *cfg) {
     if (i < 0 || i >= NBE_MAXP) return;
-    SFx *S = &g_s[i]; memset(S, 0, sizeof *S);
+    SFx *S = &g_s[i]; memset(S, 0, sizeof *S); S->bush_tick = -1000000;
     void *card = cfg ? PTR(cfg, 0x08) : NULL; if (!card) return;
     S->card = I32(card, 0x20); S->etype = I32(card, 0x100); S->kind = kind_of(S->etype, S->card);
     for (int k = 0; k < 3; k++) S->v[k] = I32(card, 0x110 + 4 * k);
     S->next_heal = S->v[1] > 0 ? S->v[1] : 0;
     static int nlog; if (nlog++ < 40)
         LOG("[starfx] player %d: card %d type %d -> effect %d, values %d %d %d\n", i, S->card, S->etype, S->kind, S->v[0], S->v[1], S->v[2]);
+}
+
+#define B(off) ((uint8_t *)g_libg->base + (off))
+extern Module *g_libg;
+static void *status_row(const char *name) {   /* StatusEffect lookup by name (0xad3378; gadget_self.c status_by_name) */
+    uint8_t *s = ((void *(*)(unsigned long))B(0x11a4d90))(16); char *c = strdup(name);
+    ((void (*)(void *, const char *))B(0xe96e10))(s, c);
+    void *d = ((void *(*)(void *, void *))B(0xad3378))(s, NULL);
+    ((void (*)(void *))B(0xe96d00))(s); free(c);
+    LOG("[starfx] status row %s -> %p\n", name, d);
+    return d;
+}
+static void *g_st_slow, *g_st_dc; static int g_st_done;
+static void rows(void) {   /* the cards' StatusEffect columns (cards.csv), looked up once */
+    if (g_st_done) return;
+    g_st_done = 1;
+    g_st_slow = status_row("FurySlowdown"); g_st_dc = status_row("GhostDeadCenterReward");
 }
 
 /* damage d > 0 through the root 0xb422d0 from player ai's brawler (ach, ai = -1: not a player's) to player vi's (vch, vi = -1),
@@ -148,6 +200,7 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         else if (V->kind == K_LOWHP_SHIELD && mx > 0 && hp * 100 < V->v[0] * mx) red = V->v[1];
         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
         else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
+        else if (V->kind == K_BUSH_SHIELD && tick - V->bush_tick <= V->v[1]) red = V->v[0];
         else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
         if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
     }
@@ -164,13 +217,13 @@ int starfx_area_reload(int i) {
 int starfx_reload_pct(int i, uint8_t *ch) {
     if (!g_on || i < 0 || i >= NBE_MAXP || !ch) return 0;
     SFx *S = &g_s[i];
-    if (S->kind == K_BERSERK && I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < S->v[0] * I32(ch, 0x3c8)) { S->st[2]++; return 100; }
-    return 0;
+    int r = 0;
+    if (S->kind == K_BERSERK && I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < S->v[0] * I32(ch, 0x3c8)) { S->st[2]++; r += 100; }
+    if (g_tick < S->rd_until) r -= S->rd_pct;   /* Love Is Blind on this brawler: T x 100 / (100 - pct) */
+    return r;
 }
 
 #define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-extern Module *g_libg;
 /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
 void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
@@ -225,15 +278,47 @@ int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
     static int nlog; if (nlog++ < 12) LOG("[starfx] Do Not Pass Go: player %d's projectile %d through environment: +%d\n", ai, I32(src, 8), v);
     return v;
 }
-void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
-    if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
+/* env.c my_root, after the root: removed hp of player vi's brawler vch (vi = -1: not a player's brawler) by player ai's brawler
+ * ach through src */
+void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed) {
+    if (!g_on || !ach || !vch || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi >= NBE_MAXP || vi == ai) return;
+    if (I32(vch, 0x84) == I32(ach, 0x84)) return;   /* a teammate */
     SFx *A = &g_s[ai];
-    if (A->kind != K_RELOAD_HIT || VTOF(src) != SVT_PROJ || I32(src, 0x418) != 1) return;   /* the main attack's projectile only */
+    if (A->kind == K_RELOAD_DEBUFF) { g_s[vi].rd_until = g_tick + A->v[1]; g_s[vi].rd_pct = A->v[0]; A->st[2]++; return; }
+    if (A->kind == K_STORM_SLOW && superfix_storm_area && superfix_storm_area(src)) {
+        rows(); if (!g_st_slow) return;
+        ((void (*)(void *, void *, int, int, void *, void *, int, int, int, int, int))B(0xb35dd0))(vch, g_st_slow, I32(ach, 0x80),
+            I32(ach, 0x84), ach, ach, 2, 0, -1, -1, 0);   /* the area enemy status's arguments (env.c's OnChargeHitStatusEffect) */
+        A->st[2]++;
+        static int nlog; if (nlog++ < 12) LOG("[starfx] Thunderstruck: player %d's storm slows player %d\n", ai, vi);
+        return;
+    }
+    if (!src || A->kind != K_RELOAD_HIT || VTOF(src) != SVT_PROJ || I32(src, 0x418) != 1) return;   /* the main attack's projectile only */
     uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464);
     uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL; if (!sk0) return;
     int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk0, ach) * 1000; if (mx < 1000) mx = 1000;   /* full ammo (gadget.c max_ammo) */
     int a = I32(sk0, 0x18) + A->v[0] * 10; I32(sk0, 0x18) = a < mx ? a : mx; A->st[2]++;
     static int nlog; if (nlog++ < 12) LOG("[starfx] reload on hit: player %d hit player %d, ammo -> %d of %d\n", ai, vi, I32(sk0, 0x18), mx);
+}
+
+/* env.c native_charge_start: player i's brawler ch started its super's dash -> the hp healed (Gaso-Heal) */
+int starfx_charge(int i, uint8_t *ch) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || !ch || g_s[i].kind != K_HEAL_CHARGE) return 0;
+    SFx *S = &g_s[i]; int hp = I32(ch, 0x3c4), mx = I32(ch, 0x3c8);
+    if (hp <= 0 || mx <= 0) return 0;
+    long v = (long)mx * S->v[0] / 100; int nh = hp + v < mx ? hp + (int)v : mx; I32(ch, 0x3c4) = nh; S->st[2]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] Gaso-Heal: player %d hp %d -> %d of %d\n", i, hp, nh, mx);
+    return nh - hp;
+}
+/* in place of the bl 0xba98b0 at 0xb5ae10 (libg's dead-centre melee hit; x0 = the attacker + 0x48, w1 = 133) */
+static void *dc_status(uint8_t *tl, int type) {
+    uint8_t *ch = tl - 0x48; int i = I32(ch, 0x80);
+    if (g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_DC_REWARD) {
+        rows(); g_s[i].st[2]++;
+        static int nlog; if (nlog++ < 12) LOG("[starfx] Spooky Speedster: player %d's dead-centre hit -> status %p\n", i, g_st_dc);
+        if (g_st_dc) return g_st_dc;
+    }
+    return ((void *(*)(void *, int))B(0xba98b0))(tl, type);
 }
 
 /* env.c rec_move: the move speed (units/s) for player i's brawler from base (the speed it would move with), 0 = unchanged */
@@ -250,6 +335,11 @@ int starfx_speed(int i, uint8_t *ch, int base) {
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick) {
     if (!g_on || i < 0 || i >= NBE_MAXP || !ch || !alive) return 0;
     SFx *S = &g_s[i]; int resend = 0;
+    g_tick = tick;
+    if (S->kind == K_BUSH_SHIELD && env_ground) {
+        void *sim = ((void *(*)(void *))B(0xb6a378))(ch);
+        if (sim && env_ground(sim, I32(ch, 0x38), I32(ch, 0x3c)) == 1) S->bush_tick = tick;
+    }
     if (S->kind == K_SPEED_LOWHP) {
         int low = I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < SPEED_LOWHP_BELOW_PCT * I32(ch, 0x3c8);
         if (low != S->low) { S->low = low; resend = 1; }
@@ -286,6 +376,10 @@ static void my_init(void *obj, void *player) {
 void starfx_install(void) {
     int vt = getenv("NB_STAR_VT") ? atoi(getenv("NB_STAR_VT")) : 0;
     if (vt) o_init = hook_replace(g_libg, 0xb2fe44, (void *)my_init);
+    void hook_bl(Module *m, uint64_t off, void *fn);
+    { uint32_t *pc = (uint32_t *)B(0xb5ae10);   /* bl 0xba98b0 (Spooky Speedster, above) */
+      if ((*pc & 0xfc000000) == 0x94000000 && (uint8_t *)pc + (((int32_t)(*pc << 6)) >> 4) == B(0xba98b0)) hook_bl(g_libg, 0xb5ae10, (void *)dc_status);
+      else LOG("[starfx] 0xb5ae10: unexpected bytes, Spooky Speedster is off\n"); }
     const char *e = getenv("NB_STAR_FX"); g_on = !e || atoi(e) != 0;
     LOG("[starfx] star power effects: host effects %s\n", g_on ? "on" : "off");
 }

@@ -341,6 +341,11 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    "heal_on_charge": ({"heal"}, ((1, "%", "hp"),)),        # Stu's Gaso-Heal: V1 % of max hp at his super's dash (starfx_charge)
+    "bush_shield": ({"shield"}, ((1, "%", "damage"), (2, "ticks", "time"))),   # Sprout's Photosynthesis: V1 % less damage taken in a bush and V2 ticks after
+    "reload_debuff": ({"reload"}, ((1, "%", "ammo"), (2, "ticks", "time"))),   # Willow's Love Is Blind: V1 % slower reload for V2 ticks after her damage
+    "ulti_area_status": ({"slow"}, ()),                     # Ziggy's Thunderstruck: the card's status (FurySlowdown) on a storm's hit
+    "melee_dead_center_reward": ({"speed"}, ()),            # Shade's Spooky Speedster: the card's status (GhostDeadCenterReward) at a dead-centre hit
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
         "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}

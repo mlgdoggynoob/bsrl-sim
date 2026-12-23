@@ -488,6 +488,15 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp6.patch` (issue #47, a diff on top of `pierce_super.patch`): star powers of Stu, Sprout, Willow, Ziggy and Shade, and
+  Stu's dash (`starfx.c`, `env.c`, `superfix.c`). Stu's dash pushed the enemies it passed 600 u (the table's ChargePushback
+  100; game8: "can't knockback enemies anymore"): ChargeType 12 now pushes no one. Gaso-Heal (Roller_unique_2,
+  heal_on_charge) heals Value1 % (8) of his max HP at his super's dash; Photosynthesis (Wally_unique_2, bush_shield) takes
+  Value1 % (30) off the damage Sprout takes on a bush tile and Value2 (60) ticks after; Love Is Blind (Puppeteer_unique,
+  reload_debuff) slows the reload of an enemy brawler Willow damages by Value1 % (30) for Value2 (60) ticks; Thunderstruck
+  (Fury_unique_1, ulti_area_status) gives the card's status FurySlowdown to an enemy brawler Ziggy's storm hits
+  (superfix.c `superfix_storm_area`); Spooky Speedster (Ghost_unique, melee_dead_center_reward) answers libg's dead-centre
+  trait-133 status lookup (bl at 0xb5ae10) with the card's status GhostDeadCenterReward. `python -m sp6_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
