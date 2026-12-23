@@ -17,7 +17,18 @@ damage every time at the same distance) is the attacker for the cards that chang
   Gigi's heal_on_blink Daredevil_unique_2 too, gigi_check runs it; Gray's portal_healing DoorMan_unique_2 too, gray_check runs it;
   Meeple's environment_pierce_damage Meeple_unique and super_area_recharge_buff Meeple_unique_2 too, meeple_check runs them;
   Nani's shield_while_ulti Controller_unique_2 too, nani_check runs it;
-  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them;
+  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them; Carl's ulti_defense
+  Whirlwind_unique_2, Bibi's speed_full_ammo Baseball_unique and shield_homerun Baseball_unique_2, Bea's
+  shield_while_charged_shots BeeSniper_unique_2, Belle's electro_shield ElectroSniper_unique, Crow's cripple Crow_unique,
+  Byron's suppress_heals SnakeOil_unique and Colt's attack_range Gunslinger_unique_2 too, sp1_check runs them;
+  Darryl's BarrelBot_unique / _2, El Primo's Luchador_unique / _2, Emz's Mummy_unique, Fang's KickerDude_unique / _2, Gale's
+  Blower_unique_2 and Grom's CrossBomber_unique / _2 too, sp2_check runs them;
+  Samurai_unique_2, FishTank_unique_2, Driller_unique, Twins_unique, Twins_unique_2, Ninja_unique, Ninja_unique_2 and
+  Geisha_unique_2 too, sp3_check runs them;
+  Lola's last_shot_damage Duplicator_unique, Meg's downgrade_shield MechaDude_unique and heal_ulti MechaDude_unique_2, Mandy's
+  shield_while_charged_up Beamer_unique_2, Lily's enemy_area_increase_speed Ambusher_unique_2 and Lou's freeze_damage
+  IceDude_unique_2 too, sp4_check runs them;
+  Rosa_unique_2, SpawnerDude_unique, Splitter_unique_2, Skater_unique and Skater_unique_2 too, sp5_check runs them;
   Stu's heal_on_charge Roller_unique_2, Sprout's bush_shield Wally_unique_2, Willow's reload_debuff Puppeteer_unique,
   Ziggy's ulti_area_status Fury_unique_1 and Shade's melee_dead_center_reward Ghost_unique too, sp6_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
@@ -51,6 +62,21 @@ LIVE = frozenset({
     "Meeple_unique", "Meeple_unique_2",   # Meeple's Do Not Pass Go / Rule Bending: 2026-12-23, starfx.c, confirmed by meeple_check (not here)
     "Controller_unique_2",    # Nani's Tempered Steel: 2026-12-23, starfx.c shield_while_ulti, confirmed by nani_check (not here)
     "Cooker_unique", "Cooker_unique_2",   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    "Whirlwind_unique_2", "Baseball_unique", "Baseball_unique_2", "BeeSniper_unique_2", "ElectroSniper_unique", "Crow_unique",
+    "SnakeOil_unique", "Gunslinger_unique_2",   # sp1 (Carl, Bibi x 2, Bea, Belle, Crow, Byron, Colt): 2026-12-23, starfx.c, confirmed by sp1_check (not here)
+    # sp2, 2026-12-23, starfx.c, confirmed by sp2_check (not here): Darryl's Steel Hoops / Rolling Reload, El Primo's El Fuego /
+    # Meteor Rush, Emz's Bad Karma, Fang's Fresh Kicks / Divine Soles, Gale's Freezing Snow, Grom's Foot Patrol / X-Factor
+    "BarrelBot_unique", "BarrelBot_unique_2", "Luchador_unique", "Luchador_unique_2", "Mummy_unique", "KickerDude_unique",
+    "KickerDude_unique_2", "Blower_unique_2", "CrossBomber_unique", "CrossBomber_unique_2",
+    # sp3, 2026-12-23: starfx.c / env.c, confirmed by sp3_check (not here): Kenji's Nigiri Nemesis, Hank's Take Cover, Jacky's
+    # Counter Crush, Larry's Protect / Assist, Leon's Smoke Trails / Invisiheal, Kaze's Fan Storm ammo card
+    "Samurai_unique_2", "FishTank_unique_2", "Driller_unique", "Twins_unique", "Twins_unique_2", "Ninja_unique", "Ninja_unique_2",
+    "Geisha_unique_2",
+    # Lola's Improvise, Meg's Force Field / Heavy Metal, Mandy's Hard Candy, Lily's Vigilance, Lou's Hypothermia: 2026-12-23,
+    # starfx.c, confirmed by sp4_check (not here)
+    "Duplicator_unique", "MechaDude_unique", "MechaDude_unique_2", "Beamer_unique_2", "Ambusher_unique_2", "IceDude_unique_2",
+    "Rosa_unique_2", "SpawnerDude_unique", "Splitter_unique_2", "Skater_unique", "Skater_unique_2",   # round sp5: Thorny Gloves,
+    # Handle With Care, Recording, Kick, Push, Renegade: 2026-12-23, starfx.c, confirmed by sp5_check (not here)
     # Gaso-Heal, Photosynthesis, Love Is Blind, Thunderstruck, Spooky Speedster: 2026-12-23, starfx.c, confirmed by sp6_check (not here)
     "Roller_unique_2", "Wally_unique_2", "Puppeteer_unique", "Fury_unique_1", "Ghost_unique"})
 
@@ -75,6 +101,45 @@ CARDS = {
     "Controller_unique_2": ("shield_while_ulti", (80, 0, 0), "Controller"),   # scene in nani_check (it needs Peep in flight)
     "Cooker_unique": ("ulti_consume_heat", (50, 0, 0), "Cooker"),    # scenes in pearl_check (they need her Heat)
     "Cooker_unique_2": ("heat_shield", (80, 20, 0), "Cooker"),
+    "Whirlwind_unique_2": ("ulti_defense", (60, 35, 0), "Whirlwind"),   # scenes in sp1_check (they need a super, a bar, a hit)
+    "Baseball_unique": ("speed_full_ammo", (100, 0, 0), "Baseball"),
+    "Baseball_unique_2": ("shield_homerun", (20, 0, 0), "Baseball"),
+    "BeeSniper_unique_2": ("shield_while_charged_shots", (30, 0, 0), "BeeSniper"),
+    "ElectroSniper_unique": ("electro_shield", (20, 20, 0), "ElectroSniper"),
+    "Crow_unique": ("cripple", (15, 0, 0), "Crow"),
+    "SnakeOil_unique": ("suppress_heals", (75, 180, 0), "SnakeOil"),
+    "Gunslinger_unique_2": ("attack_range", (3, 0, 0), "Gunslinger"),
+    # sp2 (2026-12-23): scenes in sp2_check (supers, sprays, shrapnel)
+    "BarrelBot_unique": ("barrel_defense", (1, 0, 0), "BarrelBot"),
+    "BarrelBot_unique_2": ("super_reload", (100, 0, 0), "BarrelBot"),
+    "Luchador_unique": ("fire_dot_ulti", (0, 0, 0), "Luchador"),
+    "Luchador_unique_2": ("speed_after_ulti", (0, 0, 0), "Luchador"),
+    "Mummy_unique": ("increase_dmg_consecutive_dot", (25, 0, 0), "Mummy"),
+    "KickerDude_unique": ("charge_ulti_on_kill", (100, 0, 0), "KickerDude"),
+    "KickerDude_unique_2": ("reduce_damage_periodically", (60, 10, 90), "KickerDude"),
+    "Blower_unique_2": ("attack_gives_status_effect", (0, 0, 0), "Blower"),
+    "CrossBomber_unique": ("speed_ulti", (0, 0, 0), "CrossBomber"),
+    "CrossBomber_unique_2": ("grow_damage_shrapnel", (35, 0, 0), "CrossBomber"),
+    # sp3 (2026-12-23): scenes in sp3_check
+    "Samurai_unique_2": ("samurai_shield", (5, 0, 0), "Samurai"),
+    "FishTank_unique_2": ("wall_shield", (20, 0, 0), "FishTank"),
+    "Driller_unique": ("reflect_damage_aoe", (30, 0, 0), "Driller"),
+    "Twins_unique": ("transfer_damage_to_pet", (24, 30, 0), "Twins"),
+    "Twins_unique_2": ("ammo_from_pet_damage", (24, 30, 0), "Twins"),
+    "Ninja_unique": ("speed_invisible", (0, 0, 0), "Ninja"),
+    "Ninja_unique_2": ("heal_invisible", (20, 0, 0), "Ninja"),
+    "Geisha_unique_2": ("storm_steal_ammo_and_longer_transform_status_effect", (150, 0, 0), "Geisha"),
+    "Duplicator_unique": ("last_shot_damage", (66, 30, 0), "Duplicator"),   # scenes in sp4_check (they need her ammo, the mech,
+    "MechaDude_unique": ("downgrade_shield", (40, 100, 0), "MechaDude"),    # the Focus bar, an enemy near, the freeze meter)
+    "MechaDude_unique_2": ("heal_ulti", (600, 0, 0), "MechaDude"),
+    "Beamer_unique_2": ("shield_while_charged_up", (50, 0, 0), "Beamer"),
+    "Ambusher_unique_2": ("enemy_area_increase_speed", (0, 0, 0), "Ambusher"),
+    "IceDude_unique_2": ("freeze_damage", (0, 0, 0), "IceDude"),
+    "Rosa_unique_2": ("damage_buff_super", (30, 0, 0), "Rosa"),   # scenes in sp5_check (they need a super, a split, a dash, a wall)
+    "SpawnerDude_unique": ("explosion_damage_increase", (4000, 40, 0), "SpawnerDude"),
+    "Splitter_unique_2": ("reduce_all_damage_splitter", (20, 0, 0), "Splitter"),
+    "Skater_unique": ("wall_speed", (0, 0, 0), "Skater"),
+    "Skater_unique_2": ("consumable_shield_charge", (3000, 80, -1), "Skater"),
     "Roller_unique_2": ("heal_on_charge", (8, 0, 0), "Roller"),          # scenes in sp6_check (Stu's dash, a bush, a curse,
     "Wally_unique_2": ("bush_shield", (30, 60, 0), "Wally"),             # the storm, a dead-centre hit)
     "Puppeteer_unique": ("reload_debuff", (30, 60, 0), "Puppeteer"),

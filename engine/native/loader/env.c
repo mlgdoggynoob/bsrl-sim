@@ -220,8 +220,17 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
-int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
-void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed); int starfx_charge(int i, uint8_t *ch); int env_char_owner(void *ch);
+int starfx_src_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick);   /* round sp5: Thorny Gloves, Handle With Care */
+int starfx_pet_taken(uint8_t *vch, uint8_t *ach, int d, int storm); void starfx_dash_end(int i, uint8_t *ch, int tick);   /* Recording's legs, Renegade */
+int starfx_shot_damage(uint8_t *ach, int ai, uint8_t *src, int d); void starfx_mech_pop(int i, int tick);   /* Improvise; Force Field */
+int starfx_tick_player(int i, uint8_t *ch, uint8_t *pl, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
+void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed);
+int starfx_proj_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick, int own);   /* Bad Karma, X-Factor, Hype */
+void starfx_super_start(int i, uint8_t *ch, int tick); void starfx_super_end(int i, uint8_t *ch);   /* a super's charge (sp2) */
+void starfx_super_hit(int i, uint8_t *ch, uint8_t *pl, uint8_t *vch, int killed);
+int starfx_pet_share(int vi, int *range); int starfx_reflect(int vi, int lost, int *range);   /* sp3: Larry's Protect, Jacky's Counter Crush */
+void starfx_area(uint8_t *a, uint8_t *d, uint8_t *own, int oi, void *sim);   /* sp3: Kaze's Fan Storm ammo card */
+int starfx_charge(int i, uint8_t *ch); int env_char_owner(void *ch);   /* sp6: Gaso-Heal */
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
 /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
 extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
@@ -559,11 +568,16 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
     if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* star power round (issue #47): the cards' damage dealt / taken modifiers (before the gear shield) */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
+        int nd = dmg;
         if (pa || pv) {
-            int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
+            nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
             if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
-            if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
+            if (pa && !E.in_own_call && VTOF(victim) == VT_CHAR) nd += starfx_src_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10));
+            if (pa && E.in_own_call != 1) nd += starfx_proj_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10), E.in_own_call);
+            if (pa && !E.in_own_call) nd = starfx_shot_damage((uint8_t *)attacker, ai, (uint8_t *)src, nd);
         }
+        if (!pv && VTOF(victim) == VT_CHAR) nd = starfx_pet_taken((uint8_t *)victim, (uint8_t *)attacker, nd, E.in_own_call == 1);   /* R-T's legs */
+        if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
     }
     if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* gear round (issue #51): LowHealthDamage of the attacker, then the victim's shield */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
@@ -600,6 +614,27 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
                                                   g_redirects, I32(victim, 8), dmg, I32(gen, 8), pct, blk, g0, I32(gen, 0x3c4));
         }
     }
+    /* Larry's Protect (Twins_unique, starfx_pet_share; sp3): while Lawrie (a living character of Larry's player that is not
+     * his brawler, same team) is within the card's range, its % of a hit on Larry goes to Lawrie through libg's root (as
+     * Wendy's dome above: the same attacker, no projectile, counted as dealt damage, not a second hit). [?] the storm's
+     * damage (in_own_call 1) is not shared and a share larger than Lawrie's hp is all spent on him */
+    int pw = vchar && mode3 && E.sim ? brawler_owner(E.sim, victim) : -1;   /* the victim's player (sp3's cards) */
+    if (dmg > 0 && pw >= 0 && !E.split_hit && E.in_own_call != 1 && !waiting(pw)) {
+        int range = 0, pct = starfx_pet_share(pw, &range), blk = (int)((long)dmg * pct / 100);
+        uint8_t *pet = NULL; int n; void **v = blk > 0 ? objvec(E.sim, &n) : NULL;
+        for (int k = 0; v && k < n && n <= MAXOBJ && !pet; k++) { uint8_t *c = v[k];
+            if (!c || c == victim || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || I32(c, 0x80) != pw || I32(c, 0x84) != I32(victim, 0x84)) continue;
+            long dx = I32(c, 0x38) - I32(victim, 0x38), dy = I32(c, 0x3c) - I32(victim, 0x3c);
+            if (dx * dx + dy * dy <= (long)range * range) pet = c; }
+        if (pet) {
+            int g0 = I32(pet, 0x3c4);
+            o_root(pet, a1, blk, blk, 0, attacker, NULL, 1, I32(pet, 0x38), I32(pet, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
+            E.split_hit = 1; record_event(pet, attacker, g0, I32(pet, 0x3c4)); E.split_hit = 0;
+            if (a3 == dmg) a3 -= blk;
+            dmg -= blk;
+            static int nlog; if (nlog++ < 20) LOG("[starfx] Protect: player %d takes %d, Lawrie %d takes %d (hp %d -> %d)\n", pw, dmg, I32(pet, 8), blk, g0, I32(pet, 0x3c4));
+        }
+    }
     /* gadget round (issue #46): Trunk's inversion heals the hit, Draco's Last Stand clamps it to hp - 1. Not for a hit the
      * game drops anyway (Meg just ejected, a respawning brawler) and not for the storm's damage [?] (the cards speak of
      * damage taken from attacks; a gas tick would spend Trunk's inversion) */
@@ -609,10 +644,32 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
     if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
     if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
-    { uint8_t *ha = attacker && VTOF(attacker) == VT_CHAR ? (uint8_t *)attacker : superfix_storm_owner ? superfix_storm_owner() : NULL;   /* a storm's hit: its owner */
-      if (vchar && mode3 && ha && VTOF(ha) == VT_CHAR && before - I32(victim, 0x3c4) > 0) {   /* star power round: Snappy Sniping, ... */
-        int hv = env_char_owner(victim); hv = hv >= 0 && hv < NBE_MAXP && E.hid[hv] == I32(victim, 8) ? hv : -1;   /* a player's brawler (not a pet) */
-        starfx_hit(ha, I32(ha, 0x80), (uint8_t *)victim, hv, (uint8_t *)src, before - I32(victim, 0x3c4)); } }
+    { uint8_t *ha = attacker && VTOF(attacker) == VT_CHAR ? (uint8_t *)attacker : superfix_storm_owner ? superfix_storm_owner() : NULL;   /* a storm's hit: its owner (sp6) */
+      if (vchar && mode3 && ha && VTOF(ha) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping, sp1's hit cards, sp6's */
+        starfx_hit(ha, I32(ha, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4)); }
+    {   /* Jacky's Counter Crush (Driller_unique, starfx_reflect; sp3): the card's % of the hp she lost hits every living enemy
+         * character within its radius at once, she the attacker, through the hooked root (in_own_call 3, as the charge hits:
+         * the status and star modifiers, a respawning brawler's invulnerability and the duo knock-out apply, it records the
+         * event). Not for the storm [?] nor for a hit of this reflect itself */
+        static int in_reflect; int range = 0, rv = !E.split_hit && E.in_own_call != 1 && !in_reflect && pw >= 0 && !waiting(pw) ? pw : -1;
+        int rd = rv >= 0 && I32(victim, 0x3c4) > 0 ? starfx_reflect(rv, before - I32(victim, 0x3c4), &range) : 0;
+        if (rd > 0) {
+            uint8_t *tg[64]; int nt = 0, n; void **v = objvec(E.sim, &n);
+            for (int k = 0; v && k < n && n <= MAXOBJ && nt < 64; k++) { uint8_t *c = v[k];
+                if (!c || c == victim || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0 || I32(c, 0x84) == I32(victim, 0x84)) continue;
+                long dx = I32(c, 0x38) - I32(victim, 0x38), dy = I32(c, 0x3c) - I32(victim, 0x3c);
+                if (dx * dx + dy * dy <= (long)range * range) tg[nt++] = c; }
+            int sv = E.in_own_call, lvl = E.charge_level; in_reflect = 1;
+            for (int k = 0; k < nt; k++) {
+                v = objvec(E.sim, &n); int live = 0; for (int q = 0; v && q < n && n <= MAXOBJ && !live; q++) live = v[q] == tg[k];
+                if (!live || I32(tg[k], 0x3c4) <= 0) continue;
+                int h0 = I32(tg[k], 0x3c4); E.in_own_call = 3; E.charge_level = 0;
+                my_root(tg[k], rv, rd, rd, 0, victim, NULL, 1, I32(victim, 0x38), I32(victim, 0x3c), NULL, 0, 0, 0, 1, 0, 0, 0);
+                static int nlog; if (nlog++ < 20) LOG("[starfx] Counter Crush: player %d lost %d, ch %d takes %d (hp %d -> %d)\n", rv, before - I32(victim, 0x3c4), I32(tg[k], 8), rd, h0, I32(tg[k], 0x3c4));
+            }
+            E.in_own_call = sv; E.charge_level = lvl; in_reflect = 0;
+        }
+    }
     if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
         superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
@@ -959,6 +1016,11 @@ static void area_heal(uint8_t *a, uint8_t *d, void *sim) {
 void env_area_tick(uint8_t *a) {
     if (!a) return;
     uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
+    if (d && sim) {   /* sp3: Kaze's Fan Storm ammo card (starfx_area): the owner, if it is a player's brawler */
+        uint8_t *o = PTR(a, 0x108), *live = NULL; int n; void **v = objvec(sim, &n);
+        for (int i = 0; v && i < n && n <= MAXOBJ && !live; i++) if (v[i] == o) live = o;
+        if (live && VTOF(o) == VT_CHAR) { int oi = brawler_owner(sim, o); if (oi >= 0) starfx_area(a, d, o, oi, sim); }
+    }
     if (!d || !sim || (I32(d, 0x118) != 35 && I32(d, 0x118) != AREA_HEAL_DMG) || (I32(d, 0x118) == 35 && g_native_charge != 1)) return;
     int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
     for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
@@ -1164,6 +1226,7 @@ static void native_charge_start(uint8_t *ch, int tx, int ty, int speed, int type
         g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(sim, 0x10), 0, I32(ch, 0x6d8) == 2 || type == 16, type, push, -1000000, -1000000,
                               area1, area_end, PTR(ch, 0x550), area2, {0}, hit_st, tx - x0, ty - y0, 0, pct > 0 ? pct : 0, x0, y0,
                               speed, 0};
+        if (g_cj[k].ulti) starfx_super_start(g_cj[k].owner, ch, I32(sim, 0x10));   /* star powers (sp2): Rolling Reload */
         /* trail (Stu's fire, Berry's paint, Trunk's ants): while +0x490 is set and +0x550 holds area data, the character tick
          * spawns it through 0xb47360 each time the charger is farther than the area's Radius (+0x12c) from the last spawn point
          * (+0xc98/+0xc9c); the far point makes the first one land at the start. Only the client constructor writes +0x550. */
@@ -1235,6 +1298,8 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
                      * charge-end listeners, hypercharge refill or pull */
         if (superfix_status_charge_end) superfix_status_charge_end(ch);
         return; }
+    if (j->ulti) starfx_super_end(j->owner, ch);   /* star powers (sp2): Steel Hoops, Meteor Rush */
+    if (j->ulti) { int pi; if (owner_player(sim, ch, &pi)) starfx_dash_end(pi, ch, I32(sim, 0x10)); }   /* round sp5: Ollie's Renegade */
     if (j->type == 16) charge_land(sim, j, ch, x, y);
     /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
      * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
@@ -1321,7 +1386,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
              * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
             if (j->pct > 0 && j->dmg > 0) d = ((int (*)(int, int, int, int, int, int, void *))B(0xc70898))(j->pct, d, 1, 0, d, -1, c);
             if (just_popped(c)) continue;
-            int hp0 = I32(c, 0x3c4); E.in_own_call = 3;
+            int hp0 = I32(c, 0x3c4), vb = brawler_owner(sim, c) >= 0; E.in_own_call = 3;
             /* a super's hits do not recharge that super (as the leap bombs: sf_explode restores the owner's charge) */
             int np_; void **ps_ = players(sim, &np_); uint8_t *pl_ = j->owner >= 0 && j->owner < np_ ? ps_[j->owner] : NULL;
             int charge0 = pl_ ? I32(pl_, 0x54) : 0;
@@ -1332,7 +1397,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
             int sp = j->dmg > 0 && j->ulti && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84) ? hyper_spirit_damage(ch, d) : 0;
             if (sp > 0) o_root(c, j->owner, sp, sp, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);
             if (pl_ && j->ulti) I32(pl_, 0x54) = charge0;
-            int pc = mech_pop(sim, c, hp0);
+            int pc = mech_pop(sim, c, hp0), dead = I32(c, 0x3c4) <= 0;
             /* the skill's OnChargeHitStatusEffect on the hit enemy, through the status store (superfix_status.c) with the
              * arguments of the area enemy call 0xb2a71c (source player, team, source object, source character, kind 2 = super) */
             if (j->hit_st && !pc && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84))
@@ -1344,6 +1409,7 @@ static void charge_contact_tick(void *sim) {   /* pre-snapshot, once per tick */
             /* a negative ChargePushback (El Primo's hypercharged OverchargedChargePushback -100, "brings enemies to the
              * Epicenter") pulls: charge_end draws the hit enemies to the landing point */
             E.in_own_call = 0; record_event(c, ch, pc ? hp0 + 1 : hp0, pc ? 1 : I32(c, 0x3c4)); g_charge_hits++;
+            if (j->ulti && j->dmg > 0 && !pc) starfx_super_hit(j->owner, ch, pl_, c, vb && dead);   /* sp2: El Fuego, Fresh Kicks */
             if (!pc) split_link(sim, c, hp0, ch, j->owner, NULL);
             v = objvec(sim, &n);
         }
@@ -1403,6 +1469,7 @@ static int mech_pop(void *sim, uint8_t *c, int before) {
     g_meg_mech[ow] = cd; g_meg_small[ow] = ((void *(*)(void *))B(0xb6a384))(nc);
     E.sent_valid[ow] = 0; E.moving[ow] = 0; E.pf[ow].n = 0;   /* a new brawler: resend the move */
     g_mech_pops++;
+    starfx_mech_pop(ow, I32(sim, 0x10));   /* star power round: Force Field */
     LOG("[env] mech pop: player %d mech %d -> Meg %d hp %d/%d at %d,%d\n", ow, I32(c, 8), I32(nc, 8), I32(nc, 0x3c4), I32(nc, 0x3c8),
         I32(nc, 0x38), I32(nc, 0x3c));
     return 1;
@@ -2056,7 +2123,7 @@ static void hyper_tick(void *sim) {   /* hypercharge round: drain / end (hyper.c
         int alive = c && I32(c, 0x3c4) > 0 && !waiting(i);   /* gear round: the shield's regeneration; a bush change re-sends the move */
         if (alive) hyper_trail_tick(i, c);
         if (gear_tick_player(i, c, alive, c && alive && gear_has(i, 0) ? bush_at(sim, I32(c, 0x38), I32(c, 0x3c)) : 0)) E.sent_valid[i] = 0;
-        if (starfx_tick_player(i, c, alive, I32(sim, 0x10))) E.sent_valid[i] = 0;   /* star power round (issue #47): heal over time; a speed line crossed */
+        if (starfx_tick_player(i, c, ps[i], alive, I32(sim, 0x10))) E.sent_valid[i] = 0;   /* star power round (issue #47): heal over time; a speed line crossed */
     }
 }
 void env_tick_leave(void *sim) {   /* after a completed outer tick: showdownTick + afterState */
@@ -2620,7 +2687,22 @@ static void enc_map_update(void *sim) {
     int wh[2]; uint32_t h = snap_map(sim, g_maptmp, NBE_MAP_CAP, wh);
     if (h != g_emap_hash) { enc_map_build(&g_emap, g_maptmp, wh[0], wh[1]); g_emap_hash = h; }
 }
+uint8_t *env_brawler(int i) {   /* starfx.c (sp3): player i's living brawler, or NULL */
+    int np; void **ps = E.sim ? players(E.sim, &np) : NULL; if (!ps || i < 0 || i >= np || !ps[i]) return NULL;
+    uint8_t *c = obj_by_id(E.sim, player_char_id(ps[i])); return c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 ? c : NULL;
+}
 int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
+#define WALL_NEAR 300   /* [?] Kick, Push's "near walls": a wall tile within one tile (300 units) of Ollie's centre */
+int env_wall_near(int x, int y) {   /* round sp5 (starfx.c Kick, Push): a wall tile overlaps the square WALL_NEAR around (x, y) */
+    void *sim = E.sim; static void *last_sim; static int last_tick = -1;
+    if (!sim) return 0;
+    if (sim != last_sim || I32(sim, 0x10) != last_tick) { enc_map_update(sim); last_sim = sim; last_tick = I32(sim, 0x10); }
+    if (!g_emap.wall) return 0;
+    for (int ty = (y - WALL_NEAR) / 300; ty <= (y + WALL_NEAR) / 300; ty++)
+        for (int tx = (x - WALL_NEAR) / 300; tx <= (x + WALL_NEAR) / 300; tx++)
+            if (tx >= 0 && ty >= 0 && tx < g_emap.W && ty < g_emap.H && g_emap.wall[ty * g_emap.W + tx]) return 1;
+    return 0;
+}
 static int bush_at(void *sim, int x, int y) {   /* gear round: a bush tile (300 units) at world (x, y) on the live map */
     static void *last_sim; static int last_tick = -1;
     if (!sim) return 0;
@@ -2696,6 +2778,7 @@ static int invis_reach(uint8_t *ch, int pi) {
     return lvl >= 3 ? INVIS_FULL : (lvl > 0 || skill) ? INVIS_SEE : 0;
 }
 static int g_invis[16];
+int env_invis(int i) { return i >= 0 && i < 16 && g_invis[i] > 0; }   /* starfx.c (sp3): Leon's Smoke Trails / Invisiheal */
 /* every step, observation or not, so that an attack between two observed steps still ends Leon's invisibility */
 static void invis_update(void *sim) {
     memset(g_invis, 0, sizeof g_invis); memset(g_attack, 0, sizeof g_attack);
