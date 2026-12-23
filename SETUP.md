@@ -488,6 +488,16 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp1.patch` (bsrl-sim sp1, a diff on top of `pierce_super.patch`): eight star powers whose reader is compiled out, re-implemented
+  in `starfx.c` from their Value columns (each measured missing first: `NB_STAR_FX=0` gives the control's numbers): Carl's
+  Protective Pirouette (Value2 35 % less damage taken while his super runs), Bibi's Batting Stance (20 % less) and Home Run
+  (the card's status BaseballStarPowerSpeedBoost, +12 % speed) while her Home Run bar is full, Bea's Honeycomb (30 % less
+  while her next shot is charged: a hit of hers, no shot since), Belle's Positive Feedback (20 % less for Value2 20 ticks [?]
+  after her bolt hits), Crow's Extra Toxic (his dagger hits give the status CrowCrippleSP: 15 % less damage dealt for 80
+  ticks), Byron's Malaise (his super's hit: 75 % less healing for 180 ticks, cut in `hyper.c`'s heal wrapper; libg's regen
+  heals through it too) and Colt's Magnum Special (main attack aim 3 range units = 300 u farther, speed and end tick by the
+  same ratio [?], from `hyper.c`'s spawn wrapper). `superfix_status.c` `oil_ignite`: Amber's lit oil burns the bushes under
+  it (libg's circle tile destroy with onlyBushes). `env.c` passes the victim to `starfx_hit`. `python -m sp1_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
