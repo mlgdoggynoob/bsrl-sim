@@ -23,7 +23,9 @@ How a decision is made (judgment/core.py has the rule format):
      target pick changes w.target for every later rule. Fire "hold" blocks the main attack only (a later rule may still
      use the super, gadget or hypercharge); "keep" blocks the super, gadget and hypercharge only; core.quiet takes the
      fire channel with no fire at all. A rule out of scope (3v3 rules, duo / trio rules in solo) never runs.
-  4. The action: move ("to", dx, dy) -> the first step of the 8-neighbour A* path (planner.path over walkable tiles,
+  4. The action: move ("to", dx, dy) (kept from the decision before while the same rule wins the move channel and the
+     new target is within HYST tiles of the old, and for MIN_HOLD s against any rule of the same or a lower priority:
+     _steady) -> the first step of the 8-neighbour A* path (planner.path over walkable tiles,
      gas allowed only when I am in it) as move_dir 1..16 (0 = stand); a target under 0.35 tile = stand. Fire kind ->
      fire code, only when ready (super / gadget / hypercharge flags, >= 1 ammo bar for an attack); aim = the target's
      direction, led by its velocity x the shot's flight time (projectile speed from the brawler stats; none for melee);
@@ -39,6 +41,8 @@ from judgment import core as C
 from judgment.params import Params
 
 _RULES_LOADED = False
+HYST = 2.0                     # tiles: a rule's new move target replaces its earlier one only when this far from it
+MIN_HOLD = 0.4                 # s: a move target holds this long against rules of the same or a lower priority
 
 
 def load_rules():
@@ -68,7 +72,8 @@ class RulePlayer:
 
     def __init__(self, params=None, noisy=True, only=None, census=True):
         load_rules(); self.P = params or Params(); self.noisy = noisy; self.only = only
-        self.order = C.ordered(); self.mem = {}; self.census = collections.Counter(); self.count = census
+        self.order = C.ordered(); self.pri = {r.id: r.pri for r in self.order}; self.mem = {}; self.census = collections.Counter(); self.count = census
+        tr = os.environ.get("RULES_TRACE"); self.trace = open(tr, "a") if tr else None
         self.errors = collections.Counter(); self.loadout = {}   # key -> {"gadget": name, "star": name} (the battle's cards)
 
     def reset(self, key=None):
@@ -123,10 +128,27 @@ class RulePlayer:
     def _ready(w, kind):
         return {C.ATTACK: w.bars >= 1 - 1e-3, C.SUPER: w.sup, C.GADGET: w.gad, C.HYPER: w.hyp}.get(kind, True)
 
+    def _steady(self, w, dec):
+        """move hysteresis: while the same rule keeps winning the move channel, keep its earlier target (shifted by my own
+        move) unless the new one is more than HYST tiles from it; a rule re-picking a cover / flee tile every 0.1 s
+        otherwise turns the brawler on the spot"""
+        m = dec["move"]; st = w.mem.state; old = st.get("_mv")
+        if m is None or m[0] != "to": st.pop("_mv", None); return m
+        rid = dec["why"]["move"][0]
+        if old is not None:
+            ox, oy = old[1] - w.myvel[0] * C.DT, old[2] - w.myvel[1] * C.DT
+            if math.hypot(ox, oy) >= 0.35 and not w.in_gas(ox, oy):
+                same = old[0] == rid and math.hypot(m[1] - ox, m[2] - oy) <= HYST
+                young = w.t - old[3] < MIN_HOLD and self.pri.get(rid, 9) >= self.pri.get(old[0], 9)   # no higher priority
+                if same or young:
+                    st["_mv"] = (old[0], ox, oy, old[3] if same else old[3]); dec["why"]["move"] = (old[0], dec["why"]["move"][1]) if young and not same else dec["why"]["move"]
+                    return ("to", ox, oy)
+        st["_mv"] = (rid, m[1], m[2], w.t); return m
+
     def action(self, w, dec):
         """a decision -> [move 0..16, fire 0..4, aim degrees 0..359, dist bin 0..7] (module doc step 4)"""
         mv = 0; f = C.NONE; aim = 0; dist = 0
-        m = dec["move"]
+        m = self._steady(w, dec)
         if m is not None and m[0] == "to":
             dx, dy = m[1], m[2]
             if math.hypot(dx, dy) >= 0.35:
@@ -170,7 +192,7 @@ class RulePlayer:
         return float(w.ox[tr, tc]), float(w.oy[tr, tc])
 
     def act(self, self8, ent, grid, cond, sub=(0.5, 0.5), key=0):
-        w = self.world(self8, ent, grid, cond, sub, key)
+        w = self.world(self8, ent, grid, cond, sub, key); self._last_w = w
         d = self.decide(w); a = self.action(w, d)
         w.mem.last_rule = d["why"].get("move", ("", ""))[0]
         if a[1]: w.mem.last_fire[a[1]] = w.t
@@ -182,8 +204,16 @@ class RulePlayer:
         out = np.zeros((len(ids), 4), np.int64); N = O.N_SELF
         for b, key in enumerate(ids):
             sub = ((float(meta[b, 0]) % PL.TILE) / PL.TILE, (float(meta[b, 1]) % PL.TILE) / PL.TILE) if meta is not None and b < len(meta) else (0.5, 0.5)
-            a, _ = self.act(o["self"][b], o["ent"][b], o["grid"][b], s[b, N:N + O.N_COND], sub, key=int(key))
+            a, d = self.act(o["self"][b], o["ent"][b], o["grid"][b], s[b, N:N + O.N_COND], sub, key=int(key))
             out[b] = a
+            if self.trace is not None:                 # RULES_TRACE=<file>: one line per decision (debugging a battle)
+                w = self._last_w
+                self.trace.write(json.dumps({"key": int(key), "t": round(w.t, 1), "hp": round(w.hp, 2), "bars": round(w.bars, 2),
+                    "foes": [[round(float(w.xy[k, 0]), 1), round(float(w.xy[k, 1]), 1), round(float(w.ehp[k]), 2), w.ename(k),
+                             round(float(w.vel[k, 0]), 2), round(float(w.vel[k, 1]), 2)] for k in w.foes],
+                    "myvel": [round(float(x), 2) for x in w.myvel],
+                    "gas": None if not np.isfinite(w.gas_d) else round(w.gas_d, 1), "a": [int(x) for x in a],
+                    "why": {ch: list(v) for ch, v in d["why"].items()}}) + "\n")
         return out
 
 
@@ -260,7 +290,8 @@ def run_battles(a):
         while True:
             obs, ids, _ = env.poll(min_ready=1, max_wait=0.003)
             for r in env.episodes[n_ep:]:
-                row = {"t": round(time.time() - t0, 1), "brawler": a.brawler, "params": a.params, **{k: r.get(k) for k in ("place", "rank", "tag", "len", "brawler") if k in r},
+                row = {"t": round(time.time() - t0, 1), "brawler": a.brawler, "params": a.params,
+                       **{k: v for k, v in r.items() if k not in ("terms", "sliders")},   # the env's episode row: rank, beh, tag ...
                        "census": {"%s/%s" % k: v for k, v in rp.census.most_common()}, "rule_errors": {"%s/%s" % k: v for k, v in rp.errors.items()}}
                 rows.append(row); rp.census.clear(); rp.reset()
                 open(os.path.join(out, "rule_battles.jsonl"), "a").write(json.dumps(row) + "\n")
@@ -272,6 +303,7 @@ def run_battles(a):
     finally:
         env.close()
     print("%d battles -> %s" % (len(rows), out))
+    for r in rows: print("  rank %s  %s  rules %d  errors %d" % (r.get("rank"), r["tag"].get("loc"), len(r["census"]), sum(r["rule_errors"].values())))
     return rows
 
 
@@ -285,7 +317,7 @@ def scene(me, foes=(), mates=(), vel=None, **kw):
     if isinstance(kw.get("grid"), dict): kw["grid"] = grid_of(**kw["grid"])
     self8, ent, g, cond = PL.synth(foes=cv(foes), mates=cv(mates), me=C.code(me), **kw)
     self8[3], self8[4] = float(gad), float(hyp)
-    for i, v in (vel or {}).items(): ent[i, O.VEL:O.VEL + 2] = np.asarray(v, np.float32) * C.DT / 10.0
+    for i, v in (vel or {}).items(): ent[i, O.VEL:O.VEL + 2] = np.asarray(v, np.float32) / C.TICKS_S   # tiles / tick
     return self8, ent, g, cond
 
 
@@ -411,7 +443,8 @@ def main():
         else:
             for f, c in coverage_table().items(): print("%-28s %s" % (f, c))
         return
-    if a.battles: return run_battles(a)
+    if a.battles:
+        run_battles(a); return 0
     _check()
 
 
