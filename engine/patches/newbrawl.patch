@@ -1,4 +1,4 @@
-# Cosmo and Vince (issue #31), a diff on top of pierce_super.patch. Paths relative to engine/. newbrawl.c: what the
+# Cosmo and Vince (issue #31), a diff on top of sp1.patch. Paths relative to engine/. newbrawl.c: what the
 # rows v70_port.py appends name and libg 68 has no code for (Cosmo's orbiters around his carrier, his magnet's homing;
 # Vince's caterpillars kept host-side, moths, super stages, the super's damage per moth and mark). Weak hooks in env.c
 # (damage root, proj_pct, battle reset), hyper.c (spawn, circling, steer target), superfix_status.c (character tick),
@@ -15,7 +15,7 @@ index 220bfc3..8c039d7 100755
 +  -Wno-int-conversion -fno-strict-aliasing -Iinc -o nbhost_spawnfix2.tmp main.c elfload.c bionic_shim.c android_shim.c jni_fake.c boot.c hook.c offline.c battle_fix.c env.c prof.c encode.c heapcheck.c bar_fix.c gl_client.c gl_client_gen.c spawnfix.c superfix.c superfix_items.c superfix_moves.c superfix_status.c superfix_cc.c newbrawl.c gadget.c gadget_self.c hyper.c gear.c starfx.c star.c botfx.c showdown_mods.c trace.c thunk.S -lm -lpthread
  mv -f nbhost_spawnfix2.tmp nbhost_spawnfix2 && echo "built native/loader/nbhost_spawnfix2"
 diff --git a/native/loader/env.c b/native/loader/env.c
-index 847933e..10872c1 100644
+index d67864d..a200f75 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
 @@ -441,8 +441,13 @@ static uint32_t snap_map(void *sim, int32_t *out, int cap, int *wh) {
@@ -42,7 +42,7 @@ index 847933e..10872c1 100644
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
          if ((pa && hyper_active(pa)) || (pv && hyper_active(pv))) {
 @@ -612,6 +619,8 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
-         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
+         starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
      if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
          superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
 +    if (vchar && mode3 && attacker && newbrawl_hit) newbrawl_hit((uint8_t *)attacker, (uint8_t *)victim, src, before - I32(victim, 0x3c4));   /* #31: Cosmo's magnet, Vince's super */
@@ -59,7 +59,7 @@ index 847933e..10872c1 100644
      int ga_ok = E.gas_args_ok, a4 = E.ga4, a5 = E.ga5, a7 = E.ga7, s0 = E.gs0;
      NbeCmd cur = E.cur;
 diff --git a/native/loader/hyper.c b/native/loader/hyper.c
-index 6715792..a450eb4 100644
+index af5e9f6..e4d6492 100644
 --- a/native/loader/hyper.c
 +++ b/native/loader/hyper.c
 @@ -213,8 +213,11 @@ static uint8_t *steer_target(uint8_t *pr, int x, int y, int r) {
@@ -93,12 +93,12 @@ index 6715792..a450eb4 100644
  }
 +void newbrawl_spawned(uint64_t *a, uint64_t p) __attribute__((weak));   /* newbrawl.c: Cosmo's orbiters at his carrier's spawn */
  int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
- static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
-                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
-@@ -747,6 +753,7 @@ static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uin
-         if (superfix_surge_aim((void *)a2, (void *)a4, (int)a0, (int)a1, &tx, &ty)) { a5 = (uint32_t)tx; a6 = (uint32_t)ty; }
+ int starfx_aim(void *ch, int kind, int x, int y, int *tx, int *ty) __attribute__((weak));   /* starfx.c: Colt's Magnum Special */
+ void starfx_shot(void *ch, int kind, uint8_t *p, int len0) __attribute__((weak));
+@@ -757,6 +763,7 @@ static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uin
      }
      uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
+     if (mlen && p && starfx_shot) starfx_shot((void *)a2, (int)a14, (uint8_t *)p, mlen);
 +    if (newbrawl_spawned && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; newbrawl_spawned(a, p); }
      uint8_t *ch = (uint8_t *)a2, *card;
      if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }
@@ -544,10 +544,10 @@ index 7033c26..11e7f7e 100644
 +    extern void superfix_cc_status(void) __attribute__((weak)); if (superfix_cc_status) superfix_cc_status();
 +    extern void newbrawl_status(void) __attribute__((weak)); if (newbrawl_status) newbrawl_status(); }
 diff --git a/native/loader/superfix_status.c b/native/loader/superfix_status.c
-index 3e73f66..085e1dc 100644
+index d3e7a9f..9a0481b 100644
 --- a/native/loader/superfix_status.c
 +++ b/native/loader/superfix_status.c
-@@ -955,6 +955,7 @@ static void on_char_update(uint64_t *ctx) {
+@@ -958,6 +958,7 @@ static void on_char_update(uint64_t *ctx) {
          U8(ch, CH_CCIMM) = cc; U8(ch, CH_LOSECTL) = lose; U8(ch, CH_STASIS) = stasis; U8(ch, CH_SILENCE) = silence;
          U8(ch, CH_FULLSTUN) = full; U8(ch, CH_TAUNT) = taunt; U8(ch, CH_FEAR) = fear;
          extern void superfix_cc_tick(uint8_t *) __attribute__((weak)); if (superfix_cc_tick) superfix_cc_tick(ch);
