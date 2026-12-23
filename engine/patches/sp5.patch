@@ -1,5 +1,5 @@
 # Round sp5: five star powers whose reader is compiled out of this libg, re-implemented in starfx.c by data id (a diff on
-# top of the other patches, after pierce_super.patch; paths relative to engine/). Measured missing first (NB_STAR_FX=0:
+# top of the other patches, after sp4.patch; paths relative to engine/). Measured missing first (NB_STAR_FX=0:
 # the carrier did what the control did), then confirmed by sp5_check:
 #   Thorny Gloves (Rosa_unique_2, 30): her main attack projectile +V1 % while her super runs (skill instance 1 +0x8 > 0)
 #     [?] V1 read as a percent (30 % of her 1000 punch is the wiki's "+300"); starfx_src_bonus, from env.c's damage root.
@@ -12,20 +12,18 @@
 #     within one tile [?] (env.c env_wall_near on the encoder map); a change re-sends the move.
 #   Renegade (Skater_unique_2, 3000 / 80 / -1): from the end of his super dash (env.c charge_end -> starfx_dash_end) a V1
 #     shield decaying to 0 over V2 ticks takes damage before his hp (not the storm's) [?] Value3 -1 unused.
-diff --git a/native/loader/env.c b/native/loader/env.c
-index 847933e..a53c276 100644
 --- a/native/loader/env.c
 +++ b/native/loader/env.c
-@@ -220,6 +220,8 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
+@@ -220,6 +220,8 @@
  void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
  int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
  int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
 +int starfx_src_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick);   /* round sp5: Thorny Gloves, Handle With Care */
 +int starfx_pet_taken(uint8_t *vch, uint8_t *ach, int d, int storm); void starfx_dash_end(int i, uint8_t *ch, int tick);   /* Recording's legs, Renegade */
- int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
- void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
- static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
-@@ -558,11 +560,14 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
+ int starfx_shot_damage(uint8_t *ach, int ai, uint8_t *src, int d); void starfx_mech_pop(int i, int tick);   /* Improvise; Force Field */
+ int starfx_tick_player(int i, uint8_t *ch, uint8_t *pl, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
+ void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed);
+@@ -564,13 +566,16 @@
      if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
      if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* star power round (issue #47): the cards' damage dealt / taken modifiers (before the gear shield) */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
@@ -34,24 +32,26 @@ index 847933e..a53c276 100644
 -            int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
 +            nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
              if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
--            if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
 +            if (pa && !E.in_own_call && VTOF(victim) == VT_CHAR) nd += starfx_src_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10));
+             if (pa && E.in_own_call != 1) nd += starfx_proj_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10), E.in_own_call);
+             if (pa && !E.in_own_call) nd = starfx_shot_damage((uint8_t *)attacker, ai, (uint8_t *)src, nd);
+-            if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
          }
 +        if (!pv && VTOF(victim) == VT_CHAR) nd = starfx_pet_taken((uint8_t *)victim, (uint8_t *)attacker, nd, E.in_own_call == 1);   /* R-T's legs */
 +        if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
      }
      if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* gear round (issue #51): LowHealthDamage of the attacker, then the victim's shield */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
-@@ -1228,6 +1233,7 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
-                      * charge-end listeners, hypercharge refill or pull */
+@@ -1287,6 +1292,7 @@
          if (superfix_status_charge_end) superfix_status_charge_end(ch);
          return; }
+     if (j->ulti) starfx_super_end(j->owner, ch);   /* star powers (sp2): Steel Hoops, Meteor Rush */
 +    if (j->ulti) { int pi; if (owner_player(sim, ch, &pi)) starfx_dash_end(pi, ch, I32(sim, 0x10)); }   /* round sp5: Ollie's Renegade */
      if (j->type == 16) charge_land(sim, j, ch, x, y);
      /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
       * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
-@@ -2614,6 +2620,17 @@ static void enc_map_update(void *sim) {
-     if (h != g_emap_hash) { enc_map_build(&g_emap, g_maptmp, wh[0], wh[1]); g_emap_hash = h; }
+@@ -2679,6 +2685,17 @@
+     uint8_t *c = obj_by_id(E.sim, player_char_id(ps[i])); return c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 ? c : NULL;
  }
  int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
 +#define WALL_NEAR 300   /* [?] Kick, Push's "near walls": a wall tile within one tile (300 units) of Ollie's centre */
@@ -68,14 +68,13 @@ index 847933e..a53c276 100644
  static int bush_at(void *sim, int x, int y) {   /* gear round: a bush tile (300 units) at world (x, y) on the live map */
      static void *last_sim; static int last_tick = -1;
      if (!sim) return 0;
-diff --git a/native/loader/starfx.c b/native/loader/starfx.c
-index 119625d..a2fefc9 100644
 --- a/native/loader/starfx.c
 +++ b/native/loader/starfx.c
-@@ -42,6 +42,26 @@
-  *                                                   superfix_heat_vent; by data id
-  *   heat_shield 80, 20 (Cooker_unique_2, Heat Shield) while her Heat bar (bar_fix.c type 6: +0xbf8 of max +0xc0c) is over V1 %,
-  *                                                   V2 % less damage taken; by data id
+@@ -144,6 +144,27 @@
+  *   freeze_damage (IceDude_unique_2, Hypothermia) a brawler with a freeze meter (superfix_cc.c superfix_freeze_pm, promille)
+  *                                                   deals HYPO_PCT % x meter / 1000 less damage while any player carries the
+  *                                                   card ([?] the meter does not keep who froze it); by data id
++ * bsrl-sim sp5 (R-T, Rosa, Mr. P, Ollie; by data id):
 + *   reduce_all_damage_splitter 20 (Splitter_unique_2, Recording) R-T's head while his legs live (superfix_moves.c
 + *                                                   superfix_split_partner) and the legs (starfx_pet_taken) take V1 % less
 + *                                                   damage; by data id
@@ -99,20 +98,20 @@ index 119625d..a2fefc9 100644
   * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
   * these off. State per player: NbeResp star_*. */
  #include "nbhost.h"
-@@ -53,7 +73,8 @@
- #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
- 
- /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
--enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD };
-+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD,
+@@ -164,7 +185,8 @@
+        K_SHIELD_ROLL, K_RELOAD_SUPER, K_BURN_SUPER, K_SPEED_SUPER, K_KARMA, K_KILL_SUPER, K_SOLES, K_SLOW_HIT, K_SPEED_FULL, K_XFACTOR,
+        K_ULTI_DEFENSE, K_HR_SPEED, K_HR_SHIELD, K_BEE_SHIELD, K_ELECTRO_SHIELD, K_CRIPPLE, K_MALAISE, K_MAGNUM,
+        K_WALL_SHIELD, K_SAMURAI_SHIELD, K_PET_SHARE, K_PET_AMMO, K_REFLECT, K_SPEED_INVIS, K_HEAL_INVIS, K_STORM_AMMO,
+-       K_LAST_SHOT, K_DOWN_SHIELD, K_HEAL_ULTI, K_FOCUS_SHIELD, K_ENEMY_SPEED, K_FREEZE_DMG };
++       K_LAST_SHOT, K_DOWN_SHIELD, K_HEAL_ULTI, K_FOCUS_SHIELD, K_ENEMY_SPEED, K_FREEZE_DMG,
 +       K_SPLIT_REDUCE, K_SUPER_PUNCH, K_EXPLO_BOOST, K_WALL_SPEED, K_DASH_SHIELD };
  #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
  #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
  #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
-@@ -85,6 +106,16 @@ int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projecti
- /* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
- #define CARD_HEAT_KEEP 23000601
- #define CARD_HEAT_SHIELD 23000602
+@@ -259,6 +281,16 @@
+ int superfix_freeze_pm(uint8_t *ch) __attribute__((weak));   /* superfix_cc.c: the freeze meter of ch, promille (0 = none) */
+ int env_char_owner(void *ch) __attribute__((weak));          /* env.c: the player whose brawler ch is, -1 */
+ int env_bf_chars(void *sim, uint8_t **ch, int *team, int max) __attribute__((weak));   /* env.c: the live brawlers and teams */
 +/* round sp5: R-T's Recording, Rosa's Thorny Gloves, Mr. P's Handle With Care, Ollie's Kick, Push and Renegade */
 +#define CARD_SPLIT_REDUCE 23000554
 +#define CARD_SUPER_PUNCH 23000147
@@ -126,22 +125,29 @@ index 119625d..a2fefc9 100644
  #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
  #define SPEED_LOWHP_BELOW_PCT 40
  #define SPEED_LOWHP_PCT 35
-@@ -95,7 +126,10 @@ typedef struct {
-     int next_heal;                 /* heal_continuous: the tick of the next heal */
+@@ -270,7 +302,7 @@
      int buff_until, buff_pct;      /* steal_souls2: damage dealt +buff_pct % until that tick */
      int st[4];                     /* counts: hits reduced, hits boosted, heals / reload answers, kills used */
--    int low;                       /* K_SPEED_LOWHP: below the hp line at the last tick */
-+    int low;                       /* K_SPEED_LOWHP: below the hp line at the last tick; K_WALL_SPEED: by a wall */
+     int low;                       /* K_SPEED_LOWHP: below the hp line at the last tick; K_HR_SPEED: the bar was full;
+-                                      K_SPEED_INVIS: invisible at the last tick */
++                                      K_SPEED_INVIS: invisible at the last tick; K_WALL_SPEED: by a wall */
+     void *srow;                    /* sp2: the card's StatusEffect row (NULL: none) */
+     int until;                     /* K_RELOAD_SUPER: the doubled reload's end tick; K_SOLES: the next tick a hit is cut;
+                                       K_ELECTRO_SHIELD: shield until this tick; K_DOWN_SHIELD: the shield's end tick */
+@@ -280,6 +312,9 @@
+     int inv_heal;                  /* K_HEAL_INVIS: the tick of the next heal while invisible (0: not invisible) */
+     int pet_tick;                  /* K_PET_AMMO: the tick of the last ammo given (one a Lawrie attack) */
+     int near;                      /* K_ENEMY_SPEED: an enemy brawler within VIGIL_R at the last tick */
 +    int ready;                     /* K_EXPLO_BOOST: the tick the next charge is ready */
 +    void *boost_src; int boost_tick;   /* K_EXPLO_BOOST: the charged explosion and its tick */
 +    int sh_until, sh_used;         /* K_DASH_SHIELD: the tick the shield is gone, the damage it took */
  } SFx;
- static SFx g_s[NBE_MAXP];
- static int g_on = 1;
-@@ -112,6 +146,11 @@ static int kind_of(int etype, int card) {
-     if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
-     if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
-     if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
+ static int g_tick;                 /* the last tick seen (starfx_reload_pct has none) */
+ static int g_heal_until[NBE_MAXP], g_heal_cut[NBE_MAXP];   /* Malaise on player i's brawler: until that tick, cut % */
+@@ -313,6 +348,11 @@
+     if (card == CARD_FOCUS_SHIELD) return K_FOCUS_SHIELD;
+     if (card == CARD_ENEMY_SPEED) return K_ENEMY_SPEED;
+     if (card == CARD_FREEZE_DMG) return K_FREEZE_DMG;
 +    if (card == CARD_SPLIT_REDUCE) return K_SPLIT_REDUCE;
 +    if (card == CARD_SUPER_PUNCH) return K_SUPER_PUNCH;
 +    if (card == CARD_EXPLO_BOOST) return K_EXPLO_BOOST;
@@ -150,20 +156,24 @@ index 119625d..a2fefc9 100644
      struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
          {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
          {ETYPE_STEAL_DMG, K_STEAL_DMG} };
-@@ -128,6 +167,7 @@ void starfx_reset_player(int i, void *cfg) {
-     S->card = I32(card, 0x20); S->etype = I32(card, 0x100); S->kind = kind_of(S->etype, S->card);
-     for (int k = 0; k < 3; k++) S->v[k] = I32(card, 0x110 + 4 * k);
+@@ -354,6 +394,7 @@
      S->next_heal = S->v[1] > 0 ? S->v[1] : 0;
+     if (S->kind == K_FREEZE_DMG) g_hypo++;
+     for (unsigned k = 0; k < sizeof SP2 / sizeof *SP2; k++) if (SP2[k].card == S->card && SP2[k].status) S->srow = status_row(SP2[k].status);
 +    if (S->kind == K_EXPLO_BOOST) { S->ready = S->v[0] / 50; S->boost_tick = -1; }   /* ms -> ticks (20 a second) */
      static int nlog; if (nlog++ < 40)
          LOG("[starfx] player %d: card %d type %d -> effect %d, values %d %d %d\n", i, S->card, S->etype, S->kind, S->v[0], S->v[1], S->v[2]);
  }
-@@ -149,7 +189,13 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm,
-         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
-         else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
-         else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
+@@ -415,11 +456,17 @@
+         else if (V->kind == K_HR_SHIELD && bar_full(vch)) red = V->v[0];
+         else if (V->kind == K_BEE_SHIELD && V->charged) red = V->v[0];
+         else if (V->kind == K_ELECTRO_SHIELD && tick < V->until) red = V->v[0];
 +        else if (V->kind == K_SPLIT_REDUCE && superfix_split_partner && superfix_split_partner(vch)) red = V->v[0];
          if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
+         if (V->kind == K_SOLES && tick >= V->until && mx > 0) {   /* Divine Soles: V2 % of max hp [?], at most V3 % of the hit */
+             long cut = (long)mx * V->v[1] / 100, cap = nd * V->v[2] / 100; if (cut > cap) cut = cap;
+             if (cut > 0) { nd -= cut; V->st[0]++; V->until = tick + V->v[0]; }
+         }
 +        if (V->kind == K_DASH_SHIELD && V->v[1] > 0 && tick < V->sh_until) {   /* Renegade: the decaying shield takes it first */
 +            long left = (long)V->v[0] * (V->sh_until - tick) / V->v[1] - V->sh_used, take = left < nd ? left : nd;
 +            if (take > 0) { nd -= take; V->sh_used += (int)take; V->st[0]++;
@@ -172,18 +182,9 @@ index 119625d..a2fefc9 100644
      }
      return (int)nd;
  }
-@@ -212,7 +258,7 @@ int starfx_heat_keep(int i) {
- int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
- 
- /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
--enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
-+enum { SVT_PROJ = 0x1209318, SVT_CHAR = 0x1209020 };   /* env.c's projectile / character vtables */
- /* env.c my_root, with the star power modifiers: Do Not Pass Go's extra damage for a hit of player ai's brawler ach on vch
-  * through the projectile src, 0 when it is not one through environment */
- int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
-@@ -225,6 +271,38 @@ int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
-     static int nlog; if (nlog++ < 12) LOG("[starfx] Do Not Pass Go: player %d's projectile %d through environment: +%d\n", ai, I32(src, 8), v);
-     return v;
+@@ -613,6 +660,38 @@
+     if (e0 > I32(p, 0x28)) I32(p, 0x2c) = I32(p, 0x28) + (int)(((long)(e0 - I32(p, 0x28)) * len0 + len0 + add - 1) / (len0 + add));
+     static int nlog; if (nlog++ < 6) LOG("[starfx] Magnum Special: player %d's shot %d: range %d -> %d, speed %d -> %d\n", i, I32(p, 8), len0, len0 + add, sp, I32(p, 0x14c));
  }
 +/* env.c my_root, beside starfx_pierce_bonus: the extra damage of player ai's brawler ach on vch (player vi, -1: not a player's
 + * brawler) through src, d the damage so far: Thorny Gloves, Handle With Care. 0: none */
@@ -217,18 +218,18 @@ index 119625d..a2fefc9 100644
 +    SFx *S = &g_s[i]; S->sh_until = tick + S->v[1]; S->sh_used = 0; S->st[2]++;
 +    static int nlog; if (nlog++ < 12) LOG("[starfx] Renegade: player %d's dash ended at tick %d: shield %d until tick %d\n", i, tick, S->v[0], S->sh_until);
 +}
- void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
-     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
+ void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed) {
+     if (!g_on || !ach || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
      SFx *A = &g_s[ai];
-@@ -243,6 +321,7 @@ int starfx_speed(int i, uint8_t *ch, int base) {
+@@ -709,6 +788,7 @@
      if (S->kind == K_SPEED_LOWHP && I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < SPEED_LOWHP_BELOW_PCT * I32(ch, 0x3c8)) {
          S->st[2]++; return base * (100 + SPEED_LOWHP_PCT) / 100;
      }
 +    if (S->kind == K_WALL_SPEED && env_wall_near && env_wall_near(I32(ch, 0x38), I32(ch, 0x3c))) { S->st[2]++; return base * (100 + WALL_SPEED_PCT) / 100; }
-     return 0;
- }
- 
-@@ -254,6 +333,10 @@ int starfx_tick_player(int i, uint8_t *ch, int alive, int tick) {
+     if (S->kind == K_ENEMY_SPEED && S->near) { S->st[2]++; return base * (100 + VIGIL_PCT) / 100; }
+     if (S->kind == K_SPEED_INVIS && env_invis && env_invis(i)) { S->st[2]++; return base * (100 + SPEED_INVIS_PCT) / 100; }
+     if (S->kind == K_HR_SPEED && bar_full(ch)) {   /* Home Run: the card's status row's SpeedBoostPercent */
+@@ -729,6 +809,10 @@
          int low = I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < SPEED_LOWHP_BELOW_PCT * I32(ch, 0x3c8);
          if (low != S->low) { S->low = low; resend = 1; }
      }
@@ -236,14 +237,12 @@ index 119625d..a2fefc9 100644
 +        int w = env_wall_near && env_wall_near(I32(ch, 0x38), I32(ch, 0x3c));
 +        if (w != S->low) { S->low = w; resend = 1; }
 +    }
-     if (S->kind == K_HEAL_MISSING && S->v[1] > 0 && tick >= S->next_heal) {
-         int hp = I32(ch, 0x3c4), mx = I32(ch, 0x3c8);
-         if (hp > 0 && hp < mx) {
-diff --git a/native/loader/superfix_moves.c b/native/loader/superfix_moves.c
-index ac95c34..9647986 100644
+     if (S->kind == K_ENEMY_SPEED && env_bf_chars) {   /* Vigilance: an enemy brawler within VIGIL_R */
+         uint8_t *cs[NBE_MAXP]; int tm[NBE_MAXP], near = 0;
+         int np = env_bf_chars(((void *(*)(void *))B(0xb6a378))(ch), cs, tm, NBE_MAXP);
 --- a/native/loader/superfix_moves.c
 +++ b/native/loader/superfix_moves.c
-@@ -955,6 +955,8 @@ static void retire(uint8_t *c) { I32(c, 0x3c4) = 0; U8(c, 3273) = 1; }   /* 0xb4
+@@ -955,6 +955,8 @@
  /* env.c: R-T's legs (UniqueProperty 13, not the hero kind), and the living head of legs (NULL: none, or not legs) */
  int superfix_split_legs(uint8_t *c) { return g_split_on && mode() && c && VTOF(c) == VT_CHAR && up_of(c) == 13 && !hero_kind(c); }
  uint8_t *superfix_split_head(uint8_t *legs) { return superfix_split_legs(legs) ? split_partner(legs) : NULL; }

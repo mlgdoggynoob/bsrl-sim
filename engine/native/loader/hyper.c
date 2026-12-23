@@ -740,13 +740,23 @@ static int pet_volley(uint64_t *a, uint8_t *ch) {
     return n;
 }
 int superfix_surge_aim(void *ch, void *data, int x, int y, int *tx, int *ty) __attribute__((weak));   /* superfix_status.c */
+int starfx_aim(void *ch, int kind, int x, int y, int *tx, int *ty) __attribute__((weak));   /* starfx.c: Colt's Magnum Special */
+void starfx_shot(void *ch, int kind, uint8_t *p, int len0) __attribute__((weak));
 static uint64_t my_spawn(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
                          uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
     if (!g_spawn_rec && superfix_surge_aim) {   /* a stage-2+ Surge's shot reaches farther */
         int tx = (int)a5, ty = (int)a6;
         if (superfix_surge_aim((void *)a2, (void *)a4, (int)a0, (int)a1, &tx, &ty)) { a5 = (uint32_t)tx; a6 = (uint32_t)ty; }
     }
+    int mlen = 0;   /* Magnum Special: a longer aim (a14: the spawn kind, 1 the main attack), then a faster projectile */
+    if (!g_spawn_rec && starfx_aim && a2) {
+        int x = (int)a0, y = (int)a1, tx = (int)a5, ty = (int)a6;
+        if (x == -1 && y == -1) { x = I32((uint8_t *)a2, 0x38); y = I32((uint8_t *)a2, 0x3c); }
+        double dx = tx - x, dy = ty - y; int l0 = (int)__builtin_sqrt(dx * dx + dy * dy);
+        if (starfx_aim((void *)a2, (int)a14, (int)a0, (int)a1, &tx, &ty)) { a5 = (uint32_t)tx; a6 = (uint32_t)ty; mlen = l0; }
+    }
     uint64_t p = o_spawn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
+    if (mlen && p && starfx_shot) starfx_shot((void *)a2, (int)a14, (uint8_t *)p, mlen);
     uint8_t *ch = (uint8_t *)a2, *card;
     if (!g_spawn_rec && p) { uint64_t a[16] = {a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15}; if (pet_volley(a, ch)) return p; }
     if (g_spawn_rec || !p || !(card = oc_card(ch))) return p;
@@ -904,8 +914,11 @@ static int osh_left(int k, int now) {
     if (g_osh[k].flat) return g_osh[k].hp;
     return (int)((long)g_osh[k].hp * (g_osh[k].end - now) / (g_osh[k].end - g_osh[k].start));
 }
+int starfx_heal_cut(uint8_t *ch) __attribute__((weak));   /* starfx.c: Byron's Malaise on ch (% less healing) */
 static uint64_t my_heal(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
                         uint64_t a8, uint64_t a9, uint64_t a10, uint64_t a11, uint64_t a12, uint64_t a13, uint64_t a14, uint64_t a15) {
+    { int cut = a0 && starfx_heal_cut && (int)a2 > 0 ? starfx_heal_cut((uint8_t *)a0) : 0;
+      if (cut > 0) a2 = (uint64_t)(uint32_t)(int)((long)(int)a2 * (100 - (cut > 100 ? 100 : cut)) / 100); }
     uint8_t *ch = (uint8_t *)a0; int before = ch ? I32(ch, 0x3c4) : 0, mx = ch ? I32(ch, 0x3c8) : 0, amt = (int)a2;
     uint64_t r = o_heal(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);
     if (!ch || !a4 || amt <= 0 || before <= 0 || before + amt <= mx) return r;
