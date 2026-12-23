@@ -17,7 +17,10 @@ damage every time at the same distance) is the attacker for the cards that chang
   Gigi's heal_on_blink Daredevil_unique_2 too, gigi_check runs it; Gray's portal_healing DoorMan_unique_2 too, gray_check runs it;
   Meeple's environment_pierce_damage Meeple_unique and super_area_recharge_buff Meeple_unique_2 too, meeple_check runs them;
   Nani's shield_while_ulti Controller_unique_2 too, nani_check runs it;
-  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them)
+  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them;
+  Lola's last_shot_damage Duplicator_unique, Meg's downgrade_shield MechaDude_unique and heal_ulti MechaDude_unique_2, Mandy's
+  shield_while_charged_up Beamer_unique_2, Lily's enemy_area_increase_speed Ambusher_unique_2 and Lou's freeze_damage
+  IceDude_unique_2 too, sp4_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
 super full at spawn, trait InstantChargeSuperPercentAtStart 100).
@@ -48,7 +51,10 @@ LIVE = frozenset({
     "DoorMan_unique_2",    # Gray's New Perspective: 2026-12-08, starfx.c portal_healing, confirmed by gray_check (not here)
     "Meeple_unique", "Meeple_unique_2",   # Meeple's Do Not Pass Go / Rule Bending: 2026-12-23, starfx.c, confirmed by meeple_check (not here)
     "Controller_unique_2",    # Nani's Tempered Steel: 2026-12-23, starfx.c shield_while_ulti, confirmed by nani_check (not here)
-    "Cooker_unique", "Cooker_unique_2"})   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    "Cooker_unique", "Cooker_unique_2",    # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    # Lola's Improvise, Meg's Force Field / Heavy Metal, Mandy's Hard Candy, Lily's Vigilance, Lou's Hypothermia: 2026-12-23,
+    # starfx.c, confirmed by sp4_check (not here)
+    "Duplicator_unique", "MechaDude_unique", "MechaDude_unique_2", "Beamer_unique_2", "Ambusher_unique_2", "IceDude_unique_2"})
 
 # name -> (effect, [Value1..Value3] from cards.csv, brawler). The values are READ from cards.csv at run time and compared
 # with this table by the self-check: a change of the game data shows up there.
@@ -71,6 +77,12 @@ CARDS = {
     "Controller_unique_2": ("shield_while_ulti", (80, 0, 0), "Controller"),   # scene in nani_check (it needs Peep in flight)
     "Cooker_unique": ("ulti_consume_heat", (50, 0, 0), "Cooker"),    # scenes in pearl_check (they need her Heat)
     "Cooker_unique_2": ("heat_shield", (80, 20, 0), "Cooker"),
+    "Duplicator_unique": ("last_shot_damage", (66, 30, 0), "Duplicator"),   # scenes in sp4_check (they need her ammo, the mech,
+    "MechaDude_unique": ("downgrade_shield", (40, 100, 0), "MechaDude"),    # the Focus bar, an enemy near, the freeze meter)
+    "MechaDude_unique_2": ("heal_ulti", (600, 0, 0), "MechaDude"),
+    "Beamer_unique_2": ("shield_while_charged_up", (50, 0, 0), "Beamer"),
+    "Ambusher_unique_2": ("enemy_area_increase_speed", (0, 0, 0), "Ambusher"),
+    "IceDude_unique_2": ("freeze_damage", (0, 0, 0), "IceDude"),
 }
 GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("PowerLeveler", 100),   # trait effect: % speed / % super at spawn
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])

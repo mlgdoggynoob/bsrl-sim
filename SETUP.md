@@ -488,6 +488,14 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp4.patch` (issue #47, a diff on top of `pierce_super.patch`): six star powers in `starfx.c` (their readers are compiled
+  out of this libg): Lola's Improvise (her main attack's hit while she has under one ammo bar deals Value2 30 % more [?] read
+  at the hit, through `starfx_shot_damage` at env.c's damage root), Meg's Force Field (Value1 40 % less damage taken for
+  Value2 100 ticks after `mech_pop`) and Heavy Metal (each hit of the mech on an enemy brawler while its super runs heals the
+  mech Value1 at power 11, 1200), Mandy's Hard Candy (Value1 50 % less damage taken while her Focus bar is full [?]), Lily's
+  Vigilance (AmbusherStarPowerSpeedBoost 15 % faster while an enemy brawler is within AmbusherSuperChargeArea's 1800 u) and
+  Lou's Hypothermia (a brawler with a freeze meter deals IceDudeHypothermia's 50 % x meter / 1000 less, `superfix_cc.c`
+  `superfix_freeze_pm`; [?] the meter does not keep who froze it). `python -m sp4_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

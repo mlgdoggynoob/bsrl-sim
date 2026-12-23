@@ -42,6 +42,24 @@
  *                                                   superfix_heat_vent; by data id
  *   heat_shield 80, 20 (Cooker_unique_2, Heat Shield) while her Heat bar (bar_fix.c type 6: +0xbf8 of max +0xc0c) is over V1 %,
  *                                                   V2 % less damage taken; by data id
+ *   last_shot_damage 66, 30 (Duplicator_unique, Improvise) a main attack projectile (kind 1) of Lola's own brawler that hits
+ *                                                   while her ammo (weapon skill +0x18) is under one bar (the shot came from
+ *                                                   her last round [?]: read at the hit, not at the fire) deals V2 % more:
+ *                                                   starfx_shot_damage, from env.c's damage root; V1 66 is not in the text
+ *   downgrade_shield 40, 100 (MechaDude_unique, Force Field) V1 % less damage taken for V2 ticks (the text: "ticks as
+ *                                                   seconds", 100 = 5 s) after her mech breaks: starfx_mech_pop, from env.c
+ *                                                   mech_pop; by data id
+ *   heal_ulti 600 (MechaDude_unique_2, Heavy Metal) a hit of the mech (MechaDudeBig, UniqueProperty 2) on an enemy brawler while
+ *                                                   its super runs (skill 1 activated <= HM_ULTI_TICKS ago) heals the mech V1 at the power level (1200),
+ *                                                   capped at its max hp; [?] every damage event of a swing counts as one
+ *                                                   enemy hit; by data id
+ *   shield_while_charged_up 50 (Beamer_unique_2, Hard Candy) V1 % less damage taken while Mandy is Focused: her Focus bar
+ *                                                   (bar_fix.c, UniqueProperty 12: +0xbf8 of max +0xc0c) is full [?]; by data id
+ *   enemy_area_increase_speed (Ambusher_unique_2, Vigilance) Lily walks VIGIL_PCT % faster while an enemy brawler is within
+ *                                                   VIGIL_R of her (her Super charge radius); by data id
+ *   freeze_damage (IceDude_unique_2, Hypothermia) a brawler with a freeze meter (superfix_cc.c superfix_freeze_pm, promille)
+ *                                                   deals HYPO_PCT % x meter / 1000 less damage while any player carries the
+ *                                                   card ([?] the meter does not keep who froze it); by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -51,9 +69,14 @@
 
 #define I32(p, o) (*(int32_t *)((uint8_t *)(p) + (o)))
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
+#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
+#define B(off) ((uint8_t *)g_libg->base + (off))
+extern Module *g_libg;
+enum { SVT_PROJ = 0x1209318, SVT_CHAR = 0x1209020 };   /* env.c's projectile and character vtables */
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE, K_ULTI_SHIELD, K_HEAT_KEEP, K_HEAT_SHIELD,
+       K_LAST_SHOT, K_DOWN_SHIELD, K_HEAL_ULTI, K_FOCUS_SHIELD, K_ENEMY_SPEED, K_FREEZE_DMG };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -85,6 +108,21 @@ int env_guided(uint8_t *ch) __attribute__((weak));   /* env.c: a guided projecti
 /* Pearl's Heat Retention (Cooker_unique, row 23000601, ulti_consume_heat) and Heat Shield (Cooker_unique_2, 23000602, heat_shield) */
 #define CARD_HEAT_KEEP 23000601
 #define CARD_HEAT_SHIELD 23000602
+/* Lola's Improvise (Duplicator_unique, row 23000431), Meg's Force Field / Heavy Metal (MechaDude_unique 23000421 / _2 23000422),
+ * Mandy's Hard Candy (Beamer_unique_2 23000544), Lily's Vigilance (Ambusher_unique_2 23000753), Lou's Hypothermia
+ * (IceDude_unique_2 23000325) */
+#define CARD_LAST_SHOT 23000431
+#define CARD_DOWN_SHIELD 23000421
+#define CARD_HEAL_ULTI 23000422
+#define CARD_FOCUS_SHIELD 23000544
+#define CARD_ENEMY_SPEED 23000753
+#define CARD_FREEZE_DMG 23000325
+#define VIGIL_PCT 15   /* the card's StatusEffect AmbusherStarPowerSpeedBoost: SpeedBoostPercent 15 */
+#define VIGIL_R 1800   /* "her Super charge radius": area_effects_logic AmbusherSuperChargeArea Radius 1800 */
+#define HYPO_PCT 50    /* the card's StatusEffect IceDudeHypothermia: DamageReducePercent 50, PartialStunBasedDamageReduce */
+int superfix_freeze_pm(uint8_t *ch) __attribute__((weak));   /* superfix_cc.c: the freeze meter of ch, promille (0 = none) */
+int env_char_owner(void *ch) __attribute__((weak));          /* env.c: the player whose brawler ch is, -1 */
+int env_bf_chars(void *sim, uint8_t **ch, int *team, int max) __attribute__((weak));   /* env.c: the live brawlers and teams */
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -96,9 +134,11 @@ typedef struct {
     int buff_until, buff_pct;      /* steal_souls2: damage dealt +buff_pct % until that tick */
     int st[4];                     /* counts: hits reduced, hits boosted, heals / reload answers, kills used */
     int low;                       /* K_SPEED_LOWHP: below the hp line at the last tick */
+    int until;                     /* K_DOWN_SHIELD: the shield's end tick */
+    int near;                      /* K_ENEMY_SPEED: an enemy brawler within VIGIL_R at the last tick */
 } SFx;
 static SFx g_s[NBE_MAXP];
-static int g_on = 1;
+static int g_on = 1, g_hypo;       /* g_hypo: players carrying Hypothermia */
 
 static int kind_of(int etype, int card) {
     if (card == CARD_SPEED_LOWHP) return K_SPEED_LOWHP;
@@ -112,6 +152,12 @@ static int kind_of(int etype, int card) {
     if (card == CARD_ULTI_SHIELD) return K_ULTI_SHIELD;
     if (card == CARD_HEAT_KEEP) return K_HEAT_KEEP;
     if (card == CARD_HEAT_SHIELD) return K_HEAT_SHIELD;
+    if (card == CARD_LAST_SHOT) return K_LAST_SHOT;
+    if (card == CARD_DOWN_SHIELD) return K_DOWN_SHIELD;
+    if (card == CARD_HEAL_ULTI) return K_HEAL_ULTI;
+    if (card == CARD_FOCUS_SHIELD) return K_FOCUS_SHIELD;
+    if (card == CARD_ENEMY_SPEED) return K_ENEMY_SPEED;
+    if (card == CARD_FREEZE_DMG) return K_FREEZE_DMG;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -119,19 +165,33 @@ static int kind_of(int etype, int card) {
     return K_NONE;
 }
 
-void starfx_clear(void) { memset(g_s, 0, sizeof g_s); }
+void starfx_clear(void) { memset(g_s, 0, sizeof g_s); g_hypo = 0; }
 /* RESET response (env.c div_publish): the card in the player's config (+0x08) */
 void starfx_reset_player(int i, void *cfg) {
     if (i < 0 || i >= NBE_MAXP) return;
-    SFx *S = &g_s[i]; memset(S, 0, sizeof *S);
+    SFx *S = &g_s[i]; if (S->kind == K_FREEZE_DMG && g_hypo > 0) g_hypo--;
+    memset(S, 0, sizeof *S);
     void *card = cfg ? PTR(cfg, 0x08) : NULL; if (!card) return;
     S->card = I32(card, 0x20); S->etype = I32(card, 0x100); S->kind = kind_of(S->etype, S->card);
     for (int k = 0; k < 3; k++) S->v[k] = I32(card, 0x110 + 4 * k);
     S->next_heal = S->v[1] > 0 ? S->v[1] : 0;
+    if (S->kind == K_FREEZE_DMG) g_hypo++;
     static int nlog; if (nlog++ < 40)
         LOG("[starfx] player %d: card %d type %d -> effect %d, values %d %d %d\n", i, S->card, S->etype, S->kind, S->v[0], S->v[1], S->v[2]);
 }
 
+/* Heavy Metal: player ai's brawler ach hits the brawler of player vi; while ach is the mech (UniqueProperty 2) and its super
+ * runs (skill 1's last activation tick +0x34, -1 before the first, at most HM_ULTI_TICKS ago), it heals V1 at the power level */
+#define HM_ULTI_TICKS 8   /* MechaDudeBigUlti ActiveTime 350 ms = 7 ticks, and the tick of the cast */
+static void heal_ulti(SFx *A, uint8_t *ach, int ai, int vi, int tick) {
+    uint8_t **sk = VTOF(ach) == SVT_CHAR ? PTR(ach, 0x458) : NULL; int n = sk ? I32(ach, 0x464) : 0;
+    void *cd = sk ? ((void *(*)(void *))B(0xb6a384))(ach) : NULL;
+    if (!sk || n < 2 || n > 16 || !sk[1] || I32(sk[1], 0x34) < 0 || tick - I32(sk[1], 0x34) > HM_ULTI_TICKS || !cd || ((int (*)(void *))B(0xab3d04))(cd) != 2) return;
+    int hp = I32(ach, 0x3c4), mx = I32(ach, 0x3c8), v = A->v[0] + (LEVEL - 1) * (A->v[0] / 10);
+    if (hp <= 0 || mx <= 0) return;
+    I32(ach, 0x3c4) = hp + v < mx ? hp + v : mx; A->st[2]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] Heavy Metal: player %d's mech hit player %d at tick %d (super at %d), hp %d -> %d of %d\n", ai, vi, tick, I32(sk[1], 0x34), hp, I32(ach, 0x3c4), mx);
+}
 /* damage d > 0 through the root 0xb422d0 from player ai's brawler (ach, ai = -1: not a player's) to player vi's (vch, vi = -1),
  * before the gear round's shield; storm = the storm's own hit */
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick) {
@@ -141,6 +201,12 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         SFx *A = &g_s[ai]; int hp = I32(vch, 0x3c4), mx = I32(vch, 0x3c8);
         if (A->kind == K_PREY && mx > 0 && hp * 100 <= A->v[1] * mx) { nd = nd * (100 + A->v[0]) / 100; A->st[1]++; }
         if (A->kind == K_STEAL_DMG && tick < A->buff_until) { nd = nd * (100 + A->buff_pct) / 100; A->st[1]++; }
+        if (A->kind == K_HEAL_ULTI && vi >= 0) heal_ulti(A, ach, ai, vi, tick);
+    }
+    if (ach && g_hypo > 0 && superfix_freeze_pm && (ai < 0 || g_s[ai].kind != K_FREEZE_DMG) && ai != vi) {   /* Hypothermia: a frozen attacker */
+        int pm = superfix_freeze_pm(ach); if (pm > 1000) pm = 1000;
+        if (pm > 0) { nd = nd * (100000 - (long)HYPO_PCT * pm) / 100000;   /* the carrier's st[0]: hits reduced, st[3]: the last meter */
+            for (int k = 0; k < NBE_MAXP; k++) if (g_s[k].kind == K_FREEZE_DMG) { g_s[k].st[0]++; g_s[k].st[3] = pm; break; } }
     }
     if (vch && vi >= 0 && vi < NBE_MAXP && ai != vi) {   /* the victim's card: damage taken */
         SFx *V = &g_s[vi]; int hp = I32(vch, 0x3c4), mx = I32(vch, 0x3c8), red = 0;
@@ -149,11 +215,29 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
         else if (V->kind == K_FULLHP_REDUCE && hp >= mx) red = V->v[0];
         else if (V->kind == K_ULTI_SHIELD && env_guided && env_guided(vch)) red = V->v[0];
         else if (V->kind == K_HEAT_SHIELD && I32(vch, 0xc0c) > 0 && (long)I32(vch, 0xbf8) * 100 > (long)V->v[0] * I32(vch, 0xc0c)) red = V->v[1];
+        else if (V->kind == K_DOWN_SHIELD && tick < V->until) red = V->v[0];
+        else if (V->kind == K_FOCUS_SHIELD && I32(vch, 0xc0c) > 0 && I32(vch, 0xbf8) >= I32(vch, 0xc0c)) red = V->v[0];
         if (red > 0) { nd = nd * (100 - (red > 100 ? 100 : red)) / 100; V->st[0]++; }
     }
     return (int)nd;
 }
 
+/* env.c my_root, with the star power modifiers: the damage d of a hit of player ai's brawler ach through src (Improvise) */
+int starfx_shot_damage(uint8_t *ach, int ai, uint8_t *src, int d) {
+    if (!g_on || !ach || !src || d <= 0 || ai < 0 || ai >= NBE_MAXP || g_s[ai].kind != K_LAST_SHOT) return d;
+    if (VTOF(src) != SVT_PROJ || PTR(src, 0xe0) != ach || I32(src, 0x418) != 1 || (env_char_owner && env_char_owner(ach) != ai)) return d;
+    uint8_t **sk = PTR(ach, 0x458); int n = I32(ach, 0x464); uint8_t *sk0 = sk && n >= 1 && n <= 16 ? sk[0] : NULL;
+    if (!sk0 || I32(sk0, 0x18) >= 1000) return d;   /* one bar or more left: not her last round */
+    SFx *S = &g_s[ai]; S->st[1]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] Improvise: player %d's last-round shot, ammo %d: %d -> %d\n", ai, I32(sk0, 0x18), d, d * (100 + S->v[1]) / 100);
+    return d * (100 + S->v[1]) / 100;
+}
+/* env.c mech_pop: player i's mech broke at tick (Force Field) */
+void starfx_mech_pop(int i, int tick) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || g_s[i].kind != K_DOWN_SHIELD) return;
+    g_s[i].until = tick + g_s[i].v[1]; g_s[i].st[2]++;
+    LOG("[starfx] Force Field: player %d shielded %d %% until tick %d\n", i, g_s[i].v[0], g_s[i].until);
+}
 /* superfix_status.c cheat_zone: Rule Bending's Value1 (20: "+20% reload speed" for allies in Meeple's zone) for player i, 0
  * when player i does not carry the card */
 int starfx_area_reload(int i) {
@@ -168,9 +252,6 @@ int starfx_reload_pct(int i, uint8_t *ch) {
     return 0;
 }
 
-#define VTOF(o) ((int)((uint8_t *)PTR(o, 0) - g_libg->base))
-#define B(off) ((uint8_t *)g_libg->base + (off))
-extern Module *g_libg;
 /* env.c my_root, after the root: the brawler vch (player vi) went from alive to dead; attacker ach (player ai or -1) */
 void starfx_kill(uint8_t *ach, int ai, int vi, int tick) {
     if (!g_on || !ach || ai < 0 || ai >= NBE_MAXP || ai == vi || vi < 0) return;
@@ -212,7 +293,6 @@ int starfx_heat_keep(int i) {
 int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i].kind == K_START_TOKENS ? g_s[i].v[0] : 0; }
 
 /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
-enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
 /* env.c my_root, with the star power modifiers: Do Not Pass Go's extra damage for a hit of player ai's brawler ach on vch
  * through the projectile src, 0 when it is not one through environment */
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
@@ -243,6 +323,7 @@ int starfx_speed(int i, uint8_t *ch, int base) {
     if (S->kind == K_SPEED_LOWHP && I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < SPEED_LOWHP_BELOW_PCT * I32(ch, 0x3c8)) {
         S->st[2]++; return base * (100 + SPEED_LOWHP_PCT) / 100;
     }
+    if (S->kind == K_ENEMY_SPEED && S->near) { S->st[2]++; return base * (100 + VIGIL_PCT) / 100; }
     return 0;
 }
 
@@ -253,6 +334,18 @@ int starfx_tick_player(int i, uint8_t *ch, int alive, int tick) {
     if (S->kind == K_SPEED_LOWHP) {
         int low = I32(ch, 0x3c8) > 0 && I32(ch, 0x3c4) * 100 < SPEED_LOWHP_BELOW_PCT * I32(ch, 0x3c8);
         if (low != S->low) { S->low = low; resend = 1; }
+    }
+    if (S->kind == K_ENEMY_SPEED && env_bf_chars) {   /* Vigilance: an enemy brawler within VIGIL_R */
+        uint8_t *cs[NBE_MAXP]; int tm[NBE_MAXP], near = 0;
+        int np = env_bf_chars(((void *(*)(void *))B(0xb6a378))(ch), cs, tm, NBE_MAXP);
+        for (int j = 0; j < np && !near; j++) if (j != i && cs[j] && tm[j] != tm[i]) {
+            long dx = I32(cs[j], 0x38) - I32(ch, 0x38), dy = I32(cs[j], 0x3c) - I32(ch, 0x3c);
+            near = dx * dx + dy * dy <= (long)VIGIL_R * VIGIL_R;
+        }
+        if (near != S->near) { S->near = near; resend = 1; }
+    }
+    if (S->kind == K_FOCUS_SHIELD) {   /* Hard Candy: her Focus bar (for the log) */
+        static int nlog; if (tick % 20 == 0 && nlog++ < 30) LOG("[starfx] Mandy player %d: bar type %d value %d of %d at tick %d\n", i, I32(ch, 0xc08), I32(ch, 0xbf8), I32(ch, 0xc0c), tick);
     }
     if (S->kind == K_HEAL_MISSING && S->v[1] > 0 && tick >= S->next_heal) {
         int hp = I32(ch, 0x3c4), mx = I32(ch, 0x3c8);

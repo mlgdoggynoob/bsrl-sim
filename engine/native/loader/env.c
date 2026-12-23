@@ -220,6 +220,7 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
+int starfx_shot_damage(uint8_t *ach, int ai, uint8_t *src, int d); void starfx_mech_pop(int i, int tick);   /* Improvise; Force Field */
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
@@ -561,6 +562,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         if (pa || pv) {
             int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
             if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
+            if (pa && !E.in_own_call) nd = starfx_shot_damage((uint8_t *)attacker, ai, (uint8_t *)src, nd);
             if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
         }
     }
@@ -1396,6 +1398,7 @@ static int mech_pop(void *sim, uint8_t *c, int before) {
     g_meg_mech[ow] = cd; g_meg_small[ow] = ((void *(*)(void *))B(0xb6a384))(nc);
     E.sent_valid[ow] = 0; E.moving[ow] = 0; E.pf[ow].n = 0;   /* a new brawler: resend the move */
     g_mech_pops++;
+    starfx_mech_pop(ow, I32(sim, 0x10));   /* star power round: Force Field */
     LOG("[env] mech pop: player %d mech %d -> Meg %d hp %d/%d at %d,%d\n", ow, I32(c, 8), I32(nc, 8), I32(nc, 0x3c4), I32(nc, 0x3c8),
         I32(nc, 0x38), I32(nc, 0x3c));
     return 1;

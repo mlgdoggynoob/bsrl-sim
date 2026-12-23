@@ -341,9 +341,17 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    "last_shot_damage": ({"damage_dealt"}, ((2, "%", "damage"),)),   # Lola's Improvise: V2 % more from her last round (starfx_shot_damage)
+    "downgrade_shield": ({"shield"}, ((1, "%", "shield"), (2, "ticks", "time"))),   # Meg's Force Field: V1 % less damage taken for V2 ticks after the eject
+    "heal_ulti": ({"heal"}, ((1, "lvl", "heal"),)),        # Meg's Heavy Metal: V1 at power 11 healed per enemy hit of the mech's super
+    "shield_while_charged_up": ({"shield"}, ((1, "%", "shield"),)),   # Mandy's Hard Candy: V1 % less damage taken while Focused
+    # Lily's Vigilance: starfx.c VIGIL_PCT % faster with an enemy within VIGIL_R ("super": the text's "Super charge radius" names
+    # that range, the host gives no super charge)
+    "enemy_area_increase_speed": ({"speed", "super"}, (("VIGIL_PCT", "%", "speed"),)),
+    "freeze_damage": (set(), ()),   # Lou's Hypothermia: up to HYPO_PCT % less damage dealt by a frozen brawler (the text's <VALUE1> is not decoded)
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
+        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat", "shield": r"shield"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -377,7 +385,8 @@ def star_host(name, ctype, values):
     if not fx: return set(), []
     import desc_values as DV
     conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    k = starfx_consts()   # an index that is a name: starfx.c's own #define (a status effect's or area's number)
+    return set(fx[0]), [conv[u](values[i - 1] if isinstance(i, int) else k.get(i)) + (r,) for i, u, r in fx[1]]
 
 
 def _clause(text, nums, k):
