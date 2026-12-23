@@ -19,7 +19,7 @@
  int starfx_tick_player(int i, uint8_t *ch, uint8_t *pl, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
  void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed);
  int starfx_proj_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick, int own);   /* Bad Karma, X-Factor, Hype */
-@@ -567,6 +568,7 @@
+@@ -579,6 +580,7 @@
              int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
              if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
              if (pa && E.in_own_call != 1) nd += starfx_proj_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10), E.in_own_call);
@@ -27,7 +27,7 @@
              if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
          }
      }
-@@ -1454,6 +1456,7 @@
+@@ -1469,6 +1471,7 @@
      g_meg_mech[ow] = cd; g_meg_small[ow] = ((void *(*)(void *))B(0xb6a384))(nc);
      E.sent_valid[ow] = 0; E.moving[ow] = 0; E.pf[ow].n = 0;   /* a new brawler: resend the move */
      g_mech_pops++;

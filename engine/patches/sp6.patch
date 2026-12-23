@@ -18,7 +18,7 @@
  static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
  /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
  extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
-@@ -517,6 +518,7 @@
+@@ -525,6 +526,7 @@
  int superfix_rage_damage(void *attacker, void *victim, void *src, int dmg) __attribute__((weak));   /* superfix_status.c: Ash's Rage */
  int superfix_mender_hit(void *victim, void *attacker, void *src) __attribute__((weak));   /* superfix_status.c: Glowy's tethers */
  int superfix_storm_contact(uint8_t *src) __attribute__((weak));   /* superfix.c: Ziggy's storm projectile */
@@ -26,7 +26,7 @@
  void superfix_rage_hit(void *attacker, void *victim, void *src, int removed, int storm) __attribute__((weak));
  static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *attacker, void *src, int a7,
                          int s0, int s1, void *s2, int s3, int s4, int s5, int s6, int s7, int s8, int s9) {
-@@ -642,8 +644,9 @@
+@@ -654,8 +656,9 @@
      uint64_t r = o_root(victim, a1, dmg, a3, a4, attacker, src, a7, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9);
      if (waiting(ow)) { I32(victim, 0x3c4) = before; E.charge_level = saved_level; return r; }   /* respawning: invulnerable */
      if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
@@ -38,7 +38,7 @@
      {   /* Jacky's Counter Crush (Driller_unique, starfx_reflect; sp3): the card's % of the hp she lost hits every living enemy
           * character within its radius at once, she the attacker, through the hooked root (in_own_call 3, as the charge hits:
           * the status and star modifiers, a respawning brawler's invulnerability and the duo knock-out apply, it records the
-@@ -1196,6 +1199,9 @@
+@@ -1211,6 +1214,9 @@
       * else it pathfinds around walls (0xb51550): Bull, Fang's hypercharged super and Bonnie's launch set both for the call,
       * everyone else keeps the pathfinder */
      uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e);
@@ -48,7 +48,7 @@
      if (full && (type == 1 || oc_fang || hop)) { U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1; }
      ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
      U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
-@@ -1206,6 +1212,7 @@
+@@ -1221,6 +1227,7 @@
      { uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
        for (int k = 1; k >= 0; k--) if (sk && k < n && sk[k]) { uint8_t *d = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[k], 0);
            if (d && I32(d, 0x1a8) == 2) { I32(ch, 0x6d8) = k + 1; break; } } }

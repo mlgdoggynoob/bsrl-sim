@@ -24,7 +24,7 @@
  static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
  /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
  extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
-@@ -561,6 +564,7 @@
+@@ -573,6 +576,7 @@
          if (pa || pv) {
              int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
              if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
@@ -32,7 +32,7 @@
              if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
          }
      }
-@@ -1157,6 +1161,7 @@
+@@ -1172,6 +1176,7 @@
          g_cj[k] = (ChargeJob){id, I32(ch, 0x80), dmg, I32(sim, 0x10), 0, I32(ch, 0x6d8) == 2 || type == 16, type, push, -1000000, -1000000,
                                area1, area_end, PTR(ch, 0x550), area2, {0}, hit_st, tx - x0, ty - y0, 0, pct > 0 ? pct : 0, x0, y0,
                                speed, 0};
@@ -40,7 +40,7 @@
          /* trail (Stu's fire, Berry's paint, Trunk's ants): while +0x490 is set and +0x550 holds area data, the character tick
           * spawns it through 0xb47360 each time the charger is farther than the area's Radius (+0x12c) from the last spawn point
           * (+0xc98/+0xc9c); the far point makes the first one land at the start. Only the client constructor writes +0x550. */
-@@ -1228,6 +1233,7 @@
+@@ -1243,6 +1248,7 @@
                       * charge-end listeners, hypercharge refill or pull */
          if (superfix_status_charge_end) superfix_status_charge_end(ch);
          return; }
@@ -48,7 +48,7 @@
      if (j->type == 16) charge_land(sim, j, ch, x, y);
      /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
       * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
-@@ -1314,7 +1320,7 @@
+@@ -1329,7 +1335,7 @@
               * minimum, no cap, target): pct % of a brawler's max HP, at least d; a special target (box) takes d */
              if (j->pct > 0 && j->dmg > 0) d = ((int (*)(int, int, int, int, int, int, void *))B(0xc70898))(j->pct, d, 1, 0, d, -1, c);
              if (just_popped(c)) continue;
@@ -57,7 +57,7 @@
              /* a super's hits do not recharge that super (as the leap bombs: sf_explode restores the owner's charge) */
              int np_; void **ps_ = players(sim, &np_); uint8_t *pl_ = j->owner >= 0 && j->owner < np_ ? ps_[j->owner] : NULL;
              int charge0 = pl_ ? I32(pl_, 0x54) : 0;
-@@ -1325,7 +1331,7 @@
+@@ -1340,7 +1346,7 @@
              int sp = j->dmg > 0 && j->ulti && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84) ? hyper_spirit_damage(ch, d) : 0;
              if (sp > 0) o_root(c, j->owner, sp, sp, 0, ch, NULL, 1, x, y, NULL, 0, 0, 0, 1, 0, 0, 0);
              if (pl_ && j->ulti) I32(pl_, 0x54) = charge0;
@@ -66,7 +66,7 @@
              /* the skill's OnChargeHitStatusEffect on the hit enemy, through the status store (superfix_status.c) with the
               * arguments of the area enemy call 0xb2a71c (source player, team, source object, source character, kind 2 = super) */
              if (j->hit_st && !pc && I32(c, 0x3c4) > 0 && I32(c, 0x84) != I32(ch, 0x84))
-@@ -1337,6 +1343,7 @@
+@@ -1352,6 +1358,7 @@
              /* a negative ChargePushback (El Primo's hypercharged OverchargedChargePushback -100, "brings enemies to the
               * Epicenter") pulls: charge_end draws the hit enemies to the landing point */
              E.in_own_call = 0; record_event(c, ch, pc ? hp0 + 1 : hp0, pc ? 1 : I32(c, 0x3c4)); g_charge_hits++;
@@ -74,7 +74,7 @@
              if (!pc) split_link(sim, c, hp0, ch, j->owner, NULL);
              v = objvec(sim, &n);
          }
-@@ -2049,7 +2056,7 @@
+@@ -2064,7 +2071,7 @@
          int alive = c && I32(c, 0x3c4) > 0 && !waiting(i);   /* gear round: the shield's regeneration; a bush change re-sends the move */
          if (alive) hyper_trail_tick(i, c);
          if (gear_tick_player(i, c, alive, c && alive && gear_has(i, 0) ? bush_at(sim, I32(c, 0x38), I32(c, 0x3c)) : 0)) E.sent_valid[i] = 0;

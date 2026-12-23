@@ -20,7 +20,7 @@
  static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
  /* harder native bots (botfx.c, notes/native_bot_level.md part 2): every call is skipped while g_bf_on is 0 */
  extern int g_bf_on; void botfx_install(void); void botfx_build(void *sim); void botfx_tick(void *sim);
-@@ -603,6 +605,27 @@
+@@ -615,6 +617,27 @@
                                                    g_redirects, I32(victim, 8), dmg, I32(gen, 8), pct, blk, g0, I32(gen, 0x3c4));
          }
      }
@@ -48,7 +48,7 @@
      /* gadget round (issue #46): Trunk's inversion heals the hit, Draco's Last Stand clamps it to hp - 1. Not for a hit the
       * game drops anyway (Meg just ejected, a respawning brawler) and not for the storm's damage [?] (the cards speak of
       * damage taken from attacks; a gas tick would spend Trunk's inversion) */
-@@ -614,6 +637,29 @@
+@@ -626,6 +649,29 @@
      if (vchar && mode3 && gadget_root_post) gadget_root_post(victim, attacker, src, before - I32(victim, 0x3c4));   /* gadget round */
      if (vchar && mode3 && attacker && VTOF(attacker) == VT_CHAR && before - I32(victim, 0x3c4) > 0)   /* star power round: Snappy Sniping, sp1's hit cards */
          starfx_hit((uint8_t *)attacker, I32(attacker, 0x80), (uint8_t *)victim, I32(victim, 0x80), (uint8_t *)src, before - I32(victim, 0x3c4));
@@ -77,8 +77,8 @@
 +    }
      if (vchar && mode3 && attacker && superfix_cc_crab_hit && before - I32(victim, 0x3c4) > 0)   /* Clancy's tokens (#113) */
          superfix_cc_crab_hit((uint8_t *)attacker, (uint8_t *)victim, src);
-     int pop = vchar && mode3 && mech_pop(E.sim, victim, before);   /* the mech's HP is gone, Meg stands in its place */
-@@ -960,6 +1006,11 @@
+     if (vchar && mode3 && attacker && newbrawl_hit) newbrawl_hit((uint8_t *)attacker, (uint8_t *)victim, src, before - I32(victim, 0x3c4));   /* #31: Cosmo's magnet, Vince's super */
+@@ -974,6 +1020,11 @@
  void env_area_tick(uint8_t *a) {
      if (!a) return;
      uint8_t *d = PTR(a, 0x10), *sim = ((uint8_t *(*)(void *))B(0xb6a378))(a);
@@ -90,7 +90,7 @@
      if (!d || !sim || (I32(d, 0x118) != 35 && I32(d, 0x118) != AREA_HEAL_DMG) || (I32(d, 0x118) == 35 && g_native_charge != 1)) return;
      int id = I32(a, 8), now = I32(sim, 0x10), ax = I32(a, 0x38), ay = I32(a, 0x3c);
      for (int i = 0; i < g_nhot; i++)   /* an entry holds for 300 ticks (the longest puddle lives 120): a new episode reuses ids */
-@@ -2620,6 +2671,10 @@
+@@ -2642,6 +2693,10 @@
      int wh[2]; uint32_t h = snap_map(sim, g_maptmp, NBE_MAP_CAP, wh);
      if (h != g_emap_hash) { enc_map_build(&g_emap, g_maptmp, wh[0], wh[1]); g_emap_hash = h; }
  }
@@ -99,9 +99,9 @@
 +    uint8_t *c = obj_by_id(E.sim, player_char_id(ps[i])); return c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 ? c : NULL;
 +}
  int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
- static int bush_at(void *sim, int x, int y) {   /* gear round: a bush tile (300 units) at world (x, y) on the live map */
-     static void *last_sim; static int last_tick = -1;
-@@ -2696,6 +2751,7 @@
+ /* bsrl-sim #31 (newbrawl_nov.c): player i (+0x54 its super charge, +0x58 full); the aim_deg its action sent this step (1) or
+  * none; a hit of attacker atk on character c through the damage root as the charge landing's (zone_damage's for an attack's
+@@ -2752,6 +2807,7 @@
      return lvl >= 3 ? INVIS_FULL : (lvl > 0 || skill) ? INVIS_SEE : 0;
  }
  static int g_invis[16];

@@ -23,7 +23,7 @@
  int starfx_shot_damage(uint8_t *ach, int ai, uint8_t *src, int d); void starfx_mech_pop(int i, int tick);   /* Improvise; Force Field */
  int starfx_tick_player(int i, uint8_t *ch, uint8_t *pl, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
  void starfx_hit(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int removed);
-@@ -564,13 +566,16 @@
+@@ -576,13 +578,16 @@
      if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
      if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* star power round (issue #47): the cards' damage dealt / taken modifiers (before the gear shield) */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
@@ -42,7 +42,7 @@
      }
      if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* gear round (issue #51): LowHealthDamage of the attacker, then the victim's shield */
          int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
-@@ -1287,6 +1292,7 @@
+@@ -1302,6 +1307,7 @@
          if (superfix_status_charge_end) superfix_status_charge_end(ch);
          return; }
      if (j->ulti) starfx_super_end(j->owner, ch);   /* star powers (sp2): Steel Hoops, Meteor Rush */
@@ -50,10 +50,10 @@
      if (j->type == 16) charge_land(sim, j, ch, x, y);
      /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
       * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
-@@ -2679,6 +2685,17 @@
-     uint8_t *c = obj_by_id(E.sim, player_char_id(ps[i])); return c && VTOF(c) == VT_CHAR && I32(c, 0x3c4) > 0 ? c : NULL;
+@@ -2735,6 +2741,17 @@
+     ((void (*)(void *, int, int, int, void *, int, int, int, long, long))B(0xb41554))(c, pid, amt * P11_SCALE, 1, NULL, 1, 0, 0, 0, 0);
+     E.heal_level = 0;
  }
- int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
 +#define WALL_NEAR 300   /* [?] Kick, Push's "near walls": a wall tile within one tile (300 units) of Ollie's centre */
 +int env_wall_near(int x, int y) {   /* round sp5 (starfx.c Kick, Push): a wall tile overlaps the square WALL_NEAR around (x, y) */
 +    void *sim = E.sim; static void *last_sim; static int last_tick = -1;
