@@ -28,6 +28,13 @@
  *   portal_healing 20 (DoorMan_unique_2, New Perspective) a character that goes through Gray's doors (his own move at the
  *                                                   cast too) heals V1 % of its max hp: starfx_portal, from superfix_moves.c
  *                                                   portal_pass, by the doors' owner's card; capped at max hp; by data id
+ *   super_area_recharge_buff 20 (Meeple_unique_2, Rule Bending) brawlers of Meeple's team inside her super's zone reload V1 %
+ *                                                   faster: starfx_area_reload, asked by superfix_status.c cheat_zone, by data id
+ *   environment_pierce_damage 300 (Meeple_unique, Do Not Pass Go) a projectile of the carrier that hits an enemy through
+ *                                                   environment (libg's line test 0xa56dc0 on the sim's tile map, from the
+ *                                                   projectile's start +0xb0 to the victim, is blocked: it passed a wall in her
+ *                                                   zone) deals V1 at the power level more (600; the card's <VALUE1>, libg
+ *                                                   0x90c6bc / 0x90eb00): starfx_pierce_bonus, from env.c's damage root; by data id
  * The cards still reach the config (+0x08, offline.c); libg's own readers of other cards run as before. NB_STAR_FX=0 turns
  * these off. State per player: NbeResp star_*. */
 #include "nbhost.h"
@@ -39,7 +46,7 @@
 #define PTR(p, o) (*(void **)((uint8_t *)(p) + (o)))
 
 /* cards.csv Type enums (what star_audit prints for the cards, 2026-11-25) */
-enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL };
+enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERSERK, K_HEAL_MISSING, K_STEAL_HEAL, K_STEAL_DMG, K_SPEED_LOWHP, K_RELOAD_HIT, K_START_TOKENS, K_RELOAD_KILL, K_HEAL_BLINK, K_HEAL_PORTAL, K_AREA_RELOAD, K_ENV_PIERCE };
 #define ETYPE_REDUCE_ALL      82   /* Driller_unique_2 */
 #define ETYPE_LOWHP_SHIELD    38   /* BullDude_unique_2 */
 #define ETYPE_FULLHP_REDUCE   150  /* DoorMan_unique */
@@ -61,6 +68,10 @@ enum { K_NONE = 0, K_REDUCE_ALL, K_LOWHP_SHIELD, K_FULLHP_REDUCE, K_PREY, K_BERS
 #define CARD_HEAL_BLINK 23001069
 /* Gray's New Perspective (DoorMan_unique_2, row 23000536, Type portal_healing) */
 #define CARD_HEAL_PORTAL 23000536
+/* Meeple's Rule Bending (Meeple_unique_2, row 23000876, Type super_area_recharge_buff): superfix_status.c cheat_zone asks for its Value */
+#define CARD_AREA_RELOAD 23000876
+/* Meeple's Do Not Pass Go (Meeple_unique, row 23000875, Type environment_pierce_damage): starfx_pierce_bonus */
+#define CARD_ENV_PIERCE 23000875
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
 #define SPEED_LOWHP_PCT 35
@@ -83,6 +94,8 @@ static int kind_of(int etype, int card) {
     if (card == CARD_RELOAD_KILL) return K_RELOAD_KILL;
     if (card == CARD_HEAL_BLINK) return K_HEAL_BLINK;
     if (card == CARD_HEAL_PORTAL) return K_HEAL_PORTAL;
+    if (card == CARD_AREA_RELOAD) return K_AREA_RELOAD;
+    if (card == CARD_ENV_PIERCE) return K_ENV_PIERCE;
     struct { int e, k; } t[] = { {ETYPE_REDUCE_ALL, K_REDUCE_ALL}, {ETYPE_LOWHP_SHIELD, K_LOWHP_SHIELD}, {ETYPE_FULLHP_REDUCE, K_FULLHP_REDUCE},
         {ETYPE_PREY, K_PREY}, {ETYPE_BERSERK, K_BERSERK}, {ETYPE_HEAL_MISSING, K_HEAL_MISSING}, {ETYPE_STEAL_HEAL, K_STEAL_HEAL},
         {ETYPE_STEAL_DMG, K_STEAL_DMG} };
@@ -123,6 +136,12 @@ int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, 
     return (int)nd;
 }
 
+/* superfix_status.c cheat_zone: Rule Bending's Value1 (20: "+20% reload speed" for allies in Meeple's zone) for player i, 0
+ * when player i does not carry the card */
+int starfx_area_reload(int i) {
+    if (!g_on || i < 0 || i >= NBE_MAXP || g_s[i].kind != K_AREA_RELOAD) return 0;
+    g_s[i].st[2]++; return g_s[i].v[0];
+}
 /* superfix_status.c my_reload_pct: this card's part of the reload aggregate r for the brawler ch of player i */
 int starfx_reload_pct(int i, uint8_t *ch) {
     if (!g_on || i < 0 || i >= NBE_MAXP || !ch) return 0;
@@ -171,6 +190,18 @@ int starfx_start_tokens(int i) { return g_on && i >= 0 && i < NBE_MAXP && g_s[i]
 
 /* env.c my_root, after the root: removed hp of the brawler vch (player vi) by attacker ach (player ai) through src */
 enum { SVT_PROJ = 0x1209318 };   /* env.c's projectile vtable */
+/* env.c my_root, with the star power modifiers: Do Not Pass Go's extra damage for a hit of player ai's brawler ach on vch
+ * through the projectile src, 0 when it is not one through environment */
+int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src) {
+    if (!g_on || !ach || !vch || !src || ai < 0 || ai >= NBE_MAXP || g_s[ai].kind != K_ENV_PIERCE) return 0;
+    if (VTOF(src) != SVT_PROJ || PTR(src, 0xe0) != ach) return 0;   /* her own projectile */
+    void *sim = ((void *(*)(void *))B(0xb6a378))(src), *map = sim ? PTR(sim, 0x68) : NULL;
+    if (!map) return 0;
+    if (((int (*)(void *, int, int, int, int))B(0xa56dc0))(map, I32(src, 0xb0), I32(src, 0xb4), I32(vch, 0x38), I32(vch, 0x3c))) return 0;   /* 1: clear */
+    SFx *S = &g_s[ai]; int v = S->v[0] + (LEVEL - 1) * (S->v[0] / 10); S->st[1]++;
+    static int nlog; if (nlog++ < 12) LOG("[starfx] Do Not Pass Go: player %d's projectile %d through environment: +%d\n", ai, I32(src, 8), v);
+    return v;
+}
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed) {
     if (!g_on || !ach || !src || removed <= 0 || ai < 0 || ai >= NBE_MAXP || vi < 0 || vi == ai) return;
     SFx *A = &g_s[ai];

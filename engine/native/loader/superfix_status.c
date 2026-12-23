@@ -1097,9 +1097,9 @@ static int same_area_immune(uint8_t *d, uint8_t *o, int t) {   /* 1 = skip o; el
  *   HotAndOverheals 45 (Pam's hypercharged turret, MinigunOverchargedHealingStationHeal): the data's type is set to Hot 4 at
  *     its first area tick (and the apply run once), so libg heals with it as with the normal turret's HealingStationHeal;
  *     the overheal shield (OverHealTicks / MaxOverHeal / OverHealMultiplier) is superfix.c's turret heal + hyper.c's hyper_overheal.
+ *   MeepleCheatArea 44 (Meeple's super, bsrl-sim #113): its wall pierce is libg's; Rule Bending's reload (cheat_zone).
  * Not done: SpeedBuff 11 / IncreaseHealth 22 (no row in use), ReloadSpeedBuff 12 (only MechaDudeReloadTower's area, a
- *   summon nothing spawns), MeepleCheatArea 44 (its statuses' AttackThroughWalls / MoveThroughWalls / pierce have no
- *   reader here), ShootsProjectileToSource 51 (Mortis's hypercharged dash: its MortisOverchargedBulletSpawner area is
+ *   summon nothing spawns), ShootsProjectileToSource 51 (Mortis's hypercharged dash: its MortisOverchargedBulletSpawner area is
  *   never spawned in this build). Walls (MeepleWallSpawn 42, GladiatorWallSpawn 55) and HpBasedStun 43: spawnfix.c and
  *   superfix_cc.c. Notes: notes/issue19-final.md. */
 #define SC_TICKS 20   /* super charge areas: CustomValue once a second (a guess: the rate is server code, not in the client) */
@@ -1210,10 +1210,33 @@ static void oil_tick(uint8_t *ch, int t) {   /* from the character update: one o
         }
     }
 }
+/* bsrl-sim #113: Meeple's Critical Success (MeepleCheatArea 44: MeepleSuperArea r 1000, the hypercharged
+ * MeepleOverchargedSuperArea r 1300, 10 s). Its wall pierce ("allowing all team projectiles in the Super area to pierce
+ * through environment", TID_MEEPLE_ULTI_DESC) is libg's own: measured (meeple_check), her shots and her teammates' from inside
+ * the zone go through walls, an enemy's from inside do not, and none once the zone is gone. Rule Bending (Meeple_unique_2,
+ * super_area_recharge_buff, Value 20: "Critical success also increases allies reload speed within the area by 20%") has no
+ * reader in this libg: here, at every tick of the area, every live brawler of the owner's team within libg's reach of the
+ * area (0xb2b298; Meeple too) gets the Value in the reload aggregate (zone mark ZN_RELOAD, already r: T x 100 / (100 + r))
+ * when the area's owner carries the card (starfx.c starfx_area_reload).
+ * Not done: the hypercharged MeepleOverchargedPassWall status's MoveThroughWalls / Water (no mover reader). */
+static long g_ncheat_reload;
+int starfx_area_reload(int i);   /* starfx.c: Rule Bending's Value of player i's card, 0 without it */
+static void cheat_zone(uint8_t *a, uint8_t *d, uint8_t *owner, int t) {
+    int rb = is_char(owner) ? starfx_area_reload(env_char_owner(owner)) : 0;
+    if (rb <= 0) return;
+    int n, team = ((geti_t)B(0xb6a820))(a), ax = I32(a, 0x38), ay = I32(a, 0x3c); void **v = objects(owner, &n);
+    for (int i = 0; v && i < n; i++) {
+        uint8_t *o = v[i];
+        if (!is_char(o) || I32(o, 0x3c4) <= 0 || ((geti_t)B(0xb6a820))(o) != team || !(((geti_t)B(0xb34de4))(o) & 1)) continue;
+        long dx = I32(o, 0x38) - ax, dy = I32(o, 0x3c) - ay, rr = ((int (*)(void *, void *))B(0xb2b298))(d, o);
+        if (dx * dx + dy * dy <= rr * rr) { zone_mark(o, ZN_RELOAD, rb, t); g_ncheat_reload++; }
+    }
+}
 static void area_extra(uint8_t *a, uint8_t *d, int type) {
     uint8_t *owner = PTR(a, 0x108);
     if (!owner) return;
     int t = now_tick(a); if (t < 0) return;
+    if (type == 44) { cheat_zone(a, d, owner, t); return; }   /* Meeple's super (above) */
     if (type == 3 && I32(d, 0x154) > 0) return;   /* libg's gate let it through */
     if (type == 19) { AreaRec *r = area_rec(a, d, t, t); if (r->n++ == 0) oil_add(a, d, t); return; }   /* Amber's oil (above) */
     if (type == 32 || type == 33) {   /* issue #19 final: the owner's marks, every tick of the area */
@@ -1304,7 +1327,7 @@ void superfix_status_area(uint8_t *a) {
     }
     if (d) { int ty = I32(d, 0x118);   /* issue #19 leftovers: the dropped types above */
         if (ty == 1 || ty == 3 || ty == 10 || ty == 17 || ty == 23 || ty == 26 || ty == 29 || ty == 31 ||
-            ty == 18 || ty == 19 || ty == 32 || ty == 33 || ty == 40 || ty == 45 || ty == 57) { area_extra(a, d, ty); return; } }
+            ty == 18 || ty == 19 || ty == 32 || ty == 33 || ty == 40 || ty == 44 || ty == 45 || ty == 57) { area_extra(a, d, ty); return; } }
     if (!d || I32(d, 0x118) != 36) return;
     void *self = PTR(d, 0x88), *ally = PTR(d, 0x90), *enemy = PTR(d, 0x98);
     uint8_t *owner = PTR(a, 0x108);
@@ -1374,9 +1397,9 @@ void superfix_status_status(void) {
         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld\n",
+        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
         g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
-        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end);
+        g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload);
 }

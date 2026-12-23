@@ -760,10 +760,10 @@ SPEC = {
     ]),
     "Meeple": B("Meeple", "ranged", [
         T("attack", "damage", "shot hurts the enemy hit", "confirmed"),
-        W("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed", "zone spawns but its wall-pierce status has no reader: the super has no effect"),
+        T("super", "area", "lobbed super leaves a zone where team shots pierce walls", "confirmed"),
     ], unprobed=[
         "shot homes slightly toward the nearest enemy",
-        "shots from inside the zone pass walls (sim missing)",
+        "shots from inside the zone pass walls (meeple_check)",
         "super is lobbed over walls",
         "super deals no damage by itself",
     ]),

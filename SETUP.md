@@ -436,6 +436,13 @@ result with `engine/`:
   shot splits only on an enemy hit, its splits evenly round the circle from a right angle to the flight ([?] the server's
   rule). Not modelled: the hypercharge's extra stage, the reset on a goal / round end, immunity in the air.
   `python -m surge_check`.
+- `meeple_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Meeple. Her super's wall pierce (MeepleCheatArea 44)
+  is libg's own and was already right: measured, her shots and her teammates' from inside the zone go through walls, an
+  enemy's do not, and none after the zone's 10 s. Her star powers had no reader: Rule Bending (Meeple_unique_2) gives brawlers
+  of her team inside the zone the card's 20 % faster reload (`superfix_status.c` `cheat_zone`, `starfx.c`
+  `starfx_area_reload`); Do Not Pass Go (Meeple_unique) adds its 300 at the power level (600) to a hit of her projectile
+  whose line from its start to the victim crosses environment (`starfx.c` `starfx_pierce_bonus`, from env.c's root).
+  `python -m meeple_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

@@ -1,5 +1,5 @@
 """Shared pieces of the one-boot live checks of brawler scenes: charge_check, bolt_check, ash_check, chester_check,
-clancy_check, rail_check and berry_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
+clancy_check, rail_check, berry_check and meeple_check (supers), doug_check, fury_check, glowy_check, gigi_check, damian_check,
 draco_check, gray_check and surge_check (scripted scenes). Here: the actions (fire kinds, IDLE, act), the command line, the host boot,
 a battle's div and reset (`battle`: a runner after SETTLE ticks; `new_battle`: the div of a battle with these brawlers,
 teams of two by default), the scene runner `Scene` (every player idle and every native AI off unless a scene says
