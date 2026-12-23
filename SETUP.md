@@ -459,6 +459,16 @@ result with `engine/`:
   percent at the cast and the cast empties the bar. Her star powers: Heat Retention (Cooker_unique, ulti_consume_heat) keeps
   Value1 % (50) of the Heat at the super, Heat Shield (Cooker_unique_2, heat_shield) takes Value2 % (20) off the damage she
   takes while her Heat is over Value1 % (80). `python -m pearl_check`.
+- `jae_yong_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Jae-Yong's Mix It Up! never swapped his modes:
+  libg's both-skills change (0xb80e3c, from the cast of a super with SkillChangeType 5) calls the stubbed change-skill for slot
+  0 (the weapon's SecondarySkill) and slot 1 (the super's), and both stayed as they were, so he shot the Work shot and cast the
+  heal burst forever. `superfix_cc.c` (`jae_*`) serves those two calls for a brawler whose own weapon pairs with its
+  SecondarySkill: each slot takes the paired row once idle, keeping its ammo and timers (Work shot 1500 <-> Party shot 1700 that
+  heals teammates it pierces by 1300; heal burst 1500 <-> speed burst +30 %). `superfix_status.c` `superfix_proj_trail`
+  (called from `env.c` `env_tick_leave`; RE-IMPLEMENTED, nothing in this libg spawns them): a flying projectile whose
+  SpawnAreaEffectTrail (ProjectileData +0x158) is a StatusEffect area drops it every AreaEffectTrailMinDistance (+0x160, 300)
+  units, and those areas apply their Self / Ally status every tick while they live (his slipstream: +20 % speed for 15 ticks to
+  him and teammates on it). `python -m jae_yong_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

@@ -51,6 +51,10 @@
  *     ammo (+0x18) and timers stay, as every stage row has the same MaxCharge, RechargeTime and type (+0x44, ctor 0xb7aa98).
  *     Tokens are per player and battle (he keeps his stage when he respawns), cleared at a new battle (env.c env_on_build).
  *     The Recon star power's start tokens (starfx.c starfx_start_tokens) count with them.
+ *   - Jae-Yong (Alternator, bsrl-sim #113): Mix It Up! flips Work / Party mode. A super with SkillChangeType 5 / 7 calls
+ *     libg's both-skills change 0xb80e3c, whose two change-skill calls (0xb80ed4 slot 0: the weapon's SecondarySkill;
+ *     0xb80f00 slot 1: the super's) are served for a two-mode brawler only (jae_*, below): the instance takes the paired row
+ *     once idle, keeping its ammo and timers.
  * NB_SUPERFIX=0 turns this off with the rest, NB_SUPERFIX_CC=0 this part alone; NB_SUPERFIX_DBG=1 logs every stun / silence / swap. */
 #include "nbhost.h"
 #include "nbenv_proto.h"
@@ -410,10 +414,58 @@ static void crab_tick(uint8_t *ch) {
     }
 }
 
+/* Jae-Yong (Alternator, bsrl-sim #113): Mix It Up! A super whose row has SkillChangeType 5 or 7 calls libg's both-skills
+ * change 0xb80e3c (from the cast at 0xb7cd68), which passes the weapon's SecondarySkill to change-skill for slot 0 (call
+ * at 0xb80ed4) and the super's SecondarySkill for slot 1 (0xb80f00). Here those two calls are served for a two-mode
+ * brawler only: one whose own weapon (CharacterData +0x260) and its SecondarySkill name each other (AlternatorWeaponSpeed
+ * <-> AlternatorWeaponHeal), and only with the SecondarySkill of the row the slot holds now (Ulti Heal <-> Ulti Speed). The
+ * slot's instance takes the new row by its data pointer (+0) once idle (+0x8 ActiveTime left, +0x30 running; slot 1 not
+ * mid-charge, char +0x6d8 2), as Clancy's stages: ammo (+0x18) and timers stay (both rows of a pair have the same
+ * MaxCharge, RechargeTime and type). Other supers with SkillChangeType 5 / 7 (WeaponThrower, Daredevil, Shadowdemon ...)
+ * stay a no-op as before. */
+typedef struct { uint8_t *ch; int id; void *want[2]; } Jae;
+static Jae g_jae[16]; static long g_njae_swap;
+static int jae_pair(uint8_t *ch, int slot, void *data) {   /* a served both-skills change of a two-mode brawler */
+    uint8_t *cd = ((uint8_t *(*)(void *))B(0xb6a384))(ch), *own = cd ? PTR(cd, 0x260) : NULL, **sk = PTR(ch, 0x458);
+    uint8_t *sec = own ? PTR(own, SD_STAGE1) : NULL;   /* a pair of two rows (Clancy's stage rows name themselves) */
+    if (!sec || sec == own || PTR(sec, SD_STAGE1) != own) return 0;
+    if (!sk || I32(ch, 0x464) <= slot || !sk[slot]) return 0;
+    uint8_t *cur = PTR(sk[slot], 0);
+    return cur && PTR(cur, SD_STAGE1) == data && PTR((uint8_t *)data, SD_STAGE1) == cur;
+}
+static void jae_set(uint8_t *ch, int slot, void *data) {
+    Jae *j = NULL, *free_ = NULL;
+    for (int k = 0; k < 16; k++) {
+        if (g_jae[k].ch == ch && g_jae[k].id == I32(ch, 8)) j = &g_jae[k];
+        else if (!free_ && (!g_jae[k].ch || (!g_jae[k].want[0] && !g_jae[k].want[1]))) free_ = &g_jae[k];
+    }
+    if (!j) { j = free_ ? free_ : &g_jae[0]; *j = (Jae){ch, I32(ch, 8), {NULL, NULL}}; }
+    j->want[slot] = data;
+    if (g_superfix_dbg) LOG("[superfix] cc: jae ch %d slot %d -> skill %d queued, tick %d\n", I32(ch, 8), slot, I32(data, 0x20), now_tick(ch));
+}
+static void jae_tick(uint8_t *ch) {
+    for (int k = 0; k < 16; k++) {
+        Jae *j = &g_jae[k];
+        if (j->ch != ch || j->id != I32(ch, 8)) continue;
+        uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+        for (int s = 0; s < 2; s++) {
+            uint8_t *in = sk && s < n ? sk[s] : NULL;
+            if (!j->want[s] || !in) continue;
+            if (I32(in, 8) > 0 || U8(in, 0x30) || (s == 1 && I32(ch, 0x6d8) == 2)) continue;   /* still running: wait */
+            PTR(in, 0) = j->want[s]; j->want[s] = NULL; g_njae_swap++;
+            if (g_superfix_dbg) LOG("[superfix] cc: jae ch %d slot %d -> skill %d, tick %d\n", I32(ch, 8), s, I32(PTR(in, 0), 0x20), now_tick(ch));
+        }
+    }
+}
+
 /* 0xb35c3c(ch, slot, SkillData, w3, w4, w5) */
 static void my_change_skill(uint8_t *ch, int slot, void *data) {
     void *ret = __builtin_return_address(0);
     if (on() && slot == 1 && data && is_char(ch) && ret == (void *)B(0xc28b58)) { jester_set(ch, data, "spawn"); return; }
+    if (on() && (slot == 0 || slot == 1) && data && is_char(ch) && ret == (void *)B(slot ? 0xb80f04 : 0xb80ed8)) {   /* both-skills change */
+        if (jae_pair(ch, slot, data)) jae_set(ch, slot, data);
+        return;
+    }
     if (!on() || slot != 0 || !data || !is_char(ch)) return;
     int rt = ret == (void *)B(0xb9c4c0);                 /* R-T's split (see the header) */
     uint8_t *cd = rt ? ((uint8_t *(*)(void *))B(0xb6a384))(ch) : NULL;
@@ -482,7 +534,7 @@ static void blk_mark(uint8_t *ch) {
 void superfix_cc_tick(uint8_t *ch) {
     if (!on() || !is_char(ch)) return;
     for (int i = 0; i < g_nsw; i++) if (g_sw[i].ch == ch && g_sw[i].want) do_swap(ch, &g_sw[i]);
-    if (I32(ch, 0x3c4) > 0) { jester_tick(ch); crab_tick(ch); }
+    if (I32(ch, 0x3c4) > 0) { jester_tick(ch); crab_tick(ch); jae_tick(ch); }
     int blocked = I32(ch, 0x3c4) > 0 && (U8(ch, CH_LOSECTL) || U8(ch, CH_STASIS) || I32(ch, CH_STUN_TICKS) > 0), k;
     for (k = 0; k < g_nblk && !(g_blk[k].ch == ch && g_blk[k].id == I32(ch, 8)); k++) {}
     if (blocked && k == g_nblk) {   /* a new stun: stop the path the character is on (the mover only refuses new moves) */
@@ -505,7 +557,7 @@ void superfix_cc_install(void) {
     hook_replace(g_libg, 0xb35c3c, (void *)my_change_skill);
     hook_enter(g_libg, 0xb73eb8, on_proj_hit);
     g_cc_on = 1;
-    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T), Chester's super roll and Clancy's stages installed\n");
+    LOG("[superfix] stuns, silences, the weapon swaps (Draco, R-T), Chester's super roll, Clancy's stages and Jae-Yong's modes installed\n");
 }
 void env_status_counts(long o[7]) __attribute__((weak));
 void superfix_cc_status(void) {
@@ -513,6 +565,6 @@ void superfix_cc_status(void) {
         LOG("[superfix] env (this battle): moves re-timed by statuses %ld, rooted %ld; hits scaled %ld; inputs refused %ld; "
             "moves re-sent %ld; taunted / feared steps %ld, native moves %ld\n", o[0], o[1], o[2], o[3], o[4], o[5], o[6]); }
     LOG("[superfix] cc: stuns trap %ld, projectile %ld, area %ld; silences projectile %ld, area %ld; immune %ld; out of sight %ld; "
-        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld; Clancy tokens %ld, stage swaps %ld\n", g_nstun_trap, g_nstun_proj,
-        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint, g_ncrab_tok, g_ncrab_stage);
+        "paths stopped %ld; weapon swaps %ld (waited %ld); freeze meter adds %ld, freezes %ld; Chester super rolls %ld, mints %ld; Clancy tokens %ld, stage swaps %ld; Jae-Yong mode swaps %ld\n", g_nstun_trap, g_nstun_proj,
+        g_nstun_area, g_nsil, g_nsil_area, g_nimm, g_nlos_block, g_nstop, g_nswap, g_nswap_wait, g_nfreeze_add, g_nfreeze, g_njroll, g_nmint, g_ncrab_tok, g_ncrab_stage, g_njae_swap);
 }

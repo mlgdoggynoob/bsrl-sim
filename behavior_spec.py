@@ -592,10 +592,10 @@ SPEC = {
     ]),
     "Alternator": B("Jae-Yong", "ranged", [
         T("attack", "damage", "wide piercing shot damages the enemy", "confirmed"),
-        U("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed", "likely has it (superfix rebuilds the trail areas); not measured"),
+        T("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed"),
         T("super", "heal", "switching to party mode heals him and mates nearby", "confirmed"),
     ], unprobed=[
-        "super swaps attack and next super between work and party modes (sim probably never swaps)",
+        "super swaps attack and next super between work and party modes (superfix_cc.c jae_*, jae_yong_check)",
         "party-mode shot heals mates it passes through",
         "work-mode super burst speeds him and mates up",
         "shot pierces every character",
@@ -1216,7 +1216,6 @@ XFAIL = {
     ("HookDude", "super.pull"): gap("no host code for Gene's grab, only a client flag", "hand projectile, target not pulled"),
     ("CrossBomber", "super.push"): gap("push lives in the area row, not measured", "6800 damage, no knockback"),
     ("SoulCollector", "super.push"): gap("pushback object on the card, size not measured", "projectile, no knockback"),
-    ("Alternator", "attack.area"): gap("likely has the trail, not measured", "speed shot hit, no trail area seen"),
     ("JetpackGirl", "super.move"): gap("no flight code found for Janet", "bombs dropped, Janet did not travel"),
     ("Samurai", "super.move"): gap("Kenji's position during the super is unmeasured", "slash hit, no dash seen"),
     ("Attacher", "super.stun"): gap("the normal super does not stun (the sim stuns only when hypercharged)", "target walked 805 u/s"),

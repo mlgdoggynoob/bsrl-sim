@@ -1382,6 +1382,7 @@ static void area_extra(uint8_t *a, uint8_t *d, int type) {
     }
 }
 
+static int ptrail_area(void *a);   /* (below) a projectile trail area */
 void superfix_status_area(uint8_t *a) {
     if (!g_superfix || !mode() || !a) return;
     uint8_t *d = ((getp_t)B(0xb6a384))(a);
@@ -1408,7 +1409,7 @@ void superfix_status_area(uint8_t *a) {
     /* issue #64: so does a summon's own area (superfix_summon_area: it lives as long as its summon) whose Self / Ally status is
      * Refreshable: Starr Nova's MagicalGirlFlyArea (MagicalGirlLevitation, 10 ticks, "float inside of the area") */
     int summon_own = !(((geti_t)B(0xb34de4))(owner) & 1) && ((self && U8(self, SE_REFRESH)) || (ally && U8(ally, SE_REFRESH)));
-    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own), again = ar->n++ > 0;
+    int rep = interval <= 0 && ((hyper_area_oc_only && hyper_area_oc_only(a)) || summon_own || ptrail_area(a)), again = ar->n++ > 0;
     ar->next = interval > 0 ? t + interval : rep ? t + 1 : 0x7fffffff;
     int n; void **v = objects(owner, &n); if (!v) return;
     int team = ((geti_t)B(0xb6a820))(a), player = ((geti_t)B(0xb6a754))(a), ax = I32(a, 0x38), ay = I32(a, 0x3c);
@@ -1427,6 +1428,49 @@ void superfix_status_area(uint8_t *a) {
         ((apply_t)B(0xb35dd0))(o, st, player, team, a, owner, I32(a, 0xf8), 0, -1, -1, 0);
         hits++; g_narea_hits++;
         v = objects(owner, &n); if (!v) break;   /* a trigger cannot run here (deferred to the char tick), but stay safe */
+    }
+}
+
+/* Projectile trails (bsrl-sim #113, Jae-Yong's slipstream; RE-IMPLEMENTED): ProjectileData +0x158 is the skin's
+ * SpawnAreaEffectTrail (table loader 0xaf9284, getter 0xafa814; AlternatorProjectileSpeedTrail) and +0x160 its
+ * AreaEffectTrailMinDistance (0xafa81c; 300); the projectile init at 0xb6ff58 copies them into the projectile, but nothing
+ * in this libg spawns the areas (none was ever seen live). Here, once per tick (env.c env_tick_leave), every flying
+ * projectile (+0x90 finished 0) whose trail area is a StatusEffect area (+0x118 == 36) and whose source (+0xe0) is a live
+ * character drops that area at its position when first seen and again each MinDistance units it travelled since the last
+ * one (the shipped helper 0xb35c40, kind 2, as Bolt's trail); superfix_status_area then gives its StatusEffectSelf / Ally
+ * (AlternatorProjectileSpeedTrail: +20 % speed for 15 ticks) every tick while it lives to the owner and his teammates
+ * inside (a trail speeds whoever walks on it later; such an area has no TickInterval, so it would apply only once). Other trail kinds
+ * (Amber's PetrolDistribution flask trail, Berry's HotAndDot paint) keep their own code. */
+#define PTRAIL_MAX 64
+typedef struct { uint8_t *pj; int id, x, y, seen; } PTrail;
+static PTrail g_ptrail[PTRAIL_MAX]; static long g_nptrail;
+#define PTAREA_MAX 128   /* trail areas this file spawned (2.5 s each: a few shots' worth), so superfix_status_area repeats them */
+static struct { void *a; int id; } g_ptarea[PTAREA_MAX]; static int g_ptarea_pos;
+static int ptrail_area(void *a) {
+    for (int k = 0; k < PTAREA_MAX; k++) if (g_ptarea[k].a == a && g_ptarea[k].id == I32(a, 8)) return 1;
+    return 0;
+}
+void superfix_proj_trail(void *sim) {
+    if (!g_superfix || !g_st_on || !sim || !PTR(sim, 0)) return;
+    void *h = PTR(sim, 0); int n = I32(h, 0xc); void **o = PTR(h, 0);
+    static int stamp; stamp++;
+    for (int i = 0; o && i < n; i++) {
+        uint8_t *pj = o[i];
+        if (!pj || (int)((uint8_t *)PTR(pj, 0) - g_libg->base) != VT_PROJ || I32(pj, 0x90)) continue;
+        uint8_t *d = PTR(pj, 0x10), *ad = d ? PTR(d, 0x158) : NULL, *src = PTR(pj, 0xe0);
+        if (!ad || I32(ad, 0x118) != 36 || !is_char(src) || I32(src, 0x3c4) <= 0 || !PTR(src, 0x20)) continue;
+        int x = I32(pj, 0x38), y = I32(pj, 0x3c), md = I32(d, 0x160), k, f = -1;
+        for (k = 0; k < PTRAIL_MAX && !(g_ptrail[k].pj == pj && g_ptrail[k].id == I32(pj, 8)); k++)
+            if (f < 0 && (!g_ptrail[k].pj || g_ptrail[k].seen != stamp - 1)) f = k;   /* empty, or a projectile gone */
+        int fresh = k == PTRAIL_MAX;
+        if (fresh) { if (f < 0) continue; k = f; g_ptrail[k] = (PTrail){pj, I32(pj, 8), x, y, stamp}; }
+        PTrail *t = &g_ptrail[k]; t->seen = stamp;
+        long dx = x - t->x, dy = y - t->y;
+        if (!fresh && (md <= 0 || dx * dx + dy * dy < (long)md * md)) continue;
+        t->x = x; t->y = y;
+        void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(src, ad, x, y, 0, 2, NULL);
+        if (a) { g_nptrail++; g_ptarea[g_ptarea_pos].a = a; g_ptarea[g_ptarea_pos].id = I32(a, 8); g_ptarea_pos = (g_ptarea_pos + 1) % PTAREA_MAX; }
+        if (g_superfix_dbg) LOG("[superfix] st: projectile %d trail area %d at %d,%d (%p)\n", I32(pj, 8), data_id(ad), x, y, a);
     }
 }
 
@@ -1465,9 +1509,9 @@ void superfix_status_status(void) {
         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
         "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
-        "trail ticks %ld, mech deploys %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
+        "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
-        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
         g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
 }
