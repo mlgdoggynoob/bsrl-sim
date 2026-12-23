@@ -488,6 +488,16 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp5.patch` (round sp5, a diff on top of the other patches, after `pierce_super.patch`): five star powers whose reader
+  is compiled out (`starfx.c`, by data id). Thorny Gloves (Rosa_unique_2): her main attack projectile does Value1 % (30)
+  more while her super runs [?] (the text's "+<VALUE1> damage" read as a percent: 30 % of her 1000 punch is the wiki's
+  +300). Handle With Care (SpawnerDude_unique): every Value1 ms (4000) the next suitcase explosion (his damage with no
+  source object) does Value2 % (40) more on every target it hits [?] (the timer from the start, then from the charged
+  explosion). Recording (Splitter_unique_2): R-T's head while his legs live and the legs take Value1 % (20) less
+  (`superfix_moves.c` `superfix_split_partner`, `starfx_pet_taken` from env.c's root). Kick, Push (Skater_unique): 20 %
+  faster (status SkaterStarPowerSpeedBoost) while a wall tile is within one tile [?] (`env.c` `env_wall_near`). Renegade
+  (Skater_unique_2): from the end of his super dash (`env.c` `charge_end`) a Value1 (3000) shield that decays to 0 over
+  Value2 ticks (80) takes damage first. `python -m sp5_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

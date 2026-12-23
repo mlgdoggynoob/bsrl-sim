@@ -314,7 +314,8 @@ STAR_WORDS = {
     "speed": r"movement speed|\b(?:runs?|moves?|walks?)\b[^.]{0,30}\bfaster|(?<!reload )\bspeed boost",   # not "reload speed"
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
-    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
+    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage"
+                    r"|\bgain\w*\W+(?:\S+\W+){0,2}?damage|damage (?:\S+ ){0,6}is increased",   # Rosa's "punches gain +n damage", Mr. P's "explosion damage ... is increased"
     "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
@@ -341,9 +342,14 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    "reduce_all_damage_splitter": ({"damage_taken"}, ((1, "%", "damage"),)),   # R-T's Recording: V1 % less damage taken while split, head and legs
+    "damage_buff_super": ({"damage_dealt"}, ((1, "%", "damage"),)),   # Rosa's Thorny Gloves: her punches V1 % more during her super ([?] V1 as a percent)
+    "explosion_damage_increase": ({"damage_dealt"}, ((1, "ms", "time"), (2, "%", "damage"))),   # Mr. P's Handle With Care: every V1 ms the next explosion V2 % more
+    "wall_speed": ({"speed"}, ((None, "WALL_SPEED_PCT", "speed"),)),   # Ollie's Kick, Push: starfx.c WALL_SPEED_PCT % faster by a wall (the card's status)
+    "consumable_shield_charge": ({"shield"}, ((1, "", "shield"), (2, "ticks", "time"))),   # Ollie's Renegade: a V1 shield decaying over V2 ticks after his dash
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
+        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat", "shield": r"shield"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number
@@ -376,8 +382,9 @@ def star_host(name, ctype, values):
     fx = STAR_FX.get(ctype)
     if not fx: return set(), []
     import desc_values as DV
-    conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    k = starfx_consts()   # a (None, NAME, role) entry: the host's own #define NAME in starfx.c (a number from a status row)
+    conv = {"ms": lambda v: (v / 1000.0, "s"), "lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
+    return set(fx[0]), [(k.get(u), "%", r) if i is None else conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
 
 
 def _clause(text, nums, k):

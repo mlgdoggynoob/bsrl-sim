@@ -220,6 +220,8 @@ int gear_tick_player(int i, uint8_t *ch, int alive, int bush); void gear_publish
 void starfx_clear(void); void starfx_reset_player(int i, void *cfg); void starfx_install(void); void starfx_publish(NbeResp *r);
 int starfx_damage(uint8_t *ach, int ai, uint8_t *vch, int vi, int d, int storm, int tick); void starfx_kill(uint8_t *ach, int ai, int vi, int tick);
 int starfx_pierce_bonus(uint8_t *ach, int ai, uint8_t *vch, uint8_t *src);   /* Meeple's Do Not Pass Go */
+int starfx_src_bonus(uint8_t *ach, int ai, uint8_t *vch, int vi, uint8_t *src, int d, int tick);   /* round sp5: Thorny Gloves, Handle With Care */
+int starfx_pet_taken(uint8_t *vch, uint8_t *ach, int d, int storm); void starfx_dash_end(int i, uint8_t *ch, int tick);   /* Recording's legs, Renegade */
 int starfx_tick_player(int i, uint8_t *ch, int alive, int tick); int starfx_speed(int i, uint8_t *ch, int base);
 void starfx_hit(uint8_t *ach, int ai, int vi, uint8_t *src, int removed);
 static int bush_at(void *sim, int x, int y);   /* the live tile map has a bush at world (x, y) (encoder map, below) */
@@ -558,11 +560,14 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
     if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
     if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* star power round (issue #47): the cards' damage dealt / taken modifiers (before the gear shield) */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
+        int nd = dmg;
         if (pa || pv) {
-            int nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
+            nd = starfx_damage(pa ? (uint8_t *)attacker : NULL, pa ? ai : -1, pv ? (uint8_t *)victim : NULL, pv ? vi : -1, dmg, E.in_own_call == 1, I32(E.sim, 0x10));
             if (pa && !E.in_own_call) nd += starfx_pierce_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, (uint8_t *)src);
-            if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
+            if (pa && !E.in_own_call && VTOF(victim) == VT_CHAR) nd += starfx_src_bonus((uint8_t *)attacker, ai, (uint8_t *)victim, pv ? vi : -1, (uint8_t *)src, nd, I32(E.sim, 0x10));
         }
+        if (!pv && VTOF(victim) == VT_CHAR) nd = starfx_pet_taken((uint8_t *)victim, (uint8_t *)attacker, nd, E.in_own_call == 1);   /* R-T's legs */
+        if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; }
     }
     if (dmg > 0 && !E.split_hit && mode3 && E.sim && victim) {   /* gear round (issue #51): LowHealthDamage of the attacker, then the victim's shield */
         int ai, vi; void *pa = owner_player(E.sim, attacker, &ai), *pv = owner_player(E.sim, victim, &vi);
@@ -1228,6 +1233,7 @@ static void charge_end(void *sim, ChargeJob *j, uint8_t *ch) {   /* the charge f
                      * charge-end listeners, hypercharge refill or pull */
         if (superfix_status_charge_end) superfix_status_charge_end(ch);
         return; }
+    if (j->ulti) { int pi; if (owner_player(sim, ch, &pi)) starfx_dash_end(pi, ch, I32(sim, 0x10)); }   /* round sp5: Ollie's Renegade */
     if (j->type == 16) charge_land(sim, j, ch, x, y);
     /* Stu's hypercharge (overcharge_ulti_recharge_on_charge 261, Roller_overcharge 4000: "Stu's Super can be used continuously
      * while Hypercharged"; RE-IMPLEMENTED: no card-value reader asks for type 261, the code is the server's): a dash that ends
@@ -2614,6 +2620,17 @@ static void enc_map_update(void *sim) {
     if (h != g_emap_hash) { enc_map_build(&g_emap, g_maptmp, wh[0], wh[1]); g_emap_hash = h; }
 }
 int env_char_owner(void *ch) { return E.sim && ch && VTOF(ch) == VT_CHAR ? brawler_owner(E.sim, ch) : -1; }   /* gear round: player index of a brawler, -1 */
+#define WALL_NEAR 300   /* [?] Kick, Push's "near walls": a wall tile within one tile (300 units) of Ollie's centre */
+int env_wall_near(int x, int y) {   /* round sp5 (starfx.c Kick, Push): a wall tile overlaps the square WALL_NEAR around (x, y) */
+    void *sim = E.sim; static void *last_sim; static int last_tick = -1;
+    if (!sim) return 0;
+    if (sim != last_sim || I32(sim, 0x10) != last_tick) { enc_map_update(sim); last_sim = sim; last_tick = I32(sim, 0x10); }
+    if (!g_emap.wall) return 0;
+    for (int ty = (y - WALL_NEAR) / 300; ty <= (y + WALL_NEAR) / 300; ty++)
+        for (int tx = (x - WALL_NEAR) / 300; tx <= (x + WALL_NEAR) / 300; tx++)
+            if (tx >= 0 && ty >= 0 && tx < g_emap.W && ty < g_emap.H && g_emap.wall[ty * g_emap.W + tx]) return 1;
+    return 0;
+}
 static int bush_at(void *sim, int x, int y) {   /* gear round: a bush tile (300 units) at world (x, y) on the live map */
     static void *last_sim; static int last_tick = -1;
     if (!sim) return 0;

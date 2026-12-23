@@ -132,7 +132,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | DeadMariachi_unique_2 | DeadMariachi | damage_super | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
 | Whirlwind_unique_2 | Whirlwind | ulti_defense | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
 | Baseball_unique_2 | Baseball | shield_homerun | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
-| Rosa_unique_2 | Rosa | damage_buff_super | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
+| Rosa_unique_2 | Rosa | damage_buff_super | DONE (round sp5, `sp5_check`): her main attack projectile +V1 % while her super runs ([?] V1 read as a percent: 30 % of her 1000 punch is the wiki's +300); starfx.c starfx_src_bonus |
 | BowDude_unique_2 | BowDude | stun_trap | libg reads it (star_audit.LIVE, #20) |
 | Mechanic_unique_2 | Mechanic | turret_electricity | libg reads it (star_audit.LIVE, #20) |
 | RocketGirl_unique_2 | RocketGirl | extra_bullet | Brock's fourth ammo: the ammo capacity is a skill field (Value 1 = one more); no host hook, not measured |
@@ -155,7 +155,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | BeeSniper_unique_2 | BeeSniper | shield_while_charged_shots | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
 | Mummy_unique | Mummy | increase_dmg_consecutive_dot | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
 | Mummy_unique_2 | Mummy | ulti_leach_health | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
-| SpawnerDude_unique | SpawnerDude | explosion_damage_increase | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
+| SpawnerDude_unique | SpawnerDude | explosion_damage_increase | DONE (round sp5, `sp5_check`): every V1 ms the next suitcase explosion (his damage with no source object) +V2 %; starfx.c starfx_src_bonus |
 | SpawnerDude_unique_2 | SpawnerDude | secondary_pet_buff | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Speedy_unique | Speedy | component_sp | generic (libg attaches its Traits / Components at spawn); the effect is not a stat a short A/B can measure (shot shape, super heal, super duration, area slow): not measured, not handed out |
 | Speedy_unique_2 | Speedy | running_charges_weapon | libg reads it (star_audit.LIVE, #20) |
@@ -222,7 +222,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Beamer_unique | Beamer | charged_bullet_speed | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Beamer_unique_2 | Beamer | shield_while_charged_up | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
 | Splitter_unique | Splitter | tag_lasts_longer | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
-| Splitter_unique_2 | Splitter | reduce_all_damage_splitter | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
+| Splitter_unique_2 | Splitter | reduce_all_damage_splitter | DONE (round sp5, `sp5_check`): head with living legs and the legs take V1 % less damage (superfix_moves.c superfix_split_partner, starfx_pet_taken) |
 | Puppeteer_unique | Puppeteer | reload_debuff | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Puppeteer_unique_2 | Puppeteer | ulti_movement_speed | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Maisie_unique | Maisie | attack_max_distance_damage | libg reads it (star_audit.LIVE, #20) |
@@ -270,8 +270,8 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Lightyear_unique_3 | Lightyear | alt_character | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Meeple_unique | Meeple | environment_pierce_damage | libg reads it (star_audit.LIVE, #20) |
 | Meeple_unique_2 | Meeple | super_area_recharge_buff | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
-| Skater_unique | Skater | wall_speed | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
-| Skater_unique_2 | Skater | consumable_shield_charge | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
+| Skater_unique | Skater | wall_speed | DONE (round sp5, `sp5_check`): +20 % move speed (status SkaterStarPowerSpeedBoost) while a wall tile is within one tile [?] (env.c env_wall_near) |
+| Skater_unique_2 | Skater | consumable_shield_charge | DONE (round sp5, `sp5_check`): a V1 shield decaying over V2 ticks from the end of his super dash (env.c charge_end -> starfx_dash_end) |
 | Morningstar_unique_1 | Morningstar | changing_projectile_additional_area | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Morningstar_unique_2 | Morningstar | return_projectile_status_effect | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Chronomancer_unique_1 | Chronomancer | reload_debuff | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
