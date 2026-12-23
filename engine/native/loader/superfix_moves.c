@@ -87,6 +87,22 @@
  * stunned (superfix_cc.c), longer the longer the pull. The hypercharged torpedo that stops on a wall gives the super back.
  * The speed, the radius and the stun times are host guesses (no data columns).
  *
+ * Rod cast (Nori, KatanaKid; issue #113): his weapon KatanaKidWeaponSlash is a hold-aim skill (UseHoldAim) whose held
+ * versions are his Brawler_KatanaKid component's Skills KatanaKidWeaponRanged / KatanaKidWeaponFullChargeRanged (component
+ * type 27, ctor 0xb941ac); the component's tick 0xb948ec only forgets its cast projectile, the swap, the pull and the jump
+ * are server code (TID_KATANA_KID_WEAPON_DESC: "Charging his attack casts his fishing rod. The longer the charge, the
+ * farther he casts. He can pull himself to a wall or Brawler - dashing through Brawlers and dealing damage. At max charge,
+ * he will jump over walls!"). A tap stays the slash. Here, on env.c's NbeAction.fire 5 (superfix_nori_cast: aim, charge
+ * share): after the charge (NORI_CHARGE x share ticks) the skill's projectile (KatanaKidProjectile, or the full-charge one)
+ * flies CastingRange .. MaxCastingRange (800 .. 2400 u) by the share, carrying the skill's Damage (720). Its end
+ * (superfix_grapple_end -> nori_end): on a character (it took the projectile's hit), a straight dash to NORI_THROUGH past it;
+ * on a wall, a dash to the open ground in front of it, or at full charge a straight jump (NORI_JUMP_H high, moved a step a
+ * tick by nori_tick: the charge mover stops at walls) to the first open ground within NORI_JUMP_MAX behind it; at its range
+ * end, nothing. A dash's contact
+ * (env.c env_dash_hits) hits every other enemy he passes once for the same Damage. The charge time, the pull speed and the
+ * distances are host guesses. The fish his slash hits catch are libg's own (the component's hit listener 0xb94a0c counts
+ * them in +56; a host run read 1 after one slash hit and 0 after his super). Not modelled: His Mother's Son (card off).
+ *
  * Portals (Gray, DoorManUlti, type 16): libg drops the two Portal items; their link, Gray's move to the far door at the cast,
  * the doors' on / off / cooldown times, the walk-in teleport and the leave / arrive areas are here (portal_tick, see the comment
  * there), the hypercharged pair's shield in hyper.c, New Perspective's heal in starfx.c.
@@ -366,6 +382,7 @@ int env_dash_start(uint8_t *ch, int tx, int ty, int speed);   /* env.c: the nati
 int superfix_cc_stun(uint8_t *ch, int ticks, const char *why);
 int gadget_buoy_nostun(uint8_t *ch) __attribute__((weak));   /* gadget.c: Buzz's Reserve Buoy, "his next Super does not stun" */
 static int walkable_now(void *sim, int x, int y);
+static void nori_end(uint8_t *pr, int reason);   /* Nori's rod cast (below) */
 /* spawnfix.c's projectile end (0xb75998): a grapple that stopped (reason 3: on a character it does not pierce; 2 / 4: the
  * other stops of the projectile tick 0xb70650..0xb70668, the wall in a live trace: Buzz's torpedo at the wall tile) pulls
  * its owner there (a straight dash, the path Bull's charge lays); the hypercharged one (the super's OverchargedProjectiles:
@@ -374,6 +391,7 @@ static int walkable_now(void *sim, int x, int y);
 void superfix_grapple_end(uint8_t *pr, int reason) {
     uint8_t *d = pr ? PTR(pr, 0x10) : NULL, *ch = pr ? PTR(pr, 0xe0) : NULL;
     if (!mode() || !pr || I32(pr, 0x90) != 0) return;
+    if (d && I32(d, 0x234) == 18) { nori_end(pr, reason); return; }   /* Nori's rod (below, NORI_UP) */
     if (!d || I32(d, 0x234) != 5 || !ch || VTOF(ch) != VT_CHAR || I32(ch, 0x3c4) <= 0) return;   /* ProjectileData UniqueProperty (getter 0xafab98) */
     static uint8_t *nlast; static int nlast_start, nostun;   /* issue #46: the torpedo after a Reserve Buoy, hit or miss */
     if (pr != nlast || I32(pr, 0x28) != nlast_start) { nlast = pr; nlast_start = I32(pr, 0x28); nostun = gadget_buoy_nostun && gadget_buoy_nostun(ch); }
@@ -431,6 +449,172 @@ static int grapple_tick(GrJob *j) {   /* 0 = job over: the pull ended -> the lan
     if (g_superfix_dbg) LOG("[superfix] grapple landing char %d at %d,%d after %.0f u: %d stunned for %d ticks%s\n", j->id, x, y, dist, hits, ticks,
                             j->nostun ? " (Reserve Buoy: no stun)" : "");
     return 0;
+}
+
+/* ======================= Rod cast (Nori, KatanaKid: the hold aim of KatanaKidWeaponSlash, Brawler_KatanaKid component) */
+#define CT_KATANA 27          /* Brawler_KatanaKid's component type (the type-name table 0xaaddd8); ctor 0xb941ac, vtable 0x1209e88 */
+#define KATANA_TICK 0xb948ec  /* its tick (vtable +0x40): only forgets the cast projectile (+64) once it ended */
+#define NORI_UP 18            /* KatanaKidProjectile / KatanaKidFullChargeProjectile UniqueProperty (ProjectileData +0x234) */
+#define NORI_CHARGE 20        /* [?] ticks from the press to a full-charge cast (1 s); a shorter charge casts sooner, in
+                               * proportion. No table column read as it (skill CustomValue 40 is unexplained) */
+#define NORI_COOL 6           /* ticks between two casts: KatanaKidWeaponRanged Cooldown 300 ms */
+#define NORI_SPEED 4000       /* [?] the pull's speed: KatanaKidProjectile's own Speed (projectiles_logic), as Buzz's pull */
+#define NORI_THROUGH 300      /* [?] the pull ends this far past the brawler it hooked ("dashing through Brawlers"; a tile) */
+#define NORI_JUMP_MAX 900     /* [?] how far past the wall it hooked a max-charge jump may land (3 tiles); farther: a pull to the wall */
+#define NORI_JUMP_H 700       /* [?] the jump's peak height (z): superfix_moves.c FJ_H, env.c's leap */
+#define NORI_PROJ_R 130       /* KatanaKidProjectile / ...FullChargeProjectile Radius (projectiles_logic) */
+#define NORI_HIT_SLACK 100    /* the hooked character: centre within NORI_PROJ_R + its CollisionRadius + this */
+typedef struct { uint8_t *ch, *pr; int id, press, fire_at, full, len, last, pstart, jump, x0, y0, seen, jx, jy, jtx, jty, jt, jn; double deg; } NoriJob;
+static NoriJob g_nori[16]; static int g_nnori;
+static long g_nori_cast, g_nori_char, g_nori_wall, g_nori_jump, g_nori_miss;
+void env_dash_hits(uint8_t *ch, int dmg, int push);
+void env_dash_mark(uint8_t *ch, uint8_t *v);
+typedef void *(*nori_spawn_t)(int, int, void *, void *, void *, int, int, int, int, int, int, void *, void *, int, int, void *);
+static uint8_t *katana_comp(uint8_t *ch) {   /* ch's Brawler_KatanaKid component (char +0xa60, count +0xa6c), NULL: not a Nori */
+    int nc = I32(ch, 0xa6c); void **c = PTR(ch, 0xa60);
+    for (int i = 0; c && i < nc && i < 64; i++)
+        if (c[i] && I32(c[i], 0x10) == CT_KATANA && PTR(c[i], 8) == ch && (*(void ***)c[i])[0x40 / 8] == (void *)B(KATANA_TICK)) return c[i];
+    return NULL;
+}
+static uint8_t *katana_skill(uint8_t *comp, int full) {   /* component data Skills (+0xa8, count +0xb4): [0] Ranged, [1] FullChargeRanged */
+    uint8_t *cd = comp ? PTR(comp, 0x30) : NULL; void **sl = cd && I32(cd, 0xa8 + 12) > full ? PTR(cd, 0xa8) : NULL;
+    return sl ? sl[full] : NULL;
+}
+static NoriJob *nori_job(uint8_t *ch, int add) {
+    for (int k = 0; k < g_nnori; k++) if (g_nori[k].ch == ch) {
+        if (g_nori[k].id != I32(ch, 8)) g_nori[k] = (NoriJob){.ch = ch, .id = I32(ch, 8), .press = -1, .fire_at = -1, .last = -100};   /* object reused */
+        return &g_nori[k]; }
+    if (!add || g_nnori >= 16) return NULL;
+    g_nori[g_nnori] = (NoriJob){.ch = ch, .id = I32(ch, 8), .press = -1, .fire_at = -1, .last = -100};
+    return &g_nori[g_nnori++];
+}
+/* env.c, NbeAction.fire 5 (the main attack held): Nori charges his rod and casts it `share` (0, 1] of the way from the
+ * Ranged skill's CastingRange to its MaxCastingRange (8 -> 24: 800 .. 2400 u); share 1 (or out of range) is the full charge
+ * (KatanaKidWeaponFullChargeRanged). -> 1 when taken (a Nori, not charging, casting or pulling, the cooldown over) */
+int superfix_nori_cast(void *sim, int pidx, uint8_t *ch, double deg, double share) {
+    if (!mode() || !ch || VTOF(ch) != VT_CHAR || I32(ch, 0x3c4) <= 0) return 0;
+    uint8_t *comp = katana_comp(ch); if (!comp) return 0;
+    int now = I32(sim, 0x10); NoriJob *j = nori_job(ch, 1); if (!j) return 0;
+    if (j->fire_at >= 0 || j->pr || j->jump || U8(ch, 0x490) || now - j->last < NORI_COOL) return 0;
+    if (!(share > 0 && share < 1)) share = 1;
+    uint8_t *sd = katana_skill(comp, 0); if (!sd) return 0;
+    int cr = ((geti_t)B(0xb0d948))(sd), mx = ((geti_t)B(0xb0d978))(sd);   /* CastingRange, MaxCastingRange (tiles x 100) */
+    if (mx < cr) mx = cr;
+    j->full = share >= 1; j->len = (int)floor((cr + (mx - cr) * share) * 100 + 0.5); j->deg = deg;
+    j->press = now; j->fire_at = now + (int)floor(NORI_CHARGE * share + 0.5);
+    if (g_superfix_dbg) LOG("[superfix] nori char %d (player %d): charge %.2f%s, cast %d u at %.0f deg, tick %d -> %d, fish %d\n", I32(ch, 8),
+                            pidx, share, j->full ? " (full)" : "", j->len, deg, now, j->fire_at, I32(comp, 56));
+    return 1;
+}
+static void nori_fire(NoriJob *j, void *sim, int now) {   /* the charge is over: the rod's projectile goes out */
+    uint8_t *ch = j->ch, *comp = katana_comp(ch), *sd = katana_skill(comp, j->full); j->fire_at = -1;
+    if (!sd || !PTR(ch, 0x20)) return;
+    void **pa = PTR(sd, 0x58); void *pd = pa && I32(sd, 0x58 + 12) > 0 ? pa[0] : NULL;   /* SkillData Projectiles[0] (gadget.c SD_PROJ) */
+    if (!pd) return;
+    int X = I32(ch, 0x38), Y = I32(ch, 0x3c); double r = j->deg * M_PI / 180;
+    int tx = (int)floor(X + j->len * cos(r) + 0.5), ty = (int)floor(Y + j->len * sin(r) + 0.5);
+    /* the projectile spawn 0xb78190 as gadget.c shoot() calls it, kind 4 (not a main attack: no ammo, no attack listeners),
+     * with no damage: it flies through brawlers to a wall or its range (a damaging one came back to him: UniqueProperty 18's
+     * client flight); nori_tick finds the brawler it reaches */
+    uint8_t *p = ((nori_spawn_t)B(0xb78190))(X, Y, ch, ch, pd, tx, ty, 0, 0, 0, 0, NULL, sim, 0, 4, NULL);
+    j->last = now;
+    if (!p) return;
+    j->pr = p; j->pstart = I32(p, 0x28); j->x0 = X; j->y0 = Y; j->seen = 0; g_nori_cast++;
+    if (g_superfix_dbg) LOG("[superfix] nori char %d: rod cast to %d,%d (%d u%s), tick %d\n", I32(ch, 8), tx, ty, j->len, j->full ? ", full" : "", now);
+}
+static int nori_reach(NoriJob *j, void *sim);
+static void nori_tick(NoriJob *j) {
+    uint8_t *ch = j->ch; void *sim = sim_of(ch); int now = sim ? I32(sim, 0x10) : 0;
+    if (j->jump) {   /* the max-charge jump over a wall, moved here a step a tick (the charge mover stops at the wall) */
+        if (I32(ch, 0x3c4) <= 0 || ++j->jt > j->jn) { I32(ch, 0x40) = 0; j->jump = 0; }
+        else {
+            int x = j->jx + (int)((long)(j->jtx - j->jx) * j->jt / j->jn), y = j->jy + (int)((long)(j->jty - j->jy) * j->jt / j->jn);
+            stop_mover(ch); ((void (*)(void *, int, int, int))B(0xb6a61c))(ch, x, y, 0);   /* superfix_teleport's set */
+            I32(ch, 0x40) = j->jt < j->jn ? (int)(NORI_JUMP_H * sin(M_PI * j->jt / j->jn)) : 0;
+            if (j->jt == j->jn) { j->jump = 0;
+                if (g_superfix_dbg) LOG("[superfix] nori char %d: landed at %d,%d\n", I32(ch, 8), x, y); }
+        }
+        return;
+    }
+    if (!sim || I32(ch, 0x3c4) <= 0) { j->fire_at = -1; j->pr = NULL; return; }
+    if (j->fire_at >= 0 && now >= j->fire_at && !U8(ch, 0x490)) nori_fire(j, sim, now);
+    if (j->pr && now - j->last > 40) j->pr = NULL;   /* belt and braces: a cast flies 2400 u in 12 ticks */
+    if (j->pr) nori_reach(j, sim);
+}
+/* the rod's projectile ended (spawnfix.c's projectile end, through superfix_grapple_end) before nori_reach found a brawler:
+ * reason 2..4 a wall (it passes characters), 1 its range end (a miss: nothing) */
+static void nori_hook(NoriJob *j, uint8_t *t, int px, int py);
+static void nori_end(uint8_t *pr, int reason) {
+    uint8_t *ch = PTR(pr, 0xe0); NoriJob *j = ch ? nori_job(ch, 0) : NULL;
+    if (!j || j->pr != pr || I32(pr, 0x28) != j->pstart) return;
+    j->pr = NULL;
+    if (reason < 2 || reason > 4) { g_nori_miss++; if (g_superfix_dbg) LOG("[superfix] nori char %d: cast missed (end %d)\n", I32(ch, 8), reason); return; }
+    nori_hook(j, NULL, I32(pr, 0x38), I32(pr, 0x3c));   /* a wall (it passes through characters) */
+}
+/* the cast's projectile in flight (nori_tick): the first living enemy character within its Radius + the character's (+ slack)
+ * of a point of its way since the last tick is hooked -> 1 */
+static int nori_reach(NoriJob *j, void *sim) {
+    uint8_t *pr = j->pr, *ch = j->ch; int n; void **v = objs(sim, &n); int alive = 0;
+    for (int i = 0; i < n && !alive; i++) alive = v[i] == pr && I32(pr, 0x28) == j->pstart;
+    if (!alive) { j->pr = NULL; return 0; }   /* ended without the end call: nothing */
+    double ux = cos(j->deg * M_PI / 180), uy = sin(j->deg * M_PI / 180);
+    int d1 = (int)((I32(pr, 0x38) - j->x0) * ux + (I32(pr, 0x3c) - j->y0) * uy); if (d1 > j->len) d1 = j->len;
+    for (int d = j->seen; d <= d1; d += 50) {
+        int qx = (int)floor(j->x0 + ux * d + 0.5), qy = (int)floor(j->y0 + uy * d + 0.5);
+        for (int i = 0; i < n; i++) {
+            uint8_t *c = v[i]; if (!enemy(ch, c) || I32(c, 0x84) == I32(ch, 0x84)) continue;   /* the rod passes teammates */
+            long dx = I32(c, 0x38) - qx, dy = I32(c, 0x3c) - qy, rr = NORI_PROJ_R + char_radius(c) + NORI_HIT_SLACK;
+            if (dx * dx + dy * dy <= rr * rr) { j->pr = NULL; nori_hook(j, c, qx, qy); return 1; }
+        }
+    }
+    j->seen = d1 + 1;
+    return 0;
+}
+static void nori_hook(NoriJob *j, uint8_t *t, int px, int py) {   /* t: the brawler hooked, NULL: a wall at (px, py) */
+    uint8_t *ch = j->ch; void *sim = sim_of(ch); if (!sim || I32(ch, 0x3c4) <= 0 || U8(ch, 0x490)) return;
+    uint8_t *sd = katana_skill(katana_comp(ch), j->full);
+    int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c), dmg = sd ? sd_damage(sd) : 0;
+    double L = hypot(px - x0, py - y0); if (L < 1) return;
+    double ux = (px - x0) / L, uy = (py - y0) / L;
+    int tx, ty, len = 0;
+    if (t) {   /* pulled to the brawler and through it: the pull's end NORI_THROUGH past it, back to open ground */
+        int cx = I32(t, 0x38), cy = I32(t, 0x3c); double D = (cx - x0) * ux + (cy - y0) * uy + NORI_THROUGH;
+        tx = cx; ty = cy;
+        for (double b = D; b > 0; b -= 50) { int qx = (int)floor(x0 + ux * b + 0.5), qy = (int)floor(y0 + uy * b + 0.5);
+            if (walkable_now(sim, qx, qy)) { tx = qx; ty = qy; break; } }
+        if (dmg > 0) hit(ch, t, dmg);   /* the rod's hit: the skill's Damage (720, power 1; env.c's root scales it) */
+        g_nori_char++;
+    } else {
+        tx = px; ty = py;
+        for (double b = 0; b < L && !walkable_now(sim, tx, ty); b += 50) { tx = (int)floor(x0 + ux * (L - b) + 0.5); ty = (int)floor(y0 + uy * (L - b) + 0.5); }
+        if (j->full) {   /* max charge: over the wall, to the first open ground behind it */
+            for (double f = 50; f <= NORI_JUMP_MAX; f += 50) {
+                int qx = (int)floor(px + ux * f + 0.5), qy = (int)floor(py + uy * f + 0.5);
+                if (!walkable_now(sim, qx, qy)) continue;
+                /* a straight jump at NORI_SPEED with a height arc, moved by nori_tick: the charge mover (env_charge_start,
+                 * type 11, straight) stopped him at the wall face in a host run, with its wall tests off or on */
+                len = (int)hypot(qx - x0, qy - y0);
+                j->jx = x0; j->jy = y0; j->jtx = qx; j->jty = qy; j->jt = 0; j->jn = (len * 20 + NORI_SPEED - 1) / NORI_SPEED;
+                if (j->jn < 1) j->jn = 1;
+                stop_mover(ch); PTR(ch, 0xca0) = NULL; I32(ch, 0xca8) = -1; I32(ch, 0xcac) = -1;
+                if (len > 0) { g_nori_jump++; j->jump = 1;
+                    if (g_superfix_dbg) LOG("[superfix] nori char %d: max-charge jump over the wall at %d,%d to %d,%d (%d u)\n", I32(ch, 8), px, py, qx, qy, len);
+                    return; }
+                break;
+            }
+        }
+        g_nori_wall++;
+    }
+    /* the pull: a straight dash (Buzz's pull, Bull's path) whose contact hits every enemy he passes once for the Ranged skill's
+     * Damage (720, power 1; env.c scales it as a charge contact) */
+    PTR(ch, 0xca0) = NULL; I32(ch, 0xca8) = -1; I32(ch, 0xcac) = -1;
+    uint8_t s98d = U8(ch, 0x98d), s98e = U8(ch, 0x98e);
+    U8(ch, 0x98d) = 1; U8(ch, 0x98e) = 1;
+    len = env_dash_start(ch, tx, ty, NORI_SPEED);
+    U8(ch, 0x98d) = s98d; U8(ch, 0x98e) = s98e;
+    if (len > 0 && dmg > 0) { env_dash_hits(ch, dmg, 0); if (t) env_dash_mark(ch, t); }   /* the hooked one took the rod's hit */
+    if (g_superfix_dbg) LOG("[superfix] nori char %d: pull to the %s, end %d,%d (%d u), contact damage %d\n", I32(ch, 8),
+                            t ? "brawler" : "wall", tx, ty, len, dmg);
 }
 
 /* ======================= Portals (Gray, DoorManUlti, BehaviorType 16) */
@@ -966,6 +1150,7 @@ static void on_char_tick(uint64_t *ctx) {
     if (g_split_on && VTOF(ch) == VT_CHAR && I32(ch, 0x80) >= 0) split_tick(ch);
     if (VTOF(ch) == VT_CHAR) portal_tick(ch);
     for (int i = 0; i < g_ngr; i++) if (g_gr[i].ch == ch && !grapple_tick(&g_gr[i])) g_gr[i--] = g_gr[--g_ngr];
+    for (int i = 0; i < g_nnori; i++) if (g_nori[i].ch == ch && g_nori[i].id == I32(ch, 8)) nori_tick(&g_nori[i]);
     if (VTOF(ch) == VT_CHAR) kit_watch(ch);
     if (g_nhome && VTOF(ch) == VT_CHAR) blink_tick(ch);
     for (int i = 0; i < g_nkit; i++) if (g_kit[i].ch == ch && !kit_tick(&g_kit[i])) g_kit[i--] = g_kit[--g_nkit];

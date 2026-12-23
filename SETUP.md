@@ -459,17 +459,46 @@ result with `engine/`:
   percent at the cast and the cast empties the bar. Her star powers: Heat Retention (Cooker_unique, ulti_consume_heat) keeps
   Value1 % (50) of the Heat at the super, Heat Shield (Cooker_unique_2, heat_shield) takes Value2 % (20) off the damage she
   takes while her Heat is over Value1 % (80). `python -m pearl_check`.
-- `newbrawl.patch` (issue #31, a diff on top of `pearl_super.patch`): Cosmo and Vince, whose rows `python -m v70_port`
+- `jae_yong_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Jae-Yong's Mix It Up! never swapped his modes:
+  libg's both-skills change (0xb80e3c, from the cast of a super with SkillChangeType 5) calls the stubbed change-skill for slot
+  0 (the weapon's SecondarySkill) and slot 1 (the super's), and both stayed as they were, so he shot the Work shot and cast the
+  heal burst forever. `superfix_cc.c` (`jae_*`) serves those two calls for a brawler whose own weapon pairs with its
+  SecondarySkill: each slot takes the paired row once idle, keeping its ammo and timers (Work shot 1500 <-> Party shot 1700 that
+  heals teammates it pierces by 1300; heal burst 1500 <-> speed burst +30 %). `superfix_status.c` `superfix_proj_trail`
+  (called from `env.c` `env_tick_leave`; RE-IMPLEMENTED, nothing in this libg spawns them): a flying projectile whose
+  SpawnAreaEffectTrail (ProjectileData +0x158) is a StatusEffect area drops it every AreaEffectTrailMinDistance (+0x160, 300)
+  units, and those areas apply their Self / Ally status every tick while they live (his slipstream: +20 % speed for 15 ticks to
+  him and teammates on it). `python -m jae_yong_check`.
+- `nori_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Nori's Fishing Fury (`superfix_moves.c` `nori_*`,
+  env.c, `nbenv_proto.h`). His charged rod cast was missing (the hold-aim skill swap, the pull and the jump are server code;
+  his component's tick only forgets the projectile): a held attack did nothing past the slash's 3.7 tiles. Now
+  NbeAction.fire 5 (aim, super_dist = the charge share; other brawlers: nothing; no policy sends it yet) charges for 20 x share
+  ticks [?], then casts KatanaKidProjectile (the full-charge one at share 1) CastingRange .. MaxCastingRange (800 .. 2400 u)
+  with the skill's Damage (720, x2 power level); on a brawler he is pulled through it (300 u past it [?]), on a wall to the
+  open ground in front of it, at full charge over the wall (a straight jump, 700 high [?], to open ground within 900 u
+  behind it [?]); every other enemy he dashes through takes the same Damage once; at the range end nothing. Pull speed 4000 u/s [?]
+  (the projectile's Speed). env.c: his super's jump (the one damaging ChargeType 11 skill) no longer hits enemies on its
+  path; its end area KatanaKidUltiWarning (KatanaKidHide on him) now carries the skill's Damage, so the burst it chains
+  (KatanaKidUltiDamage) hits at the landing after 800 ms (it dealt 0 before). `python -m nori_check`.
+- `pierce_super.patch` (issue #113, a diff on top of `ziggy_storm.patch`): Pierce's clip and shells (`superfix_status.c`
+  `pierce_ammo`, `superfix_pierce_shell`, `my_pierce_hit`; `superfix_items.c`'s pick-up for item type 69). His weapon has no
+  RechargeTime and the rest of his component tick (libg never calls it) was missing: after three shots he had no ammo for the
+  rest of the battle, his last ammo fired the plain shot, and a picked-up shell gave nothing. Now 60 ticks (Values[0]) at 0
+  ammo give a full clip; at his last ammo slot 0 becomes BulletstormWeaponLastShot (superfix_cc.c's weapon swap) and back
+  once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
+  at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
+  `python -m pierce_check`.
+- `newbrawl.patch` (issue #31, a diff on top of `pierce_super.patch`): Cosmo and Vince, whose rows `python -m v70_port`
   appends to the tables (off until it ran: with no such rows nothing here acts). New `newbrawl.c`: Cosmo's three orbiters
   spawned at his carrier shot's spawn (hyper.c's spawn hook; CirclingProjectiles Values 3 / 0 / 1000), circling the carrier
   with a radius 100 -> 600 over their 31-tick life (hyper.c's circling hook asks first) and damage 25 -> 100 % over 0 -> 80 %
   of it (env.c's proj_pct asks first); his super's hit attaches the magnet area to the enemy (6 s, 1200 radius) and his and his
   teammates' projectiles inside it steer onto that enemy, 20 % faster (libg's steer strength getter 0xb7634c hooked, hyper.c's
-  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; gadget.c's
-  summon factory call, exported as `gadget_summon_at`), taken by walking over or his shot (1 moth each, 99 at most, half lost
+  steer takes the target). Vince's caterpillars (Brawler_Stacker: every 80-140 ticks within 2400 u, at most 5; kept by
+  newbrawl.c, not as libg summons, which would stop enemy shots: so the observation does not show them), taken by walking over or his shot (1 moth each, 99 at most, half lost
   at a knock-out), his super slot on StackerUltiLevel1 / 2 / 3 at 5 / 10 / 20 moths (Clancy's swap), the super's damage
   + 20 per moth per projectile and its 10 s mark (+50 % main attack [?] unit), and the stage 2-4 extras from one guide (one
-  ammo back per super hit, one bounce within 2000 u, the 20 % slow). Enemy hits on a caterpillar deal nothing (Untargetable).
+  ammo back per super hit, one bounce within 2000 u, the 20 % slow).
   The radius curve, the turn rate, the ramp's time base and the mark's unit are marked [?] in the code.
   `python -m newbrawl_check`.
 - `newbrawl_nov.patch` (issue #31, a diff on top of `newbrawl.patch`): Thunder Frogs, Rey and Ruby, whose rows `python -m

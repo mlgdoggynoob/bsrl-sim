@@ -632,10 +632,10 @@ SPEC = {
     ]),
     "Alternator": B("Jae-Yong", "ranged", [
         T("attack", "damage", "wide piercing shot damages the enemy", "confirmed"),
-        U("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed", "likely has it (superfix rebuilds the trail areas); not measured"),
+        T("attack", "area", "work-mode shot leaves a speed trail on the ground", "confirmed"),
         T("super", "heal", "switching to party mode heals him and mates nearby", "confirmed"),
     ], unprobed=[
-        "super swaps attack and next super between work and party modes (sim probably never swaps)",
+        "super swaps attack and next super between work and party modes (superfix_cc.c jae_*, jae_yong_check)",
         "party-mode shot heals mates it passes through",
         "work-mode super burst speeds him and mates up",
         "shot pierces every character",
@@ -922,11 +922,11 @@ SPEC = {
     ]),
     "KatanaKid": B("Nori", "melee", [
         T("attack", "damage", "wide slash damages the enemy in front", "confirmed"),
-        W("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed", "jump path also deals contact damage (env.c); live hits only at the burst"),
+        T("super", "damage", "bursts out of the water and hits the area after a delay", "confirmed"),
         T("super", "move", "super jumps him to the aimed spot", "confirmed"),
     ], unprobed=[
-        "hold to charge a rod cast that pulls him to a wall or brawler (sim missing)",
-        "max-charge cast jumps him over walls (charging up)",
+        "hold to charge a rod cast that pulls him to a wall or brawler (a held attack, NbeAction.fire 5: nori_check)",
+        "max-charge cast jumps him over walls (charging up: nori_check)",
         "hidden and untouchable under water during the super",
         "main-attack hits catch fish that grow the super's size and damage",
         "super jump goes straight over walls",
@@ -984,9 +984,9 @@ SPEC = {
         T("super", "damage", "marked enemies get a homing shot each", "confirmed"),
         T("super", "area", "lobbed marker marks every enemy in an area", "confirmed"),
     ], unprobed=[
-        "attack hits drop shells; pickup refills ammo and fires an auto shot (sim unknown)",
-        "no timed reload: ammo only from shells or emptying the clip (sim unmeasured)",
-        "last ammo in the clip is a bigger critical shot",
+        "attack hits drop shells; pickup refills ammo and fires an auto shot (sim has it: pierce_check)",
+        "no timed reload: ammo only from shells or emptying the clip (sim has it: pierce_check)",
+        "last ammo in the clip is a bigger critical shot (sim has it: pierce_check)",
         "marked shots home and pass walls",
         "super hits drop shells too",
     ]),
@@ -1270,7 +1270,6 @@ XFAIL = {
     ("HookDude", "super.pull"): gap("no host code for Gene's grab, only a client flag", "hand projectile, target not pulled"),
     ("CrossBomber", "super.push"): gap("push lives in the area row, not measured", "6800 damage, no knockback"),
     ("SoulCollector", "super.push"): gap("pushback object on the card, size not measured", "projectile, no knockback"),
-    ("Alternator", "attack.area"): gap("likely has the trail, not measured", "speed shot hit, no trail area seen"),
     ("JetpackGirl", "super.move"): gap("no flight code found for Janet", "bombs dropped, Janet did not travel"),
     ("Samurai", "super.move"): gap("Kenji's position during the super is unmeasured", "slash hit, no dash seen"),
     ("Attacher", "super.stun"): gap("the normal super does not stun (the sim stuns only when hypercharged)", "target walked 805 u/s"),
