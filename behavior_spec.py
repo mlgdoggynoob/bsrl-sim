@@ -1119,9 +1119,9 @@ SPEC = {
         T("super", "move", "super jumps him toward the aim", "confirmed"),
         T("super", "push", "landing knocks enemies back", "confirmed"),
     ], unprobed=[
-        "shot splits into 2 on an enemy hit (sim may also split at max range)",
-        "each super raises a stage: speed, range, 6 splits (sim unknown)",
-        "stages are lost on death",
+        "shot splits into 2 at right angles on an enemy hit, not at its range end (host, surge_check)",
+        "each super raises a stage: speed, range, 6 splits (host, surge_check)",
+        "stages are lost on death (host, surge_check)",
         "immune to direct damage while airborne (sim unknown)",
     ]),
     "BlackHole": B("Tara", "ranged", [
