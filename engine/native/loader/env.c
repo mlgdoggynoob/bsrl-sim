@@ -2175,7 +2175,9 @@ void *env_obj_by_id(void *sim, int id) { return obj_by_id(sim, id); }   /* for g
 /* gadget.c's dash: the native charge mover (as native_charge_start) with charge type 1, but no active-skill slot (+0x6d8 = 0)
  * and no env contact job, so a brawler whose super is a charge (Bull, El Primo) does not run that super's hits while it
  * dashes. -> the path length (0 = no dash: the brawler is down or already in a charge / leap) */
+int newbrawl_grounded(uint8_t *ch) __attribute__((weak));   /* newbrawl.c */
 int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
+    if (newbrawl_grounded && newbrawl_grounded(ch)) return 0;   /* Cosmo's Telescope Trap: no movement abilities */
     if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
     if (I32(ch, 0x41c) <= 0) return 0;
@@ -2211,6 +2213,7 @@ void env_dash_hits(uint8_t *ch, int dmg, int push) {
  * [?] the server's jump rule; the live game's jumps cross walls. Without --native-charge 1 there is no job (movement only).
  * -> the path length (0 = no charge: the brawler is down, already in a charge, or the mover laid no path) */
 int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight) {
+    if (newbrawl_grounded && newbrawl_grounded(ch)) return 0;   /* Cosmo's Telescope Trap: no movement abilities */
     if (!ch || !E.sim || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
     void *sim = E.sim; int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
     if (straight) {
@@ -2548,6 +2551,7 @@ static void div_publish(void *sim) {   /* RESET response: read the battle back f
         hyper_reset_player(i, ps[i]);                         /* hypercharge round */
         gear_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i]));   /* gear round: the config the battle reads (player+0x348, else the loadout's) */
         starfx_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i]));   /* star power round: the card in that config */
+        { extern void newbrawl_reset_player(int, void *) __attribute__((weak)); if (newbrawl_reset_player) newbrawl_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i])); }   /* Cosmo's / Vince's star powers */
         if (ld && ld[1] && PTR(ld[1], 0x08)) R->div_reserved[2] |= 1 << i;
     }
 }

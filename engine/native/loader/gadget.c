@@ -313,6 +313,7 @@ static void heal_tick(void *sim, Gad *g, int tick) {
 #define AREA_WALLSPAWN 15   /* AreaEffectData +0x118 type: spawnfix.c's wall ring would build walls (Sprout / Wally tiles),
                              * not Rosa's bushes: left out until a bush ring exists */
 static void *custom_proj(void *ad);
+void newbrawl_gadget_area(uint8_t *ch, void *area) __attribute__((weak));   /* newbrawl.c */
 static int area_classify(void *ad, int type) {   /* issue #19 final: also spin_shoot rows with an area and no projectile;
                                                  * issue #46: Buster's heal (heal SubType 6, ShieldTankHeal) */
     void *a = type == ACC_PLAIN || (type == ACC_SPIN && !custom_proj(ad)) || (type == ACC_HEAL && ad_get(ad, AD_SUBTYPE) == 6) ? PTR(ad, AD_AREA) : NULL;
@@ -325,6 +326,7 @@ static void area_spawn(void *sim, Gad *g) {
     int x = g->area_here ? I32(ch, 0x38) : g->area_x, y = g->area_here ? I32(ch, 0x3c) : g->area_y;
     void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(ch, d, x, y, 0, 2, NULL);
     if (a) g_areas++; else g_areas_lost++;
+    if (a && newbrawl_gadget_area) newbrawl_gadget_area(ch, d);   /* Vince's Metamothosis (its Action has no code here) */
     if (g_areas + g_areas_lost <= 10) LOG("[gadget] area %p (data type %d) at %d,%d\n", a, I32(d, 0x118), x, y);
 }
 static int area_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
@@ -873,6 +875,7 @@ static void *summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int ma
             I32(ch, 0x3c), s ? I32(s, 8) : -1, s ? I32(s, 0x38) : 0, s ? I32(s, 0x3c) : 0, s ? I32(s, 0x80) : -1, s ? I32(s, 0x3c4) : 0, s ? I32(s, 0x3c8) : 0);
     return s;
 }
+void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) { return summon_at(sim, ch, cd, x, y, maxn); }   /* newbrawl.c: Vince's Bug Swarm */
 static int summon_classify(void *ad, int type) {
     if (type != ACC_SPAWN || !custom_char(ad)) return 0;
     int sub = ad_get(ad, AD_SUBTYPE);
