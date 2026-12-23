@@ -222,8 +222,8 @@ static void *my_status_add(void *cont, uint8_t *ch, void *data, int src_player, 
  * second wave (the card text's "2nd wave deals <VALUE1>% less damage": the data says 50 %). Here: after a mark is stored,
  * the source's type-11 component gets the event (only for its own two mark statuses, component data +0xb8 [0] / [1]), and
  * once per character update its queue is drained through 0xb8f190 alone (the rest of the tick swaps his weapon and ammo,
- * which the attack code already does), after dropping entries whose target left the object list (the queue keeps a raw
- * pointer). The shells his hits drop (the other listener, char +0x280) are not done here. */
+ * which pierce_ammo below does), after dropping entries whose target left the object list (the queue keeps a raw
+ * pointer). The shells his hits drop (the other listener, char +0x280, 0xb8fa54 -> 0xb8f4c4) fall in the sim already. */
 static uint8_t *pierce_comp(uint8_t *ch) {
     int nc = I32(ch, 0xa6c); void **c = PTR(ch, 0xa60);
     for (int i = 0; c && i < nc && i < 64; i++)
@@ -243,8 +243,95 @@ static void pierce_mark(uint8_t *src, uint8_t *target, void *data) {
     g_npierce_mark++;
     if (g_superfix_dbg) LOG("[superfix] pierce: mark %d on ch %d -> marked shot (queue %d)\n", data_id(data), I32(target, 8), I32(comp, 0x94));
 }
+/* bsrl-sim #113: Pierce's clip. The rest of that component tick 0xb8ef78 (with 0xb8f034) is his weapon: a clip of
+ * BulletstormWeapon (MaxCharge 3, no RechargeTime) that never reloaded by time, so after his third shot he had no ammo for
+ * the rest of the battle (a host run: 0 ammo 200 ticks after the clip ran out), and his last shot was a plain one. libg's
+ * tick: a partial charge drops to the whole charges below it; Values[0] = 60 ticks at 0 ammo give a full clip on the
+ * component's Skills[0] (mode +0x78 = 0, the empty count +0x7c, the reload tick +0x80); in mode 0 at <= 1000 ammo slot 0
+ * becomes Skills[1] BulletstormWeaponLastShot (Damage 1500, AlwaysCriticalHit) with 1000 ammo (mode 1), and back to Skills[0]
+ * with the same ammo once a shell takes it over 1000. Its skill change 0xb35c3c is a stub, so the swap here is
+ * superfix_cc.c's (superfix_cc_weapon: it waits while the old weapon still runs; this tick asks again until it is done,
+ * then sets the ammo and carries the shot's cooldown +0x10 over). Unlike libg, mode 0 at 0 ammo waits for the reload (no
+ * free last shot). */
+void superfix_cc_weapon(uint8_t *ch, void *want) __attribute__((weak));   /* superfix_cc.c */
+static long g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto;
+static void pierce_ammo(uint8_t *ch, uint8_t *comp) {
+    uint8_t *cd = PTR(comp, 0x30), **sk = PTR(ch, 0x458);
+    void **sks = PTR(cd, 0xa8); int32_t *val = PTR(cd, 0x58);   /* component data Skills, Values */
+    if (!superfix_cc_weapon || !sks || !sks[0] || !sks[1] || !val || !sk || I32(ch, 0x464) < 1 || !sk[0]) return;
+    void *cur = PTR(sk[0], 0), *want = cur;
+    if (cur != sks[0] && cur != sks[1]) return;   /* another swap owns slot 0 */
+    int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk[0], ch) * 1000, a = I32(sk[0], 0x18), carry = -1, reload = 0;
+    if (a > 0 && a < mx && a % 1000) I32(sk[0], 0x18) = a = a / 1000 * 1000;   /* 0xb8f034's loop */
+    if (a > 0) I32(comp, 0x7c) = 0;
+    else if (I32(comp, 0x7c) < val[0]) I32(comp, 0x7c)++;
+    if (a <= 0 && I32(comp, 0x7c) >= val[0]) { want = sks[0]; carry = mx; reload = 1; }
+    else if (cur == sks[0] && a > 0 && a <= 1000) { want = sks[1]; carry = a; }
+    else if (cur == sks[1] && a > 1000) { want = sks[0]; carry = a; }
+    if (carry < 0) return;
+    if (want != cur) {
+        int cool = I32(sk[0], 0x10);
+        superfix_cc_weapon(ch, want); sk = PTR(ch, 0x458);
+        if (!sk || !sk[0] || PTR(sk[0], 0) != want) return;   /* the weapon still runs: next tick */
+        I32(sk[0], 0x10) = cool;
+        if (want == sks[1]) g_npierce_last++; else if (!reload) g_npierce_back++;
+    }
+    I32(sk[0], 0x18) = carry; I32(comp, 0x78) = want == sks[1];
+    if (reload) { I32(comp, 0x7c) = 0; I32(comp, 0x80) = now_tick(ch); g_npierce_reload++; }
+    if (g_superfix_dbg) LOG("[superfix] pierce: ch %d slot 0 -> skill %d, ammo %d -> %d%s, tick %d\n", I32(ch, 8), I32(want, 0x20), a,
+                            carry, reload ? " (reload)" : "", now_tick(ch));
+}
+/* superfix_items.c: a shell (item type 69, BulletstormShell: PickUpOnlyBySource) Pierce picked up. The client's item update
+ * flies it to him; what it gives is server code (compiled out). Here: one ammo [?] (the text: he "can only reload by
+ * collecting shells"; no table gives the amount), then "a piercing shot automatically towards the nearest visible target":
+ * the component's Projectiles[1] BulletstormOnShellPickedUpProjectile (PassesEnvironment) through libg's own aimed shot
+ * 0xb8f69c (as the marked shots), at the nearest living enemy character not invisible (CH_INVIS) within Values[6] = 30 x
+ * 100 u [?] (the client never reads Values[2], [3], [6]; 30 is also the weapon's CastingRange), Values[3] = 600 damage [?]
+ * (power 1, 0xb8f69c's level scale makes it 1200 at power 11). Bushes are not looked at [?]. 0xb8f69c spawns with the
+ * marked shots' hit kind 2, which his hit listener (0xb8fa54: kinds 1 and 2) answers with a shell; no source says the auto
+ * shot drops one, and it would make an endless shell loop, so its hits drop none [?] (my_pierce_hit). */
+#define SHELL_AMMO 1000   /* [?] one ammo a shell */
+#define AUTO_MAX 16
+#define AUTO_LIFE 40    /* ticks an auto shot is looked for (it flies 3000 u at 4000 u/s: 15 ticks) */
+static struct { void *p; int id, t; } g_auto[AUTO_MAX]; static int g_auto_pos; static long g_npierce_noshell;
+typedef void (*hitl_t)(void *, void **);
+static hitl_t o_pierce_hit;
+static void my_pierce_hit(void *fn, void **evp) {   /* 0xb8fa54(functor, &event): functor +8 the component (its +8 Pierce), */
+    uint8_t *comp = fn ? PTR(fn, 8) : NULL, *ch = comp ? PTR(comp, 8) : NULL;        /* event +16 the projectile (host runs) */
+    uint8_t *ev = evp ? (uint8_t *)*evp : NULL, *src = ev ? PTR(ev, 16) : NULL; int t = ch ? now_tick(ch) : -1;
+    for (int i = 0; src && g_superfix && i < AUTO_MAX; i++)
+        if (g_auto[i].p == src && g_auto[i].id == I32(src, 8) && t >= g_auto[i].t && t - g_auto[i].t <= AUTO_LIFE) {
+            g_auto[i].p = NULL; g_npierce_noshell++; return;
+        }
+    o_pierce_hit(fn, evp);
+}
+void superfix_pierce_shell(uint8_t *ch) {
+    uint8_t *comp = is_char(ch) && I32(ch, 0x3c4) > 0 ? pierce_comp(ch) : NULL, **sk = ch ? PTR(ch, 0x458) : NULL;
+    if (!comp || !sk || I32(ch, 0x464) < 1 || !sk[0]) return;
+    uint8_t *cd = PTR(comp, 0x30); int32_t *val = PTR(cd, 0x58); void **pj = PTR(cd, 0x78);
+    int mx = ((int (*)(void *, void *))B(0xb7aea4))(sk[0], ch) * 1000, a = I32(sk[0], 0x18);
+    I32(sk[0], 0x18) = a + SHELL_AMMO > mx ? mx : a + SHELL_AMMO; g_npierce_shell++;
+    long r = val ? (long)val[6] * 100 : 0, best = r * r + 1; uint8_t *tg = NULL; int n, team = ((geti_t)B(0xb6a820))(ch); void **v = objects(ch, &n);
+    for (int i = 0; v && i < n; i++) {
+        uint8_t *c = v[i];
+        if (!is_char(c) || c == ch || I32(c, 0x3c4) <= 0 || ((geti_t)B(0xb6a820))(c) == team || I32(c, CH_INVIS) > 0) continue;
+        long dx = I32(c, 0x38) - I32(ch, 0x38), dy = I32(c, 0x3c) - I32(ch, 0x3c), d2 = dx * dx + dy * dy;
+        if (d2 < best) { best = d2; tg = c; }
+    }
+    if (tg && pj && pj[1]) {
+        uint8_t *p = ((uint8_t *(*)(void *, void *, void *, int))B(0xb8f69c))(comp, tg, pj[1], val[3]);
+        int t = now_tick(ch);
+        if (p && o_pierce_hit) {
+            g_auto[g_auto_pos].p = p; g_auto[g_auto_pos].id = I32(p, 8); g_auto[g_auto_pos].t = t; g_auto_pos = (g_auto_pos + 1) % AUTO_MAX;
+        }
+        g_npierce_auto++;
+    }
+    if (g_superfix_dbg) LOG("[superfix] pierce: ch %d picked up a shell: ammo %d -> %d, auto shot at %d, tick %d\n", I32(ch, 8), a,
+                            I32(sk[0], 0x18), tg ? I32(tg, 8) : -1, now_tick(ch));
+}
 static void pierce_tick(uint8_t *ch) {
     uint8_t *comp = I32(ch, 0x3c4) > 0 ? pierce_comp(ch) : NULL;
+    if (comp) pierce_ammo(ch, comp);
     if (!comp || I32(comp, 0x94) <= 0) return;
     int n, k = 0, q = I32(comp, 0x94); void **v = objects(ch, &n), **e = PTR(comp, 0x88);
     for (int i = 0; e && i < q; i++) {   /* entries {target, tick}, new'd by 0xb8f864, deleted by 0xb8f190 with 0x11a4d60 */
@@ -796,7 +883,7 @@ static void on_char_update(uint64_t *ctx) {
             if (c[i] && I32(c[i], 0x10) == 21 && I32(c[i], 0x38) > 0 && PTR(c[i], 8) == ch &&
                 (*(void ***)c[i])[0x40 / 8] == (void *)B(0xba0048)) { ((void (*)(void *))B(0xba0048))(c[i]); g_nmount++; }
     }
-    pierce_tick(ch);   /* Pierce's second wave (above) */
+    pierce_tick(ch);   /* Pierce's clip and second wave (above) */
     {   /* Two more component ticks libg never calls (hypercharge wave, issue #56):
          * - AreaEffectTrail (component type 19, ctor 0xb85514, tick 0xb855ac = vtable 0x1209568 +0x40; only
          *   OverchargedRedirecterSnakePet has one in its CharacterData: "the snakes from those jars leave a poison trail",
@@ -1502,16 +1589,21 @@ void superfix_status_install(void) {
     if (g_superfix_dbg && *(uint32_t *)B(0xba0244) == 0xa9bd7bfd) hook_enter(g_libg, 0xba0244, on_mount_trigger);
     if (*(uint32_t *)B(0xb4c31c) == 0x94019289) hook_bl(g_libg, 0xb4c31c, (void *)my_heat_spend);   /* bl 0xbb0d40 (Pearl's Heat) */
     else LOG("[superfix] status: heat spend 0xb4c31c bytes differ, Pearl's Heat stays full\n");
+    if (*(uint32_t *)B(0xb8fa54) == 0xa9be7bfd && *(uint32_t *)B(0xb8faa0) == 0x97fffe89)   /* stp x29, x30, [sp, #-32]!; bl 0xb8f4c4 */
+        o_pierce_hit = (hitl_t)hook_replace(g_libg, 0xb8fa54, (void *)my_pierce_hit);
+    else LOG("[superfix] status: Pierce's hit listener 0xb8fa54 bytes differ, his auto shots drop shells\n");
     LOG("[superfix] status effects installed (store, shield / invisibility aggregates, damage / heal triggers, type-36 areas, reload, lifesteal, taunt / fear, issue #19 area types)\n");
 }
 void superfix_status_status(void) {
     LOG("[superfix] status: added %ld, refreshed %ld, full %ld, ended %ld, removed %ld, live %d; damage %ld, heal %ld; "
         "type-36 area applies %ld, characters hit %ld; MountUp ticks %ld; lose-control starts %ld; "
         "reload queries %ld, lifesteal hits %ld; smoke marks %ld, zone marks %ld, heal areas %ld, cleanses %ld, super charges %ld "
-        "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld); "
+        "(same-area skips %ld), spin bullets %ld, charge-end cancels %ld; Pierce marked shots %ld, second-wave shots %ld (dropped %ld), "
+        "reloads %ld, last-shot swaps %ld (back %ld), shells %ld, auto shots %ld (hits with no shell %ld); "
         "trail ticks %ld, mech deploys %ld; projectile trail areas %ld; oil circles %ld, lit %ld, fire areas %ld; Bolt speed adds %ld, trail areas %ld, rams %ld, vents %ld, stops %ld; levitation starts %ld; Ash Rage gains %ld, raged hits %ld, resets %ld; Glowy tethers %ld (teammate hits dropped %ld), tether damage %ld, heals %ld, breaks %ld; Surge stage ups %ld, resets %ld, long shots %ld, range-end splits dropped %ld; Meeple's Rule Bending marks %ld; Pearl Heat spends %ld, supers %ld, Heat-scaled super hits %ld\n",
         g_nadd, g_nrefresh, g_nfull, g_nexpire, g_nremove, g_nst, g_ndmg, g_nheal, g_narea_apply, g_narea_hits, g_nmount, g_nstun,
         g_nreload, g_nsteal, g_nsmoke_hits, g_nzone, g_nheal_area, g_ncleanse, g_ncharge, g_nimm_skip, g_nspin, g_ncharge_end,
-        g_npierce_mark, g_npierce_wave2, g_npierce_drop, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
+        g_npierce_mark, g_npierce_wave2, g_npierce_drop,
+        g_npierce_reload, g_npierce_last, g_npierce_back, g_npierce_shell, g_npierce_auto, g_npierce_noshell, g_ntrail, g_nmech, g_nptrail, g_noil_add, g_nignite, g_nfire, g_nrock_spd, g_nrock_trail, g_nrock_ram, g_nrock_vent, g_nrock_stop, g_nlev,
         g_nrage_gain, g_nrage_dmg, g_nrage_reset, g_nmender_hit, g_nmender_mate, g_nmender_dmg, g_nmender_heal, g_nmender_break, g_nsurge_up, g_nsurge_reset, g_nsurge_aim, g_nsurge_end, g_ncheat_reload, g_nheat_spend, g_nheat_vent, g_nheat_dmg);
 }

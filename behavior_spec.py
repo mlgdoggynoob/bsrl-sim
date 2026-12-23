@@ -944,9 +944,9 @@ SPEC = {
         T("super", "damage", "marked enemies get a homing shot each", "confirmed"),
         T("super", "area", "lobbed marker marks every enemy in an area", "confirmed"),
     ], unprobed=[
-        "attack hits drop shells; pickup refills ammo and fires an auto shot (sim unknown)",
-        "no timed reload: ammo only from shells or emptying the clip (sim unmeasured)",
-        "last ammo in the clip is a bigger critical shot",
+        "attack hits drop shells; pickup refills ammo and fires an auto shot (sim has it: pierce_check)",
+        "no timed reload: ammo only from shells or emptying the clip (sim has it: pierce_check)",
+        "last ammo in the clip is a bigger critical shot (sim has it: pierce_check)",
         "marked shots home and pass walls",
         "super hits drop shells too",
     ]),
