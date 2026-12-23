@@ -339,9 +339,11 @@ STAR_FX = {
     "environment_pierce_damage": ({"damage_dealt"}, ((1, "lvl", "damage"),)),   # Meeple's Do Not Pass Go: V1 at power 11 more through walls (starfx_pierce_bonus)
     "super_area_recharge_buff": ({"reload"}, ((1, "%", "ammo"),)),   # Meeple's Rule Bending: V1 % faster reload in her zone (cheat_zone)
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
+    "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
+    "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
 }
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
-        "super": r"super", "tokens": r"tokens?", "heal": r"heals?"}
+        "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
     "TrickshotDude_unique_2": {"speed"},   # starfx.c K_SPEED_LOWHP (its numbers: starfx_consts())
     "Gunslinger_unique": {"speed"},        # libg's trait ColtSpeedSp (status GunslingerStarPowerMovementSpeed); star_check's number

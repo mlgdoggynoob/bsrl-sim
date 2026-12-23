@@ -551,7 +551,7 @@ static uint64_t my_root(void *victim, int a1, int dmg, int a3, int a4, void *att
         if (vm && (mv.recv_bp || mv.recv_ba)) nd = nd * (100 + mv.recv_bp) / 100 + mv.recv_ba;
         if (nd != dmg) { if (a3 == dmg) a3 = (int)nd; dmg = (int)nd; E.st_dmg++; }
     }
-    if (dmg > 0 && !E.split_hit && mode3 && superfix_rage_damage && victim) {   /* issue #113: Ash's Rage scales his wave (KnightProjectile2 / 3) */
+    if (dmg > 0 && !E.split_hit && mode3 && superfix_rage_damage && victim) {   /* issue #113: Ash's Rage scales his wave (KnightProjectile2 / 3), Pearl's Heat her super */
         int nd = superfix_rage_damage(attacker, victim, src, dmg); if (nd != dmg) { if (a3 == dmg) a3 = nd; dmg = nd; } }
     int stalk_heal = 0;
     if (dmg > 0 && !E.split_hit) { int add = stalk_boost(attacker, victim, dmg, E.charge_level == 2 ? 2 : 1, &stalk_heal); if (add) { if (a3 == dmg) a3 += add; dmg += add; } }
