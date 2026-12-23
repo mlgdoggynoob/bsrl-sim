@@ -116,7 +116,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | HammerDude_unique | HammerDude | steal_souls2 | DONE: steal_souls2: a kill gives +V1 % damage for V2 s. Checked: swing 2668 within 12 s, 2320 after (1.150 x); the control 1.000 x |
 | HookDude_unique | HookDude | aoe_regenerate | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
 | ClusterBombDude_unique | ClusterBombDude | repair_self | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
-| Ninja_unique | Ninja | speed_invisible | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
+| Ninja_unique | Ninja | speed_invisible | 2026-12-23 (sp3): starfx.c K_SPEED_INVIS, NinjaUltiSpeedBoost's 30 % while invisible (env.c env_invis), checked by sp3_check |
 | Rosa_unique | Rosa | heal_forest | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
 | Whirlwind_unique | Whirlwind | projectile_speed | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Baseball_unique | Baseball | speed_full_ammo | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
@@ -126,7 +126,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Gunslinger_unique_2 | Gunslinger | attack_range | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | MinigunDude_unique_2 | MinigunDude | aoe_dot | its condition is a state the host does not expose per brawler (the super's state, charge / rage / heat / tokens, an area or a bush / wall / water proximity, a pet or turret, the attack sequence) |
 | Luchador_unique_2 | Luchador | speed_after_ulti | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
-| Ninja_unique_2 | Ninja | heal_invisible | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
+| Ninja_unique_2 | Ninja | heal_invisible | 2026-12-23 (sp3): starfx.c K_HEAL_INVIS, V1 % of max hp a second while invisible, checked by sp3_check |
 | ArtilleryDude_unique_2 | ArtilleryDude | ulti_spawn_explosion | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
 | Crow_unique_2 | Crow | prey_on_the_weak | DONE: prey_on_the_weak: +V1 % damage dealt to a target at V2 % hp or less. Checked: poison ticks 160 -> 240 (1.500 x) on a target at <= 30 %, equal above |
 | DeadMariachi_unique_2 | DeadMariachi | damage_super | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
@@ -159,7 +159,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | SpawnerDude_unique_2 | SpawnerDude | secondary_pet_buff | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Speedy_unique | Speedy | component_sp | generic (libg attaches its Traits / Components at spawn); the effect is not a stat a short A/B can measure (shot shape, super heal, super duration, area slow): not measured, not handed out |
 | Speedy_unique_2 | Speedy | running_charges_weapon | libg reads it (star_audit.LIVE, #20) |
-| Driller_unique | Driller | reflect_damage_aoe | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
+| Driller_unique | Driller | reflect_damage_aoe | 2026-12-23 (sp3): env.c's damage root + starfx_reflect, V1 % of the hp Jacky loses to every enemy within DrillerReflectArea's 1200, checked by sp3_check |
 | Driller_unique_2 | Driller | reduce_all_damage | DONE: reduce_all_damage: -V1 % damage taken. Checked: every hit 0.80 x the control's (3 / 3 hits) |
 | Blower_unique | Blower | stun_wall_push | libg reads it (star_audit.LIVE, #20) |
 | Blower_unique_2 | Blower | attack_gives_status_effect | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
@@ -228,7 +228,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Maisie_unique | Maisie | attack_max_distance_damage | libg reads it (star_audit.LIVE, #20) |
 | Maisie_unique_2 | Maisie | ulti_area_status | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | FishTank_unique | FishTank | charged_speed | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
-| FishTank_unique_2 | FishTank | wall_shield | a damage reduction whose condition (super active, bar / shot charged, wall or bush proximity, heat, a gadget's window) the host cannot read, or whose number is missing (Samurai, Wally Value2): not implemented |
+| FishTank_unique_2 | FishTank | wall_shield | 2026-12-23 (sp3): starfx.c K_WALL_SHIELD, V1 % less damage taken with a wall within WALL_NEAR 450 [?] (libg's line test), checked by sp3_check |
 | Duelist_unique | Duelist | attack_combo_damage | libg reads it (star_audit.LIVE, #20) |
 | Duelist_unique_2 | Duelist | ulti_spawn_healing | libg reads it (star_audit.LIVE, #20) |
 | Reviver_unique | Reviver | heal_after_lifesaver | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
@@ -243,8 +243,8 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Leaper_unique_2 | Leaper | extra_damage_against_non_heroes | libg reads it (star_audit.LIVE, #20) |
 | Attacher_unique | Attacher | double_power_cube | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Attacher_unique_2 | Attacher | longer_attach_friendly | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
-| Twins_unique | Twins | transfer_damage_to_pet | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
-| Twins_unique_2 | Twins | ammo_from_pet_damage | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
+| Twins_unique | Twins | transfer_damage_to_pet | 2026-12-23 (sp3): env.c's damage root + starfx_pet_share, V2 % of a hit on Larry to Lawrie within V1 x 100 u, checked by sp3_check |
+| Twins_unique_2 | Twins | ammo_from_pet_damage | 2026-12-23 (sp3): starfx_hit K_PET_AMMO, V2 % of an ammo bar for a Lawrie attack within V1 x 100 u ([?] once a tick), checked by sp3_check |
 | AxeJuggler_unique | AxeJuggler | movements_speed_from_projectiles | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | AxeJuggler_unique_2 | AxeJuggler | projectile_steer_lifetime | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | InsectMan_unique | InsectMan | super_area_heal | a flat hp / damage number whose scale to power level 11 the columns do not give (the text shows it unscaled), plus a trigger (hit, attack, state) the host cannot see: no number to use without a guess |
@@ -260,7 +260,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Digger_unique | Digger | extra_bounce | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
 | Digger_unique_2 | Digger | transformed_movement_speed | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Samurai_unique | Samurai | ulti_longer_charge | libg reads it (star_audit.LIVE, #20) |
-| Samurai_unique_2 | Samurai | samurai_shield | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
+| Samurai_unique_2 | Samurai | samurai_shield | 2026-12-23 (sp3): starfx.c K_SAMURAI_SHIELD, after V1 s with no damage the next enemy hit is SamuraiShield's ShieldPercent 60 % less, checked by sp3_check |
 | Ghost_unique | Ghost | melee_dead_center_reward | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Ghost_unique_2 | Ghost | ulti_give_status_effect_self | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Voodoo_unique | Voodoo | pet_spawn_shield | libg reads it (star_audit.LIVE, #20) |
@@ -279,7 +279,7 @@ Per card (215 rows: the 15 libg reads, the 11 done, the rest with its reason):
 | Alternator_unique_1 | Alternator | gain_speed_from_close_allies | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
 | Alternator_unique_2 | Alternator | add_damage_per_projectile_pierce_hit | libg reads it (star_audit.LIVE, #20) |
 | Geisha_unique_1 | Geisha | weak_spot_status_and_tag_explosion | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |
-| Geisha_unique_2 | Geisha | storm_steal_ammo_and_longer_transform_status_effect | changes a projectile, skill or area (range, speed, count, duration, extra effect on a hit): no host hook, the Values are shape parameters |
+| Geisha_unique_2 | Geisha | storm_steal_ammo_and_longer_transform_status_effect | 2026-12-23 (sp3): starfx_area, GeishaStormLoseAmmo's 34 % of a full magazine [?] from enemies within 1200 at the storm's first tick; the gadget-duration half (DESC_EXTRA, Value 150) not done; checked by sp3_check |
 | Stalker_unique_1 | Stalker | faster_hp_regen_when_blood_hunt_active | depends on Alli's blood hunt (rage) state, not exposed by the host |
 | Stalker_unique_2 | Stalker | faster_reload_speed_when_blood_hunt_active | depends on Alli's blood hunt (rage) state, not exposed by the host |
 | Domain_unique_1 | Domain | domain_additional_status | applies or cancels a status (slow, stun, root, reveal, immunity, extra poison) that libg's skills and areas own; no data-only hook for a card |

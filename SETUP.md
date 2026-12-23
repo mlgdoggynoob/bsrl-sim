@@ -488,6 +488,14 @@ result with `engine/`:
   once a shell takes him over one ammo; a shell he picks up gives one ammo [?] and fires BulletstormOnShellPickedUpProjectile
   at the nearest visible enemy within 3000 u [?] for Values[3] 600 [?] (1200 at power 11), whose hit drops no shell [?].
   `python -m pierce_check`.
+- `sp3.patch` (issue #113, a diff on top of `pierce_super.patch`): star powers whose readers this libg compiles out
+  (`starfx.c`, `env.c`). Hank's Take Cover: 20 % less damage with a wall within 450 u [?] (libg's line test). Kenji's Nigiri
+  Nemesis: after 5 s untouched the next enemy hit is 60 % less (SamuraiShield). Larry's Protect: 30 % of a hit on Larry goes
+  to Lawrie within 8 tiles (env.c's damage root, as Wendy's dome); Assist: a Lawrie hit within 8 tiles gives Larry 0.3 of an
+  ammo bar, once a tick [?]. Jacky's Counter Crush: 30 % of the hp she loses hits every enemy within 1200 (DrillerReflectArea;
+  not for the storm [?]). Leon's Smoke Trails: 30 % faster while invisible (NinjaUltiSpeedBoost); Invisiheal: 20 % of his
+  max hp a second while invisible. Kaze's Geisha_unique_2: her storm takes 34 % of a full magazine [?] from enemies within
+  1200 of it at its first tick (GeishaStormLoseAmmo). `python -m sp3_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).

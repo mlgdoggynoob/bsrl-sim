@@ -314,8 +314,10 @@ STAR_WORDS = {
     "speed": r"movement speed|\b(?:runs?|moves?|walks?)\b[^.]{0,30}\bfaster|(?<!reload )\bspeed boost",   # not "reload speed"
     "reload": r"\breload",
     "stun": r"\bstun", "slow": r"\bslow",
-    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage",
-    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage",
+    "damage_dealt": DAMAGE_RE + r"|(?:increas\w*|boost\w*) (?:his |her |their )?damage|(?:more|extra|additional) damage|counterattack",
+    "damage_taken": r"damage (?:\w+ ){0,2}takes?\b|damage taken|reduc\w* (?:\w+ ){0,3}damage|takes?\s+(?:\S+\s+){0,2}less damage"
+                    r"|damage reduction|incoming damage",
+    "ammo_loss": r"removes?\s+(?:\S+\s+){0,2}ammo",
     "super": r"super charge|charges? (?:his |her |their )?super",
 }
 # starfx.c's effects (picked by the card's Type, star_check.CARDS): what the host does and the numbers it reads from the card's
@@ -341,7 +343,17 @@ STAR_FX = {
     "shield_while_ulti": ({"damage_taken"}, ((1, "%", "damage"),)),   # Nani's Tempered Steel: V1 % less damage taken while Peep flies
     "ulti_consume_heat": (set(), ((1, "%", "heat"),)),      # Pearl's Heat Retention: her super keeps V1 % of her Heat (starfx_heat_keep)
     "heat_shield": ({"damage_taken"}, ((1, "%", "heat"), (2, "%", "damage"))),   # Pearl's Heat Shield: V2 % less damage taken over V1 % Heat
+    # sp3 (2026-12-23, sp3_check):
+    "wall_shield": ({"damage_taken"}, ((1, "%", "damage"),)),   # Hank's Take Cover: V1 % less damage taken near a wall
+    "samurai_shield": ({"damage_taken"}, ((1, "s", "time"),)),   # Kenji's Nigiri Nemesis: after V1 s untouched, SamuraiShield's 60 % off the next hit
+    "transfer_damage_to_pet": ({"damage_taken"}, ((2, "%", "damage"),)),   # Larry's Protect: V2 % of a hit to Lawrie within V1 x 100 u
+    "ammo_from_pet_damage": ({"reload"}, ((2, "%", "ammo"),)),   # Larry's Assist: V2 % of a bar for a Lawrie attack within V1 x 100 u
+    "reflect_damage_aoe": ({"damage_dealt"}, ((1, "%", "damage"),)),   # Jacky's Counter Crush: V1 % of the hp she loses to enemies within 1200
+    "speed_invisible": ({"speed"}, ()),            # Leon's Smoke Trails: starfx.c SPEED_INVIS_PCT (the card's status), STAR_CONST below
+    "heal_invisible": ({"heal"}, ((1, "%hp", "hp"),)),   # Leon's Invisiheal: V1 % of his max hp (power 11) a second while invisible
+    "storm_steal_ammo_and_longer_transform_status_effect": ({"ammo_loss"}, ()),   # Kaze's storm: starfx.c STORM_AMMO_PCT of an enemy's ammo
 }
+STAR_CONST = {"speed_invisible": (("SPEED_INVIS_PCT", "%", "speed"),)}   # numbers of a STAR_FX effect that are starfx.c #defines
 ROLE = {"damage": r"damage", "hp": r"health|hit points", "time": r"seconds?|sec\b", "ammo": r"ammo|reload", "speed": r"faster|speed",
         "super": r"super", "tokens": r"tokens?", "heal": r"heals?", "heat": r"heat"}
 STAR_TRAIT = {   # the star_check.LIVE cards with no Type of their own (trait_star_power): what the host or libg's trait does
@@ -376,8 +388,16 @@ def star_host(name, ctype, values):
     fx = STAR_FX.get(ctype)
     if not fx: return set(), []
     import desc_values as DV
-    conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, "")}
-    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]]
+    conv = {"lvl": lambda v: (DV.lvl(v), ""), "": lambda v: (v, ""), "%": lambda v: (v, "%"), "s": lambda v: (v, "s"), "ticks": lambda v: (v / 20.0, "s"), "ammo/100": lambda v: (v / 100.0, ""),
+            "%hp": lambda v: (DV.lvl(_hitpoints(SC.CARDS[name][2])) * v // 100, "")}   # % of the brawler's power-11 hp
+    k = starfx_consts()
+    return set(fx[0]), [conv[u](values[i - 1]) + (r,) for i, u, r in fx[1]] + [(k.get(c), u, r) for c, u, r in STAR_CONST.get(ctype, ())]
+
+
+def _hitpoints(brawler):
+    """characters.csv Hitpoints of a brawler (power 1)"""
+    from nbpc import diversity as D
+    return int(next(r for r in D._rows("characters.csv") if r.get("Name") == brawler)["Hitpoints"])
 
 
 def _clause(text, nums, k):

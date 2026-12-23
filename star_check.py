@@ -17,7 +17,9 @@ damage every time at the same distance) is the attacker for the cards that chang
   Gigi's heal_on_blink Daredevil_unique_2 too, gigi_check runs it; Gray's portal_healing DoorMan_unique_2 too, gray_check runs it;
   Meeple's environment_pierce_damage Meeple_unique and super_area_recharge_buff Meeple_unique_2 too, meeple_check runs them;
   Nani's shield_while_ulti Controller_unique_2 too, nani_check runs it;
-  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them)
+  Pearl's ulti_consume_heat Cooker_unique and heat_shield Cooker_unique_2 too, pearl_check runs them;
+  Samurai_unique_2, FishTank_unique_2, Driller_unique, Twins_unique, Twins_unique_2, Ninja_unique, Ninja_unique_2 and
+  Geisha_unique_2 too, sp3_check runs them)
 and, for the cards libg attaches itself (Traits at spawn; the probe's class "generic"), an A/B on the effect their trait
 gives: Gunslinger_unique (Colt +13 % speed, status GunslingerStarPowerMovementSpeed) and PowerLeveler_unique_2 (Surge's
 super full at spawn, trait InstantChargeSuperPercentAtStart 100).
@@ -48,7 +50,11 @@ LIVE = frozenset({
     "DoorMan_unique_2",    # Gray's New Perspective: 2026-12-08, starfx.c portal_healing, confirmed by gray_check (not here)
     "Meeple_unique", "Meeple_unique_2",   # Meeple's Do Not Pass Go / Rule Bending: 2026-12-23, starfx.c, confirmed by meeple_check (not here)
     "Controller_unique_2",    # Nani's Tempered Steel: 2026-12-23, starfx.c shield_while_ulti, confirmed by nani_check (not here)
-    "Cooker_unique", "Cooker_unique_2"})   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    "Cooker_unique", "Cooker_unique_2",   # Pearl's Heat Retention / Heat Shield: 2026-12-23, starfx.c, confirmed by pearl_check (not here)
+    # sp3, 2026-12-23: starfx.c / env.c, confirmed by sp3_check (not here): Kenji's Nigiri Nemesis, Hank's Take Cover, Jacky's
+    # Counter Crush, Larry's Protect / Assist, Leon's Smoke Trails / Invisiheal, Kaze's Fan Storm ammo card
+    "Samurai_unique_2", "FishTank_unique_2", "Driller_unique", "Twins_unique", "Twins_unique_2", "Ninja_unique", "Ninja_unique_2",
+    "Geisha_unique_2"})
 
 # name -> (effect, [Value1..Value3] from cards.csv, brawler). The values are READ from cards.csv at run time and compared
 # with this table by the self-check: a change of the game data shows up there.
@@ -71,6 +77,15 @@ CARDS = {
     "Controller_unique_2": ("shield_while_ulti", (80, 0, 0), "Controller"),   # scene in nani_check (it needs Peep in flight)
     "Cooker_unique": ("ulti_consume_heat", (50, 0, 0), "Cooker"),    # scenes in pearl_check (they need her Heat)
     "Cooker_unique_2": ("heat_shield", (80, 20, 0), "Cooker"),
+    # sp3 (2026-12-23): scenes in sp3_check
+    "Samurai_unique_2": ("samurai_shield", (5, 0, 0), "Samurai"),
+    "FishTank_unique_2": ("wall_shield", (20, 0, 0), "FishTank"),
+    "Driller_unique": ("reflect_damage_aoe", (30, 0, 0), "Driller"),
+    "Twins_unique": ("transfer_damage_to_pet", (24, 30, 0), "Twins"),
+    "Twins_unique_2": ("ammo_from_pet_damage", (24, 30, 0), "Twins"),
+    "Ninja_unique": ("speed_invisible", (0, 0, 0), "Ninja"),
+    "Ninja_unique_2": ("heal_invisible", (20, 0, 0), "Ninja"),
+    "Geisha_unique_2": ("storm_steal_ammo_and_longer_transform_status_effect", (150, 0, 0), "Geisha"),
 }
 GENERIC = {"Gunslinger_unique": ("Gunslinger", 13), "PowerLeveler_unique_2": ("PowerLeveler", 100),   # trait effect: % speed / % super at spawn
            "TrickshotDude_unique_2": ("TrickshotDude", 35)}   # component values 40 / 10 / 35 / 60: +35 % speed below 40 % hp (the text: values[2] / values[0])
