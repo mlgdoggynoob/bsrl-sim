@@ -356,7 +356,8 @@ static void collect(Vin *v, uint8_t *vch, int k, const char *how, int add) {
     int i = pid_of(vch);
     if (c_bandage > 0 && star_of(vch) == c_bandage && I32(vch, 0x3c4) > 0) {   /* Bug Bandage: Value at the power level */
         int val = i >= 0 && g_star_v[i] > 0 ? g_star_v[i] : 600, h = val + (LEVEL - 1) * (val / 10), mx = I32(vch, 0x3c8);
-        I32(vch, 0x3c4) = I32(vch, 0x3c4) + h < mx ? I32(vch, 0x3c4) + h : mx; g_nheal++;
+        int hp = I32(vch, 0x3c4); I32(vch, 0x3c4) = hp + h < mx ? hp + h : mx; g_nheal++;
+        if (g_dbg || g_nheal <= 3) LOG("[newbrawl] Vince ch %d: Bug Bandage %d -> %d of %d\n", I32(vch, 8), hp, I32(vch, 0x3c4), mx);
     }
     if (g_dbg || g_ncollect <= 5 || stage_of(v->moths) != before)
         LOG("[newbrawl] Vince ch %d: caterpillar %d %s -> %d moths (stage %d), tick %d\n", I32(vch, 8), id, how, v->moths, stage_of(v->moths) + 1, now(vch));

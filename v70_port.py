@@ -23,43 +23,61 @@ game's own tables count as confirmed):
 import argparse, csv, io, os, shutil, sys
 
 PORTED_HEROES = ("Attractor", "Stacker")   # the brawlers this port adds (characters.csv codenames: Cosmo, Vince)
+# their star powers, gadgets and hypercharges (the cards and what they name; newbrawl.c does what libg 68 has no code for)
+KIT_CARDS = ["Attractor_unique_1", "Attractor_unique_2", "Attractor_gadget_1", "Attractor_gadget_2", "Attractor_overcharge",
+             "Stacker_unique_1", "Stacker_unique_2", "Stacker_gadget_1", "Stacker_gadget_2", "Stacker_overcharge"]
+KIT_PROJ = ["AttractorGadgetPushbackProjectile", "AttractorGadgetGroundedProjectile", "StackerGadgetProjectile",
+            "AttractorSuperProjectileMagnetOvercharged", "StackerOverchargedUltiProjectile"]
+KIT_AREA = ["AttractorGadgetPushbackArea", "AttractorGadgetGroundedArea", "StackerGadgetDamageArea", "StackerGadgetPetAutocollectArea"]
+KIT_STATUS = ["AttractorGadgetGroundedStatus", "AttractorOverchargeRoot"]
 # v70 rows to copy, per table, in order. Rows referenced from these but missing here or in build 68 are dropped.
 PORT = {
-    "characters.csv": ["Attractor", "Stacker"],
+    "characters.csv": ["Attractor", "Stacker", "StackerOverchargedPet"],
     "skills.csv": ["AttractorWeapon", "AttractorUlti", "StackerWeapon", "StackerUlti", "StackerUltiLevel1",
-                   "StackerUltiLevel2", "StackerUltiLevel3"],
+                   "StackerUltiLevel2", "StackerUltiLevel3", "StackerOverchargedUlti",
+                   "AttractorGadgetPushback", "AttractorGadgetGrounded", "StackerGrenadeGadgetSkill"],
     "projectiles_logic.csv": ["AttractorCarrierProjectile", "AttractorOrbiterProjectile", "AttractorOrbiterProjectile2",
                               "AttractorOrbiterProjectile3", "AttractorSuperProjectileMagnet", "StackerProjectile",
-                              "StackerUltiProjectile"],
+                              "StackerUltiProjectile"] + KIT_PROJ,
     "projectiles_skin.csv": ["AttractorCarrierProjectile", "AttractorOrbiterProjectile", "AttractorOrbiterProjectile2",
                              "AttractorOrbiterProjectile3", "AttractorSuperProjectileMagnet", "StackerProjectile",
-                             "StackerUltiProjectile"],
-    "area_effects_logic.csv": ["AttractorProjectileMagnetAreaStatuses"],
-    "area_effects_skin.csv": ["AttractorProjectileMagnetAreaStatuses"],
-    "status_effects_logic.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow"],
-    "status_effects_skin.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow"],
+                             "StackerUltiProjectile"] + KIT_PROJ,
+    "area_effects_logic.csv": ["AttractorProjectileMagnetAreaStatuses"] + KIT_AREA,
+    "area_effects_skin.csv": ["AttractorProjectileMagnetAreaStatuses"] + KIT_AREA,
+    "status_effects_logic.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow"] + KIT_STATUS,
+    "status_effects_skin.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow"] + KIT_STATUS,
+    "accessories.csv": ["Attractor_Pushback", "Attractor_Grounded", "Stacker_Accessory_1", "Stacker_Accessory_2"],
     "traits.csv": ["AttractorProjectileMagnet_SteerStrength", "AttractorProjectileMagnet_SteerIgnoreTicks",
                    "AttractorProjectileMagnet_SteerHomeDistance", "AttractorProjectileMagnet_OverrideTravelType"],
     "cards.csv": ["Attractor_unlock", "Attractor_hp", "Attractor_abi", "Attractor_ulti",
-                  "Stacker_unlock", "Stacker_hp", "Stacker_abi", "Stacker_ulti"],
+                  "Stacker_unlock", "Stacker_hp", "Stacker_abi", "Stacker_ulti"] + KIT_CARDS,
 }
 TEXTS = ["TID_ATTRACTOR", "TID_STACKER"]   # localization/texts.csv: the display names (export_policy, the bot's name reader)
 # skins: v70 skin -> build 68 skin whose model / animations it reuses (copied row, Name / Character changed)
 STAND_IN = {"AttractorDefault": ("MechanicDefault", "Attractor"),     # Jessie's model for Cosmo
-            "StackerDefault": ("GunSlingerDefault", "Stacker")}       # Colt's (Vince's VideoLink is ColtTutorial)
+            "StackerDefault": ("GunSlingerDefault", "Stacker"),       # Colt's (Vince's VideoLink is ColtTutorial)
+            "StackerOverchargedPetDefault": ("SpawnerPetDefault", "StackerOverchargedPet")}   # a pet's model for Bug Swarm's
 # projectile skins: v70 projectile -> build 68 projectile skin whose sprites it reuses (v70's sprite files are not in 68)
 PROJ_SKIN = {"AttractorCarrierProjectile": "SniperProjectile", "AttractorOrbiterProjectile": "SniperProjectile",
              "AttractorOrbiterProjectile2": "SniperProjectile", "AttractorOrbiterProjectile3": "SniperProjectile",
              "AttractorSuperProjectileMagnet": "GunslingerUltiProjectile", "StackerProjectile": "GunslingerProjectile",
-             "StackerUltiProjectile": "GunslingerUltiProjectile"}
+             "StackerUltiProjectile": "GunslingerUltiProjectile",
+             "AttractorGadgetPushbackProjectile": "BarkeepProjectile", "AttractorGadgetGroundedProjectile": "BarkeepProjectile",
+             "StackerGadgetProjectile": "BarkeepProjectile", "AttractorSuperProjectileMagnetOvercharged": "GunslingerUltiProjectile",
+             "StackerOverchargedUltiProjectile": "GunslingerUltiProjectile"}
+# build 68 keeps these logic columns in projectiles_skin.csv (v70 has them in projectiles_logic.csv): a stand-in skin row's are
+# cleared and the v70 logic row's written there (when build 68 or this port has the row they name)
+SKIN_LOGIC_COLS = ("StatusEffectAlly", "StatusEffectEnemy", "StatusEffectSelfOnHit", "SpawnAreaEffectObject", "SpawnAreaEffectObject2")
 # values that name a kind build 68's libg has no code for: the column is dropped and the host does the work
 LEFT_TO_HOST = {
     ("characters.csv", "Attractor", "Components"): "Brawler_Attractor: Precession star power (not ported)",
     ("characters.csv", "Stacker", "Components"): "Brawler_Stacker: caterpillar spawns, moths, super stages (newbrawl.c)",
     ("characters.csv", "Stacker", "AreaEffect"): "StackerAmmoSpawnArea: only shows Vince the spawn ring (radius used by newbrawl.c)",
-    ("characters.csv", "Stacker", "OverchargedUltimateSkill"): "hypercharged super (not ported)",
     ("characters.csv", "Stacker", "Pet"): "StackerPet: newbrawl.c keeps the caterpillars itself (Untargetable)",
-    ("skills.csv", "AttractorUlti", "OverchargedProjectiles"): "hypercharged super (not ported)",
+    ("accessories.csv", "Stacker_Accessory_2", "Type"): "spawn_area_effect: ported with no Type (gadget.c's AREA kind), "
+        "newbrawl.c turns the caterpillars in its area into moths",
+    ("projectiles_logic.csv", "AttractorSuperProjectileMagnetOvercharged", "OnEnemyHitActions"):
+        "AttachAreaEffect_Target: newbrawl.c attaches the magnet, as the normal super's",
     ("projectiles_logic.csv", "AttractorSuperProjectileMagnet", "OnEnemyHitActions"):
         "AttachAreaEffect_Target: newbrawl.c attaches the magnet area to the enemy hit",
     ("projectiles_logic.csv", "StackerProjectile", "OnAllyHitActions"): "Stacker_CollectPet: newbrawl.c collects",
@@ -129,13 +147,22 @@ def plan(v70, dst):
     new, rep = {}, []
     for t, names in PORT.items():
         h, _, rows68 = load68(os.path.join(dst, t))
-        if any(r and r[0] in names for r in rows68):
-            rep.append("%s: already ported, skipped" % t); continue
+        there = {r[0] for r in rows68 if r and r[0]}
+        if any(n in there for n in names):   # an earlier port: only the rows it lacks
+            rep.append("%s: %d rows already ported, skipped" % (t, sum(n in there for n in names)))
+            names = [n for n in names if n not in there]
         lines = []
         if t == "projectiles_skin.csv":
             by = {r[0]: r for r in rows68 if r and r[0]}
+            logic = v70.get("projectiles_logic.csv", {})
             for n in names:
-                r = list(by[PROJ_SKIN[n]]); r[0] = n; r[h.index("LogicProjectile")] = n; lines.append(r)
+                r = list(by[PROJ_SKIN[n]]); r[0] = n; r[h.index("LogicProjectile")] = n
+                for c in SKIN_LOGIC_COLS:   # the logic build 68 keeps here: the v70 row's, never the stand-in's
+                    if c not in h: continue
+                    v = next((v for line, c2, v in logic.get(n, []) if c2 == c and not line), "")
+                    r[h.index(c)] = v if v and not [x for x in v.split(";") if x not in every68 and x not in ported] else ""
+                    if v and not r[h.index(c)]: rep.append("%s %s %s = %s: unknown to 68, dropped" % (t, n, c, v))
+                lines.append(r)
             new[t] = lines; continue
         for n in names:
             if n not in v70.get(t, {}): raise SystemExit("v70 source has no %s row %s" % (t, n))
@@ -167,11 +194,11 @@ def plan(v70, dst):
             rep += ["texts.csv: no %s in the v70 source" % n for n in TEXTS if n not in got]
     for t, key in (("skins.csv", "Name"), ("skin_confs.csv", "Name")):
         h, _, rows68 = load68(os.path.join(dst, t))
-        if any(r and r[0] in STAND_IN for r in rows68):
-            rep.append("%s: already ported, skipped" % t); continue
         by = {r[0]: r for r in rows68 if r and r[0]}
+        if any(sk in by for sk in STAND_IN): rep.append("%s: %d skins already ported, skipped" % (t, sum(sk in by for sk in STAND_IN)))
         lines = []
         for skin, (src_skin, ch) in STAND_IN.items():
+            if skin in by: continue
             r = list(by[src_skin]); r[0] = skin
             if t == "skins.csv": r[h.index("Conf")] = skin
             else: r[h.index("Character")] = ch

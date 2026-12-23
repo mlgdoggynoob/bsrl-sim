@@ -1,8 +1,8 @@
 """Live check of Cosmo's and Vince's star powers, gadgets and hypercharges (bsrl-sim #31; host code
 engine/native/loader/newbrawl.c, rows `python -m v70_port`). One boot, three battles on super_audit.MAP (storm off, every
 native AI off, teams of two: 0+5, 1+6, ...): Cosmo player 0, Vince player 1, the scene lane of newbrawl_check (`lane`,
-`park`). Battle 1 has no star powers (the controls), battle 2 Precession / Come to Papa with Planetary Pushback / Hot Coffee,
-battle 3 Ammo Attractor / Bug Bandage with Telescope Trap / Metamothosis and both hypercharges; Clancy (player 9) has his
+`park`). Battle 1 has no star powers (the controls), battle 2 Precession / Bug Bandage with Planetary Pushback / Hot Coffee,
+battle 3 Ammo Attractor / Come to Papa with Telescope Trap / Metamothosis and both hypercharges; Clancy (player 9) has his
 dash gadget there.
   1. Precession: an orbiter sweeps PREC_PCT % more angle round its carrier in the same ticks than without the card;
   2. Come to Papa: Vince standing still takes more caterpillars in PAPA_WAIT ticks than without it (they crawl to him);
@@ -12,9 +12,9 @@ dash gadget there.
   6. Bug Bandage: a caterpillar walked over heals the damaged Vince about 1200 (600 at power 11);
   7. Metamothosis: every caterpillar within 2000 becomes 2 moths (the host log);
   8. Telescope Trap: Clancy inside it cannot dash (his gadget moves him < STILL), and dashes once it is over;
-  9. Cosmic Capture: the hypercharged super's hit roots a walking enemy (< STILL in ROOT_STEPS steps);
+  9. Cosmic Capture: the hypercharged super's hit roots the enemy, who then walks (< STILL in ROOT_STEPS steps);
  10. Bug Swarm: the hypercharged super releases 6 hypercharged caterpillars (the host log), and a hit deals the max-power
-     damage, 400 + 20 x 99 (x2 power level).
+     damage, 400 + 20 x 99 (x2 power level, + the hypercharge's 5 %).
 Needs the ported tables (exit 2 without them).
 python -m newbrawl_kit_check            python -m newbrawl_kit_check --check   (no host: the judging rules)"""
 import re, sys
@@ -40,7 +40,8 @@ HEAL_TOL = 0.05
 STILL = 60                 # 8, 9: u a rooted / grounded brawler may still move (the step's settling)
 ROOT_STEPS = 15            # 9: steps (2 ticks) watched after the hit: inside the root's 40 ticks
 SWARM_PETS = 6             # 10: OverchargedPetSpawnCount
-SWARM_HIT = 2 * (400 + 20 * 99)   # 10: one max-power super projectile, x2 power level
+SWARM_HIT = 2 * (400 + 20 * 99) * 105 // 100   # 10: one max-power super projectile, x2 power level, + the hypercharge's
+#                                                 OverchargeDamagePercent 5
 DMG_TOL = 0.05
 CARDS = {"prec": "Attractor_unique_1", "ammo": "Attractor_unique_2", "papa": "Stacker_unique_1", "bandage": "Stacker_unique_2",
          "push": "Attractor_gadget_1", "trap": "Attractor_gadget_2", "coffee": "Stacker_gadget_1", "meta": "Stacker_gadget_2",
@@ -83,13 +84,18 @@ def card_ids():
     return {k: card_id(v) for k, v in CARDS.items()}
 
 
+def pets(R):
+    """Vince's caterpillars lying now, from this battle's host log lines: {id: (x, y)} (spawn spots: Come to Papa moves them)"""
+    return N.pets_of(log_since(R, R.mark))
+
+
 def battle(inst, seed, cards, star=None, gadget=None, hyper=None):
     extra = {}
     if star: extra["star"] = [cards[star.get(i)] if star.get(i) else 0 for i in range(CS.PLAYERS)]
     if gadget: extra["gadget"] = [cards[gadget.get(i)] if gadget.get(i) else 0 for i in range(CS.PLAYERS)]
     if hyper: extra["hyper"] = list(hyper)
     CS.new_battle(inst, seed, NAMES, **extra)
-    R = N.Run(inst); R.step(ticks=CS.SETTLE)
+    R = N.Run(inst); R.mark = log_len(R); R.step(ticks=CS.SETTLE)
     return R
 
 
@@ -126,13 +132,18 @@ def stand_collect(R, L):
     return len(re.findall(r"Vince ch \d+: caterpillar \d+ walked over", log_since(R, m)))
 
 
-def wait_pet(R, n=1, ticks=N.PET_WAIT * 2):
-    """step until Vince has n caterpillars lying (host log) -> {id: (x, y)}"""
+def wait_pet(R, n=1, ticks=N.PET_WAIT * 2, near=None):
+    """step until Vince has n caterpillars lying (host log; with near = (x, y, r): only those within r of it) -> {id: (x, y)},
+    nearest to near first"""
+    def got():
+        ps = pets(R)
+        if near: ps = {k: v for k, v in ps.items() if np.hypot(v[0] - near[0], v[1] - near[1]) <= near[2]}
+        return dict(sorted(ps.items(), key=lambda kv: np.hypot(kv[1][0] - near[0], kv[1][1] - near[1]))) if near else ps
     for _ in range(ticks // 2):
-        ps = N.pets_of(N.log_text(R.inst))
+        ps = got()
         if len(ps) >= n: return ps
         R.step()
-    return N.pets_of(N.log_text(R.inst))
+    return got()
 
 
 def aim_at(R, i, x, y):
@@ -146,20 +157,7 @@ def battle1(R, L, out, base):
     say("controls: orbit sweep %.0f deg in %d ticks, %d caterpillars came to a still Vince" % (base["sweep"], SWEEP_TICKS, base["papa"]))
 
 
-def battle2(R, L, out, base):
-    s = orbit_sweep(R, L); say("Precession: sweep %.0f deg (control %.0f)" % (s, base["sweep"]))
-    out["Precession: the orbit turns 25 % faster"] = judge_prec(base["sweep"], s)
-    p = stand_collect(R, L); say("Come to Papa: %d caterpillars came (control %d)" % (p, base["papa"]))
-    out["Come to Papa: caterpillars crawl to him"] = judge_papa(base["papa"], p)
-    # 3. Pushback
-    R.place({**L["home"], COSMO: L.at(0), ENEMY: L.at(PUSH_T)}); x0, y0 = L.at(PUSH_T)
-    R.step({COSMO: CS.act(CS.GADGET, L.aim, PUSH_T / PUSH_RANGE)}, 1); r, _ = R.watch(20)
-    moved = float(np.hypot(r.pl[ENEMY].x - x0, r.pl[ENEMY].y - y0))
-    say("Pushback: the enemy moved %.0f u" % moved)
-    out["Planetary Pushback: pushes the enemy away"] = [] if moved >= PUSH_MIN else ["the enemy moved %.0f u (want >= %d)" % (moved, PUSH_MIN)]
-    # 4. Hot Coffee at a caterpillar
-    R.place({**L["home"], VINCE: L.at(0)}); ps = wait_pet(R)
-    if not ps: out["Hot Coffee: takes the caterpillars it lands on, area damage"] = ["no caterpillar appeared: the scene is void"]; return
+def hot_coffee(R, out, ps):
     pid, (px, py) = next(iter(ps.items())); R.place({ENEMY: (px, py)}); aim, d = aim_at(R, VINCE, px, py)
     m = log_len(R); R.step({VINCE: CS.act(CS.GADGET, aim, min(1.0, d / COFFEE_RANGE))}, 1); _, h = R.watch(40)
     got = re.findall(r"Hot Coffee landed at -?\d+,-?\d+, (\d+) caterpillars taken", log_since(R, m))
@@ -169,7 +167,39 @@ def battle2(R, L, out, base):
     out["Hot Coffee: takes the caterpillars it lands on, area damage"] = bad
 
 
-def battle3(R, L, out, cards):
+def battle2(R, L, out, base):
+    s = orbit_sweep(R, L); say("Precession: sweep %.0f deg (control %.0f)" % (s, base["sweep"]))
+    out["Precession: the orbit turns 25 % faster"] = judge_prec(base["sweep"], s)
+    # 3. Pushback
+    R.place({**L["home"], COSMO: L.at(0), ENEMY: L.at(PUSH_T)}); x0, y0 = L.at(PUSH_T)
+    R.step({COSMO: CS.act(CS.GADGET, L.aim, PUSH_T / PUSH_RANGE)}, 1); r, _ = R.watch(20)
+    moved = float(np.hypot(r.pl[ENEMY].x - x0, r.pl[ENEMY].y - y0))
+    say("Pushback: the enemy moved %.0f u" % moved)
+    out["Planetary Pushback: pushes the enemy away"] = [] if moved >= PUSH_MIN else ["the enemy moved %.0f u (want >= %d)" % (moved, PUSH_MIN)]
+    # 4. Hot Coffee at a caterpillar
+    R.place({**L["home"], VINCE: L.at(0)}); ps = wait_pet(R, near=(*L.at(0), COFFEE_RANGE - 300))
+    if not ps: out["Hot Coffee: takes the caterpillars it lands on, area damage"] = ["no caterpillar appeared: the scene is void"]
+    else: hot_coffee(R, out, ps)
+    # 6. Bug Bandage: Clancy shoots Vince once, then Vince walks onto a caterpillar
+    R.place({**L["home"], VINCE: L.at(0), CLANCY: L.at(500)}); ps = wait_pet(R, near=(*L.at(0), 1500))
+    R.step({CLANCY: CS.act(CS.ATTACK, L.aim + 180, 1.0)}, 1); r, _ = R.watch(6)
+    hurt = (int(r.pl[VINCE].hp), int(r.pl[VINCE].max_hp) if hasattr(r.pl[VINCE], "max_hp") else -1)
+    heal = None
+    if ps:   # walk to the caterpillar one tick at a time: the heal is the one tick's HP jump (regen adds ~2 % a tick)
+        pid, (px, py) = next(iter(ps.items())); hp = int(r.pl[VINCE].hp)
+        for _ in range(240):
+            r = R.step({VINCE: CS.act(CS.NONE, 0.0, 0.0, CS.dir_of(px - r.pl[VINCE].x, py - r.pl[VINCE].y))}, 1)
+            now = int(r.pl[VINCE].hp); heal = max(heal or 0, now - hp); hp = now
+            if pid not in pets(R):
+                r = R.step(ticks=1); heal = max(heal, int(r.pl[VINCE].hp) - hp); break
+        else: heal = None
+    say("Bug Bandage: Vince at %s after Clancy's shot, healed %s" % (hurt, heal))
+    out["Bug Bandage: a caterpillar heals 1200"] = judge_heal(heal)
+
+
+def battle3(R, L, out, cards, base):
+    p = stand_collect(R, L); say("Come to Papa: %d caterpillars came (control %d)" % (p, base["papa"]))
+    out["Come to Papa: caterpillars crawl to him"] = judge_papa(base["papa"], p)
     # 5. Ammo Attractor: empty clip, then the super on an enemy
     R.place({**L["home"], COSMO: L.at(0), ENEMY: L.at(1500)})
     for _ in range(3): R.step({COSMO: CS.act(CS.ATTACK, L.aim + 90, 1.0)}, 1); R.step(ticks=4)
@@ -182,21 +212,9 @@ def battle3(R, L, out, cards):
     say("Ammo Attractor: super hit %s, ammo jump %d" % (hit, jump))
     out["Ammo Attractor: a super hit reloads 2 ammo"] = (["the super missed: the scene is void"] if not hit else
                                                        [] if jump >= AMMO_JUMP else ["ammo rose %d in the hit's step (want >= %d)" % (jump, AMMO_JUMP)])
-    # 6. Bug Bandage: Clancy shoots Vince once, then Vince walks onto a caterpillar
-    R.place({**L["home"], VINCE: L.at(0), CLANCY: L.at(500)}); ps = wait_pet(R)
-    R.step({CLANCY: CS.act(CS.ATTACK, L.aim + 180, 1.0)}, 1); r, _ = R.watch(6)
-    heal = None
-    if ps:
-        pid, (px, py) = next(iter(ps.items()))
-        for _ in range(60):
-            r = R.step(ticks=1); hp0 = int(r.pl[VINCE].hp)
-            r = R.step({VINCE: CS.act(CS.NONE, 0.0, 0.0, CS.dir_of(px - r.pl[VINCE].x, py - r.pl[VINCE].y))}, 2)
-            if pid not in N.pets_of(N.log_text(R.inst)): heal = int(r.pl[VINCE].hp) - hp0; break
-    say("Bug Bandage: healed %s" % heal)
-    out["Bug Bandage: a caterpillar heals 1200"] = judge_heal(heal)
     # 7. Metamothosis
     R.place({**L["home"], VINCE: L.at(0)}); ps = wait_pet(R, 2)
-    m = log_len(R); m0 = N.moths_of(N.log_text(R.inst))[0]
+    m = log_len(R); m0 = N.moths_of(log_since(R, R.mark))[0]
     R.step({VINCE: CS.act(CS.GADGET, L.aim, 0.0)}, 1); R.watch(4)
     got = re.findall(r"Metamothosis, (\d+) caterpillars -> (\d+) moths", log_since(R, m))
     say("Metamothosis: %d lying, %s (moths before %d)" % (len(ps), got, m0))
@@ -219,17 +237,22 @@ def battle3(R, L, out, cards):
     R.place({**L["home"], COSMO: L.at(0), ENEMY: L.at(1500)}); R.fill_super(COSMO, hyper_fill=[COSMO])
     R.step({COSMO: CS.act(CS.HYPER, L.aim, 0.0)}, 1)
     walk = CS.dir_of(L.aim_dir[1], -L.aim_dir[0])
-    r = R.step({COSMO: CS.act(CS.SUPER, L.aim, min(1.0, 1500 / 2800)), ENEMY: CS.act(CS.NONE, 0.0, 0.0, walk)}, 1); hit_at = None
+    r = R.step({COSMO: CS.act(CS.SUPER, L.aim, min(1.0, 1500 / 2800))}, 1); hit_at = None   # it stands until the hit, then walks
     for k in range(25):
-        hp = int(r.pl[ENEMY].hp); r = R.step({ENEMY: CS.act(CS.NONE, 0.0, 0.0, walk)})
+        hp = int(r.pl[ENEMY].hp); r = R.step()
         if int(r.pl[ENEMY].hp) < hp: hit_at = (r.pl[ENEMY].x, r.pl[ENEMY].y); break
     moved = None
     if hit_at:
         for _ in range(ROOT_STEPS): r = R.step({ENEMY: CS.act(CS.NONE, 0.0, 0.0, walk)})
         moved = float(np.hypot(r.pl[ENEMY].x - hit_at[0], r.pl[ENEMY].y - hit_at[1]))
-    say("Cosmic Capture: hit %s, the enemy then walked %s u" % (hit_at is not None, moved))
+        R.watch(15); r = R.step(ticks=1); x1, y1 = r.pl[ENEMY].x, r.pl[ENEMY].y   # the root's 40 ticks are over: he walks again
+        for _ in range(ROOT_STEPS): r = R.step({ENEMY: CS.act(CS.NONE, 0.0, 0.0, walk)})
+        free = float(np.hypot(r.pl[ENEMY].x - x1, r.pl[ENEMY].y - y1))
+    else: free = None
+    say("Cosmic Capture: hit %s, the enemy then walked %s u, %s u once the root was over" % (hit_at is not None, moved, free))
     out["Cosmic Capture: the hypercharged super roots"] = (["the hypercharged super missed: the scene is void"] if moved is None else
-                                                         [] if moved <= STILL else ["the enemy walked %.0f u while rooted (want <= %d)" % (moved, STILL)])
+        ["the enemy walked %.0f u while rooted (want <= %d)" % (moved, STILL)] if moved > STILL else
+        [] if free > 3 * STILL else ["the enemy did not walk after the root either (%.0f u): void" % free])
     # 10. Bug Swarm
     R.place({**L["home"], VINCE: L.at(0), ENEMY: L.at(1500)}); R.fill_super(VINCE, hyper_fill=[VINCE])
     R.step({VINCE: CS.act(CS.HYPER, L.aim, 0.0)}, 1); m = log_len(R)
@@ -256,8 +279,8 @@ def main():
     out, base = {}, {}
     try:
         for name, fn, kw in (("battle 1", lambda R: battle1(R, L, out, base), {}),
-                             ("battle 2", lambda R: battle2(R, L, out, base), dict(star={COSMO: "prec", VINCE: "papa"}, gadget={COSMO: "push", VINCE: "coffee"})),
-                             ("battle 3", lambda R: battle3(R, L, out, cards), dict(star={COSMO: "ammo", VINCE: "bandage"},
+                             ("battle 2", lambda R: battle2(R, L, out, base), dict(star={COSMO: "prec", VINCE: "bandage"}, gadget={COSMO: "push", VINCE: "coffee"})),
+                             ("battle 3", lambda R: battle3(R, L, out, cards, base), dict(star={COSMO: "ammo", VINCE: "papa"},
                                                                                  gadget={COSMO: "trap", VINCE: "meta", CLANCY: "dash"}, hyper=(COSMO, VINCE)))):
             R = battle(inst, SEED + a.seed + len(out), cards, **kw)
             try: fn(R)
@@ -275,7 +298,7 @@ def _check():
     assert judge_papa(0, 2) == [] and len(judge_papa(2, 2)) == 1 and len(judge_papa(0, 0)) == 1
     assert judge_heal(1200) == [] and len(judge_heal(600)) == 1 and len(judge_heal(None)) == 1
     assert judge_hit(SWARM_HIT, SWARM_HIT, "x") == [] and len(judge_hit(2 * 400, SWARM_HIT, "x")) == 1 and len(judge_hit(None, 1, "x")) == 1
-    assert SWARM_HIT == 4760 and set(CARDS) >= {"prec", "ammo", "papa", "bandage", "push", "trap", "coffee", "meta"}
+    assert SWARM_HIT == 4998 and set(CARDS) >= {"prec", "ammo", "papa", "bandage", "push", "trap", "coffee", "meta"}
     print("newbrawl_kit_check ok: judging (sweep, precession, papa, heal, hits), table numbers")
 
 

@@ -2231,7 +2231,10 @@ def _check_gadgets():
     assert "ClusterBombDude" in ag and eb["skill"] == "ClusterBombDude_Explosion" and {"area", "damage", "push"} <= set(eb["expect"]) and eb["delay"] == 20, eb
     assert expected_gadget("DeadMariachi")["expect"] == ["area", "heal"] and expected_gadget("Ghost")["expect"] == ["area"]
     kinds, nk = _gadget_census()   # gadget.c's coverage of the enabled cards
-    assert sum(kinds.values()) == 213 and kinds["shot"] == 33 and kinds["repeat"] == 8 and "spin" not in kinds, kinds
+    import v70_port   # Cosmo's / Vince's 4 gadgets once ported: 3 throws (SHOT) and Metamothosis (AREA)
+    from nbpc import diversity as D
+    kit = sum(n in {r["Name"] for r in D._rows("cards.csv")} for n in v70_port.KIT_CARDS if "_gadget_" in n)
+    assert sum(kinds.values()) == 213 + kit and kinds["shot"] == 33 + 3 * (kit == 4) and kinds["repeat"] == 8 and "spin" not in kinds, kinds
     dr, fa, be, am = (_expected_gadget(n, k) for n, k in (("BarrelBot", 0), ("KickerDude", 0), ("BeeSniper", 1), ("FireDude", 0)))   # issue #63
     assert dr["expect"] == ["projectile", "damage", "recharge"] and dr["recharge_hit"] == 0.25 and "watch" not in dr, dr
     assert fa["watch"] == 108 and "recharge" not in fa["expect"], fa   # 7 x 2 ticks + (900 + 800 + 2000) / 50 + 20
