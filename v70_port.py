@@ -5,7 +5,8 @@ The host runs build 68's libg, which has no rows for brawlers released after it.
 brawlers, mapped to build 68's columns, at the end of the tables the host loads (`$NBHOST_APK/assets/csv_logic`), so
 their ids come after every 68 row and no existing id moves. What libg 68 has no code for is not copied: it is listed in
 `LEFT_TO_HOST` and implemented by the host (`engine/native/loader/newbrawl.c` for Cosmo and Vince, `newbrawl_nov.c` for
-Thunder Frogs, Rey and Ruby).
+Thunder Frogs, Rey and Ruby). Cosmo's and Vince's star powers, gadgets and hypercharges come along (`KIT_*`: their cards
+and the rows those name).
 
     python -m v70_port SRC            # SRC = BSRL's dev/docs/game_data/game_csvs.csv (v70 long table) or a v70 csv_logic
     python -m v70_port SRC --dry      # print what it would write, change nothing
@@ -33,39 +34,48 @@ import argparse, csv, io, os, re, shutil, sys
 PORTED_HEROES = ("Attractor", "Stacker", "FrogWizard", "Tracker", "CardDealer")   # characters.csv codenames: Cosmo, Vince,
 #                                                                                 Thunder Frogs, Rey, Ruby
 # v70 rows to copy, per table, in order. Rows referenced from these but missing here or in build 68 are dropped.
+# Cosmo's and Vince's star powers, gadgets and hypercharges: the cards and what they name (newbrawl.c does what libg 68 lacks)
+KIT_CARDS = ["Attractor_unique_1", "Attractor_unique_2", "Attractor_gadget_1", "Attractor_gadget_2", "Attractor_overcharge",
+             "Stacker_unique_1", "Stacker_unique_2", "Stacker_gadget_1", "Stacker_gadget_2", "Stacker_overcharge"]
+KIT_PROJ = ["AttractorGadgetPushbackProjectile", "AttractorGadgetGroundedProjectile", "StackerGadgetProjectile",
+            "AttractorSuperProjectileMagnetOvercharged", "StackerOverchargedUltiProjectile"]
+KIT_AREA = ["AttractorGadgetPushbackArea", "AttractorGadgetGroundedArea", "StackerGadgetDamageArea", "StackerGadgetPetAutocollectArea"]
+KIT_STATUS = ["AttractorGadgetGroundedStatus", "AttractorOverchargeRoot"]
 PORT = {
-    "characters.csv": ["Attractor", "Stacker", "FrogWizard", "Tracker", "CardDealer"],
+    "characters.csv": ["Attractor", "Stacker", "FrogWizard", "Tracker", "CardDealer", "StackerOverchargedPet"],
     "skills.csv": ["AttractorWeapon", "AttractorUlti", "StackerWeapon", "StackerUlti", "StackerUltiLevel1",
                    "StackerUltiLevel2", "StackerUltiLevel3",
                    "FrogWizardWeapon1", "FrogWizardWeapon2", "FrogWizardUlti1", "FrogWizardUlti2", "FrogWizardUlti3",
-                   "TrackerWeapon", "TrackerUlti", "CardDealerWeapon", "CardDealerUlti"],
+                   "TrackerWeapon", "TrackerUlti", "CardDealerWeapon", "CardDealerUlti",
+                   "StackerOverchargedUlti", "AttractorGadgetPushback", "AttractorGadgetGrounded", "StackerGrenadeGadgetSkill"],
     "projectiles_logic.csv": ["AttractorCarrierProjectile", "AttractorOrbiterProjectile", "AttractorOrbiterProjectile2",
                               "AttractorOrbiterProjectile3", "AttractorSuperProjectileMagnet", "StackerProjectile",
                               "StackerUltiProjectile",
                               "FrogWizardProjectile1", "FrogWizardProjectile2", "TrackerProjectile",
                               "TrackerUltiMarkedProjectile", "CardDealerProjectile", "CardDealerProjectile2",
-                              "CardDealerUltiProjectile", "CardDealerUltiExplosionProjectile"],
+                              "CardDealerUltiProjectile", "CardDealerUltiExplosionProjectile"] + KIT_PROJ,
     "projectiles_skin.csv": ["AttractorCarrierProjectile", "AttractorOrbiterProjectile", "AttractorOrbiterProjectile2",
                              "AttractorOrbiterProjectile3", "AttractorSuperProjectileMagnet", "StackerProjectile",
                              "StackerUltiProjectile",
                              "FrogWizardProjectile1", "FrogWizardProjectile2", "TrackerProjectile",
                              "TrackerUltiMarkedProjectile", "CardDealerProjectile", "CardDealerProjectile2",
-                             "CardDealerUltiProjectile", "CardDealerUltiExplosionProjectile"],
+                             "CardDealerUltiProjectile", "CardDealerUltiExplosionProjectile"] + KIT_PROJ,
     "area_effects_logic.csv": ["AttractorProjectileMagnetAreaStatuses", "FrogWizardWeaponArea", "FrogWizardUltiArea",
-                               "CardDealerSuperArea"],
+                               "CardDealerSuperArea"] + KIT_AREA,
     "area_effects_skin.csv": ["AttractorProjectileMagnetAreaStatuses", "FrogWizardWeaponArea", "FrogWizardUltiArea",
-                              "CardDealerSuperArea"],
+                              "CardDealerSuperArea"] + KIT_AREA,
     "status_effects_logic.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow",
-                                 "TrackerUltiChannel", "TrackerCardDealerSynergySpeedBoost"],
+                                 "TrackerUltiChannel", "TrackerCardDealerSynergySpeedBoost"] + KIT_STATUS,
     "status_effects_skin.csv": ["AttractorProjectileMagnetStatus", "StackerDebuffSuper", "StackerDebuffSlow",
-                                "TrackerUltiChannel", "TrackerCardDealerSynergySpeedBoost"],
+                                "TrackerUltiChannel", "TrackerCardDealerSynergySpeedBoost"] + KIT_STATUS,
+    "accessories.csv": ["Attractor_Pushback", "Attractor_Grounded", "Stacker_Accessory_1", "Stacker_Accessory_2"],
     "traits.csv": ["AttractorProjectileMagnet_SteerStrength", "AttractorProjectileMagnet_SteerIgnoreTicks",
                    "AttractorProjectileMagnet_SteerHomeDistance", "AttractorProjectileMagnet_OverrideTravelType"],
     "cards.csv": ["Attractor_unlock", "Attractor_hp", "Attractor_abi", "Attractor_ulti",
                   "Stacker_unlock", "Stacker_hp", "Stacker_abi", "Stacker_ulti",
                   "FrogWizard_unlock", "FrogWizard_hp", "FrogWizard_abi", "FrogWizard_ulti",
                   "Tracker_unlock", "Tracker_hp", "Tracker_abi", "Tracker_ulti",
-                  "CardDealer_unlock", "CardDealer_hp", "CardDealer_abi", "CardDealer_ulti"],
+                  "CardDealer_unlock", "CardDealer_hp", "CardDealer_abi", "CardDealer_ulti"] + KIT_CARDS,
 }
 # localization/texts.csv: the display names (export_policy, the bot's name reader)
 TEXTS = ["TID_ATTRACTOR", "TID_STACKER", "TID_FROG_WIZARD", "TID_TRACKER", "TID_CARD_DEALER"]
@@ -74,7 +84,8 @@ STAND_IN = {"AttractorDefault": ("MechanicDefault", "Attractor"),     # Jessie's
             "StackerDefault": ("GunSlingerDefault", "Stacker"),       # Colt's (Vince's VideoLink is ColtTutorial)
             "FrogWizardDefault": ("BarkeepDefault", "FrogWizard"),    # Barley's (both artillery)
             "TrackerDefault": ("SniperDefault", "Tracker"),           # Piper's (both marksmen)
-            "CardDealerDefault": ("BlackholeDefault", "CardDealer")}  # Tara's (Ruby's VideoLink is TaraTutorial)
+            "CardDealerDefault": ("BlackholeDefault", "CardDealer"),  # Tara's (Ruby's VideoLink is TaraTutorial)
+            "StackerOverchargedPetDefault": ("SpawnerPetDefault", "StackerOverchargedPet")}   # a pet's model for Bug Swarm's
 # projectile skins: v70 projectile -> build 68 projectile skin whose sprites it reuses (v70's sprite files are not in 68)
 PROJ_SKIN = {"AttractorCarrierProjectile": "SniperProjectile", "AttractorOrbiterProjectile": "SniperProjectile",
              "AttractorOrbiterProjectile2": "SniperProjectile", "AttractorOrbiterProjectile3": "SniperProjectile",
@@ -83,19 +94,24 @@ PROJ_SKIN = {"AttractorCarrierProjectile": "SniperProjectile", "AttractorOrbiter
              "FrogWizardProjectile1": "BarkeepProjectile", "FrogWizardProjectile2": "BarkeepProjectile",
              "TrackerProjectile": "SniperProjectile", "TrackerUltiMarkedProjectile": "SniperProjectile",
              "CardDealerProjectile": "BlackHoleProjectile", "CardDealerProjectile2": "BlackHoleProjectile",
-             "CardDealerUltiProjectile": "BlackHoleUltiProjectile", "CardDealerUltiExplosionProjectile": "BlackHoleProjectile"}
+             "CardDealerUltiProjectile": "BlackHoleUltiProjectile", "CardDealerUltiExplosionProjectile": "BlackHoleProjectile",
+             "AttractorGadgetPushbackProjectile": "BarkeepProjectile", "AttractorGadgetGroundedProjectile": "BarkeepProjectile",
+             "StackerGadgetProjectile": "BarkeepProjectile", "AttractorSuperProjectileMagnetOvercharged": "GunslingerUltiProjectile",
+             "StackerOverchargedUltiProjectile": "GunslingerUltiProjectile"}
 # build 68 keeps these logic columns in projectiles_skin.csv (v70 moved them to projectiles_logic.csv): a stand-in skin row's
 # are cleared and the v70 logic row's are written there (if build 68 or this port has the row they name)
 SKIN_LOGIC_COLS = ("StatusEffectAlly", "StatusEffectEnemy", "StatusEffectSelfOnHit", "SpawnAreaEffectObject",
                    "SpawnAreaEffectObject2", "SpawnAreaEffectObjectsAdditional", "SpawnItem", "SpawnAreaEffectTrail")
 # values that name a kind build 68's libg has no code for: the column is dropped and the host does the work
 LEFT_TO_HOST = {
-    ("characters.csv", "Attractor", "Components"): "Brawler_Attractor: Precession star power (not ported)",
+    ("characters.csv", "Attractor", "Components"): "Brawler_Attractor: Precession star power (newbrawl.c)",
     ("characters.csv", "Stacker", "Components"): "Brawler_Stacker: caterpillar spawns, moths, super stages (newbrawl.c)",
     ("characters.csv", "Stacker", "AreaEffect"): "StackerAmmoSpawnArea: only shows Vince the spawn ring (radius used by newbrawl.c)",
-    ("characters.csv", "Stacker", "OverchargedUltimateSkill"): "hypercharged super (not ported)",
     ("characters.csv", "Stacker", "Pet"): "StackerPet: newbrawl.c keeps the caterpillars itself (Untargetable)",
-    ("skills.csv", "AttractorUlti", "OverchargedProjectiles"): "hypercharged super (not ported)",
+    ("accessories.csv", "Stacker_Accessory_2", "Type"): "spawn_area_effect: ported with no Type (gadget.c's AREA kind), "
+        "newbrawl.c turns the caterpillars in its area into moths",
+    ("projectiles_logic.csv", "AttractorSuperProjectileMagnetOvercharged", "OnEnemyHitActions"):
+        "AttachAreaEffect_Target: newbrawl.c attaches the magnet, as the normal super's",
     ("projectiles_logic.csv", "AttractorSuperProjectileMagnet", "OnEnemyHitActions"):
         "AttachAreaEffect_Target: newbrawl.c attaches the magnet area to the enemy hit",
     ("projectiles_logic.csv", "StackerProjectile", "OnAllyHitActions"): "Stacker_CollectPet: newbrawl.c collects",

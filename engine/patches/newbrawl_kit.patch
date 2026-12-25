@@ -1,0 +1,414 @@
+# Cosmo's and Vince's star powers, gadgets and hypercharges (issue #31), a diff on top of sp6.patch. Paths relative
+# to engine/. newbrawl.c: Precession, Ammo Attractor, Come to Papa, Bug Bandage (by the equipped card's data id), Hot Coffee's
+# and Metamothosis's caterpillar pick-up, Telescope Trap's grounding, Cosmic Capture's magnet and root, Bug Swarm's max power
+# and hypercharged caterpillars. env.c: newbrawl_reset_player beside starfx's, newbrawl_grounded in the dash / charge starts.
+# gadget.c: newbrawl_gadget_area after an AREA gadget's spawn, gadget_summon_at exported. Inert without the ported rows.
+diff --git a/native/loader/env.c b/native/loader/env.c
+index 9b29ee9..719c8e1 100644
+--- a/native/loader/env.c
++++ b/native/loader/env.c
+@@ -2256,7 +2256,9 @@ void *env_obj_by_id(void *sim, int id) { return obj_by_id(sim, id); }   /* for g
+ /* gadget.c's dash: the native charge mover (as native_charge_start) with charge type 1, but no active-skill slot (+0x6d8 = 0)
+  * and no env contact job, so a brawler whose super is a charge (Bull, El Primo) does not run that super's hits while it
+  * dashes. -> the path length (0 = no dash: the brawler is down or already in a charge / leap) */
++int newbrawl_grounded(uint8_t *ch) __attribute__((weak));   /* newbrawl.c */
+ int env_dash_start(uint8_t *ch, int tx, int ty, int speed) {
++    if (newbrawl_grounded && newbrawl_grounded(ch)) return 0;   /* Cosmo's Telescope Trap: no movement abilities */
+     if (!ch || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
+     if (newbrawl_nov_grounded && newbrawl_nov_grounded(ch)) return 0;   /* #31: grounded in Ruby's zone */
+     ((void (*)(void *, int, int, uint64_t, unsigned, unsigned, int))B(0xb4790c))(ch, tx, ty, 1, (unsigned)speed, 0, 0);
+@@ -2293,6 +2295,7 @@ void env_dash_hits(uint8_t *ch, int dmg, int push) {
+  * [?] the server's jump rule; the live game's jumps cross walls. Without --native-charge 1 there is no job (movement only).
+  * -> the path length (0 = no charge: the brawler is down, already in a charge, or the mover laid no path) */
+ int env_charge_start(uint8_t *ch, int tx, int ty, int speed, int type, int push, void *area_start, void *area_end, int straight) {
++    if (newbrawl_grounded && newbrawl_grounded(ch)) return 0;   /* Cosmo's Telescope Trap: no movement abilities */
+     if (!ch || !E.sim || I32(ch, 0x3c4) <= 0 || speed <= 0 || U8(ch, 0x490)) return 0;
+     if (newbrawl_nov_grounded && newbrawl_nov_grounded(ch)) return 0;   /* #31: grounded in Ruby's zone */
+     void *sim = E.sim; int x0 = I32(ch, 0x38), y0 = I32(ch, 0x3c);
+@@ -2633,6 +2636,7 @@ static void div_publish(void *sim) {   /* RESET response: read the battle back f
+         hyper_reset_player(i, ps[i]);                         /* hypercharge round */
+         gear_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i]));   /* gear round: the config the battle reads (player+0x348, else the loadout's) */
+         starfx_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i]));   /* star power round: the card in that config */
++        { extern void newbrawl_reset_player(int, void *) __attribute__((weak)); if (newbrawl_reset_player) newbrawl_reset_player(i, ((void *(*)(void *))B(0xc41460))(ps[i])); }   /* Cosmo's / Vince's star powers */
+         if (ld && ld[1] && PTR(ld[1], 0x08)) R->div_reserved[2] |= 1 << i;
+     }
+ }
+diff --git a/native/loader/gadget.c b/native/loader/gadget.c
+index 519c267..cc5b548 100644
+--- a/native/loader/gadget.c
++++ b/native/loader/gadget.c
+@@ -313,6 +313,7 @@ static void heal_tick(void *sim, Gad *g, int tick) {
+ #define AREA_WALLSPAWN 15   /* AreaEffectData +0x118 type: spawnfix.c's wall ring would build walls (Sprout / Wally tiles),
+                              * not Rosa's bushes: left out until a bush ring exists */
+ static void *custom_proj(void *ad);
++void newbrawl_gadget_area(uint8_t *ch, void *area) __attribute__((weak));   /* newbrawl.c */
+ static int area_classify(void *ad, int type) {   /* issue #19 final: also spin_shoot rows with an area and no projectile;
+                                                  * issue #46: Buster's heal (heal SubType 6, ShieldTankHeal) */
+     void *a = type == ACC_PLAIN || (type == ACC_SPIN && !custom_proj(ad)) || (type == ACC_HEAL && ad_get(ad, AD_SUBTYPE) == 6) ? PTR(ad, AD_AREA) : NULL;
+@@ -325,6 +326,7 @@ static void area_spawn(void *sim, Gad *g) {
+     int x = g->area_here ? I32(ch, 0x38) : g->area_x, y = g->area_here ? I32(ch, 0x3c) : g->area_y;
+     void *a = ((void *(*)(void *, void *, int, int, int, int, void *))B(0xb35c40))(ch, d, x, y, 0, 2, NULL);
+     if (a) g_areas++; else g_areas_lost++;
++    if (a && newbrawl_gadget_area) newbrawl_gadget_area(ch, d);   /* Vince's Metamothosis (its Action has no code here) */
+     if (g_areas + g_areas_lost <= 10) LOG("[gadget] area %p (data type %d) at %d,%d\n", a, I32(d, 0x118), x, y);
+ }
+ static int area_fire(void *sim, Gad *g, uint8_t *ch, double deg, int tick) {
+@@ -873,6 +875,7 @@ static void *summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int ma
+             I32(ch, 0x3c), s ? I32(s, 8) : -1, s ? I32(s, 0x38) : 0, s ? I32(s, 0x3c) : 0, s ? I32(s, 0x80) : -1, s ? I32(s, 0x3c4) : 0, s ? I32(s, 0x3c8) : 0);
+     return s;
+ }
++void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) { return summon_at(sim, ch, cd, x, y, maxn); }   /* newbrawl.c: Vince's Bug Swarm */
+ static int summon_classify(void *ad, int type) {
+     if (type != ACC_SPAWN || !custom_char(ad)) return 0;
+     int sub = ad_get(ad, AD_SUBTYPE);
+diff --git a/native/loader/newbrawl.c b/native/loader/newbrawl.c
+index 3a06c56..2891fdc 100644
+--- a/native/loader/newbrawl.c
++++ b/native/loader/newbrawl.c
+@@ -40,8 +40,33 @@
+  *     ammo bar, from stage 3 on each super projectile bounces once to the nearest other enemy within SuperBounceRadius 2000
+  *     of the one it hit, at stage 4 a super hit slows by StackerDebuffSlow (20 % for 60 ticks) (Clutchpoints, single source;
+  *     one bounce per projectile [?]).
+- * Not modelled: star powers, gadgets and hypercharges of both (their rows are not ported), Vince's moth followers
+- * (StackerMoth, looks only), the Precession orbit speed.
++ * Star powers (cards Attractor_unique_1 / 2, Stacker_unique_1 / 2; their Types have no code here, so the equipped card's
++ * data id picks the effect, newbrawl_reset_player):
++ *   - Precession: the orbiters turn AttractorOrbitSpeedStarPower's Value 25 % faster (AddProjectileCircleSpeedPercent).
++ *   - Ammo Attractor: a magnet hit on an enemy reloads the card's Value 2 ammo bars.
++ *   - Come to Papa (override_minion_type): his caterpillars within PAPA_R [?] (the text: "nearby"; the spawn ring's 2400)
++ *     crawl to him at StackerPet's Speed 220 u/s.
++ *   - Bug Bandage: each caterpillar turned into a moth heals him the card's Value 600 at the power level (1200 at 11).
++ * Gadgets (accessories rows; the gadget round's SHOT / AREA kinds, gadget.c, fire them):
++ *   - Planetary Pushback: libg's own Pushback area where its projectile lands (AttractorGadgetPushbackArea, nothing here).
++ *   - Telescope Trap: its area (AttractorGadgetGroundedArea, RevealInForest) is libg's; the Grounded status attribute has no
++ *     code here, so for the area's TimeMs 6000 an enemy inside its Radius 1000 makes no dash, jump or charge
++ *     (newbrawl_grounded, asked by env.c's env_dash_start / env_charge_start: gadget dashes and charges and the superfix
++ *     moves that use them; a charge super run by libg itself is not stopped [?]).
++ *   - Hot Coffee: its damage area is libg's; its action area (Stacker_CollectPet) has no code here: where it lands, his own
++ *     caterpillars within StackerGadgetActionArea's Radius 600 become moths (land_tick).
++ *   - Metamothosis (Type spawn_area_effect, ported with no Type: gadget.c's AREA kind spawns its area at him): every own
++ *     caterpillar within StackerGadgetPetAutocollectArea's Radius 2000 becomes MothsPerCaterpillar 1 + ExtraMothsCollected-
++ *     ByGadget 1 moths (newbrawl_gadget_area).
++ * Hypercharges (cards Attractor_ / Stacker_overcharge, hyper.c's round runs the Overcharged* columns):
++ *   - Cosmic Capture: the hypercharged super fires AttractorSuperProjectileMagnetOvercharged (TravelType 4: homes, hyper.c);
++ *     its hit attaches the magnet (as the normal one) and roots the enemy with AttractorOverchargeRoot (SpeedReducePercent
++ *     100 for 40 ticks; the row's StatusEffectEnemy column is not in 68's projectile table, so newbrawl_hit adds it).
++ *   - Bug Swarm (OverchargedUltimateSkill StackerOverchargedUlti, 7 projectiles): "always at max power", read as MaxPowerLevel
++ *     99 moths for the damage and the last stage's extras (reload, bounce, slow) [?]; the cast summons OverchargedPetSpawnCount
++ *     6 StackerOverchargedPet (Minion_FindEnemies, 2200 HP, 500 a hit) OverchargedPetSpawnRadius 400 around him (gadget.c's
++ *     summon). Supercell's November 2026 notes say 4 caterpillars; the tables (70.756.1) say 6, which is kept.
++ * Not modelled: Vince's moth followers (StackerMoth, looks only).
+  * NB_NEWBRAWL=0 turns it off; NB_NEWBRAWL_DBG=1 logs every orbit spawn, magnet, caterpillar, moth and stage swap. */
+ #include "nbhost.h"
+ #include "nbenv_proto.h"
+@@ -87,11 +112,29 @@ static const int STAGE_AT[3] = {5, 10, 20};   /* SuperPowerThreshold1 / 2 / 3 */
+ #define DEBUFF_TICKS 200     /* status_effects_logic StackerDebuffSuper DurationTicks */
+ #define DEBUFF_PCT 50        /* MainAttackSuperDebuffExtraDamage [?] read as percent */
+ #define BOUNCE_R 2000        /* SuperBounceRadius */
++/* star powers, gadgets, hypercharges (cards Attractor_ / Stacker_unique_1 / 2, gadget_1 / 2, overcharge) */
++#define PREC_PCT 25          /* traits AttractorOrbitSpeedStarPower (AddProjectileCircleSpeedPercent) Value */
++#define PAPA_SPEED 220       /* characters StackerPet Speed (u/s): Come to Papa's caterpillars crawl at it */
++#define PAPA_R 2400          /* [?] "nearby": StackerAmmoSpawnArea's Radius, the ring they spawn in */
++#define LEVEL 11             /* the sim's power level: a card's scaleStatToLevel value is V + (LEVEL - 1) x V / 10 (starfx.c) */
++#define COFFEE_R 600         /* area_effects_logic StackerGadgetActionArea Radius (ActionsAlly Stacker_CollectPet) */
++#define META_R 2000          /* StackerGadgetPetAutocollectArea Radius */
++#define META_EXTRA 1         /* components Brawler_Stacker ExtraMothsCollectedByGadget */
++#define TRAP_R 1000          /* AttractorGadgetGroundedArea Radius */
++#define TRAP_TICKS 120       /* its TimeMs 6000 */
++#define TRAP_KEEP 5          /* AttractorGadgetGroundedStatus DurationTicks (Refreshable) */
++#define OC_PETS 6            /* OverchargedPetSpawnCount (the November 2026 notes say 4: the table is kept) */
++#define OC_PET_R 400         /* OverchargedPetSpawnRadius */
+ 
+ static int g_on, g_dbg, g_init;
+ static int g_tick;   /* the battle tick, from the character update (a projectile's sim clock does not move) */
+ static uint8_t *g_cosmo, *g_vince, *g_carrier, *g_orb[ORB_N], *g_magnet, *g_vshot, *g_vsuper, *g_mag_area, *g_slow;
+ static long g_norb, g_nmag, g_nhome, g_npet, g_ncollect, g_nlost, g_nswap, g_nbounce, g_nreload, g_nslow;
++static uint8_t *g_magnet_oc, *g_root, *g_vsuper_oc, *g_ocpet, *g_coffee, *g_tele, *g_meta_area;
++static int c_prec, c_ammo, c_papa, c_bandage;   /* the star power cards' data ids */
++static int g_star[NBE_MAXP], g_star_v[NBE_MAXP];   /* player i's star power card (data id) and its Value */
++static long g_nammo, g_npapa, g_nheal, g_ncoffee, g_nmeta, g_ntrap, g_nground, g_nroot, g_nocpet;
++void *gadget_summon_at(void *sim, uint8_t *ch, uint8_t *cd, int x, int y, int maxn) __attribute__((weak));   /* gadget.c */
+ static int mode(void) { return I32(g_libg->base, 0x12eefb4) == 3; }
+ static int on(void) { return g_on && g_init > 0 && mode(); }
+ static void *sim_of(void *o) { return ((void *(*)(void *))B(0xb6a378))(o); }
+@@ -134,7 +177,19 @@ static void init(void) {
+     g_orb[2] = by_name(0xad2f1c, "AttractorOrbiterProjectile3");
+     g_vshot = by_name(0xad2f1c, "StackerProjectile"); g_vsuper = by_name(0xad2f1c, "StackerUltiProjectile");
+     g_mag_area = table_named(17, "AttractorProjectileMagnetAreaStatuses"); g_slow = table_named(117, "StackerDebuffSlow");
++    /* the kit's extras (rows of the second port; any of them missing leaves that part off) */
++    g_magnet_oc = table_named(6, "AttractorSuperProjectileMagnetOvercharged");
++    g_vsuper_oc = table_named(6, "StackerOverchargedUltiProjectile");
++    g_coffee = table_named(6, "StackerGadgetProjectile");
++    g_tele = table_named(6, "AttractorGadgetGroundedProjectile");
++    g_ocpet = table_named(16, "StackerOverchargedPet");
++    g_root = table_named(117, "AttractorOverchargeRoot"); g_meta_area = table_named(17, "StackerGadgetPetAutocollectArea");
++    { const char *cn[4] = {"Attractor_unique_1", "Attractor_unique_2", "Stacker_unique_1", "Stacker_unique_2"}; int *ci[4] = {&c_prec, &c_ammo, &c_papa, &c_bandage};
++      for (int k = 0; k < 4; k++) { uint8_t *d = table_named(23, cn[k]); *ci[k] = d ? I32(d, 0x20) : -1; } }
+     g_init = 1;
++    LOG("[newbrawl] extras: star cards %d %d %d %d, gadgets coffee %s / trap %s / metamothosis %s, hyper magnet %s root %s / swarm %s pet %s\n",
++        c_prec, c_ammo, c_papa, c_bandage, g_coffee ? "ok" : "-", g_tele ? "ok" : "-", g_meta_area ? "ok" : "-",
++        g_magnet_oc ? "ok" : "-", g_root ? "ok" : "-", g_vsuper_oc ? "ok" : "-", g_ocpet ? "ok" : "-");
+     LOG("[newbrawl] Cosmo %s (orbiters %s, magnet %s / area %s), Vince %s (shots %s / %s, slow %s)%s\n",
+         g_cosmo ? "loaded" : "not in the tables", g_orb[0] && g_orb[1] && g_orb[2] && g_carrier ? "ok" : "missing",
+         g_magnet ? "ok" : "missing", g_mag_area ? "ok" : "missing", g_vince ? "loaded" : "not in the tables",
+@@ -144,6 +199,15 @@ static int is_cosmo(void *ch) { return g_cosmo && ch && VTOF(ch) == VT_CHAR && c
+ static int is_vince(void *ch) { return g_vince && ch && VTOF(ch) == VT_CHAR && cdata(ch) == g_vince; }
+ static int proj_is(void *pr, void *d) { return d && pr && VTOF(pr) == VT_PROJ && PTR(pr, 0x10) == d; }
+ 
++static int star_of(uint8_t *ch);   /* player's star power card (data id), 0 */
++static void add_ammo(uint8_t *ch, int bars1000) {   /* ammo into the weapon skill (+0x18, 1000 a bar), capped at full (starfx.c) */
++    uint8_t **sk = PTR(ch, 0x458); uint8_t *s0 = sk && I32(ch, 0x464) >= 1 ? sk[0] : NULL;
++    if (s0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(s0, ch) * 1000, a = I32(s0, 0x18) + bars1000; I32(s0, 0x18) = a < mx ? a : mx; }
++}
++static void add_status(uint8_t *victim, uint8_t *st, uint8_t *by) {   /* superfix_status.c's store (libg's status add wrapper) */
++    ((void (*)(void *, void *, int, int, void *, void *, int, int, int, int, int))B(0xb35dd0))(victim, st, I32(by, 0x80), I32(by, 0x84), by, by, 0, 0, -1, -1, 0);
++}
++
+ /* ------------------------------------------------------------------ Cosmo: orbit */
+ typedef struct { uint8_t *carrier; int cid, orb[ORB_N], start, cx, cy; long turn[ORB_N]; int last[ORB_N]; } Orbit;
+ #define ORBIT_MAX 32
+@@ -153,8 +217,10 @@ static Orbit g_orbit[ORBIT_MAX];
+ typedef uint64_t (*spawn16_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                               uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+ static int g_in_spawn;
++static void kit_spawned(uint64_t *a, uint64_t p);
+ void newbrawl_spawned(uint64_t *a, uint64_t p) {
+-    if (!on() || g_in_spawn || !p || !g_carrier || (void *)a[4] != g_carrier || !is_cosmo((void *)a[2])) return;
++    if (!on() || g_in_spawn || !p) return;
++    if (!g_carrier || (void *)a[4] != g_carrier || !is_cosmo((void *)a[2])) { kit_spawned(a, p); return; }
+     int k = 0, t = pnow((void *)p);
+     while (k < ORBIT_MAX && g_orbit[k].carrier && obj_id(sim_of((void *)p), g_orbit[k].cid) == g_orbit[k].carrier) k++;
+     if (k == ORBIT_MAX) return;   /* more live carriers than a battle can have: leave this one bare */
+@@ -190,7 +256,8 @@ int newbrawl_orbit(uint8_t *pr, uint8_t *d) {
+     /* turn: Speed (proj +0x14c, u/s) / 20 along a circle of radius r per tick, in milli-degrees, summed tick by tick */
+     for (int s = o->last[j] + 1; s <= t && s <= o->last[j] + 8; s++) {
+         int rs = ORB_R0 + (ORB_R1 - ORB_R0) * (s - o->start < life ? s - o->start : life) / life;
+-        o->turn[j] += (long)I32(pr, 0x14c) * 180L * 1000 / 20 * 10000 / (31416L * (rs > 0 ? rs : 1));
++        long sp = I32(pr, 0x14c); if (c_prec > 0 && star_of(PTR(pr, 0xe0)) == c_prec) sp = sp * (100 + PREC_PCT) / 100;   /* Precession */
++        o->turn[j] += sp * 180L * 1000 / 20 * 10000 / (31416L * (rs > 0 ? rs : 1));
+     }
+     if (t > o->last[j]) o->last[j] = t;
+     int a = (int)((o->turn[j] / 1000 % 360 + 360) % 360);
+@@ -270,7 +337,7 @@ uint8_t *newbrawl_magnet(uint8_t *pr, int *ignore, int *home, int *speed_pct) {
+ }
+ 
+ /* ------------------------------------------------------------------ Vince */
+-typedef struct { int ch_id, moths, next, n, px[PET_ALIVE], py[PET_ALIVE], pid[PET_ALIVE], down; uint32_t rng; } Vin;   /* pid 0 = free */
++typedef struct { int ch_id, moths, next, n, px[PET_ALIVE], py[PET_ALIVE], pid[PET_ALIVE], down, last, swarm; uint32_t rng; } Vin;   /* pid 0 = free */
+ static int g_pet_id;
+ static Vin g_vin[NBE_MAXP];
+ typedef struct { int victim, until, owner; } Mark;
+@@ -281,10 +348,17 @@ static int g_bnc[BNC_MAX], g_nbnc;   /* ids of the bounce projectiles (they do n
+ static int rnd(Vin *v, int n) { v->rng = v->rng * 1103515245u + 12345u; return n > 0 ? (int)((v->rng >> 8) % (uint32_t)n) : 0; }
+ static int stage_of(int moths) { return moths >= STAGE_AT[2] ? 3 : moths >= STAGE_AT[1] ? 2 : moths >= STAGE_AT[0] ? 1 : 0; }
+ static int pid_of(uint8_t *ch) { int i = env_char_owner ? env_char_owner(ch) : -1; return i >= 0 && i < NBE_MAXP ? i : -1; }
+-static void collect(Vin *v, uint8_t *vch, int k, const char *how) {
++static int star_of(uint8_t *ch) { int i = pid_of(ch); return i >= 0 ? g_star[i] : 0; }
++static void collect(Vin *v, uint8_t *vch, int k, const char *how, int add) {
+     int id = v->pid[k]; v->pid[k] = 0;
+     int before = stage_of(v->moths);
+-    v->moths = v->moths + MOTHS_PER < MOTHS_MAX ? v->moths + MOTHS_PER : MOTHS_MAX; g_ncollect++;
++    v->moths = v->moths + add < MOTHS_MAX ? v->moths + add : MOTHS_MAX; g_ncollect++;
++    int i = pid_of(vch);
++    if (c_bandage > 0 && star_of(vch) == c_bandage && I32(vch, 0x3c4) > 0) {   /* Bug Bandage: Value at the power level */
++        int val = i >= 0 && g_star_v[i] > 0 ? g_star_v[i] : 600, h = val + (LEVEL - 1) * (val / 10), mx = I32(vch, 0x3c8);
++        int hp = I32(vch, 0x3c4); I32(vch, 0x3c4) = hp + h < mx ? hp + h : mx; g_nheal++;
++        if (g_dbg || g_nheal <= 3) LOG("[newbrawl] Vince ch %d: Bug Bandage %d -> %d of %d\n", I32(vch, 8), hp, I32(vch, 0x3c4), mx);
++    }
+     if (g_dbg || g_ncollect <= 5 || stage_of(v->moths) != before)
+         LOG("[newbrawl] Vince ch %d: caterpillar %d %s -> %d moths (stage %d), tick %d\n", I32(vch, 8), id, how, v->moths, stage_of(v->moths) + 1, now(vch));
+ }
+@@ -308,17 +382,28 @@ static void vince_tick(uint8_t *ch, int i) {
+             LOG("[newbrawl] Vince ch %d: caterpillar %d at %d,%d (%d alive), tick %d\n", I32(ch, 8), g_pet_id, x, y, n + 1, t);
+         }
+     }
++    /* Come to Papa: the caterpillars within PAPA_R crawl to him at StackerPet's Speed */
++    if (c_papa > 0 && star_of(ch) == c_papa && v->last > 0 && t > v->last) {
++        int step = PAPA_SPEED * (t - v->last < 8 ? t - v->last : 8) / 20;
++        for (int k = 0; k < PET_ALIVE; k++) {
++            if (!v->pid[k]) continue;
++            long dx = I32(ch, 0x38) - v->px[k], dy = I32(ch, 0x3c) - v->py[k], d2 = dx * dx + dy * dy;
++            if (d2 > (long)PAPA_R * PAPA_R || d2 == 0) continue;
++            int a = angle_to((int)dx, (int)dy); v->px[k] += (sin1024(a + 90) * step) >> 10; v->py[k] += (sin1024(a) * step) >> 10; g_npapa++;
++        }
++    }
++    v->last = t;
+     /* collection: walking over, or his main attack's shot (which ends there) */
+     int nob; void **ob = objvec(sim, &nob);
+     for (int k = 0; k < PET_ALIVE; k++) {
+         if (!v->pid[k]) continue;
+         long dx = v->px[k] - I32(ch, 0x38), dy = v->py[k] - I32(ch, 0x3c), rr = PET_TOUCH + VINCE_R;
+-        if (dx * dx + dy * dy <= rr * rr) { collect(v, ch, k, "walked over"); continue; }
++        if (dx * dx + dy * dy <= rr * rr) { collect(v, ch, k, "walked over", MOTHS_PER); continue; }
+         for (int j = 0; ob && j < nob; j++) {
+             uint8_t *q = ob[j];
+             if (!proj_is(q, g_vshot) || PTR(q, 0xe0) != ch || I32(q, 0x90)) continue;
+             long qx = I32(q, 0x38) - v->px[k], qy = I32(q, 0x3c) - v->py[k], qr = PET_TOUCH + SHOT_R;
+-            if (qx * qx + qy * qy <= qr * qr) { collect(v, ch, k, "shot"); I32(q, 0x2c) = I32(q, 0x28); break; }   /* the shot ends (its end tick) */
++            if (qx * qx + qy * qy <= qr * qr) { collect(v, ch, k, "shot", MOTHS_PER); I32(q, 0x2c) = I32(q, 0x28); break; }   /* the shot ends (its end tick) */
+         }
+     }
+     /* the super slot on the stage's row (Clancy's swap: the instance's data pointer, once it is idle) */
+@@ -333,12 +418,99 @@ static void vince_tick(uint8_t *ch, int i) {
+         }
+     }
+ }
++/* ------------------------------------------------------------------ the kits' extras */
++typedef struct { int id, gad, owner, team, x, y; } Land;   /* a thrown gadget in flight: Hot Coffee (gad 1), Telescope Trap (2) */
++#define LAND_MAX 16
++static Land g_land[LAND_MAX];
++typedef struct { int x, y, team, until; } Trap;
++#define TRAP_MAX 8
++static Trap g_trap[TRAP_MAX];
++static int g_land_tick;
++static void spawn_swarm(uint8_t *ch) {   /* Bug Swarm: OverchargedPetSpawnCount StackerOverchargedPet around him */
++    if (!g_ocpet || !gadget_summon_at) return;
++    void *sim = sim_of(ch); int X = I32(ch, 0x38), Y = I32(ch, 0x3c);
++    for (int k = 0; k < OC_PETS; k++) {
++        int a = 360 * k / OC_PETS, x = X + ((sin1024(a + 90) * OC_PET_R) >> 10), y = Y + ((sin1024(a) * OC_PET_R) >> 10);
++        if (superfix_valid_spot) superfix_valid_spot(sim, X, Y, &x, &y);
++        if (gadget_summon_at(sim, ch, g_ocpet, x, y, OC_PETS)) g_nocpet++;
++    }
++    if (g_dbg || g_nocpet <= OC_PETS) LOG("[newbrawl] Vince ch %d: Bug Swarm, %ld hypercharged caterpillars so far, tick %d\n", I32(ch, 8), g_nocpet, now(ch));
++}
++static void kit_spawned(uint64_t *a, uint64_t p) {
++    void *d = (void *)a[4]; uint8_t *own = (uint8_t *)a[2];
++    if (!own || VTOF(own) != VT_CHAR) return;
++    if ((d == g_coffee && g_coffee && is_vince(own)) || (d == g_tele && g_tele && is_cosmo(own))) {   /* where it lands: its target */
++        for (int k = 0; k < LAND_MAX; k++) if (!g_land[k].id) {
++            g_land[k] = (Land){I32(p, 8), d == g_coffee ? 1 : 2, I32(own, 8), I32(own, 0x84), (int)a[5], (int)a[6]}; break; }
++    } else if (d == g_vsuper_oc && g_vsuper_oc && is_vince(own)) {   /* the first projectile of a hypercharged super's volley */
++        int i = pid_of(own), t = pnow((void *)p);
++        if (i >= 0 && g_vin[i].swarm != t && g_vin[i].swarm != t - 1) { g_vin[i].swarm = t; spawn_swarm(own); }
++    }
++}
++static Vin *vin_of_id(int ch_id) { for (int i = 0; i < NBE_MAXP; i++) if (g_vin[i].ch_id == ch_id) return &g_vin[i]; return NULL; }
++/* own caterpillars within r of (x, y) become moths (add each): Hot Coffee's landing, Metamothosis */
++static int collect_near(Vin *v, uint8_t *ch, int x, int y, int r, int add, const char *how) {
++    int n = 0;
++    for (int k = 0; k < PET_ALIVE; k++) {
++        if (!v->pid[k]) continue;
++        long dx = v->px[k] - x, dy = v->py[k] - y;
++        if (dx * dx + dy * dy <= (long)(r + PET_TOUCH) * (r + PET_TOUCH)) { collect(v, ch, k, how, add); n++; }
++    }
++    return n;
++}
++static void land_tick(void *sim, int t) {   /* once a tick: a thrown gadget whose projectile is gone has landed */
++    for (int k = 0; k < LAND_MAX; k++) {
++        Land *l = &g_land[k]; if (!l->id) continue;
++        uint8_t *q = obj_id(sim, l->id);
++        if (q && VTOF(q) == VT_PROJ && !I32(q, 0x90)) continue;
++        if (l->gad == 1) {
++            Vin *v = vin_of_id(l->owner); uint8_t *ch = obj_id(sim, l->owner);
++            if (v && ch) { int n = collect_near(v, ch, l->x, l->y, COFFEE_R, MOTHS_PER, "hot coffee"); g_ncoffee++;
++                           if (g_dbg || g_ncoffee <= 3) LOG("[newbrawl] Vince ch %d: Hot Coffee landed at %d,%d, %d caterpillars taken, tick %d\n", l->owner, l->x, l->y, n, t); }
++        } else {
++            int j = 0; for (; j < TRAP_MAX && g_trap[j].until > t; j++) {}
++            if (j < TRAP_MAX) { g_trap[j] = (Trap){l->x, l->y, l->team, t + TRAP_TICKS}; g_ntrap++; }
++            if (g_dbg || g_ntrap <= 3) LOG("[newbrawl] Cosmo team %d: Telescope Trap at %d,%d until tick %d\n", l->team, l->x, l->y, t + TRAP_TICKS);
++        }
++        l->id = 0;
++    }
++}
++/* env.c env_dash_start / env_charge_start: an enemy of a live Telescope Trap's team inside it (or within its status's
++ * DurationTicks of leaving: not kept, [?]) makes no dash, jump or charge */
++int newbrawl_grounded(uint8_t *ch) {
++    if (!on() || !ch || VTOF(ch) != VT_CHAR) return 0;
++    int t = now(ch);
++    for (int j = 0; j < TRAP_MAX; j++) {
++        Trap *tr = &g_trap[j];
++        if (tr->until <= t || tr->team == I32(ch, 0x84)) continue;
++        long dx = I32(ch, 0x38) - tr->x, dy = I32(ch, 0x3c) - tr->y;
++        if (dx * dx + dy * dy <= (long)TRAP_R * TRAP_R) { g_nground++; return 1; }
++    }
++    return 0;
++}
++/* gadget.c's AREA kind, after it spawned a gadget's area at the brawler: Metamothosis takes every caterpillar within its
++ * Radius, each worth MothsPerCaterpillar + ExtraMothsCollectedByGadget */
++void newbrawl_gadget_area(uint8_t *ch, void *area) {
++    if (!on() || !g_meta_area || area != g_meta_area || !is_vince(ch)) return;
++    int i = pid_of(ch); if (i < 0) return;
++    int n = collect_near(&g_vin[i], ch, I32(ch, 0x38), I32(ch, 0x3c), META_R, MOTHS_PER + META_EXTRA, "metamothosis"); g_nmeta++;
++    LOG("[newbrawl] Vince ch %d: Metamothosis, %d caterpillars -> %d moths, tick %d\n", I32(ch, 8), n, g_vin[i].moths, now(ch));
++}
++/* env.c div_publish, per player (beside starfx_reset_player): the star power card in its config (+0x08) and its Value */
++void newbrawl_reset_player(int i, void *cfg) {
++    if (i < 0 || i >= NBE_MAXP) return;
++    g_star[i] = g_star_v[i] = 0;
++    void *card = cfg ? PTR(cfg, 0x08) : NULL; if (!card) return;
++    g_star[i] = I32(card, 0x20); g_star_v[i] = I32(card, 0x110);
++}
++
+ /* superfix_status.c's character update hook (with superfix_cc_tick): Vince's caterpillars, moths and super stage */
+ void newbrawl_tick(uint8_t *ch) {
+     if (!g_on || !mode()) return;
+     if (!g_init) init();
+     if (g_init < 0) return;
+     g_tick = now(ch);
++    if (g_tick != g_land_tick) { g_land_tick = g_tick; land_tick(sim_of(ch), g_tick); }
+     if (!is_vince(ch)) return;
+     int i = pid_of(ch); if (i >= 0) vince_tick(ch, i);
+ }
+@@ -348,6 +520,8 @@ int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) {
+     if (!src || VTOF(src) != VT_PROJ || !is_vince(attacker)) return dmg;
+     int i = pid_of(attacker); if (i < 0) return dmg;
+     if (PTR(src, 0x10) == g_vsuper) return (int)((long)dmg * (SUPER_BASE + SUPER_PER_MOTH * g_vin[i].moths) / SUPER_BASE);
++    if (g_vsuper_oc && PTR(src, 0x10) == g_vsuper_oc)   /* Bug Swarm: "always at max power", read as MaxPowerLevel moths */
++        return (int)((long)dmg * (SUPER_BASE + SUPER_PER_MOTH * MOTHS_MAX) / SUPER_BASE);
+     if (PTR(src, 0x10) == g_vshot) {
+         int t = now(victim);
+         for (int k = 0; k < MARK_MAX; k++) if (g_mark[k].victim == I32(victim, 8) && g_mark[k].owner == I32(attacker, 8) && g_mark[k].until > t)
+@@ -359,15 +533,21 @@ int newbrawl_damage(uint8_t *attacker, uint8_t *victim, void *src, int dmg) {
+ void newbrawl_hit(uint8_t *attacker, uint8_t *victim, void *src, int removed) {
+     if (!on() || !src || VTOF(src) != VT_PROJ || !victim || VTOF(victim) != VT_CHAR) return;
+     if (I32(victim, 0x84) == (attacker ? I32(attacker, 0x84) : -1)) return;
+-    if (PTR(src, 0x10) == g_magnet && is_cosmo(attacker)) { magnet_attach(attacker, victim); return; }
+-    if (PTR(src, 0x10) != g_vsuper || !is_vince(attacker) || removed <= 0) return;
++    if ((PTR(src, 0x10) == g_magnet || (g_magnet_oc && PTR(src, 0x10) == g_magnet_oc)) && is_cosmo(attacker)) {
++        magnet_attach(attacker, victim);
++        if (g_magnet_oc && PTR(src, 0x10) == g_magnet_oc && g_root) { add_status(victim, g_root, attacker); g_nroot++; }   /* Cosmic Capture's root */
++        int i = pid_of(attacker);
++        if (c_ammo > 0 && i >= 0 && g_star[i] == c_ammo) { add_ammo(attacker, (g_star_v[i] > 0 ? g_star_v[i] : 2) * 1000); g_nammo++; }   /* Ammo Attractor */
++        return;
++    }
++    int oc = g_vsuper_oc && PTR(src, 0x10) == g_vsuper_oc;
++    if ((PTR(src, 0x10) != g_vsuper && !oc) || !is_vince(attacker) || removed <= 0) return;
+     int i = pid_of(attacker); if (i < 0) return;
+-    int t = now(victim), st = stage_of(g_vin[i].moths), k = 0;
++    int t = now(victim), st = oc ? 3 : stage_of(g_vin[i].moths), k = 0;   /* Bug Swarm: the last stage's extras */
+     for (; k < MARK_MAX && g_mark[k].until > t && g_mark[k].victim != I32(victim, 8); k++) {}
+     if (k < MARK_MAX) g_mark[k] = (Mark){I32(victim, 8), t + DEBUFF_TICKS, I32(attacker, 8)};
+     if (st >= 1) {   /* stage 2: a super hit reloads one ammo bar (1000 = one bar; starfx.c's reload on hit) */
+-        uint8_t **sk = PTR(attacker, 0x458); uint8_t *s0 = sk && I32(attacker, 0x464) >= 1 ? sk[0] : NULL;
+-        if (s0) { int mx = ((int (*)(void *, void *))B(0xb7aea4))(s0, attacker) * 1000, a = I32(s0, 0x18) + 1000; I32(s0, 0x18) = a < mx ? a : mx; g_nreload++; }
++        add_ammo(attacker, 1000); g_nreload++;
+     }
+     int bounced = 0; for (int b = 0; b < BNC_MAX; b++) bounced |= g_bnc[b] == I32(src, 8);
+     if (st >= 2 && !bounced) {   /* stage 3: one bounce to the nearest other enemy within BOUNCE_R (not of a bounce) */
+@@ -388,8 +568,7 @@ void newbrawl_hit(uint8_t *attacker, uint8_t *victim, void *src, int removed) {
+         }
+     }
+     if (st >= 3 && g_slow && VTOF(victim) == VT_CHAR)   /* stage 4: the slow (into superfix_status.c's store) */
+-        { ((void (*)(void *, void *, int, int, void *, void *, int, int, int, int, int))B(0xb35dd0))(victim, g_slow, I32(attacker, 0x80), I32(attacker, 0x84),
+-                                                                                                     attacker, attacker, 0, 0, -1, -1, 0); g_nslow++; }
++        { add_status(victim, g_slow, attacker); g_nslow++; }
+ }
+ /* env.c my_root: a brawler whose HP the hit took to 0 (before a respawn parks it) */
+ void newbrawl_down(uint8_t *ch) {
+@@ -399,7 +578,8 @@ void newbrawl_down(uint8_t *ch) {
+     if (g_dbg || g_nlost <= 10) LOG("[newbrawl] Vince ch %d knocked out: moths %d -> %d\n", I32(ch, 8), m, g_vin[i].moths);
+ }
+ /* env.c env_on_build: a new battle */
+-void newbrawl_clear(void) { memset(g_orbit, 0, sizeof g_orbit); memset(g_mag, 0, sizeof g_mag); memset(g_hom, 0, sizeof g_hom); memset(g_vin, 0, sizeof g_vin); memset(g_mark, 0, sizeof g_mark); memset(g_bnc, 0, sizeof g_bnc); }
++void newbrawl_clear(void) { memset(g_orbit, 0, sizeof g_orbit); memset(g_mag, 0, sizeof g_mag); memset(g_hom, 0, sizeof g_hom); memset(g_vin, 0, sizeof g_vin); memset(g_mark, 0, sizeof g_mark); memset(g_bnc, 0, sizeof g_bnc);
++                        memset(g_land, 0, sizeof g_land); memset(g_trap, 0, sizeof g_trap); g_land_tick = 0; }
+ 
+ void newbrawl_install(void) {
+     const char *e = getenv("NB_NEWBRAWL"); g_on = !e || atoi(e); e = getenv("NB_NEWBRAWL_DBG"); g_dbg = e && atoi(e);
+@@ -412,4 +592,6 @@ void newbrawl_status(void) {
+     if (!g_on || g_init <= 0) return;
+     LOG("[newbrawl] Cosmo: orbiters %ld, magnets %ld, homing shots %ld; Vince: caterpillars %ld, collected %ld, moths lost %ld, "
+         "stage swaps %ld, reloads %ld, bounces %ld, slows %ld\n", g_norb, g_nmag, g_nhome, g_npet, g_ncollect, g_nlost, g_nswap, g_nreload, g_nbounce, g_nslow);
++    LOG("[newbrawl] extras: Ammo Attractor %ld, Come to Papa steps %ld, Bug Bandage heals %ld, Hot Coffee %ld, Metamothosis %ld, "
++        "traps %ld (grounded %ld), Cosmic Capture roots %ld, Bug Swarm caterpillars %ld\n", g_nammo, g_npapa, g_nheal, g_ncoffee, g_nmeta, g_ntrap, g_nground, g_nroot, g_nocpet);
+ }

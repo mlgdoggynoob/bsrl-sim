@@ -576,6 +576,16 @@ result with `engine/`:
   column, line under the row, build and live value; a missing cell is skipped and logged), and Rico's Robo Retreat speed
   (`starfx.c` `SPEED_LOWHP_PCT`) is 25 % instead of 35 %. `py/nbpc/diversity.py`: `_rows` / `table` take `live` (default:
   the same switch) and apply the same cells. `python -m live_numbers`, `python -m live_numbers_check`.
+- `newbrawl_kit.patch` (issue #31, a diff on top of `sp6.patch`): Cosmo's and Vince's star powers, gadgets and
+  hypercharges, whose cards and rows `python -m v70_port` also appends (off without them). In `newbrawl.c`: the equipped star
+  card per player (env.c calls `newbrawl_reset_player` beside starfx's), Precession (the orbit turns 25 % faster), Ammo
+  Attractor (a magnet hit gives 2 ammo bars), Come to Papa (caterpillars within 2400 u [?] crawl to him at 220 u/s), Bug
+  Bandage (a caterpillar heals 1200); Hot Coffee's landing takes the caterpillars within 600 u (hyper.c's spawn hook gives
+  the throw), Telescope Trap grounds enemies inside its 1000 u for 6 s (env.c's dash and charge starts ask `newbrawl_grounded`),
+  Metamothosis takes every caterpillar within 2000 u as 2 moths (gadget.c's AREA kind calls `newbrawl_gadget_area`); Cosmic
+  Capture's hit attaches the magnet and roots 40 ticks, Bug Swarm's super deals max power (99 moths) with the last stage's
+  extras and summons 6 hypercharged caterpillars (gadget.c exports `gadget_summon_at`). Pushback, the trap's reveal and Hot
+  Coffee's damage are libg's own. `python -m newbrawl_kit_check`.
 - `maenv.py` and `fair.py` copied from nbrl-env's `py/nbpc` into bulletlabels' `vendor/nbpc` (now `engine/py/nbpc`),
   so one `nbpc` package holds the host side and the environment side.
 - The game download link removed from bulletlabels' `setup.sh` (`engine/setup.sh`) (this repo's `setup.sh` downloads it instead).
