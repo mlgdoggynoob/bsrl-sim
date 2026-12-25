@@ -87,12 +87,15 @@
   weighted by the rows' label quality) after the native-AI BC phase and before the KL anchor is frozen (resumed runs: at
   the start), and --imit-w W = W x the same NLL on --imit-chunks fresh windows added to every PPO minibatch's loss.
   progress.jsonl: imit_nll (PPO updates with --imit-w), imit_w (mean weight of the counted rows); pretraining prints.
-* Shared with train_fast (trainer_common.py): the common flags, the update (rollout_chunks, update_targets, ppo_epochs),
-  the progress / eval rows, the plain / eval battle cfg and battle_fn's additions (battle_extras). battle_cfg's training
-  draws stay here (train_fast draws the league slot first and adds rosters / teams / curriculum).
+* Shared with train_fast (trainer_common.py): the common flags, the run folder / resume / checkpoint / league / files, the
+  transition and episode bookkeeping, the update (rollout_chunks, update_targets, ppo_epochs), the progress / eval rows,
+  the plain / eval battle cfg and battle_fn's additions (battle_extras). battle_cfg's training draws stay here (train_fast
+  draws the league slot first and adds rosters / teams / curriculum).
+* Code: parse_args, then Trainer: __init__ (run folder, learner + resume, league, env, files), battle_cfg, collect / poll /
+  act, update (+ end_bc, log_row), start_eval / finish_eval / eval_tick, save, run (the loop and the final save).
 shortcut: no exploiters (a second learner trained only to beat this one); add them if b_rank flattens again with PFSP.
 """
-import argparse, glob, json, os, shutil, signal, sys, time
+import argparse, json, os, signal, sys, time
 import numpy as np
 import torch
 from nbpc import diversity as D
@@ -811,8 +814,8 @@ def _flags_defaults():
     ap = argparse.ArgumentParser(); head_flags(ap); return ap.parse_args([])
 
 
-def main():
-    if "--check" in sys.argv: return _check()
+def parse_args(argv=None):
+    """the flags (trainer_common's shared groups + train_ppo's own), --smoke applied"""
     ap = argparse.ArgumentParser()
     TC.base_flags(ap)                                # --run .. --slider-scale (trainer_common: the flags train_fast shares)
     imit_flags(ap)
@@ -827,207 +830,252 @@ def main():
     TC.pfsp_flags(ap)                                # --opp-slots, --opp-hold, --pfsp-p
     TC.card_flags(ap, ("gadgets", "star-powers", "gears", "hyper"))
     TC.gpu_flags(ap)                                 # --tf32, --cudnn-bench, --amp (all off: fp32 as before)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     TC.smoke(a, 2)
     TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
-    torch.manual_seed(a.seed); np.random.seed(a.seed)
-    out = os.path.join(E.WORK, "runs", a.run); os.makedirs(out, exist_ok=True)
-    loc = a.loc or E.locations()[0]
-    json.dump({**vars(a), "loc": loc, "reward_w": REWARD_W}, open(os.path.join(out, "config.json"), "w"), indent=1)
-    shutil.copy(os.path.join(HERE, "viz.html"), os.path.join(out, "index.html"))
-    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
-    gm = TC.apply_gpu_flags(a, dev)
-    if gm: print(gm, flush=True)
-    frozen = lambda sd: TC.frozen(sd, dev)
-    net = Policy().to(dev); ref = bnet = enet = None; main_p, x_p = split_params(net)
-    opt = torch.optim.Adam(main_p, lr=a.bc_lr, eps=1e-5); opt_x = torch.optim.Adam(x_p, lr=a.bc_lr, eps=1e-5)
-    upd = 0; agent_steps = 0; ck = None
-    if a.resume:
-        ck = torch.load(a.resume, map_location="cpu", weights_only=False)
-        net.load_state_dict(ck["model"], strict=False); upd, agent_steps = ck["update"], ck["agent_steps"]
-        if ck.get("obs_version") != O.OBS_VERSION:   # older inputs: the new columns load zero-padded (model.load_state_dict), same actions
-            print("checkpoint obs %s, this code %s: new input columns zero-padded" % (ck.get("obs_version", "< v5.4"), O.OBS_VERSION), flush=True)
-        load_opt(opt, ck["opt"], net=net); load_opt(opt_x, ck.get("opt_x"), "optimizer state of the non-acting heads", net=net)
-        if ck.get("ref"): ref = frozen(ck["ref"])
-        bnet = frozen(torch.load(a.base, map_location="cpu", weights_only=False)["model"] if a.base else ck["model"])
-    set_aim_lead(a, net, ref)
-    kmix = [int(x) for x in a.kmix.split(",")]; rng_b = np.random.default_rng(a.seed + 7)
-    eval_queue = []; ev = {"active": False, "t_last": eval_t_last(a.resume, ck, out, time.time())}   # resumed: eval first, unless a restart
-    os.makedirs(os.path.join(out, "league"), exist_ok=True); M = a.opp_slots
-    lnets = [frozen(net.state_dict()) for _ in range(M)]; lname = [None] * M     # loaded league opponents / their file names
-    pool = sorted(glob.glob(os.path.join(out, "league", "u*.pt"))); pf_path = os.path.join(out, "league", "pfsp.json")
-    pf = json.load(open(pf_path)) if os.path.exists(pf_path) else {}             # file name -> [mean rank of its players, rows]
-    pfr = lambda p: pf.get(os.path.basename(p), [5.5, 0])[0]
-    def load_slot(k):
-        w = np.array([((10 - pfr(p)) / 9) ** a.pfsp_p for p in pool]); p = pool[int(rng_b.choice(len(pool), p=w / w.sum()))]
-        lnets[k].load_state_dict(torch.load(p, map_location=dev), strict=False); lname[k] = os.path.basename(p)
-    if pool: [load_slot(k) for k in range(M)]
-    bc = lambda: upd < a.bc_updates
-    ds_i, imit_batch = imit_open(a)
-    imit_pre = lambda: imit_pretrain(a, net, opt, main_p, imit_batch, dev)
-    if a.imit_updates and not bc(): imit_pre()      # no BC phase (resumed): before the first collect
+    return a
 
-    profiles = E.native_profiles(a.native_profile)
-    def battle_fn(rng, i):                               # --gadgets: MAEnv's rng, so rng_b's draws stay the same
-        return TC.battle_extras(a, battle_cfg(rng, i), rng)
 
-    def battle_cfg(rng, i):
-        tag, cfg = TC.base_battle(a, loc)
-        if eval_queue and not bc() and i >= a.n - a.eval_n and E.plain_inst(profiles, i):   # evals: plain native bots only
-            sd, kd, pre = eval_queue.pop(0)
+class Trainer:
+    """one run: __init__ sets up (run folder, learner + resume, league, env, files), run() loops collect -> update ->
+    log until --hours, SIGTERM or --smoke's updates, then saves ckpt_last.pt and closes the env"""
+
+    def __init__(self, a):
+        self.a = a
+        torch.manual_seed(a.seed); np.random.seed(a.seed)
+        self.loc = a.loc or E.locations()[0]
+        self.out = TC.run_dir(a, self.loc, REWARD_W)
+        self._learner()
+        self.kmix = [int(x) for x in a.kmix.split(",")]; self.rng_b = np.random.default_rng(a.seed + TC.RNG_BATTLE)
+        self.eval_queue = []; self.ev = {"active": False, "t_last": eval_t_last(a.resume, self.ck, self.out, time.time())}   # resumed: eval first, unless a restart
+        self._league()
+        self.ds_i, self.imit_batch = imit_open(a)
+        if a.imit_updates and not self.bc(): self.imit_pre()      # no BC phase (resumed): before the first collect
+        self._env()
+        self.n_ep = 0; self.ep_rows = []; self.stop = {"now": False}; self.z = np.zeros(HID, np.float32)
+        signal.signal(signal.SIGTERM, lambda *_: self.stop.__setitem__("now", True))
+        self.t0 = time.time()
+
+    # ---------------------------------------------------------------- setup
+    def _learner(self):
+        """the learner and its optimizers (+ a --resume checkpoint: weights, Adam state, counters, KL anchor, evalb base)"""
+        a = self.a; self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
+        gm = TC.apply_gpu_flags(a, self.dev)
+        if gm: print(gm, flush=True)
+        self.net = Policy().to(self.dev); self.ref = self.bnet = self.enet = None; self.main_p, self.x_p = split_params(self.net)
+        self.opt = torch.optim.Adam(self.main_p, lr=a.bc_lr, eps=1e-5); self.opt_x = torch.optim.Adam(self.x_p, lr=a.bc_lr, eps=1e-5)
+        self.upd = 0; self.agent_steps = 0; self.ck = None
+        if a.resume:
+            self.ck = ck = torch.load(a.resume, map_location="cpu", weights_only=False)
+            self.upd, self.agent_steps = ck["update"], ck["agent_steps"]
+            self.ref, self.bnet = TC.restore(ck, a, self.net, self.opt, self.opt_x, self.frozen)
+        set_aim_lead(a, self.net, self.ref)
+
+    def frozen(self, sd):
+        return TC.frozen(sd, self.dev)
+
+    def _league(self):
+        """league opponents: M slots of frozen weights (lname: their file names), all drawn now when the pool has any"""
+        a = self.a; self.M = M = a.opp_slots
+        self.league = TC.League(self.out, a, self.rng_b)
+        self.lnets = [self.frozen(self.net.state_dict()) for _ in range(M)]; self.lname = [None] * M   # loaded league opponents / their file names
+        if self.league.pool: [self.load_slot(k) for k in range(M)]
+
+    def load_slot(self, k):
+        p = self.league.pick()
+        self.lnets[k].load_state_dict(torch.load(p, map_location=self.dev), strict=False); self.lname[k] = os.path.basename(p)
+
+    def bc(self):
+        return self.upd < self.a.bc_updates
+
+    def imit_pre(self):
+        imit_pretrain(self.a, self.net, self.opt, self.main_p, self.imit_batch, self.dev)
+
+    def _env(self):
+        """the instances (their class attributes from the flags), the observation, replay recorders, buffer, files"""
+        a = self.a; self.profiles = profiles = E.native_profiles(a.native_profile)
+        E.Env.slider_scale = a.slider_scale; E.Env.record = a.bc_updates > 0
+        E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
+        if profiles and not any(E.plain_inst(profiles, i) for i in range(max(0, a.n - a.eval_n), a.n)):
+            raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
+        self.env = E.Env(a.n, self.battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid(),
+                         inst_env=E.profile_env(profiles))
+        self.ob = O.ObsV5(noise=O.NOISE if a.noise else None, seed=a.seed); self.rec = Recorder(self.out)
+        self.srec, self.sidx = (SC.Recorder(self.out), SC.ScnIndex(self.out)) if a.eval_scenarios else (None, None)   # every scenario episode's replay
+        self.buf = Buffer(a.rollout + TC.BUF_SLACK)
+        self.pending, self.traj, self.final, self.hid = {}, {}, set(), {}      # aid -> row waiting for its transition / rows this rollout / ended / GRU state
+        self.logs = TC.Logs(self.out, a)
+
+    def T(self, x, dt=torch.float32):
+        return torch.as_tensor(x, device=self.dev).to(dt)
+
+    # ---------------------------------------------------------------- battles
+    def battle_fn(self, rng, i):                         # --gadgets: MAEnv's rng, so rng_b's draws stay the same
+        return TC.battle_extras(self.a, self.battle_cfg(rng, i), rng)
+
+    def battle_cfg(self, rng, i):
+        """instance i's next battle: an eval item (last --eval-n plain instances), else BC (10 natives observed), self-play
+        vs a league slot (--sp) or k learners vs natives (--kmix); draws on rng_b"""
+        a = self.a; rng_b = self.rng_b
+        tag, cfg = TC.base_battle(a, self.loc)
+        if self.eval_queue and not self.bc() and i >= a.n - a.eval_n and E.plain_inst(self.profiles, i):   # evals: plain native bots only
+            sd, kd, pre = self.eval_queue.pop(0)
             if kd == "evalscn": return SC.battle_cfg(pre)
             return TC.eval_battle(a, cfg, tag, sd, kd, pre, 10)
-        sd = int(rng_b.integers(10_000_000, 2 ** 31 - 1))
-        if bc():
+        sd = TC.battle_seed(rng_b)
+        if self.bc():
             return {**cfg, "seed": sd, "ctl": list(range(10)), "native_ctl": True, "tag": {**tag, "kind": "bc"}}
         if rng_b.random() < a.sp:
-            opp = sorted(rng_b.choice(10, int(rng_b.integers(0, 8)), replace=False).tolist())
-            k = int(rng_b.integers(M))
-            return {**cfg, "seed": sd, "ctl": list(range(10)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": lname[k]}}
-        k = int(rng_b.choice(kmix))
+            opp = sorted(rng_b.choice(10, int(rng_b.integers(0, 8)), replace=False).tolist())   # 0-7 players on the league snapshot
+            k = int(rng_b.integers(self.M))
+            return {**cfg, "seed": sd, "ctl": list(range(10)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": self.lname[k]}}
+        k = int(rng_b.choice(self.kmix))
         return {**cfg, "seed": sd, "ctl": sorted(rng_b.choice(10, k, replace=False).tolist()), "tag": {**tag, "kind": "k%d" % k}}
 
-    E.Env.slider_scale = a.slider_scale; E.Env.record = a.bc_updates > 0
-    E.Env.slider_sample, E.Env.slider_norm = a.slider_sample, E.slider_norm(a.slider_norm); set_intents(a)
-    if profiles and not any(E.plain_inst(profiles, i) for i in range(max(0, a.n - a.eval_n), a.n)):
-        raise SystemExit("--native-profile: no eval instance plays plain natives (put none in the list or lower --eval-n)")
-    env = E.Env(a.n, battle_fn, ticks=2, fair=True, max_ticks=a.max_ticks, verbose=True, seed=a.seed, tag="ppo%d" % os.getpid(),
-                inst_env=E.profile_env(profiles))
-    ob = O.ObsV5(noise=O.NOISE if a.noise else None, seed=a.seed); rec = Recorder(out)
-    srec, sidx = (SC.Recorder(out), SC.ScnIndex(out)) if a.eval_scenarios else (None, None)   # every scenario episode's replay
-    buf = Buffer(a.rollout + 8192)
-    pending, traj, final, hid = {}, {}, set(), {}      # aid -> row waiting for its transition / rows this rollout / ended / GRU state
-    epf = open(os.path.join(out, "episodes.jsonl"), "a"); evf = open(os.path.join(out, "evals.jsonl"), "a")
-    evepf = open(os.path.join(out, "eval_episodes.jsonl"), "a")   # the policy's (player 0) eval rows: scorecard.py eval / per-preset groups
-    prf = open(os.path.join(out, "progress.jsonl"), "a")
-    scf = open(os.path.join(out, "scenarios.jsonl"), "a") if a.eval_scenarios else None   # --eval-scenarios: one row per scenario eval
-    scef = open(os.path.join(out, "scenario_episodes.jsonl"), "a") if a.eval_scenarios else None
-    t0 = time.time(); n_ep = 0; ep_rows = []; stop = {"now": False}; z = np.zeros(HID, np.float32)
-    signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__("now", True))
-    T = lambda x, dt=torch.float32: torch.as_tensor(x, device=dev).to(dt)
+    # ---------------------------------------------------------------- checkpoints / evals
+    def save(self, path):
+        TC.checkpoint(path, self.net, self.opt, self.opt_x, self.ref, self.upd, self.agent_steps, self.a, self.loc, eval_age(self.ev, time.time()))
 
-    def save(path):
-        torch.save({"model": net.state_dict(), "opt": opt.state_dict(), "opt_x": opt_x.state_dict(), "ref": ref.state_dict() if ref else None, "update": upd,
-                    "agent_steps": agent_steps, "args": vars(a), "loc": loc, "obs_version": O.OBS_VERSION,
-                    "eval_age_s": eval_age(ev, time.time())}, path)
-
-    def start_eval():
-        nonlocal enet
-        enet = frozen(net.state_dict())
-        eval_queue.extend(eval_items(a) + scenario_items(a, ev.get("n", 0), upd))
+    def start_eval(self):
+        a, ev = self.a, self.ev
+        self.enet = self.frozen(self.net.state_dict())
+        self.eval_queue.extend(eval_items(a) + scenario_items(a, ev.get("n", 0), self.upd))
         ev.update(n=ev.get("n", 0) + 1, t_scn=None)
-        ev.update(active=True, update=upd, steps=agent_steps, t0=time.time(), n0=len(env.episodes))
-        save(os.path.join(out, "ckpt_u%04d.pt" % upd))
+        ev.update(active=True, update=self.upd, steps=self.agent_steps, t0=time.time(), n0=len(self.env.episodes))
+        self.save(os.path.join(self.out, "ckpt_u%04d.pt" % self.upd))
 
-    def finish_eval():
-        if eval_queue or any(s.state != "idle" and (s.cfg or {}).get("tag", {}).get("kind", "").startswith("eval") for s in env.I): return
-        sm = TC.eval_row(ev, t0, env.episodes[ev["n0"]:])
-        evf.write(json.dumps(sm) + "\n"); evf.flush(); print("[eval]", json.dumps(sm), flush=True); evepf.flush()
-        if scf: scenario_eval(env.episodes[ev["n0"]:], ev, sm["minutes"], scf, scef)
+    def finish_eval(self):
+        """the eval's row once its queue is empty and no eval battle runs"""
+        env, ev, lg = self.env, self.ev, self.logs
+        if self.eval_queue or any(s.state != "idle" and (s.cfg or {}).get("tag", {}).get("kind", "").startswith("eval") for s in env.I): return
+        sm = TC.eval_row(ev, self.t0, env.episodes[ev["n0"]:])
+        lg.evf.write(json.dumps(sm) + "\n"); lg.evf.flush(); print("[eval]", json.dumps(sm), flush=True); lg.evepf.flush()
+        if lg.scf: scenario_eval(env.episodes[ev["n0"]:], ev, sm["minutes"], lg.scf, lg.scef)
         ev.update(active=False, t_last=time.time())
 
-    t_end = t0 + a.hours * 3600; smoke_end = upd + 3
-    try:
-        while time.time() < t_end and not stop["now"] and not (a.smoke and upd >= smoke_end):
-            # ---------------- collect
-            dec_t, dec_n = time.time(), 0; tm = np.zeros(4)   # poll / obs build / act forward / rest (s, timers)
-            while buf.n < a.rollout and not stop["now"]:
-                tq = time.perf_counter(); obs, ids, tr = env.poll(min_ready=a.min_ready or a.n, max_wait=a.max_wait); tm[0] += time.perf_counter() - tq
-                for (aid, rew, done, terms, rank) in tr:
-                    j = pending.pop(aid, None)
-                    if done: hid.pop(aid, None)
-                    if j is None: continue
-                    buf.rew[j] = rew; buf.done[j] = done; buf.complete[j] = True
-                    buf.rew_int[j] = terms.get("i_rew", 0.0)
-                    if buf.bc[j] and terms.get("_act") is not None: buf.act[j] = terms["_act"]
-                    elif buf.bc[j]: continue                 # a BC row without a label (recording went off): not trained on
-                    traj.setdefault(aid, []).append(j)
-                    buf.te[j] = terms.get("te", 0.0)
-                    if done: final.add(aid)
-                for aid in env.dropped: pending.pop(aid, None); hid.pop(aid, None)
-                env.dropped = []
-                if not len(ids): continue
-                tq = time.perf_counter(); o = ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who, gadget=env.gadget(ids) if a.gadgets else None, hyper=env.hyper(ids) if a.hyper else None); tm[1] += time.perf_counter() - tq
-                s = policy_s(env, ids, o); h = np.stack([hid.get(int(x), z) for x in ids])
-                pv = priv(env, ids); B = len(ids); kind = np.array([t["kind"] for t in env.last_tags])
-                isev = np.char.startswith(kind, "eval"); opp = np.array([int(x) & 15 in t.get("opp", ()) for x, t in zip(ids, env.last_tags)], bool)
-                A = np.zeros((B, 4), np.int64); h2 = np.zeros((B, HID), np.float32); lp = np.zeros(B, np.float32); v = np.zeros(B, np.float32)
-                sl = np.array([t.get("slot", 0) for t in env.last_tags])
-                tq = time.perf_counter()
-                with torch.no_grad():                        # learner / frozen eval copy / evalb base / league slots
-                    grp = [(net_, np.flatnonzero(mk)) for net_, mk in [(net, ~isev & ~opp), (enet, isev & ~opp), (bnet, isev & opp)]
-                           + [(lnets[k], ~isev & opp & (sl == k)) for k in range(M)] if mk.any()]
-                    # speed round (HISTORY 68): one upload, ONE vmapped forward over all weight sets, one sample, one download
-                    D_ = [T(s), T(o["ent"]), T(o["grid"], torch.uint8), T(h), T(pv)]
-                    lgS, vS, hS = act_stacked([g for g, _ in grp], [[d[torch.as_tensor(ix, device=dev)] for d in D_] for _, ix in grp])
-                    Bm = vS.shape[1]; sel = torch.as_tensor(np.concatenate([ix_k + k * Bm for k, ix_k in enumerate(np.arange(len(ix)) for _, ix in grp)]), device=dev)
-                    lp_, _, A_ = dist_logp_ent([l.flatten(0, 1)[sel] for l in lgS])
-                    order = np.concatenate([ix for _, ix in grp])
-                    A[order], lp[order], v[order], h2[order] = A_.cpu().numpy(), lp_.cpu().numpy(), vS.flatten(0, 1)[sel].cpu().numpy(), hS.flatten(0, 1)[sel].cpu().numpy()
-                tm[2] += time.perf_counter() - tq
-                for x, hh in zip(ids, h2): hid[int(x)] = hh
-                m = ~isev & ~opp & ((kind == "bc") == bc())   # BC battles still running after the switch are not collected
-                if m.any():
-                    rows = buf.add(s=s[m], ent=o["ent"][m], grid=o["grid"][m], h=h[m], priv=pv[m], act=A[m], logp=lp[m],
-                                   val=v[m], bc=kind[m] == "bc", dead=env.dead(ids[m]), **(E.aux_split(env.aux_now(ids[m])) if a.aux_w else {}))
-                    for aid, j in zip(ids[m], rows): pending[int(aid)] = int(j)
-                    agent_steps += int(m.sum()); dec_n += int(m.sum())
-                b = rec.row(env, ids) if a.aux_w else None   # the aux heads' readout for the replay
-                xr = aux_readout(net, T(s[b:b + 1]), T(o["ent"][b:b + 1]), T(o["grid"][b:b + 1], torch.uint8), T(h[b:b + 1])) if b is not None else None
-                rec.frame(env, ids, o, A, upd, x=xr)
-                if srec: srec.frame(env, ids, o, A)
-                env.send(ids, A)
-                for r in env.episodes[n_ep:]:
-                    TC.pfsp_add(pf, r, lname)
-                    if not r["tag"]["kind"].startswith("eval") and r["player"] not in r["tag"].get("opp", ()):
-                        ep_rows.append(r); epf.write(json.dumps(r) + "\n")
-                    elif r["tag"]["kind"] == "evalscn":      # scenarios.jsonl at the eval's end; the replay now
-                        if srec: sidx.add([srec.finish(r)]); ev["t_scn"] = time.time()
-                    elif r["tag"]["kind"].startswith("eval") and r["player"] == 0: evepf.write(json.dumps(r) + "\n")
-                n_ep = len(env.episodes)
-                if ev["active"]: finish_eval()
-                elif not bc() and time.time() - ev["t_last"] > a.eval_min * 60: start_eval()
-            if stop["now"]: break
-            collect_s = time.time() - dec_t; dps = dec_n / max(1e-9, collect_s)
-            # ---------------- update
-            tu = time.time(); epf.flush(); is_bc = bc(); n = buf.n
-            adv, ret, C, nrow = TC.rollout_chunks(a, buf, traj, pending, final, is_bc, dev)
-            g = {k: T(getattr(buf, k)[:n], dt) for k, dt in TC.UPD_KEYS}
-            ADV, RET = T(adv), T(ret); LIVE = T(~buf.dead[:n], torch.float32)   # respawning rows: value only (actions ignored)
-            rows = C[C >= 0].cpu().numpy()
-            X, xrow = TC.update_targets(a, net, g, buf, traj, pending, final, n, rows, is_bc, T)
-            beta = TC.kl_beta(a, upd, ref)
-            stats, xs = TC.ppo_epochs(a, net, ref, opt, opt_x, main_p, x_p, dev, is_bc, C, g, ADV, RET, LIVE, beta, X, imit_batch)
-            expl = expl_var(ret[rows], buf.val[rows]); xrow.update(xs)
-            acts = buf.act[rows]
-            upd += 1
-            if is_bc and not bc():                           # BC done: freeze the anchor, PPO starts with an eval
-                if a.imit_updates: imit_pre()                # the anchor is the policy after the imitation pretraining
-                ref = frozen(net.state_dict()); bnet = ref if bnet is None else bnet
-                env.record = False; save(os.path.join(out, "bc.pt")); start_eval()
-            if not bc():                                     # league: a snapshot now and then, one opponent per update
-                if not pool or upd % a.league_every == 0:
-                    if len(pool) >= max(2, a.league_size):   # evict the snapshot the learner beats most easily
-                        old = pool.pop(int(np.argmax([pfr(p) for p in pool]))); os.remove(old); pf.pop(os.path.basename(old), None)
-                    pool.append(os.path.join(out, "league", "u%05d.pt" % upd)); torch.save(net.state_dict(), pool[-1])
-                for k in [k for k in range(M) if lname[k] is None] or ([upd // a.opp_hold % M] if upd % a.opp_hold == 0 else []):
-                    load_slot(k)
-                json.dump(pf, open(pf_path, "w"))
-            keep = sorted(set(pending.values())); buf.compact(keep); remap = {j: i for i, j in enumerate(keep)}
-            pending = {aid: remap[j] for aid, j in pending.items()}; traj = {}; final = set(); rec.want = True
-            # ---------------- log
-            recent = ep_rows[-400:]; ep_rows = recent
-            row = TC.progress_row({"update": upd, "phase": "bc" if is_bc else "ppo", "agent_steps": agent_steps, "minutes": round((time.time() - t0) / 60, 2),
-                                   "decisions_per_s": round(dps, 1), "update_s": round(time.time() - tu, 2), "rows": nrow,
-                                   "t_poll_build_act_rest": [round(float(x), 1) for x in np.r_[tm[:3], max(0.0, collect_s - tm[:3].sum())]]},
-                                  stats, beta, expl, len(env.episodes), env.stats["restarts"], recent, acts, pool, pf, a, xrow)
-            TC.write_row(prf, row)
-            if upd % 5 == 0: save(os.path.join(out, "ckpt_last.pt"))
-    finally:
-        save(os.path.join(out, "ckpt_last.pt")); env.close()
-        if a.smoke and sys.exc_info()[0] is None:
-            assert upd >= smoke_end and os.path.getsize(os.path.join(out, "progress.jsonl")) > 0
-            print("smoke ok: %d updates, %d steps, replays %s" % (upd, agent_steps, [x["file"] for x in rec.index]))
+    def eval_tick(self):
+        """after a poll: finish the running eval, or start one every --eval-min minutes of PPO"""
+        if self.ev["active"]: self.finish_eval()
+        elif not self.bc() and time.time() - self.ev["t_last"] > self.a.eval_min * 60: self.start_eval()
+
+    # ---------------------------------------------------------------- collect
+    def collect(self):
+        """poll until the buffer holds --rollout rows -> (collect seconds, decisions per second, timers [poll, obs build,
+        act forward, rest])"""
+        self.dec_t, self.dec_n = time.time(), 0; tm = np.zeros(4)   # poll / obs build / act forward / rest (s, timers)
+        while self.buf.n < self.a.rollout and not self.stop["now"]:
+            self.poll(tm)
+        collect_s = time.time() - self.dec_t
+        return collect_s, self.dec_n / max(1e-9, collect_s), tm
+
+    def poll(self, tm):
+        """one poll: the finished steps into their rows, then the ready agents' observations -> act -> buffer -> send"""
+        a, env, buf = self.a, self.env, self.buf
+        tq = time.perf_counter(); obs, ids, tr = env.poll(min_ready=a.min_ready or a.n, max_wait=a.max_wait); tm[0] += time.perf_counter() - tq
+        for (aid, rew, done, terms, rank) in tr:
+            TC.take_transition(buf, self.pending, self.traj, self.final, self.hid, aid, rew, done, terms.get("_act"), terms)
+        for aid in env.dropped: self.pending.pop(aid, None); self.hid.pop(aid, None)
+        env.dropped = []
+        if not len(ids): return
+        tq = time.perf_counter(); o = self.ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who, gadget=env.gadget(ids) if a.gadgets else None, hyper=env.hyper(ids) if a.hyper else None); tm[1] += time.perf_counter() - tq
+        s = policy_s(env, ids, o); h = np.stack([self.hid.get(int(x), self.z) for x in ids])
+        pv = priv(env, ids); kind = np.array([t["kind"] for t in env.last_tags])
+        isev = np.char.startswith(kind, "eval"); opp = np.array([int(x) & 15 in t.get("opp", ()) for x, t in zip(ids, env.last_tags)], bool)
+        sl = np.array([t.get("slot", 0) for t in env.last_tags])
+        tq = time.perf_counter()
+        A, lp, v, h2 = self.act(s, o, h, pv, isev, opp, sl)
+        tm[2] += time.perf_counter() - tq
+        for x, hh in zip(ids, h2): self.hid[int(x)] = hh
+        m = ~isev & ~opp & ((kind == "bc") == self.bc())   # BC battles still running after the switch are not collected
+        if m.any():
+            rows = buf.add(s=s[m], ent=o["ent"][m], grid=o["grid"][m], h=h[m], priv=pv[m], act=A[m], logp=lp[m],
+                           val=v[m], bc=kind[m] == "bc", dead=env.dead(ids[m]), **(E.aux_split(env.aux_now(ids[m])) if a.aux_w else {}))
+            for aid, j in zip(ids[m], rows): self.pending[int(aid)] = int(j)
+            self.agent_steps += int(m.sum()); self.dec_n += int(m.sum())
+        T = self.T; b = self.rec.row(env, ids) if a.aux_w else None   # the aux heads' readout for the replay
+        xr = aux_readout(self.net, T(s[b:b + 1]), T(o["ent"][b:b + 1]), T(o["grid"][b:b + 1], torch.uint8), T(h[b:b + 1])) if b is not None else None
+        self.rec.frame(env, ids, o, A, self.upd, x=xr)
+        if self.srec: self.srec.frame(env, ids, o, A)
+        env.send(ids, A)
+        for r in env.episodes[self.n_ep:]: TC.log_episode(r, self.league.pf, self.lname, self.ep_rows, self.logs, self.scn_done)
+        self.n_ep = len(env.episodes)
+        self.eval_tick()
+
+    def scn_done(self, r):
+        """a hard-scenario episode: its replay now, scenarios.jsonl at the eval's end"""
+        if self.srec: self.sidx.add([self.srec.finish(r)]); self.ev["t_scn"] = time.time()
+
+    def act(self, s, o, h, pv, isev, opp, sl):
+        """the poll's actions: learner / frozen eval copy / evalb base / league slots in ONE vmapped forward (speed round,
+        HISTORY 68: one upload, one forward, one sample, one download) -> (A, logp, value, next GRU state)"""
+        B = len(s); dev = self.dev; T = self.T
+        A = np.zeros((B, 4), np.int64); h2 = np.zeros((B, HID), np.float32); lp = np.zeros(B, np.float32); v = np.zeros(B, np.float32)
+        with torch.no_grad():
+            grp = [(net_, np.flatnonzero(mk)) for net_, mk in [(self.net, ~isev & ~opp), (self.enet, isev & ~opp), (self.bnet, isev & opp)]
+                   + [(self.lnets[k], ~isev & opp & (sl == k)) for k in range(self.M)] if mk.any()]
+            D_ = [T(s), T(o["ent"]), T(o["grid"], torch.uint8), T(h), T(pv)]
+            lgS, vS, hS = act_stacked([g for g, _ in grp], [[d[torch.as_tensor(ix, device=dev)] for d in D_] for _, ix in grp])
+            Bm = vS.shape[1]; sel = torch.as_tensor(np.concatenate([ix_k + k * Bm for k, ix_k in enumerate(np.arange(len(ix)) for _, ix in grp)]), device=dev)
+            lp_, _, A_ = dist_logp_ent([l.flatten(0, 1)[sel] for l in lgS])
+            order = np.concatenate([ix for _, ix in grp])
+            A[order], lp[order], v[order], h2[order] = A_.cpu().numpy(), lp_.cpu().numpy(), vS.flatten(0, 1)[sel].cpu().numpy(), hS.flatten(0, 1)[sel].cpu().numpy()
+        return A, lp, v, h2
+
+    # ---------------------------------------------------------------- update
+    def update(self, collect_s, dps, tm):
+        """GAE, the BC / PPO epochs (trainer_common), then the BC switch, league, buffer compaction, the progress row"""
+        a, buf, T = self.a, self.buf, self.T
+        tu = time.time(); self.logs.epf.flush(); is_bc = self.bc(); n = buf.n
+        adv, ret, C, nrow = TC.rollout_chunks(a, buf, self.traj, self.pending, self.final, is_bc, self.dev)
+        g = {k: T(getattr(buf, k)[:n], dt) for k, dt in TC.UPD_KEYS}
+        ADV, RET = T(adv), T(ret); LIVE = T(~buf.dead[:n], torch.float32)   # respawning rows: value only (actions ignored)
+        rows = C[C >= 0].cpu().numpy()
+        X, xrow = TC.update_targets(a, self.net, g, buf, self.traj, self.pending, self.final, n, rows, is_bc, T)
+        beta = TC.kl_beta(a, self.upd, self.ref)
+        stats, xs = TC.ppo_epochs(a, self.net, self.ref, self.opt, self.opt_x, self.main_p, self.x_p, self.dev, is_bc, C, g, ADV, RET, LIVE, beta, X, self.imit_batch)
+        expl = expl_var(ret[rows], buf.val[rows]); xrow.update(xs)
+        acts = buf.act[rows]
+        self.upd += 1
+        if is_bc and not self.bc(): self.end_bc()
+        if not self.bc(): self.league.after_update(self.upd, self.net, self.lname, self.load_slot)   # a snapshot now and then, one opponent per update
+        self.pending = TC.compact(buf, self.pending); self.traj = {}; self.final = set(); self.rec.want = True
+        self.log_row(is_bc, nrow, dps, tu, tm, collect_s, stats, beta, expl, acts, xrow)
+        if self.upd % TC.CKPT_EVERY == 0: self.save(os.path.join(self.out, "ckpt_last.pt"))
+
+    def end_bc(self):
+        """BC done: freeze the anchor (after the imitation pretraining), stop recording labels, PPO starts with an eval"""
+        if self.a.imit_updates: self.imit_pre()          # the anchor is the policy after the imitation pretraining
+        self.ref = self.frozen(self.net.state_dict()); self.bnet = self.ref if self.bnet is None else self.bnet
+        self.env.record = False; self.save(os.path.join(self.out, "bc.pt")); self.start_eval()
+
+    def log_row(self, is_bc, nrow, dps, tu, tm, collect_s, stats, beta, expl, acts, xrow):
+        recent = self.ep_rows[-TC.RECENT_EPISODES:]; self.ep_rows = recent
+        row = TC.progress_row({"update": self.upd, "phase": "bc" if is_bc else "ppo", "agent_steps": self.agent_steps, "minutes": round((time.time() - self.t0) / 60, 2),
+                               "decisions_per_s": round(dps, 1), "update_s": round(time.time() - tu, 2), "rows": nrow,
+                               "t_poll_build_act_rest": [round(float(x), 1) for x in np.r_[tm[:3], max(0.0, collect_s - tm[:3].sum())]]},
+                              stats, beta, expl, len(self.env.episodes), self.env.stats["restarts"], recent, acts, self.league.pool, self.league.pf, self.a, xrow)
+        TC.write_row(self.logs.prf, row)
+
+    # ---------------------------------------------------------------- loop
+    def run(self):
+        a = self.a; t_end = self.t0 + a.hours * 3600; smoke_end = self.upd + TC.SMOKE_UPDATES
+        try:
+            while time.time() < t_end and not self.stop["now"] and not (a.smoke and self.upd >= smoke_end):
+                collect_s, dps, tm = self.collect()
+                if self.stop["now"]: break
+                self.update(collect_s, dps, tm)
+        finally:
+            try:
+                self.save(os.path.join(self.out, "ckpt_last.pt")); self.env.close()
+                if a.smoke and sys.exc_info()[0] is None:
+                    assert self.upd >= smoke_end and os.path.getsize(os.path.join(self.out, "progress.jsonl")) > 0
+                    print("smoke ok: %d updates, %d steps, replays %s" % (self.upd, self.agent_steps, [x["file"] for x in self.rec.index]))
+            finally: self.logs.close()   # Trainer is in reference cycles (env -> battle_fn): its files would close only at a GC
+
+
+def main():
+    if "--check" in sys.argv: return _check()
+    Trainer(parse_args()).run()
 
 
 if __name__ == "__main__":
