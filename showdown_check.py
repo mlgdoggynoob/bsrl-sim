@@ -161,13 +161,25 @@ def selfcheck():
     print("showdown_check ok")
 
 
+def team_size(g, p):
+    """players in p's team: its group's members, 1 for a solo player (group 0)"""
+    return sum(1 for q in g if q and q == g[p]) if g[p] else 1
+
+
+FALL_STEPS = 3   # 2: steps the cube items near a fall are counted for
+
+
 def live(a):
     import env_v5 as E, state2 as S2
-    ST = collections.Counter(); MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []; STARTS = []
+    MISS = collections.Counter(); ENDS = []; DROPS = []; PROT = []; STARTS = []
     os.environ["NB_SD_DBG"] = "1"                                   # the host logs storm hits / events (checks 4, 5)
     if a.mods: os.environ["NB_SD_MODIFIERS"] = a.mods
 
     class T(E.Env):
+        """the env of the check: each host step's response r (and its state2 dump) read for checks 1-3 before Env's own step;
+        per battle s.sd = {"one_tick": the tick one team was left, "prev": last step's (cubes held, last live x, y, respawning,
+        eliminated) per player, "seen": cube item ids counted, "pend": falls still counting drops, "back": respawned, no
+        state2 row read yet}"""
         def _start_battle(self, i, r):
             super()._start_battle(i, r); s = self.I[i]
             s.sd = {"one_tick": None, "prev": None, "seen": set(), "pend": [], "back": set()}
@@ -177,36 +189,53 @@ def live(a):
             if sd is not None:
                 st = S2.parse(s.inst.state_bytes()) if r.state_ints else None
                 items = [dict(zip(S2.I_F, map(int, row))) for row in st["items"]] if st else []   # state2 rows -> named
-                lv = live_players(r, n); tl = teams_left(g, lv)
-                if sd["prev"] is None: STARTS.append((size, int(sum(bool(r.pl[p].present) for p in range(E.MAXN))), tl))   # 1: players / teams at the start
-                if tl <= 1 and sd["one_tick"] is None: sd["one_tick"] = int(r.tick)
-                if r.done:
-                    w = int(r.winner); wl = w >= 0 and lv[w]
-                    ENDS.append((size, int(r.tick), sd["one_tick"], tl, w, bool(wl)))
-                for d in sd["pend"]:                       # 2: count new cube items near each fall for 3 steps
-                    d[3] += new_cubes(items, sd["seen"], d[1], d[2]); d[4] -= 1
-                done_p = [d for d in sd["pend"] if d[4] <= 0 or r.done]; sd["pend"] = [d for d in sd["pend"] if d not in done_p]
-                DROPS.extend((d[0], d[3], d[5]) for d in done_p); MISS.update((d[6], d[7], d[0], d[3]) for d in done_p if d[3] != drop_count(d[0], d[5]))
-                prev = sd["prev"]
-                if prev is not None:
-                    for p in range(n):
-                        pl, (k, x, y, wt, el) = r.pl[p], prev[p]
-                        out = (pl.eliminated and not el) or (pl.reserved[3] > 0 and not wt)
-                        gs = sum(1 for q in g if q and q == g[p]) if g[p] else 1
-                        if out and not wt: sd["pend"].append([k, x, y, 0, 3, gs, "elim" if pl.eliminated else "ko", int(r.done)])
-                        if wt and pl.reserved[3] <= 0 and not pl.eliminated: sd["back"].add(p)   # respawned this step
-                if st and sd["back"]:
-                    for p in list(sd["back"]):
-                        cid = int(r.pl[p].char_id); c = [row for row in st["chars"] if int(row[S2.C_F.index("id")]) == cid]
-                        gs = sum(1 for q in g if q and q == g[p]) if g[p] else 1
-                        if c: PROT.append((gs, int(r.pl[p].in_gas > 0), int(c[0][S2.C_F.index("spawnProt")]))); sd["back"].discard(p)
-                # held cubes, position (the last live one), waiting, eliminated
+                self._sd_end(sd, r, g, size, n)
+                self._sd_drops(sd, r, items)
+                self._sd_falls(sd, r, g, n)
+                if st and sd["back"]: self._sd_protection(sd, r, g, st)
+                prev = sd["prev"]                              # held cubes, position (the last live one), waiting, eliminated
                 sd["prev"] = [(int(r.pl[p].cubes_total), r.pl[p].x if r.pl[p].alive else (prev[p][1] if prev else 0),
                                r.pl[p].y if r.pl[p].alive else (prev[p][2] if prev else 0), r.pl[p].reserved[3] > 0, bool(r.pl[p].eliminated))
                               for p in range(n)]
                 for it in items:                               # cubes already lying around (boxes) before a fall are not drops
                     if it["dataId"] == CUBE_ITEM and not sd["pend"]: sd["seen"].add(it["id"])
             super()._finish_step(i, r)
+
+        def _sd_end(self, sd, r, g, size, n):
+            """1: players / teams at the start, the tick one team was left, the battle end and its winner"""
+            lv = live_players(r, n); tl = teams_left(g, lv)
+            if sd["prev"] is None: STARTS.append((size, int(sum(bool(r.pl[p].present) for p in range(E.MAXN))), tl))
+            if tl <= 1 and sd["one_tick"] is None: sd["one_tick"] = int(r.tick)
+            if r.done:
+                w = int(r.winner); wl = w >= 0 and lv[w]
+                ENDS.append((size, int(r.tick), sd["one_tick"], tl, w, bool(wl)))
+
+        def _sd_drops(self, sd, r, items):
+            """2: new cube items near each pending fall, counted for FALL_STEPS steps (or to the battle end)"""
+            for d in sd["pend"]:
+                d["seen"] += new_cubes(items, sd["seen"], d["x"], d["y"]); d["left"] -= 1
+            done_p = [d for d in sd["pend"] if d["left"] <= 0 or r.done]; sd["pend"] = [d for d in sd["pend"] if not (d["left"] <= 0 or r.done)]
+            DROPS.extend((d["held"], d["seen"], d["team"]) for d in done_p)
+            MISS.update((d["how"], d["at_end"], d["held"], d["seen"]) for d in done_p if d["seen"] != drop_count(d["held"], d["team"]))
+
+        def _sd_falls(self, sd, r, g, n):
+            """2: players eliminated or knocked out this step (a pending fall at their last live position, unless they
+            were respawning: no body), 3: players back from respawn"""
+            prev = sd["prev"]
+            if prev is None: return
+            for p in range(n):
+                pl, (k, x, y, wt, el) = r.pl[p], prev[p]
+                out = (pl.eliminated and not el) or (pl.reserved[3] > 0 and not wt)
+                if out and not wt:
+                    sd["pend"].append({"held": k, "x": x, "y": y, "seen": 0, "left": FALL_STEPS, "team": team_size(g, p),
+                                       "how": "elim" if pl.eliminated else "ko", "at_end": int(r.done)})
+                if wt and pl.reserved[3] <= 0 and not pl.eliminated: sd["back"].add(p)   # respawned this step
+
+        def _sd_protection(self, sd, r, g, st):
+            """3: spawn protection (state2 chars spawnProt) of the players back from respawn, once their row is there"""
+            for p in list(sd["back"]):
+                cid = int(r.pl[p].char_id); c = [row for row in st["chars"] if int(row[S2.C_F.index("id")]) == cid]
+                if c: PROT.append((team_size(g, p), int(r.pl[p].in_gas > 0), int(c[0][S2.C_F.index("spawnProt")]))); sd["back"].discard(p)
 
     bf = E.make_battle_fn(10, p_team=1.0 if a.trio else a.p_team)
     def battle_fn(rng, i):

@@ -88,6 +88,12 @@ def check(a, feat):
         assert c is not None and c["seed"] == 1, k
     assert shutil.which("ffmpeg"), "ffmpeg not found (apt install ffmpeg)"
     assert os.environ.get("NBHOST_FACING") is not None
+    assert tile_of(-5, 1e9, 10, 8) == (0, 7) and tile_of(650, 299.9, 10, 8) == (2, 0)
+    assert ffmpeg_cmd("t.mp4", 640, 360)[-1] == "t.mp4" and "640x360" in ffmpeg_cmd("t.mp4", 640, 360) and interp_cmd("a", 30, "b")[-1] == "b"
+    assert aux_layer(None, None, (0.0, 0.0), 640, 360, []) == ((), ())
+    torch.manual_seed(0); net = Policy().eval(); s = torch.zeros(1, O.N_S); e = torch.zeros(1, O.N_ENT, O.F_ENT); e[0, 0, 0] = 1
+    with torch.no_grad(): X = aux_of(net, s, e, torch.zeros(1, O.G, O.G, dtype=torch.uint8), torch.zeros(1, HID))
+    assert X["fut"].shape == (9, 2) and X["present"].tolist() == [True] + [False] * 8 and X["bush"].shape == (8,)
     import overlay; overlay._check()                 # --overlay: boxes, path, drawing (synthetic state)
     print("policy_video check ok (features %s)" % feat)
 
@@ -99,7 +105,46 @@ def pick_of(st):
     return {"rule": it.get("rule") or "random", "reason": it.get("reason", ""), "kind": it["kind"], "q": it.get("q", -1), "pt": it.get("pt")}
 
 
-def main(argv=None):
+def aux_of(net, s, e, grid, h2):
+    """--aux: the aux heads of one decision -> numpy {fut (9, 2) 10-tile units from me, present (9,), seen (9, 2), hit,
+    gas tiles, bush (8,)}; h2 = the GRU state after the decision"""
+    x = net.encode(s, e, grid)
+    out = net.aux_out(torch.cat([x, h2], -1), e, s)
+    return {"fut": out["fut"][0].numpy(), "present": e[0, :9, 0].numpy() > 0.5, "seen": e[0, :9, O.XY:O.XY + 2].numpy(),
+            "hit": float(torch.sigmoid(out["hit"][0])), "gas": float(out["gas"][0]) * 10.0, "bush": torch.sigmoid(out["bush"][0]).numpy()}
+
+
+def aux_layer(X, me, cam, W, H, txt):
+    """--aux: (fut arrows, bush wedges) in image pixels from aux_of's X around my true position me (player_char row: x, y
+    at 3, 4), and the hit / gas lines appended to txt; nothing without X or me"""
+    import overlay as OV
+    if X is None or me is None: return (), ()
+    mx, my = float(me[3]), float(me[4]); g = lambda dx, dy: OV.ground([((mx + 3000 * dx) / 300 - 0.5, (my + 3000 * dy) / 300 - 0.5)], cam, W, H)[0]
+    fut = [(g(*X["seen"][k]), g(*X["fut"][k])) for k in range(9) if X["present"][k]]
+    bush = list(zip(OV.wedges(mx, my, cam, W, H), X["bush"].tolist()))
+    txt += ["aux: P(hit in 1 s) %d %%, gas margin %.1f tiles" % (round(100 * X["hit"]), X["gas"]),
+            "aux: arrows = enemies in 1 s, wedges = P(enemy in bush)"]
+    return fut, bush
+
+
+def tile_of(x, y, Wt, Ht):
+    """world units -> the (column, row) walk tile, clamped to the map"""
+    return min(Wt - 1, max(0, int(x) // 300)), min(Ht - 1, max(0, int(y) // 300))
+
+
+def ffmpeg_cmd(path, W, H):
+    """ffmpeg reading raw rgb24 W x H frames at 20 fps from stdin into an x264 MP4 at path"""
+    return ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", "20",
+            "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", path]
+
+
+def interp_cmd(src, fps, dst):
+    """ffmpeg motion-interpolating src (20 fps) to fps into dst"""
+    return ["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-vf", "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir" % fps,
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", dst]
+
+
+def parse_args(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default=""); ap.add_argument("--out", default="")
     ap.add_argument("--seed0", type=int, default=91_000_000); ap.add_argument("--tries", type=int, default=1)
@@ -116,6 +161,11 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="self-check without the host")
     a = ap.parse_args(argv)
     if not a.check and not (a.ckpt and a.out): ap.error("--ckpt and --out are required")
+    return a
+
+
+def main(argv=None):
+    a = parse_args(argv)
     feat = features(a)
     if a.check: return check(a, feat)
     os.makedirs(a.out, exist_ok=True)
@@ -151,7 +201,7 @@ def main(argv=None):
         try: view = S2.StateView(s0.inst.state_bytes(), {}, None)
         except ValueError: return img
         bx = OV.boxes(view, 0, cam, W, H) if a.overlay else []; pk = ov["pick"] if a.overlay else None; line, tgt, txt = (), None, [title]
-        fut, bush = aux_layer(view, cam, txt)
+        fut, bush = aux_layer(ov["aux"], view.player_char(0) if a.aux else None, cam, W, H, txt)
         if pk is not None:
             txt += ["planner: " + pk["rule"], pk["reason"]]
             if pk["kind"] != "none":
@@ -159,36 +209,16 @@ def main(argv=None):
                 tx, ty = (float(r.pl[pk["q"]].x), float(r.pl[pk["q"]].y)) if pk.get("q", -1) >= 0 else pk["pt"]
                 if me is not None:
                     walk = s0.sl["walk"]; Ht, Wt = walk.shape
-                    a0 = (min(Wt - 1, max(0, int(me[3]) // 300)), min(Ht - 1, max(0, int(me[4]) // 300)))
-                    b0 = (min(Wt - 1, max(0, int(tx) // 300)), min(Ht - 1, max(0, int(ty) // 300)))
+                    a0, b0 = tile_of(me[3], me[4], Wt, Ht), tile_of(tx, ty, Wt, Ht)
                     if ov["path"][-1:] != [b0] or ov["path"][:1] != [a0]: ov["path"] = OV.path(walk, a0, b0)
                     line = OV.ground(ov["path"], cam, W, H)
                     if line: line[0] = OV.ground([(int(me[3]) / 300 - 0.5, int(me[4]) / 300 - 0.5)], cam, W, H)[0]
                 tgt = OV.ground([(tx / 300 - 0.5, ty / 300 - 0.5)], cam, W, H)[0]
         return OV.draw(img, bx, line, txt, tgt, fut, bush)
 
-    def aux_of(net, s, e, grid, h2):
-        """the aux heads of one decision -> numpy {fut (9, 2) 10-tile units from me, present (9,), hit, gas tiles, bush (8,)}"""
-        x = net.encode(s, e, grid)
-        out = net.aux_out(torch.cat([x, h2], -1), e, s)
-        return {"fut": out["fut"][0].numpy(), "present": e[0, :9, 0].numpy() > 0.5, "seen": e[0, :9, O.XY:O.XY + 2].numpy(),
-                "hit": float(torch.sigmoid(out["hit"][0])), "gas": float(out["gas"][0]) * 10.0, "bush": torch.sigmoid(out["bush"][0]).numpy()}
-
-    def aux_layer(view, cam, txt):
-        """--aux: (fut arrows, bush wedges) in image pixels, and the hit / gas lines appended to txt"""
-        X = ov["aux"]; me = view.player_char(0) if a.aux else None
-        if X is None or me is None: return (), ()
-        mx, my = float(me[3]), float(me[4]); g = lambda dx, dy: OV.ground([((mx + 3000 * dx) / 300 - 0.5, (my + 3000 * dy) / 300 - 0.5)], cam, W, H)[0]
-        fut = [(g(*X["seen"][k]), g(*X["fut"][k])) for k in range(9) if X["present"][k]]
-        bush = list(zip(OV.wedges(mx, my, cam, W, H), X["bush"].tolist()))
-        txt += ["aux: P(hit in 1 s) %d %%, gas margin %.1f tiles" % (round(100 * X["hit"]), X["gas"]),
-                "aux: arrows = enemies in 1 s, wedges = P(enemy in bush)"]
-        return fut, bush
-
     def open_ff(k):
         p = os.path.join(a.out, "try%d_20fps.mp4" % k)
-        return p, subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (W, H), "-r", "20",
-                                    "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", p], stdin=subprocess.PIPE)
+        return p, subprocess.Popen(ffmpeg_cmd(p, W, H), stdin=subprocess.PIPE)
     try:
         while True:
             obs, ids, _ = env.poll(min_ready=1, max_wait=0.01)
@@ -234,8 +264,7 @@ def main(argv=None):
     if not ok: print("no frames recorded"); return
     best = min(ok, key=lambda r: (r["rank"], -r["ticks"]))
     final = os.path.join(a.out, "policy_%dfps.mp4" % a.fps)
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", best["file"], "-vf", "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir" % a.fps,
-                    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", final], check=True)
+    subprocess.run(interp_cmd(best["file"], a.fps, final), check=True)
     print("[video] best try: %s -> %s" % (json.dumps(best), final), flush=True)
 
 
