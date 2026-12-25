@@ -102,6 +102,7 @@ def parse(argv=None):
     ap.add_argument("--gen", type=int, default=0, help="1 = instances boot generated layouts (env_v5.use_genmaps), played with --p-gen")
     ap.add_argument("--p-gen", type=float, default=0.5)
     TC.card_flags(ap, ("star-powers", "gears", "gadgets", "hyper"))
+    TC.gpu_flags(ap)                                 # --tf32, --cudnn-bench, --amp (all off: fp32 as before)
     ap.add_argument("--curriculum", type=int, default=0, help="STEP > 0: curriculum.py duels from this step (a resumed checkpoint's step wins); "
                     "a step change that needs new instances saves and exits 3 (launch_curriculum.sh)")
     ap.add_argument("--curr-plr", type=int, default=0, help="1 = earlier steps replay by their gap to the gate (PLR); 0 = uniform")
@@ -408,6 +409,8 @@ def main(argv=None):
     # ---- GPU side (after the fork)
     from model import Policy, HID
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
+    gm = TC.apply_gpu_flags(a, dev)
+    if gm: print(gm, flush=True)
     frozen = lambda sd: TC.frozen(sd, dev)
     net = Policy().to(dev); ref = bnet = enet = None; main_p, x_p = split_params(net)   # x_p: the heads that never act (own Adam)
     opt = torch.optim.Adam(main_p, lr=a.bc_lr, eps=1e-5); opt_x = torch.optim.Adam(x_p, lr=a.bc_lr, eps=1e-5)

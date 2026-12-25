@@ -588,6 +588,40 @@ ARM64 binary, runs under qemu; rebuilt when the sources in `native/loader` chang
 `env.sh` finds all of it under `engine/`. Each path can be overridden: `SIM_ENGINE` (the engine folder), `SIM_WORK` (runs and the
 downloaded game build, default `work/`), `SIM_VENV`.
 
+## An NVIDIA RTX PC (WSL2)
+
+Written for an RTX 5070 Ti with a Ryzen 7 7800X3D (8 cores, 16 threads) and 32 GB of RAM; the same steps fit other
+RTX cards. Measure with `python -m bench_hw` rather than trusting the numbers here: they were not measured on that PC.
+
+1. **Driver.** WSL2 uses the Windows NVIDIA driver; install no Linux driver inside WSL. `nvidia-smi` in WSL shows the
+   driver's CUDA Version, which must be at least the torch build's (`python -c "import torch; print(torch.version.cuda)"`).
+   `setup.sh` warns when torch cannot use the GPU or has no kernels for it.
+2. **torch.** An RTX 50 card (Blackwell, sm_120) needs a build for CUDA 12.8 or newer. The default `pip install torch`
+   is one today; to pick one: `TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 ./setup.sh` (delete `.venv`'s
+   torch first: setup.sh skips the install when torch imports).
+3. **WSL2 memory.** WSL2 gets half of the PC's RAM by default (16 GB of 32). One instance (qemu + the host, a
+   10-player battle) used about 1.6 GB in a cloud test (bench_hw, system qemu), so 16 GB holds about 7 instances with
+   4 GB left for the trainer, and 26 GB about 13. In
+   `%UserProfile%\.wslconfig`:
+   ```ini
+   [wsl2]
+   memory=26GB
+   processors=16
+   swap=8GB
+   ```
+   then `wsl --shutdown` and open WSL again. Leave the rest to Windows (MuMu, the browser).
+4. **Measure.** `python -m bench_hw --json work/bench_hw.json` (about 10 minutes: one boot per instance count) prints
+   the GPU math settings that are faster here and a `train_fast` command line with `--n`, `--workers` and
+   `--update-threads` for this PC. `--hosts 0` skips the host sweep.
+5. **Train.** The GPU flags are all off by default: `--tf32 1` (TF32 matmuls), `--cudnn-bench 1` (cuDNN autotune),
+   `--amp 1` (bf16 autocast in the update; the actor stays float32). They change the update's math slightly (bench_hw
+   prints by how much), so compare a short run's kl_bc / clipfrac with an fp32 run before a long one. The hosts
+   (CPU) are usually the limit, not the GPU: progress.jsonl's `t_poll_build_act_rest` and `update_s` show which.
+
+Notes: `nbpc.maenv`'s VRAM guard (`NBENV_MAX_VRAM_MB`) reads AMD's sysfs file and reads 0 on NVIDIA (training mode
+does not use the GPU in the hosts; only client-mode rendering does). The patched qemu (`engine/native/qemu/build.sh`)
+is about 2x faster than the system `qemu-aarch64`: if `setup.sh` printed "qemu build failed", fix that first.
+
 ## Troubleshooting
 - **Nothing printed after start.** `MAEnv` retries a failed boot forever without a message. Boot one `nbpc.instance`
   with `log_dir=.` and read its `game_*.log`.

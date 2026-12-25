@@ -169,7 +169,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `train_ppo.py` | Behaviour cloning from the native AI, then PPO with a KL anchor, league / self-play, evals, replays; live value / aux head targets and readouts. `python -m train_ppo --check` |
 | `imitation.py` | Imitation rows for `train_ppo` / `train_fast` `--imit-*` (issue #49, pro play as a training signal): the .npz shard format, writer, loader, sequence sampler. `python -m imitation` |
 | `train_fast.py` | Same trainer with environment collection split over worker processes (shared memory). Evals only go to workers with a plain eval instance; an eval open > 90 min logs `[eval] STALLED`. `python -m train_fast --check` |
-| `trainer_common.py` | What `train_ppo` and `train_fast` share: the flag groups, the PPO update (rollout chunks, targets, KL beta, epochs), the progress / eval log rows, PFSP, the base / eval battle configs, and `HidStore` (the GRU state per agent slot). `python -m trainer_common` |
+| `trainer_common.py` | What `train_ppo` and `train_fast` share: the flag groups (with the GPU math flags `--tf32`, `--cudnn-bench`, `--amp` = bf16 autocast in the update, all off), the PPO update (rollout chunks, targets, KL beta, epochs), the progress / eval log rows, PFSP, the base / eval battle configs, and `HidStore` (the GRU state per agent slot). `python -m trainer_common` |
 | `scorecard.py` | Skill metrics of a run from its logs: placement, win rate, trade, hit rate, aim lead, cube and gas stats; behaviour per slider preset (pass rules vs balanced) and per-slider effect slopes. `python scorecard.py --check` |
 | `super_audit.py` | Per-brawler super audit: fires every brawler's super at a target and records what happened (works / partial / unverified / no effect / not fired / crash); checklist in issue #6; `--hyper` audits the hypercharged supers (hypercharge first, expects the hypercharged super's own effects). `python -m super_audit [--n 2] [--only A,B] [--hyper]`, `--check` |
 | `arena.py` | Training arenas for the curriculum: generated layouts of `env_v5.GEN_BASE` (`empty` = open floor, spawns kept; `sparse` = + a few walls and bushes) in `$SIM_WORK/genmaps_curr/`; `scenarios` duels boot them. `notes/curriculum.md` |
@@ -220,6 +220,7 @@ Example reasons: `Undertaker (melee, range 3) 4 tiles E: keeping my distance W`,
 | `live_check.py` | One-boot check of the host round: team reward, area effects (radius, kind), teammate respawn, HUD mask, live map tiles, cubes lost at a knock-out. |
 | `showdown_check.py` | Showdown rules (issue #21), played by the native AI in solo / duo / trio (10 / 10 / 12 players; `--trio` plays only the 12-player trio): the battle ends when one team is left, death cube drops, spawn protection after a respawn, the storm's ramp and gas heal cut, and with `--mods 3,5` meteors and healing mushrooms. `--check` without the host. |
 | `test_fast.py` | Equality and timing of the fast paths against the reference paths on real battles. |
+| `bench_hw.py` | Hardware benchmark of this PC: system (RAM, GPU, whether the torch build has kernels for the GPU), the actor's decisions per second, one PPO minibatch at fp32 / `--tf32` / `--amp` (bf16) / `--cudnn-bench` with the loss and gradient difference to fp32, a sweep of instance counts (instance steps per second, memory per instance); ends with a `train_fast` command line for this PC (SETUP.md "An NVIDIA RTX PC"). `python -m bench_hw`, `--hosts 0` (no host), `--check` |
 | `apply_noise.py` | Writes a measured detector-noise report into `obs_v5.NOISE` (with sanity limits). |
 | `viz.html` | Run dashboard: training / eval curves, action histograms, battle replay with the policy's view. |
 | `hud_ui.npy` | Measured share of each tile hidden by the game HUD (used by the noisy observation). |
@@ -240,7 +241,7 @@ pre / post-processing.
 ## Requirements
 
 - Linux or WSL2 (developed on Ubuntu 24.04), Python 3.11+, PyTorch (CUDA or ROCm for real runs; CPU is fine for the
-  self-checks).
+  self-checks). An RTX 50 card (Blackwell) needs a torch build for CUDA 12.8 or newer: SETUP.md "An NVIDIA RTX PC".
 - The game build the host is made for. `setup.sh` downloads it once from nirkt's copy (or takes `APK=/path/to.apk`)
   and checks it against nirkt's checksum.
 
@@ -272,7 +273,7 @@ Self-checks (no battle is booted; `obs_v5` / `env_v5` read the game's data table
 `export_policy` needs `onnx`, `policy_video` needs `ffmpeg`). `./update.sh --check` runs all of them but `policy_video`:
 
 ```bash
-python -m obs_v5 && python -m intent && python -m planner && python -m rule_player && python -m judgment.params && python -m roles && python -m model && python -m fast_obs && python -m imitation
+python -m obs_v5 && python -m bench_hw --check && python -m intent && python -m planner && python -m rule_player && python -m judgment.params && python -m roles && python -m model && python -m fast_obs && python -m imitation
 python -m env_v5 --check && python -m train_ppo --check && python -m train_fast --check && python -m trainer_common && python -m scenarios --check && python -m arena --check && python -m curriculum --check && python -m export_policy --check
 python -m check_scene && python -m gadget_check --check && python -m hyper_check --check && python -m charge_check --check && python -m bolt_check --check && python -m rail_check --check && python -m meeple_check --check && python -m nani_check --check && python -m live_numbers && python -m live_numbers_check --check && python -m sp1_check --check && python -m sp2_check --check && python -m sp3_check --check && python -m sp4_check --check && python -m sp5_check --check && python -m sp6_check --check && python -m nori_check --check && python -m pierce_check --check && python -m berry_check --check && python -m chester_check --check && python -m damian_check --check && python -m ash_check --check && python -m clancy_check --check && python -m doug_check --check && python -m draco_check --check && python -m gigi_check --check && python -m glowy_check --check && python -m pearl_check --check && python -m gray_check --check && python -m surge_check --check && python -m jae_yong_check --check && python -m fury_check --check && python -m gear_check --check && python -m newbrawl_check --check && python -m newbrawl_check2 --check && python -m v70_port --check
 python -m showdown_check --check && python -m status_check --check && python -m super_audit --check && python -m behavior_spec && python -m behavior_check --check
