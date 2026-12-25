@@ -322,7 +322,8 @@ int env_ground(void *sim, int x, int y) __attribute__((weak));      /* env.c: 1 
 int superfix_storm_area(uint8_t *a) __attribute__((weak));          /* superfix.c: a is one of Ziggy's storm areas */
 #define LEVEL 11   /* the sim's power level: heal_on_blink's <VALUE1> is Value1 at it (libg 0x90eb00: x + (level - 1) * (x / 10)) */
 #define SPEED_LOWHP_BELOW_PCT 40
-#define SPEED_LOWHP_PCT 35
+#include "live_numbers_gen.h"
+#define SPEED_LOWHP_PCT (live_numbers_on() ? LN_SPEED_LOWHP_PCT : 35)   /* Robo Retreat: 25 since 11 Nov 2026 (NB_LIVE_NUMBERS=1) */
 #define TPS 20   /* sim ticks per second (the gear TID texts: 10 s = 200 ticks) */
 
 typedef struct {

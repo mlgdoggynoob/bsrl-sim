@@ -51,6 +51,7 @@ typedef struct { const char *name; void *addr; } Shim;
 void *shim_lookup(const char *name);
 void shims_init(void);
 extern const char *g_asset_root;
+int live_numbers_on(void);   /* android_shim.c: NB_LIVE_NUMBERS=1 (bsrl-sim live_numbers.py; off by default) */
 
 /* fake JNI */
 void *jni_vm(void);

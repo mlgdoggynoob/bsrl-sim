@@ -4,7 +4,8 @@ order); what differs between them stays in the trainer.
 
     python -m trainer_common          # self-check (no game, CPU)
 
-* Flags (same names, defaults and help in both): base_flags (--run .. --slider-scale), episode_flags (--eval-min,
+* Flags (same names, defaults and help in both): base_flags (--run .. --slider-scale), gpu_flags (--tf32, --cudnn-bench,
+  --amp: CUDA math, off by default; apply_gpu_flags sets them, autocast is the update's bf16 context), episode_flags (--eval-min,
   --eval-episodes, --max-ticks, --seed), league_flags (--resume .. --evalb-episodes), pfsp_flags (--opp-slots,
   --opp-hold, --pfsp-p), native_flags (--native-profile, --native-lead), card_flags (--gadgets / --star-powers /
   --gears / --hyper, in the order the caller gives: --help lists flags in the order they are added); smoke (--smoke's
@@ -51,6 +52,39 @@ CARD_HELP = {
 }
 
 
+def gpu_flags(ap):
+    """--tf32, --cudnn-bench, --amp: CUDA math settings, all off by default (= fp32 as before). Measure them on the PC
+    first: python -m bench_hw (README "Hardware")"""
+    ap.add_argument("--tf32", type=int, default=0, help="1 = TF32 tensor cores for float32 matmuls (Linear layers; cuDNN's "
+                    "convolutions / RNNs already use TF32 by PyTorch default): faster on RTX 30+ GPUs, ~1e-3 relative error per matmul")
+    ap.add_argument("--cudnn-bench", type=int, default=0, help="1 = torch.backends.cudnn.benchmark: cuDNN picks the fastest "
+                    "convolution per input shape (the update's minibatches have one shape; the actor's batches vary)")
+    ap.add_argument("--amp", type=int, default=0, help="1 = the BC / PPO update's forward and loss under bf16 autocast (GPU "
+                    "with bf16: RTX 30+); weights, Adam and the acting forward stay float32")
+
+
+def apply_gpu_flags(a, dev):
+    """the --tf32 / --cudnn-bench settings for this process (the update and the actor); -> a one-line summary or ''"""
+    if dev.type != "cuda":
+        return ""
+    on = []
+    if getattr(a, "tf32", 0):
+        torch.backends.cuda.matmul.allow_tf32 = True; torch.backends.cudnn.allow_tf32 = True; on.append("tf32")
+    if getattr(a, "cudnn_bench", 0):
+        torch.backends.cudnn.benchmark = True; on.append("cudnn.benchmark")
+    if getattr(a, "amp", 0):
+        on.append("bf16 autocast (update)")
+    return ("GPU math: " + ", ".join(on)) if on else ""
+
+
+def autocast(a, dev):
+    """the update's autocast context: bf16 with --amp 1 on a CUDA device, else a no-op"""
+    import contextlib
+    if getattr(a, "amp", 0) and dev.type == "cuda":
+        return torch.autocast("cuda", dtype=torch.bfloat16)
+    return contextlib.nullcontext()
+
+
 def base_flags(ap):
     """--run .. --slider-scale: run, schedule, PPO / BC / KL anchor, battle mix, brawler, location, sliders"""
     ap.add_argument("--run", required=True); ap.add_argument("--hours", type=float, default=3.0); ap.add_argument("--n", type=int, default=12)
@@ -88,10 +122,17 @@ def pfsp_flags(ap):
 
 
 def native_flags(ap):
-    """--native-profile, --native-lead"""
+    """--native-profile, --native-lead, --live-numbers"""
     ap.add_argument("--native-profile", default="", help="harder native bots (botfx.c): training instance i boots with NB_BOT_PROFILE = "
                     "LIST[i %% len], e.g. none,human,hard; evals go only to the none instances. Default: plain natives everywhere")
     ap.add_argument("--native-lead", type=float, default=0, help="FRAC > 0: the native players of training battles lead their shots at FRAC (not evals)")
+    ap.add_argument("--live-numbers", type=int, default=0, help="1 = the balance changes newer than the build (live_numbers.py: "
+                    "NB_LIVE_NUMBERS=1 for the hosts and the Python table readers; the observation is unchanged). Default 0: the build's numbers")
+
+
+def live_env(a):
+    """--live-numbers 1: NB_LIVE_NUMBERS=1 in this process's environment (the hosts it boots inherit it); 0 leaves it unset"""
+    if getattr(a, "live_numbers", 0): os.environ["NB_LIVE_NUMBERS"] = "1"
 
 
 def card_flags(ap, order):
@@ -296,42 +337,55 @@ def ppo_epochs(a, net, ref, opt, opt_x, main_p, x_p, dev, is_bc, C, g, ADV, RET,
     --chunks (torch.randperm: the global torch RNG). BC: NLL of the labels + 0.5 x value loss; PPO: clipped surrogate -
     entropy + beta x KL to ref + 0.5 x value loss (+ --aim-focus); + the non-acting heads' losses when X has targets, +
     --imit-w x the imitation NLL (PPO). Grad clip 0.5 per optimizer; opt_x steps only with X.
+    --amp 1: each minibatch's forward and loss under bf16 autocast (_minibatch).
     -> (per-minibatch [loss_pi, vloss, entropy, kl, clipfrac], {extra stat: mean over the minibatches, rounded})"""
-    from model import dist_logp_ent, masked_kl
-    from train_ppo import wmean, kl_mean, aim_focus_loss, head_loss, imit_nll
     for pg_ in opt.param_groups + opt_x.param_groups: pg_["lr"] = a.bc_lr if is_bc else a.lr
     stats = []; xst = []; mb = min(a.chunks, len(C))
     for _ in range(a.epochs if mb else 0):
         perm = torch.randperm(len(C), device=dev)
         for s0 in range(0, len(C) - mb + 1, mb):
             c = C[perm[s0:s0 + mb]]; mk = (c >= 0).flatten(); r = c.clamp(min=0); rf = r.flatten()[mk]
-            lg, v, *xc = net.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]], g["priv"][r], feats=bool(X))
-            lg = [x[mk] for x in lg]; v = v[mk]
-            lp, ent, _ = dist_logp_ent(lg, g["act"][rf]); vl = 0.5 * ((v - RET[rf]) ** 2).mean()
-            lv = LIVE[rf]; lm = lambda x: wmean(x, lv)
-            if is_bc:
-                loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
-            else:
-                ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
-                if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
-                pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
-                kl = torch.zeros((), device=dev)
-                if beta > 0:
-                    with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
-                    kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
-                loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
-                st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
-                if a.aim_focus:
-                    af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
-                    loss = loss + a.aim_focus * af; xst.append(afs)
-            if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
-            if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
-                il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
+            loss, st, extra = _minibatch(a, net, ref, dev, is_bc, g, ADV, RET, LIVE, beta, X, imit_batch, r, rf, mk)
+            xst.extend(extra)
             opt.zero_grad(set_to_none=True); opt_x.zero_grad(set_to_none=True); loss.backward()
             torch.nn.utils.clip_grad_norm_(main_p, 0.5); opt.step()
             if X: torch.nn.utils.clip_grad_norm_(x_p, 0.5); opt_x.step()
             stats.append(st)
     return stats, {k: round(float(np.mean([d[k] for d in xst if k in d])), 5) for k in sorted({k for d in xst for k in d})}
+
+
+def _minibatch(a, net, ref, dev, is_bc, g, ADV, RET, LIVE, beta, X, imit_batch, r, rf, mk):
+    """one minibatch's loss (under --amp's bf16 autocast; the loss itself comes back float32), its stats row and the
+    extra stat dicts -> (loss, st, [dict])"""
+    from model import dist_logp_ent, masked_kl
+    from train_ppo import wmean, kl_mean, aim_focus_loss, head_loss, imit_nll
+    xst = []
+    with autocast(a, dev):
+        lg, v, *xc = net.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]], g["priv"][r], feats=bool(X))
+        if getattr(a, "amp", 0):                      # the losses in float32 (log-probs, ratios, KL)
+            lg = [x.float() for x in lg]; v = v.float(); xc = [x.float() for x in xc]
+        lg = [x[mk] for x in lg]; v = v[mk]
+        lp, ent, _ = dist_logp_ent(lg, g["act"][rf]); vl = 0.5 * ((v - RET[rf]) ** 2).mean()
+        lv = LIVE[rf]; lm = lambda x: wmean(x, lv)
+        if is_bc:
+            loss = -lm(lp) + 0.5 * vl; st = [-lm(lp).item(), vl.item(), ent.mean().item(), 0.0, 0.0]
+        else:
+            ratio = (lp - g["logp"][rf]).exp(); ad = ADV[rf]; ad = (ad - ad.mean()) / (ad.std() + 1e-8)
+            if "ADVI" in X: ad = ad + a.int_adv * X["ADVI"][rf]   # --int-adv: the intent stream on top
+            pg = lm(torch.max(-ad * ratio, -ad * ratio.clamp(1 - a.clip, 1 + a.clip)))
+            kl = torch.zeros((), device=dev)
+            if beta > 0:
+                with torch.no_grad(): lr_, _ = ref.seq(g["s"][r], g["ent"][r], g["grid"][r], g["h"][r[:, 0]])
+                kl = kl_mean(masked_kl([x[mk] for x in lr_], lg), g["s"][rf], a)
+            loss = pg - a.ent * lm(ent) + beta * kl + 0.5 * vl
+            st = [pg.item(), vl.item(), ent.mean().item(), kl.item(), ((ratio - 1).abs() > a.clip).float().mean().item()]
+            if a.aim_focus:
+                af, afs = aim_focus_loss(net, lg, g["ent"][r].flatten(0, 1)[mk], g["s"][r].flatten(0, 1)[mk], g["act"][rf], lv)
+                loss = loss + a.aim_focus * af; xst.append(afs)
+        if X: hl, hs = head_loss(net, xc[0][mk], rf, X, a); loss = loss + hl; xst.append(hs)
+        if a.imit_w and not is_bc:           # --imit-w: the BC loss on the imitation rows next to the PPO loss
+            il, ist = imit_nll(net, imit_batch(), dev); loss = loss + a.imit_w * il; xst.append(ist)
+    return loss.float(), st, xst
 
 
 # ------------------------------------------------------------------------------------------------ log
@@ -435,9 +489,15 @@ def _check():
     ap = argparse.ArgumentParser(); base_flags(ap); episode_flags(ap); league_flags(ap); pfsp_flags(ap); native_flags(ap)
     card_flags(ap, ("hyper", "gadgets", "star-powers", "gears"))
     assert [x.dest for x in ap._actions][-4:] == ["hyper", "gadgets", "star_powers", "gears"]
+    gp = argparse.ArgumentParser(); gpu_flags(gp); ga = gp.parse_args([])                 # GPU math flags: off by default
+    assert (ga.tf32, ga.cudnn_bench, ga.amp) == (0, 0, 0) and apply_gpu_flags(ga, torch.device("cpu")) == ""
+    ga.amp = 1; assert isinstance(autocast(ga, torch.device("cpu")), type(__import__("contextlib").nullcontext()))   # CPU: no autocast
     a = ap.parse_args(["--run", "t"])
     assert (a.n, a.rollout, a.epochs, a.seq, a.chunks, a.lr, a.bc_lr, a.gamma, a.clip, a.seed, a.opp_slots, a.sp) == (12, 32768, 3, 8, 512, 1e-4, 5e-4, 0.995, 0.15, 0, 3, 0.8)
     assert a.gadgets == a.star_powers == a.gears == a.hyper == 0 and a.native_lead == 0 and a.native_profile == "" and a.resume is None
+    assert a.live_numbers == 0; old = os.environ.pop("NB_LIVE_NUMBERS", None); live_env(a); assert "NB_LIVE_NUMBERS" not in os.environ
+    live_env(NS(live_numbers=1)); assert os.environ.pop("NB_LIVE_NUMBERS") == "1"
+    if old is not None: os.environ["NB_LIVE_NUMBERS"] = old
     a.scenario_seeds = 3; smoke(a, 5); assert a.n == 12 and a.scenario_seeds == 3                      # off: unchanged
     a.smoke = True; smoke(a, 5); assert (a.n, a.rollout, a.chunks, a.bc_updates, a.eval_episodes, a.hours, a.scenario_seeds) == (5, 2048, 64, 1, 4, 0.2, 1)
     # battles: flags off = the cfg as given; an eval item's cfg

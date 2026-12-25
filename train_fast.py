@@ -108,6 +108,7 @@ def parse(argv=None):
     ap.add_argument("--gen", type=int, default=0, help="1 = instances boot generated layouts (env_v5.use_genmaps), played with --p-gen")
     ap.add_argument("--p-gen", type=float, default=0.5)
     TC.card_flags(ap, ("star-powers", "gears", "gadgets", "hyper"))
+    TC.gpu_flags(ap)                                 # --tf32, --cudnn-bench, --amp (all off: fp32 as before)
     ap.add_argument("--curriculum", type=int, default=0, help="STEP > 0: curriculum.py duels from this step (a resumed checkpoint's step wins); "
                     "a step change that needs new instances saves and exits 3 (launch_curriculum.sh)")
     ap.add_argument("--curr-plr", type=int, default=0, help="1 = earlier steps replay by their gap to the gate (PLR); 0 = uniform")
@@ -115,6 +116,7 @@ def parse(argv=None):
     ap.add_argument("--curr-gate-off", type=int, default=0, help="1 = a step passes after --curr-gate-n episodes whatever the scores (plumbing tests)")
     a = ap.parse_args(argv)
     TC.smoke(a, a.smoke_n)
+    TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
     a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
     return a
 
@@ -514,6 +516,8 @@ class Learner:
         from train_ppo import split_params, set_aim_lead, imit_open
         import scenarios as SC
         self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
+        gm = TC.apply_gpu_flags(a, self.dev)
+        if gm: print(gm, flush=True)
         self.net = Policy().to(self.dev); self.ref = self.bnet = self.enet = None; self.main_p, self.x_p = split_params(self.net)   # x_p: the heads that never act (own Adam)
         self.opt = torch.optim.Adam(self.main_p, lr=a.bc_lr, eps=1e-5); self.opt_x = torch.optim.Adam(self.x_p, lr=a.bc_lr, eps=1e-5)
         if ck: self.ref, self.bnet = TC.restore(ck, a, self.net, self.opt, self.opt_x, self.frozen)

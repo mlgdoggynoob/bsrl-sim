@@ -829,8 +829,10 @@ def parse_args(argv=None):
     ap.add_argument("--eval-n", type=int, default=99, help="instances that play the evals (the rest keep training; fewer than --n was slower overall, see README)")
     TC.pfsp_flags(ap)                                # --opp-slots, --opp-hold, --pfsp-p
     TC.card_flags(ap, ("gadgets", "star-powers", "gears", "hyper"))
+    TC.gpu_flags(ap)                                 # --tf32, --cudnn-bench, --amp (all off: fp32 as before)
     a = ap.parse_args(argv)
     TC.smoke(a, 2)
+    TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
     return a
 
 
@@ -858,6 +860,8 @@ class Trainer:
     def _learner(self):
         """the learner and its optimizers (+ a --resume checkpoint: weights, Adam state, counters, KL anchor, evalb base)"""
         a = self.a; self.dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")   # CPU: plumbing checks (--smoke) only
+        gm = TC.apply_gpu_flags(a, self.dev)
+        if gm: print(gm, flush=True)
         self.net = Policy().to(self.dev); self.ref = self.bnet = self.enet = None; self.main_p, self.x_p = split_params(self.net)
         self.opt = torch.optim.Adam(self.main_p, lr=a.bc_lr, eps=1e-5); self.opt_x = torch.optim.Adam(self.x_p, lr=a.bc_lr, eps=1e-5)
         self.upd = 0; self.agent_steps = 0; self.ck = None
