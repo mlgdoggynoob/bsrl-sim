@@ -66,5 +66,7 @@ Evals (8 episodes each, so noisy):
 | u35 | 6.1 | 0 % | 25 % | 3.25 | 25 % |
 | u195 | 4.9 ± 1.9 | 12.5 % | 37.5 % | 1.5 | 87.5 % |
 
-The mechanics improve steadily. Rank and win in the rollouts have been flat since about u120. Training stays stable
+The mechanics improve steadily. Rank and win in the rollouts have been flat since about u120: most rollout battles are
+self-play, where copies share the ranks and the mean stays near 5.5, so this is no sign of a stall. The run went on to u1883
+and kept improving on fixed seeds (`piper_plan.md`). Training stays stable
 (kl_bc 0.2-0.3, entropy 2.3-2.6, clipfrac about 0.08, explained variance about 0.8) with 0 host restarts.

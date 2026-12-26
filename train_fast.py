@@ -96,8 +96,14 @@ def parse(argv=None):
     ap.add_argument("--roster", default="", help="training battles' brawlers: '' = --brawler only, 'all' = env_v5.heroes(), or codes a,b,c (A3)")
     ap.add_argument("--opp-roster", default="", help="'' = off; 'all' = env_v5.heroes() or names a,b,c: in training battles every player "
                     "the learner does not play (native AI, league snapshots) gets a random brawler of it, the learner keeps --brawler")
+    ap.add_argument("--main-share", type=float, default=1.0, help="P < 1 (needs --opp-roster): in BC and self-play battles a learner's seat plays --brawler "
+                    "with chance P (one seat always), else a random --opp-roster brawler that is trained too: the league's snapshots then know "
+                    "how to play the brawlers they are given. 1 = every learner seat on --brawler, snapshots on brawlers they never trained")
     ap.add_argument("--update-threads", type=int, default=0, help="torch threads for the PPO update when it does not overlap the "
                     "collection (the hosts wait then); 0 = unchanged (OMP_NUM_THREADS). 4 cores: 4")
+    ap.add_argument("--eval-loc", default="", help="'' = the evals play the first location (as before); 'all' = eval seed k plays map (k - 1) mod the number of maps")
+    ap.add_argument("--gamma-end", type=float, default=0.0, help="> 0: the discount goes from --gamma to this over --gamma-updates PPO updates (linear in the horizon 1 / (1 - gamma)); 0 = --gamma throughout")
+    ap.add_argument("--gamma-updates", type=int, default=200, help="PPO updates of the --gamma-end ramp")
     ap.add_argument("--eval-opp-roster", type=int, default=0, help="1 = the eval battles vs native (eval / evalp) give players 1-9 "
                     "random --opp-roster brawlers, drawn from the battle's seed (the same draw for every checkpoint)")
     TC.native_flags(ap)                              # --native-profile, --native-lead
@@ -117,7 +123,9 @@ def parse(argv=None):
     a = ap.parse_args(argv)
     TC.smoke(a, a.smoke_n)
     TC.live_env(a)                                   # --live-numbers 1: NB_LIVE_NUMBERS=1 (live_numbers.py)
-    a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2))
+    a.workers = max(1, min(a.n, a.workers or (a.n + 1) // 2)); a.gamma0 = a.gamma
+    if a.main_share < 1 and not a.opp_roster: ap.error("--main-share needs --opp-roster")
+    if a.gamma_end and a.cube_shaping: ap.error("--gamma-end with --cube-shaping: the workers' shaping keeps the start discount")
     return a
 
 
@@ -185,6 +193,33 @@ def _check_eval_clock():
     print("eval clock ok")
 
 
+def _check_diet():
+    """--main-share, --eval-loc, --gamma-end: off = nothing drawn, nothing changed"""
+    from types import SimpleNamespace as NS
+    B = Battles.__new__(Battles); B.rng_o = np.random.default_rng(3); st0 = B.rng_o.bit_generator.state
+    B.a = NS(main_share=1.0); assert B.mains([1, 4]) == {1, 4} and B.rng_o.bit_generator.state == st0
+    B.a = NS(main_share=0.3); m = [B.mains(range(10)) for _ in range(400)]
+    assert all(m) and 2.7 < np.mean([len(x) for x in m]) < 3.4                    # 10 x 0.3, never none
+    class D:
+        make_div = staticmethod(lambda location=None, chr=None: {"location": location, "chr": chr})
+    B.D, B.E, B.oroster, B.elocs = D, NS(tag_n=lambda t: 10), [], ["A", "B", "C"]
+    tag = {"loc": "A", "chr": ["Sniper"] * 10}; cfg = {"div": {"location": "A", "chr": tag["chr"]}, "tag": tag}; got = []
+    B.a = NS(eval_loc="", eval_team=1, brawler="Sniper", native_lead=0, gadgets=0, star_powers=0, gears=0, hyper=0, eval_sliders="")
+    for el in ("", "all"):
+        B.a.eval_loc = el; B.evq = [(sd, "eval", None) for sd in (1, 2, 4)]
+        got.append([(c["div"]["location"], c["tag"]["loc"]) for c in (B.eval_cfg(cfg, tag) for _ in range(3))])
+    assert got == [[("A", "A")] * 3, [("A", "A"), ("B", "B"), ("A", "A")]] and tag["loc"] == "A", got
+    a = parse(["--run", "t", "--gamma-end", "0.998", "--gamma-updates", "100", "--bc-updates", "20"])
+    g = [TC.gamma_at(a, u) for u in (0, 20, 70, 120, 999)]
+    assert abs(g[0] - 0.995) < 1e-9 and abs(g[1] - 0.995) < 1e-9
+    assert abs(1 / (1 - g[2]) - 350) < 1e-6 and abs(g[3] - 0.998) < 1e-9 and g[3] == g[4]      # 200 -> 500 decisions
+    assert TC.gamma_at(parse(["--run", "t"]), 500) == 0.995
+    a.resume = "/w/runs/base/ckpt_last.pt"; a.gamma_from = TC.gamma_from(a, {"update": 5000}, "/w/runs/t")         # another run's checkpoint: ramp from its update
+    assert a.gamma_from == 5000 and abs(TC.gamma_at(a, 5000) - 0.995) < 1e-9 and abs(TC.gamma_at(a, 5100) - 0.998) < 1e-9
+    a.resume = "/w/runs/t/ckpt_last.pt"; assert TC.gamma_from(a, {"update": 5050, "args": {"gamma_from": 5000}}, "/w/runs/t") == 5000   # a restart goes on
+    print("training diet ok")
+
+
 # ------------------------------------------------------------------------------------------------ worker process
 WORKER_SEED = 1000      # per-worker seed stride: worker w's battle / noise / MAEnv streams start at --seed + 1000 w
 RNG_OPP, RNG_CURR = 11, 13   # rng_o = default_rng(--seed + 11 + 1000 w): --opp-roster's draws; rng_c (+ 13): the curriculum's
@@ -206,7 +241,7 @@ class Battles:
         self.roster = E.heroes() if a.roster == "all" else [x for x in a.roster.split(",") if x]
         self.oroster = E.heroes() if a.opp_roster == "all" else [x for x in a.opp_roster.split(",") if x]
         self.rng_o = np.random.default_rng(a.seed + RNG_OPP + WORKER_SEED * w)   # --opp-roster's draws (rng_b's stay the same)
-        self.locs = E.locations() if loc == "all" else [loc]
+        self.locs = E.locations() if loc == "all" else [loc]; self.elocs = E.locations()   # --eval-loc all
         self.gen = E.use_genmaps(hi - lo) if a.gen else {}   # before WEnv: these instances boot generated layouts
         self.CU = None
         if a.curriculum:                                # every instance boots the step's arena (location GEN_BASE plays it)
@@ -223,6 +258,13 @@ class Battles:
         ch = [self.a.brawler if p in learner else str(oroster[int(rng.integers(len(oroster)))]) for p in range(E.tag_n(cfg["tag"]))]
         div = dict(cfg["div"]); div["chr"] = self.D.make_div(chr=ch)["chr"]
         return {**cfg, "div": div, "tag": {**cfg["tag"], "chr": ch}}
+
+    def mains(self, seats):
+        """the learner's seats that play --brawler: all of them, or with --main-share P each with chance P and at least one (rng_o)"""
+        P = self.a.main_share
+        if P >= 1: return set(seats)
+        seats = list(seats); u = self.rng_o.random(len(seats))
+        return {p for p, x in zip(seats, u) if x < P} | {seats[int(u.argmin())]}
 
     def teams(self, cfg, tag, size):
         """team battle: duo = random groups of 2 (+ the rest alone) in the 10-player battle; trio = the real Trio Showdown as
@@ -268,6 +310,7 @@ class Battles:
             cfg = self.teams(cfg, tag, a.team_size or int(rng_b.integers(2, 4))); tag = cfg["tag"]
         sd = TC.battle_seed(rng_b); n = E.tag_n(tag)
         if bc:
+            if a.main_share < 1: cfg = self.opp_mix(cfg, self.mains(range(n)), self.rng_o); tag = cfg["tag"]
             return {**cfg, "seed": sd, "ctl": list(range(n)), "native_ctl": True, "tag": {**tag, "kind": "bc"}}
         if rng_b.random() < a.sp: return self.league_cfg(cfg, tag, sd, n)
         return self.native_cfg(cfg, tag, sd, n)
@@ -277,6 +320,8 @@ class Battles:
         a = self.a
         sd, kd, pre = self.evq.pop(0); b = kd == "evalb"
         if kd == "evalscn": return self.SC.battle_cfg(pre)
+        if a.eval_loc == "all":                     # map by seed: the same battle for every checkpoint
+            lc = self.elocs[(sd - 1) % len(self.elocs)]; tag = {**tag, "loc": lc}; cfg = {**cfg, "div": self.D.make_div(location=lc, chr=tag["chr"]), "tag": tag}
         if a.eval_team > 1: cfg = self.teams(cfg, tag, a.eval_team); tag = cfg["tag"]
         if self.oroster and a.eval_opp_roster and not b: cfg = self.opp_mix(cfg, {0}, np.random.default_rng(sd)); tag = cfg["tag"]
         return TC.eval_battle(a, cfg, tag, sd, kd, pre, self.E.tag_n(tag))
@@ -299,7 +344,7 @@ class Battles:
             us = self.units(tag["groups"]); opp = sorted(p for u in us[:int(rng_b.integers(0, len(us)))] for p in u)
         else:
             opp = sorted(rng_b.choice(n, int(rng_b.integers(0, 8)), replace=False).tolist())   # 0-7 players on the snapshot
-        if self.oroster: cfg = self.opp_mix(cfg, set(range(n)) - set(opp), self.rng_o); tag = cfg["tag"]
+        if self.oroster: cfg = self.opp_mix(cfg, self.mains(sorted(set(range(n)) - set(opp))), self.rng_o); tag = cfg["tag"]
         return {**cfg, "seed": sd, "ctl": list(range(n)), "tag": {**tag, "kind": "sp", "opp": opp, "slot": k, "snap": self.st["lname"][k]}}
 
     def native_cfg(self, cfg, tag, sd, n):
@@ -461,8 +506,7 @@ class Learner:
         self.ctl = self.ctl_state(); self.sent = [0] * self.NWk; self.extra = [dict() for _ in range(self.NWk)]
         self.ack, self.busy, self.restarts = [0] * self.NWk, [0] * self.NWk, [0] * self.NWk; self.tw = np.zeros((self.NWk, 4))
         from train_ppo import eval_t_last
-        # train_fast drops the checkpoint before this, so a --resume (a restart of the same run too) evals first
-        self.ev = {"active": False, "t_last": eval_t_last(a.resume, None, self.out, time.time())}
+        self.ev = {"active": False, "t_last": eval_t_last(a.resume, ck, self.out, time.time())}; a.gamma_from = TC.gamma_from(a, ck, self.out)   # a restart keeps its eval clock
         self.episodes = []; self.waiting = set()          # workers whose message has no reply yet
         self._collect_state()
         self.t0 = time.time(); self.n_ep = 0; self.ep_rows = []; self.stop = {"now": False}
@@ -521,6 +565,7 @@ class Learner:
         self.net = Policy().to(self.dev); self.ref = self.bnet = self.enet = None; self.main_p, self.x_p = split_params(self.net)   # x_p: the heads that never act (own Adam)
         self.opt = torch.optim.Adam(self.main_p, lr=a.bc_lr, eps=1e-5); self.opt_x = torch.optim.Adam(self.x_p, lr=a.bc_lr, eps=1e-5)
         if ck: self.ref, self.bnet = TC.restore(ck, a, self.net, self.opt, self.opt_x, self.frozen)
+        elif not self.bc(): self.bnet = self.frozen(self.net.state_dict())   # fresh with --bc-updates 0: evalb plays the start weights
         set_aim_lead(a, self.net, self.ref)
         heroes = sorted(set(E.heroes()) | {a.brawler} | (set(SC.roster()) if self.cur else set()))
         print("hero table rows: %d" % self.net.add_heroes([O.brawler_stats(c) for c in heroes]), flush=True)
@@ -702,6 +747,7 @@ class Learner:
         next rollout refills the buffer while a thread trains on this"""
         from train_ppo import expl_var
         a, buf, T = self.a, self.buf, self.T
+        a.gamma = TC.gamma_at(a, self.upd)               # --gamma-end: this update's discount
         is_bc = self.bc(); n = buf.n
         adv, ret, C, nrow = TC.rollout_chunks(a, buf, self.traj, self.pending, self.final, is_bc, self.dev)
         g = update_tensors(buf, n, self.dev)
@@ -833,5 +879,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--check"]: _check_eval_workers(); _check_eval_clock(); _check_update_copy(); sys.exit(0)   # no-battle self-checks
+    if sys.argv[1:] == ["--check"]: _check_eval_workers(); _check_eval_clock(); _check_update_copy(); _check_diet(); sys.exit(0)   # no-battle self-checks
     sys.exit(main())

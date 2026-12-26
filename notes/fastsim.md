@@ -1,0 +1,97 @@
+# Fast practice version (`fastsim/`): why, what it copies, what it proved
+
+Branch `claude/pro-agent-plan-6zvi86`, 2026-12-26. Asked by the owner: rethink the RL setup from the ground up.
+
+## Why
+
+The trainer plays the real game (libg under qemu) for every decision. In a 4-core container two hosts give 3,209 decisions/s
+with random actions, and boots take 2-5 minutes. Agents that reached a high level in comparable games needed about a billion
+decisions. The rest of the old layout has limits of its own:
+
+- ObsV5's self row (8) and cond (37) hold no map position, clock or gas timer; nirkt's state2 vector had all three.
+- Nothing keeps where an enemy was last seen but the GRU, trained through 8 decisions (0.8 s).
+- 360 aim bins; every trade costs more than it earns (1,000 dealt = 0.5, 1,000 lost = 1.0).
+- BC and the KL anchor copy the native AI's Piper: place 6.81, 2 % wins on mixed battles.
+
+## What fastsim does (second version, after the owner's "make it as close to showdown as we get")
+
+- `kits.py` reads every brawler's kit from the game's tables: skill rows point at projectile, area, status, summon, item and
+  gadget rows, and `fastsim.c` follows them. 106 brawlers' attacks and supers, 133 of 212 gadgets, Piper's two star powers,
+  gears, hypercharge with hypercharged supers.
+- Rules: knockback, slows, stuns, silence, fear, shields, damage over time, dashes and jumps, summons, traps, chain shots,
+  walls and bushes that break (each battle has its own map), boxes, cubes, gas, camera and bush visibility.
+- The bot's eyes and hands: `perceive()` turns what is on screen into tracks with detector misses, jitter and unknown brawlers,
+  and orders reach the game 1-5 ticks late (`fastsim.vision`; ranges around `obs_v5.NOISE` and the bot's measured latency).
+- One C function builds the observation for a fast battle and for the real host's state (`fs_fill`). Enemies stay in it for 10 s.
+- The policy points at an entity (enemy, summon, box) or one of 16 directions and shifts the shot by up to 16 degrees.
+- Reward: dealt and lost health weigh the same; kills, cubes, place, win. No native-AI cloning.
+- `train.py`: two groups of battles take turns, so the CPU and the graphics card work at the same time; half floats, bf16.
+  `tune.py` finds the fastest settings on any PC and `--auto 1` uses them. `launch_fast.sh` has the steps. No GPU test yet.
+- `locate.py`: her place on the map from the walls and bushes in view. One look finds the right map and tile in 60 of 60 tries
+  at 5, 15 and 30 % wrong tiles with 10 % hidden (the bot's tile model is wrong on about 7 %). Not in the bot yet.
+
+## How close it is (`python -m fastsim.parity`: super_audit's scenes in the real game and here)
+
+| | damage | movement | pull | push | summons |
+|---|---|---|---|---|---|
+| attacks | 93 of 106 | 106 | | | 106 |
+| supers | 85 of 106 | 102 | 97 | 100 | 104 |
+
+Agree = within 20 %, or 150 damage or 100 units apart. One scene per brawler, one target standing still. Some misses are the scene's (Surge, Clancy
+and Byron hit nothing in the host's). Too strong here: Crow, Bo, Brock, Barley, Lumi (supers that scatter). Piper's own kit was
+checked in more detail: jump time, landing, four bombs (six hypercharged) and when each goes off.
+
+## Not copied yet
+
+79 gadgets, star powers other than Piper's, R-T's and Draco's supers, Charlie's cocoon, Willow's control, map objects other than walls.
+
+## Second version in the real game (every player with gadget, star power, gears, hypercharge)
+
+Piper vs nine native bots on the ladder's fixed battles (`python -m fastsim.host`):
+
+| player | battles | rank (95 %) | win | top 3 | kills | hits / shot | storm deaths |
+|---|---|---|---|---|---|---|---|
+| native AI's Piper | 300 | 6.73 ± 0.29 | 1 % ± 1 | 14 % | 0.35 | 0.38 | 2 % |
+| k4, the bot's eyes and delay | 300 | 4.27 ± 0.29 | 12 % ± 4 | 52 % | 0.78 | 0.29 | 8 % |
+| k4, clean eyes, no delay | 300 | 3.84 ± 0.29 | 27 % ± 5 | 51 % | 1.52 | 0.40 | 6 % |
+| k4, the bot's eyes, place unknown | 100 | 4.09 ± 0.49 | 16 % ± 7 | 51 % | 0.76 | 0.29 | 10 % |
+| k1, the bot's eyes and delay | 300 | 4.70 ± 0.30 | 8 % ± 3 | 43 % | 0.77 | 0.28 | 16 % |
+| k1, clean eyes, no delay | 100 | 3.62 ± 0.52 | 29 % ± 9 | 58 % | 1.49 | 0.38 | 14 % |
+
+k4 = 60 minutes on 4 cloud cores (6,300 decisions/s with learning), 22.8 M decisions, from random weights, final code:
+`--envs 512 --steps 24 --mb 2048 --amp 1 --p-bots .7 --lr 1.2e-3 --lr-end 2e-4 --ent .008 --snap-min 4`. k1 is an earlier run
+(63 minutes) whose code and settings changed twice on the way. In fastsim k4 wins 27 % (rank 3.51) through the bot's eyes and
+44 % (2.97) with clean ones: she places about 0.8 worse in the real game, so the scripted opponents are still easier. For k1
+the delay cost most of the bot's errors in fastsim (25 % with all of them, 36 % without the delay). Not knowing her place no
+longer breaks her (first version: 2 % and 5.14).
+
+Learned on the way:
+- 11 gradient steps an update moved the policy too little (KL .003). `--mb 2048` and a learning rate steered by the KL
+  (`--kl-target`, at most twice `--lr`) fixed that.
+- She fired every bar the moment it was ready, 4 in 10 with nothing in reach (run k3: 9 % wins at 13 M decisions, k4 15 %).
+  An attack now needs an enemy, a summon or a box in reach (`net.py`).
+- Attack, super and gadget used to share one target score, so she jumped onto the enemies she shot at and gave the super up.
+  Each has its own now, and training tries the super now and then (`--super-floor`). She still uses it little; making her jump
+  away from close enemies changed her rank by less than the error (3.85 to 3.78 +- 0.27).
+- `host.compare` lists the observation columns that differ most between the real game and here. It showed that power boxes went
+  too slowly here (opponents now rush them) and two columns the host never fills (shield left, hypercharge fraction; now flags).
+
+Not there yet: the bot cannot run this policy (it needs `fs_fill` from the detections, `fastsim.c` built for Windows and
+`locate.py`), and nothing was run on a GPU.
+
+## First version in the real game (`ladder` field battles, Piper vs nine native bots)
+
+| player | battles | rank (95 %) | win | top 3 | kills | dealt | taken | hits / shot | storm deaths | seconds alive | rank vs native | win vs native |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| native | 300 | 6.81 ± 0.30 | 2 % ± 2 | 15 % | 0.32 | 6.3 | 7.6 | 0.35 | 3 % | 32 |  |  |
+| rules | 300 | 4.98 ± 0.31 | 2 % ± 2 | 43 % | 0.12 | 3.6 | 6.6 | 0.06 | 18 % | 63 | -1.82 [-2.21, -1.45] | -0 [-3, +2] |
+| fast_f3a | 300 | 3.82 ± 0.31 | 25 % ± 5 | 57 % | 1.51 | 23.9 | 8.8 | 0.47 | 16 % | 71 | -2.98 [-3.38, -2.60] | +23 [+18, +28] |
+| fast_f3a_noloc | 150 | 5.14 ± 0.37 | 2 % ± 2 | 27 % | 0.45 | 8.2 | 7.9 | 0.27 | 55 % | 44 | -1.62 [-2.11, -1.11] | +0 [-3, +3] |
+| fast_f3a_delay1 | 150 | 5.11 ± 0.46 | 9 % ± 5 | 37 % | 0.57 | 14.3 | 9.1 | 0.37 | 15 % | 55 | -1.65 [-2.21, -1.09] | +7 [+2, +13] |
+
+`fast_f3a` had 29.7 M decisions: 28 minutes on 4 cloud cores, no GPU, from random weights (`--run f2`, then `--resume` with
+`--lr 7e-4 --ent .005`; both `--mb 4096 --epochs 2 --envs 384 --p-bots .7`). At 15 minutes: 4.45 ± 0.56 and 19 % over 100 battles.
+It was never trained with a delay or without its place, so those two rows are what the live bot would lose today, not a limit.
+
+Numbers of the first version (three families of supers, no kits, clean eyes). These read the battle state cleanly: no vision noise, and Piper's place on the map is known. `noloc` blanks that place,
+`delay1` holds each action back one decision (0.2 s).

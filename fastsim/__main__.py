@@ -1,0 +1,74 @@
+"""python -m fastsim: self-check on a made-up map and made-up kits, then the speed on the game's when its tables are there"""
+import time
+import numpy as np
+import fastsim as F
+from fastsim.kits import COLS
+
+
+def tab(kind, *rows):
+    """rows given as dicts of named columns -> a table (indices not named are -1)"""
+    neg = {"PJ", "PJ2", "AR", "AR2", "ITEM", "UNIT", "SELFST", "HITST", "STE", "STS", "A1", "A2", "CHAIN", "BULLET", "TRAIL", "AURA", "DEATH", "PET", "SK", "GD1", "GD2", "ULT", "WPN", "OWPN", "OULT"}
+    return np.array([[r.get(c, -1 if c in neg else 0) for c in COLS[kind]] for r in rows], np.float32).reshape(-1, len(COLS[kind]))
+
+
+def toy():
+    """one brawler: a sniper with a jump that leaves two bombs, a slowing puddle gadget"""
+    pj = dict(SPD=200, RAD=100, DS=20, DE=100, C1=.85, CHDIST=1000, SC0=1, SC1=1, A2P=1)
+    return dict(br=tab("br", dict(SPEED=720, HP=5600, CRAD=120, SCH=93 / 8e5, SCHU=90 / 8e5, OCH=35 / 8e5, WPN=0, ULT=1, OWPN=0, OULT=1, GD1=0, SPB=20, DMB=5, SHB=5, D0=1, D1=.9, D3=1, D6=.6, D7=.56, D10=.87, D14=1)),
+                sk=tab("sk", dict(KIND=0, DMG=3600, NB=1, RANGE=3000, WAVES=1, WGAP=2, CD=10, RELOAD=48, AMMO=3, PJ=0, MOVE=1), dict(KIND=1, DMG=1800, NB=1, RANGE=2600, WAVES=1, WGAP=1, CD=1, RELOAD=10, AMMO=3, ITEM=0, NITEM=2, RITEM=200, CHSPD=75, CHTYPE=6)),
+                pj=tab("pj", pj), ar=tab("ar", dict(TYPE=1, RAD=600, T=14, PUSH=70, BREAK=1, TICK=2), dict(TYPE=3, RAD=600, T=40, STE=0, TICK=2)), st=tab("st", dict(DUR=20, SLOWP=50, CHG=100)), un=tab("un"), it=tab("it", dict(TRIG=0, AR=0, ARM=16, LIFE=6)), gd=tab("gd", dict(KIND=4, CD=360, AR=1)))
+
+
+def check():
+    L = F.lib(False); W = H = 60; c = np.zeros((H, W), np.uint8); c[30, 20:40] = 3 | 8; c[34:36, 28:33] = 4      # a wall across the middle, a bush under it
+    at = np.array([((5 + 5 * i + .5) * 300, 10.5 * 300) for i in range(10)], np.float32); f = lambda a: np.ascontiguousarray(a, np.float32); S = L.S
+    F.load(L, toy(), [("m", W, H, c.reshape(-1), f(at[:, 0]), f(at[:, 1]), f([9000]), f([15000]))]); L.fs_ticks(4)
+    w = np.zeros(L.WORLD, np.uint8); P = w.ctypes.data; o = np.zeros(L.NOBS, np.float32); a, d = np.zeros(1, np.float32), np.zeros(1, np.float32); z = np.zeros(9, np.float32); E0 = S["NME"]
+
+    def fill(t, xy, tiles=None, **seat):
+        w[:] = 0 if t < 0 else w; t = abs(t); pl = np.zeros((10, 16), np.float32)
+        for i in range(10): pl[i, :9] = (0, i < len(xy), *(xy[i] if i < len(xy) else (0, 0)), 0, 0, 5600, 5600, 3)
+        L.fs_fill(P, 0, t, 0, c.reshape(-1) if tiles is None else tiles, F.seats(10, **{**dict(known=1), **seat}).reshape(-1), pl.reshape(-1), 0, z, 0, z, 0, z, 0, z, 0, z, 0, z); L.fs_obs1(P, 0, o); return o[E0:E0 + S["FE"]].copy()
+    e = fill(-10, [(3000, 6000), (4500, 6000)]); assert e[0] == 1 and e[1] == 1 and abs(e[3] - .5) < 1e-5 and e[13] == 1            # seen, 1500 units right, clear line
+    A = lambda *x: (L.fs_aim(P, 0, np.array(x, np.int32), a, d), float(np.degrees(a[0])), float(d[0]))[1:]
+    assert np.allclose(A(0, 1, 0, 4), (0, 1500), atol=1) and abs(A(0, 1, 0, 6)[0] - 8) < 1e-3                                         # two offset steps = 8 degrees
+    k = S["KE"] + S["KU"] + S["KB"]; assert abs(A(0, 1, k + 4, 4)[0] - 90) < 1e-3 and A(0, 1, k + 4, 4)[1] > 1e8                       # a fixed direction, at full range
+    e = fill(14, [(3000, 6000), (9000, 6000)]); assert e[0] == 1 and e[1] == 1 and abs(e[3] - .5) < 1e-5                             # off camera: remembered where last seen
+    e = fill(300, [(3000, 6000), (9000, 6000)]); assert e[0] == 0                                                                    # forgotten after 10 s
+    e = fill(-400, [(9150, 8400), (9150, 9600)]); assert e[1] == 1 and e[13] == 0                                                    # the wall between
+    b = c.reshape(-1).copy(); b[30 * W + 28:30 * W + 33] = 0; assert fill(404, [(9150, 8400), (9150, 9600)], b)[13] == 1               # ... until it breaks
+    assert fill(-700, [(9150, 11700), (9150, 10350)])[0] == 0 and fill(704, [(9150, 11100), (9150, 10350)])[1] == 1                  # in the bush: hidden past 900 units, seen closer
+    n = [fill(20 * i if i > 1 else -20, [(3000, 6000), (4500, 6000)], nz=1, jitter=60, miss=.3, known=0) for i in range(1, 301)]; h = np.array([x[1] for x in n]); x = np.array([x[3] for x in n if x[1]]) * 3000
+    assert .6 < h.mean() < .8 and 45 < x.std() < 75 and not any(y[22] or y[23:].any() for y in n)                                    # the bot's eyes: misses, jitter, brawler unknown
+    # rules, on the made-up kit
+    g = lambda i: (lambda q: (L.fs_get(P, i, q), q)[1])(np.zeros(16, np.float32)); new = lambda: (L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, gadget=1).reshape(-1), 3), [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)])
+    def shot(dist, y=6000): new(); L.fs_put(P, 0, 3000, y, 5600, 3, 0, 0); L.fs_put(P, 1, 3000 + dist, y, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 1, 0, 1e9); L.fs_run(P, 20); return 9e5 - g(1)[2]
+    assert abs(shot(2900) - 3600) < 60 and 700 < shot(400) < 1100 and shot(3400) == 0 and g(0)[3] < 2.5                                # damage grows with distance, range ends, a bar is spent
+    new(); L.fs_put(P, 0, 9150, 8900, 5600, 3, 1, 0); L.fs_put(P, 1, 9250, 8600, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 2, np.pi / 2, 1e9); L.fs_run(P, 10); assert g(0)[12] == 1                                # a jump: in the air
+    L.fs_run(P, 14); assert 9e5 - g(1)[2] == 3600; L.fs_run(P, 14); assert np.hypot(g(1)[0] - 9250, g(1)[1] - 8600) > 200 and g(0)[12] == 0 and g(0)[1] > 11300   # two bombs hurt and push, she landed across the wall
+    L.fs_put(P, 0, 9150, 8700, 5600, 3, 0, 0); L.fs_put(P, 1, 9150, 9700, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 1, np.pi / 2, 1e9); L.fs_run(P, 12); assert g(1)[2] < 9e5                                          # the wall they broke lets a shot through
+    new(); L.fs_put(P, 0, 3000, 6000, 5600, 3, 0, 0); L.fs_put(P, 1, 3300, 6000, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 3, 0, 0); L.fs_do(P, 1, 5, 0, 0, 0); L.fs_run(P, 2); y0 = g(1)[1]; L.fs_run(P, 10); assert abs((g(1)[1] - y0) / 10 - 720 / 19.2 / 2) < .5 and g(1)[7] == 1   # the slowing puddle: half speed
+    # whole battles
+    F.maps = lambda: [("m",)]; F.rows = lambda: (("x",), toy()["br"]); lib0, F.lib = F.lib, lambda: L; v = F.Vec(8, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=2); T = np.zeros((80, 8)); act = np.zeros((80, 4), np.int32); live = np.ones(8, bool); n = 0
+    while live.any() and n < 1100: t, _, _ = v.step(act); T += t * np.repeat(live, 10)[:, None]; live &= v.over == 0; n += 1
+    assert not live.any()
+    for e in range(8): i = v.info(e); assert (i[:, 2] >= 1).all() and i[:, 2].min() <= 2 and len(set(i[:, 2])) >= 8, i[:, 2]
+    assert abs(T[:, 6].mean() - .5) < .03 and T[:, 0].sum() <= T[:, 1].sum() + 1e-3                                                  # places average out; what is dealt is taken (the gas adds to it)
+    v = F.Vec(4, lambda r, e: (0, np.zeros(10, int), F.seats(10, **F.loadout(10, r), **F.vision(10, r), loc=1)), threads=1); r = np.random.default_rng(1)
+    for _ in range(300): v.step(np.stack([r.integers(0, 17, 40), r.integers(0, 5, 40), r.integers(0, L.NTGT, 40), r.integers(0, 9, 40)], 1))
+    assert np.isfinite(v.obs).all() and np.abs(v.obs).max() < 40; F.lib = lib0
+    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, battles to the last player")
+
+
+def speed(s=3.0):
+    nb, nm = len(F.rows()[0]), len(F.maps()); g = np.random.default_rng(0); t = time.time(); n = 0; F.lib().fs_ticks(4)
+    v = F.Vec(512, lambda g, e: (int(g.integers(nm)), g.integers(0, nb, 10), F.seats(10, **F.loadout(10, g), **F.vision(10, g), loc=1))); t = time.time()
+    while time.time() - t < s:
+        _, _, o = v.step(np.stack([g.integers(0, 17, 5120), g.integers(0, 5, 5120), g.integers(0, v.L.NTGT, 5120), g.integers(0, 9, 5120)], 1).astype(np.int32)); [v.reset(int(e)) for e in o]; n += 5120
+    print("%d decisions a second with observations (%d threads, random actions)" % (n / (time.time() - t), v.th))
+
+
+if __name__ == "__main__":
+    r, m = F.rows, F.maps; check(); F.rows, F.maps = r, m
+    try: F.lib.cache_clear(); speed()
+    except (OSError, ImportError) as e: print("speed skipped: no game tables (%s)" % type(e).__name__)

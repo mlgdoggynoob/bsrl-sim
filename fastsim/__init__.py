@@ -1,0 +1,124 @@
+"""fastsim: a fast copy of Solo Showdown for practice (fastsim.c), next to the real game as the judge.
+
+    v = Vec(256, setup, seed=0); obs = v.obs               # (envs * 10, NOBS); v.step(act) -> term, done, over
+    python -m fastsim            # self-check (compiles) + speed when the game tables are there
+    python -m fastsim.kits       # every brawler's kit read from the game's tables: what is copied, what is not
+    python -m fastsim.parity     # the same scenes in the real game and here, side by side (boots a host)
+    python -m fastsim.train      # PPO in it; python -m fastsim.tune: settings for this PC; python -m fastsim.host: the policy in the real game
+
+The C file is compiled on first use into $SIM_WORK (gcc / clang with OpenMP). Kits are rows of numbers read from the game's
+tables (kits.py), maps come from maps.csv (maps()). Constants measured on recordings of the real host: move speed = Speed /
+19.2 units a tick, volley angle = Spread x 0.375 degrees, reload = RechargeTime / 48 ticks, super charge = damage x
+UltiChargeMul / 800,000, damage and HP x 2 (power 11), boxes 8,500 HP and 17-20 a battle, regen 13 % every 20 ticks after 60
+quiet ticks, gas 20 % a second, knockback 6 x strength units over 10 ticks."""
+import ctypes as C, functools, os, subprocess
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NP, MAXBOX = 10, 48
+TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "nz", "jitter", "miss", "shot_miss", "known", "latency", "lat_jitter", "loc")   # fs_reset's seat row
+SIZES = ("NOBS", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
+TABLES = ("br", "sk", "pj", "ar", "st", "un", "it", "gd")
+f32p, i32p, u8p = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.int32, np.uint8))
+
+
+def load(L, T, ms):
+    """put kit tables {name: 2D array} and maps into the library"""
+    for k, n in enumerate(TABLES): b = np.ascontiguousarray(T[n], np.float32); L.fs_table(k, b.reshape(-1), len(b))
+    L.fs_maps(len(ms))
+    for k, (_, W, H, c, sx, sy, bx, by) in enumerate(ms): L.fs_map(k, W, H, c, len(sx), sx, sy, len(bx), bx, by)
+
+
+@functools.lru_cache(None)
+def lib(game=True):
+    """the compiled library with the game's kits and maps (game=False: none loaded, for the self-check)"""
+    from fastsim.kits import COLS
+    src = os.path.join(HERE, "fastsim.c"); work = os.path.expanduser(os.environ.get("SIM_WORK", "~/nb68/rl")); os.makedirs(work, exist_ok=True)
+    so = os.path.join(work, "fastsim_%d.so" % int(os.path.getmtime(src)))
+    if not os.path.exists(so):
+        tmp = "%s.%d" % (so, os.getpid())
+        subprocess.run([os.environ.get("CC", "gcc"), "-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared", "-fPIC", "-o", tmp, src, "-lm"], check=True); os.replace(tmp, so)
+    L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
+    for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i],
+                     fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i],
+                     fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p],
+                     fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
+    s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.sizes = L.S; L.NOBS, L.WORLD, L.NTGT, L.NTERM = (L.S[k] for k in SIZES[:4])
+    assert list(s[len(SIZES):len(SIZES) + len(TABLES)]) == [len(COLS[k]) for k in TABLES], "kits.COLS and the C enums differ"
+    assert L.S["NSEAT"] == len(SEAT)
+    if game: load(L, {k: t[1] for k, t in kit_tables().items()}, maps())
+    return L
+
+
+def kit_tables():
+    from fastsim.kits import tables
+    return tables()
+
+
+def rows():
+    """(brawler names, their rows)"""
+    return kit_tables()["br"]
+
+
+def map_rows(loc, rs, T):
+    """one map's text rows -> (name, W, H, class bits, spawn x, y, box x, y); bits: 1 blocks shots, 2 blocks moves, 4 bush, 8 can be destroyed"""
+    y = lambda r, k: r.get(k) == "true"
+    bits = lambda ch: 0 if ch.isdigit() else y(T.get(ch, {}), "BlocksProjectiles") | y(T.get(ch, {}), "BlocksMovement") << 1 | (ch in "FR") << 2 | (y(T.get(ch, {}), "IsDestructible") and ch != ".") << 3
+    H, W = len(rs), len(rs[0]); c = np.array([bits(ch) for r in rs for ch in r], np.uint8); at = lambda d: np.array([((x + .5) * 300, (y + .5) * 300) for y, r in enumerate(rs) for x, ch in enumerate(r) if ch == d], np.float32).reshape(-1, 2)
+    s, b = at("1"), at("4")[:MAXBOX]; f = lambda a: np.ascontiguousarray(a, np.float32); return (loc, W, H, c, f(s[:, 0]), f(s[:, 1]), f(b[:, 0]), f(b[:, 1]))
+
+
+@functools.lru_cache(None)
+def maps():
+    """the shipped Solo Showdown maps, in env_v5.locations() order"""
+    import env_v5 as E
+    from nbpc import diversity as D
+    T = {r["TileCode"]: r for _, (_, r) in D.table("tiles.csv").items()}
+    return [map_rows(l, D.map_reference(l)[1], T) for l in E.locations()]
+
+
+class Vec:
+    """n battles of 10 seats. setup(rng, env) -> (map index, 10 brawler rows, (10, NSEAT) seat rows, SEAT order)."""
+    def __init__(self, n, setup, seed=0, threads=0, obs=None):
+        self.L = lib(); self.n, self.setup, self.rng, self.th = n, setup, np.random.default_rng(seed), threads or os.cpu_count()
+        self.w = np.zeros((n, self.L.WORLD), np.uint8); self.obs = np.zeros((n * NP, self.L.NOBS), np.float32) if obs is None else obs
+        self.term = np.zeros((n * NP, self.L.NTERM), np.float32); self.done = np.zeros(n * NP, np.uint8); self.over = np.zeros(n, np.uint8); self.cfg = [None] * n
+        for e in range(n): self.reset(e)
+
+    def ptr(self, e): return self.w[e].ctypes.data
+
+    def reset(self, e):
+        m, br, seat = self.cfg[e] = self.setup(self.rng, e)
+        self.L.fs_reset_obs(self.ptr(e), m, np.ascontiguousarray(br, np.int32), np.ascontiguousarray(seat, np.float32), int(self.rng.integers(1, 2 ** 31)), self.obs[e * NP:(e + 1) * NP]); self.over[e] = 0
+
+    def step(self, act):
+        """act (n * 10, 4) int32: move, fire, target, offset -> (terms, done, envs over); over battles are not reset here"""
+        self.L.fs_step(self.w.ctypes.data, self.n, np.ascontiguousarray(act, np.int32), self.term, self.done, self.over, self.obs, self.th)
+        return self.term, self.done, np.flatnonzero(self.over)
+
+    def info(self, e):
+        """(10, 8): brawler row, alive, rank, hp, cubes, x, y, bot + 2 x died in the gas"""
+        o = np.zeros((NP, 8), np.int32); self.L.fs_info(self.ptr(e), o); return o
+
+
+def seats(n=NP, **kw):
+    """n seat rows with the named columns set (a number or n numbers)"""
+    s = np.zeros((n, len(SEAT)), np.float32)
+    for k, v in kw.items(): s[:, SEAT.index(k)] = v
+    return s
+
+
+def bots(k, rng, level=1.0):
+    """k scripted opponents, from clumsy to led, strafing, kit-using; level 0-1 scales how good the best are"""
+    u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), **loadout(k, rng))
+
+
+def loadout(k, rng, full=.7):
+    """what live players carry: a gadget, gears, a hypercharge (each kept with chance `full`)"""
+    g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=np.array([sum(1 << int(b) for b in rng.choice(6, 2, replace=False)) for _ in range(k)]) * g(), hyper=g())
+
+
+def vision(k, rng, scale=1.0):
+    """the bot's eyes, drawn per battle: detector error around what was measured on its models (obs_v5.NOISE), 1-5 ticks from frame to action"""
+    u = lambda a, b: rng.uniform(a, b, k); return dict(nz=1, jitter=u(0, 110) * scale, miss=u(.03, .12) * scale, shot_miss=u(.1, .5) * scale, known=1 - u(0, .5) * scale, latency=u(1, 5) * scale, lat_jitter=u(0, 1) * scale)

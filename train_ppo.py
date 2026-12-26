@@ -869,6 +869,7 @@ class Trainer:
             self.ck = ck = torch.load(a.resume, map_location="cpu", weights_only=False)
             self.upd, self.agent_steps = ck["update"], ck["agent_steps"]
             self.ref, self.bnet = TC.restore(ck, a, self.net, self.opt, self.opt_x, self.frozen)
+        elif not self.bc(): self.bnet = self.frozen(self.net.state_dict())   # fresh with --bc-updates 0: evalb plays the start weights
         set_aim_lead(a, self.net, self.ref)
 
     def frozen(self, sd):

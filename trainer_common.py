@@ -332,6 +332,23 @@ def kl_beta(a, upd, ref):
     return 0.0 if ref is None else max(a.kl_floor, a.kl_beta * (1 - pu / max(1, a.kl_updates)))
 
 
+def gamma_at(a, upd):
+    """the discount at update upd: --gamma, or with --gamma-end a ramp over --gamma-updates PPO updates from gamma_from on,
+    linear in the horizon 1 / (1 - gamma) (0.995 = 20 s at 10 decisions a second, 0.998 = 50 s)"""
+    g0, g1 = getattr(a, "gamma0", a.gamma), getattr(a, "gamma_end", 0.0)
+    if not g1: return g0
+    f = min(1.0, max(0.0, (upd - getattr(a, "gamma_from", a.bc_updates)) / max(1, a.gamma_updates))); h0, h1 = 1 / (1 - g0), 1 / (1 - g1)
+    return 1 - 1 / (h0 + f * (h1 - h0))
+
+
+def gamma_from(a, ck, out):
+    """the update the --gamma-end ramp starts at: the end of BC; resumed from another run: that checkpoint's update; a
+    restart of this run (its own checkpoint, as eval_t_last): where the ramp started before"""
+    if not ck: return a.bc_updates
+    own = os.path.realpath(os.path.dirname(os.path.abspath(a.resume))) == os.path.realpath(out)
+    return (ck.get("args") or {}).get("gamma_from", a.bc_updates) if own else max(a.bc_updates, ck["update"])
+
+
 def ppo_epochs(a, net, ref, opt, opt_x, main_p, x_p, dev, is_bc, C, g, ADV, RET, LIVE, beta, X, imit_batch):
     """the update: lr (--bc-lr / --lr) on both optimizers, then --epochs passes over the chunks C in minibatches of
     --chunks (torch.randperm: the global torch RNG). BC: NLL of the labels + 0.5 x value loss; PPO: clipped surrogate -
@@ -411,6 +428,8 @@ def progress_row(head, stats, beta, expl, n_episodes, restarts, recent, acts, po
            "move_hist": np.bincount(acts[:, 0], minlength=17)[:17].tolist(), "fire_hist": np.bincount(acts[:, 1], minlength=len(O.FIRE))[:len(O.FIRE)].tolist(),
            "aim_hist": np.bincount(fired[:, 2] // 15, minlength=24)[:24].tolist()}
     for k in sorted({r["tag"]["kind"] for r in ok}): row["rank_" + k] = mean([r["rank"] for r in ok if r["tag"]["kind"] == k])
+    nat = [r for r in ok if r["tag"]["kind"][0] == "k"]   # vs the native AI only: "rank" / "win" mix in self-play, where they stay near 5.5 / 0.1 however good the policy is
+    row["rank_native"], row["win_native"], row["n_native"] = mean([r["rank"] for r in nat]), mean([r["win"] for r in nat]), len(nat)
     row["pfsp"] = {os.path.basename(p)[:-3]: [round(pfr(p), 2), pf.get(os.path.basename(p), [0, 0])[1]] for p in pool}
     for k in TERMS: row["t_" + k] = mean([r["terms"][k] for r in recent])
     if a.intent_scale: row.update(intent_stats(recent))

@@ -1,0 +1,86 @@
+"""The fastsim policy: encoders for me + rays + the tiles around me, enemies, summons, shots, ground areas, boxes, cubes ->
+trunk (+ optional GRU) -> move | fire | target | aim offset, value. The target is picked by pointing at an entity or one of 16
+fixed directions, scored separately for the attack, the super and the gadget (Piper shoots at a target and jumps away from it);
+the offset (9 steps of 4 degrees) shifts the shot off the computed lead."""
+import math
+import torch, torch.nn as nn, torch.nn.functional as F
+
+NMOVE, NFIRE, NOFF = 17, 5, 9
+NAIM = 3                   # fire 1-3 (attack, super, gadget) pick a target
+READY = (3, 5, 7, 8)      # self columns that open attack, super, gadget, hypercharge
+REACH = 53                 # self column: her range / 3000
+
+
+def mlp(i, h, o): return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, o), nn.ReLU())
+
+
+class Net(nn.Module):
+    def __init__(self, S, d=256, e=64, gru=0):
+        super().__init__(); self.floor = 0.0      # training only: least chance of the super when it is ready, so it is tried in every direction
+        self.S = S = {k: int(v) for k, v in S.items()}; self.cfg = dict(d=d, e=e, gru=gru); self.nray = S["NME"] - 242; g = e // 2
+        self.me = mlp(self.nray, d, d // 2); self.tiles = nn.Sequential(nn.Linear(242, g * 2), nn.ReLU()); self.en = mlp(S["FE"], e * 2, e); self.un = mlp(S["FU"], g, g); self.pj = mlp(S["FP"], g, g); self.ar = mlp(S["FA"], g, g); self.bx = mlp(S["FB"], g, g); self.cu = mlp(S["FC"], g, g)
+        self.trunk = mlp(d // 2 + g * 2 + e * 2 + g * 5, d, d); self.rnn = nn.GRU(d, gru) if gru else None; t = d + gru
+        self.pi = nn.Linear(t, NMOVE + NFIRE + NOFF + S["NDIR"] * NAIM); self.q = nn.Linear(t, e * NAIM); self.k_en, self.k_un, self.k_bx = nn.Linear(e, e), nn.Linear(g, e), nn.Linear(g, e); self.val = nn.Sequential(nn.Linear(t, d // 2), nn.ReLU(), nn.Linear(d // 2, 1))
+        for l in (self.pi, self.q): nn.init.orthogonal_(l.weight, .01); nn.init.zeros_(l.bias)
+
+    def body(self, o):
+        S = self.S; B = len(o); o = o.float(); cut = torch.split(o, [self.nray, 242, S["KE"] * S["FE"], S["KU"] * S["FU"], S["KP"] * S["FP"], S["KA"] * S["FA"], S["KB"] * S["FB"], S["KC"] * S["FC"]], 1)
+        E, U, P, A, X, C = (c.view(B, S["K" + k], -1) for c, k in zip(cut[2:], "EUPABC")); pool = lambda f, r: f(r) * (r[..., :1] > .5)
+        e, u, p, a, x, c = pool(self.en, E), pool(self.un, U), pool(self.pj, P), pool(self.ar, A), pool(self.bx, X), pool(self.cu, C)
+        h = self.trunk(torch.cat([self.me(cut[0]), self.tiles(cut[1]), e.amax(1), e.sum(1) / 3, u.amax(1), p.amax(1), a.amax(1), x.amax(1), c.amax(1)], 1))
+        ready = cut[0][:, list(READY)] > .5; rng = cut[0][:, REACH:REACH + 1] + .05      # an attack needs an enemy (seen or remembered), summon or box in reach: else every bar went into empty ground
+        ready = torch.cat([ready[:, :1] & (((E[..., 0] > .5) & (E[..., 14] > .5)).any(1) | ((U[..., 0] > .5) & (U[..., 3] < rng)).any(1) | ((X[..., 0] > .5) & (X[..., 3] < rng)).any(1))[:, None], ready[:, 1:]], 1); keys = torch.cat([self.k_en(e), self.k_un(u), self.k_bx(x)], 1); here = torch.cat([E[..., 0], U[..., 0], X[..., 0]], 1) > .5; return h, ready, keys, here
+
+    def heads(self, h, ready, keys, here):
+        S = self.S; mv, fi, of, dr = torch.split(self.pi(h), [NMOVE, NFIRE, NOFF, S["NDIR"] * NAIM], 1); q = self.q(h).view(len(h), NAIM, -1); t = q @ keys.transpose(1, 2).to(q.dtype) / 8
+        fi = fi.masked_fill(torch.cat([torch.zeros_like(ready[:, :1]), ~ready], 1), -1e4)
+        if self.floor > 0: l = F.log_softmax(fi.float(), 1); up = torch.where(ready[:, 1], math.log(self.floor), -1e4)[:, None]; fi = torch.cat([l[:, :2] + math.log(1 - self.floor), torch.logaddexp(l[:, 2:3] + math.log(1 - self.floor), up.to(l.dtype)), l[:, 3:] + math.log(1 - self.floor)], 1)
+        return (mv, fi, torch.cat([t.masked_fill(~here[:, None], -1e4), dr.view(len(h), NAIM, -1) - 1.5], 2), of), self.val(h)[:, 0]
+
+    def forward(self, o, h=None):
+        """o (B, NOBS), h (1, B, gru) -> logits, value, next h (one step)"""
+        z, *r = self.body(o)
+        if self.rnn is not None: y, h = self.rnn(z[None], h); z = torch.cat([z, y[0]], 1)
+        lg, v = self.heads(z, *r); return lg, v, h
+
+    def seq(self, o, h, start):
+        """o (T, B, NOBS), h (1, B, gru) at step 0, start (T, B): a battle began at this step -> logits, value over T * B rows"""
+        T, B = o.shape[:2]; z, *r = self.body(o.flatten(0, 1))
+        if self.rnn is not None:
+            z = z.view(T, B, -1); ys = []; cuts = [0] + [t for t in range(1, T) if bool(start[t].any())] + [T]
+            for a, b in zip(cuts, cuts[1:]): h = h * (~start[a])[None, :, None]; y, h = self.rnn(z[a:b], h); ys.append(y)
+            z = torch.cat([z, torch.cat(ys)], -1).flatten(0, 1)
+        return self.heads(z, *r)
+
+
+def logp_ent(lg, a):
+    """log-prob and entropy; target (of the fire picked) and offset count only when the row fires an aimed shot"""
+    mv, fi, tg, of = (F.log_softmax(l.float(), -1) for l in lg); r = torch.arange(len(a), device=a.device); k = (a[:, 1] - 1).clamp(0, NAIM - 1); f = ((a[:, 1] > 0) & (a[:, 1] <= NAIM)).float(); h = lambda l: -(l.exp() * l.clamp_min(-50)).sum(-1)
+    lp = mv[r, a[:, 0]] + fi[r, a[:, 1]] + f * (tg[r, k, a[:, 2]] + of[r, a[:, 3]]); pf = fi.exp()[:, 1:NAIM + 1]
+    return lp, h(mv) + h(fi) + (pf * h(tg)).sum(1) + pf.sum(1) * h(of)
+
+
+@torch.no_grad()
+def act(net, o, h=None, greedy=False):
+    """-> (actions (B, 4), their log-prob, value), next h"""
+    (mv, fi, tg, of), v, h = net(o, h); pick = lambda l: (l if greedy else l.float() - torch.log(-torch.log(torch.rand_like(l, dtype=torch.float32).clamp(1e-9, 1 - 1e-7)))).argmax(1)
+    f = pick(fi); t = tg[torch.arange(len(f), device=f.device), (f - 1).clamp(0, NAIM - 1)]; a = torch.stack([pick(mv), f, pick(t), pick(of)], 1)
+    return (a, logp_ent((mv, fi, tg, of), a)[0], v.float()), h
+
+
+def save(net, path, **kw): torch.save({"net": {k.replace("_orig_mod.", ""): v for k, v in net.state_dict().items()}, "S": net.S, "cfg": net.cfg, **kw}, path)
+
+
+def upgrade(sd, net):
+    """weights saved when all shots shared one target score -> one score each, the super tried again (it had been unlearned: it went where the shots went)"""
+    if sd["q.weight"].shape == net.q.weight.shape: return sd
+    n = net.S["NDIR"]; sd = dict(sd)
+    for k in ("weight", "bias"): sd["q." + k] = torch.cat([sd["q." + k]] * NAIM); p = sd["pi." + k]; sd["pi." + k] = torch.cat([p[:-n]] + [p[-n:]] * NAIM)
+    e = net.k_en.out_features; o = NMOVE + NFIRE + NOFF + n
+    for k in ("weight", "bias"): sd["q." + k][e:2 * e] = 0; sd["pi." + k][o:o + n] = 0      # the super starts with no preferred target
+    return sd
+
+
+def load(path, dev="cpu"):
+    """a checkpoint -> (net, dict)"""
+    ck = torch.load(path, map_location=dev, weights_only=False); net = Net(ck["S"], **ck["cfg"]).to(dev); net.load_state_dict(upgrade(ck["net"], net)); return net, ck
