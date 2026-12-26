@@ -28,7 +28,7 @@ decisions. The rest of the old layout has limits of its own:
 - `train.py`: two groups of battles take turns, so the CPU and the graphics card work at the same time; half floats, bf16.
   `tune.py` finds the fastest settings on any PC and `--auto 1` uses them. `launch_fast.sh` has the steps. No GPU test yet.
 - `locate.py`: her place on the map from the walls and bushes in view. One look finds the right map and tile in 60 of 60 tries
-  at 5, 15 and 30 % wrong tiles with 10 % hidden (the bot's tile model is wrong on about 7 %). Not in the bot yet.
+  at 5, 15 and 30 % wrong tiles with 10 % hidden (the bot's tile model is wrong on about 7 %). The bot has its own faster copy.
 
 ## How close it is (`python -m fastsim.parity`: super_audit's scenes in the real game and here)
 
@@ -76,8 +76,25 @@ Learned on the way:
 - `host.compare` lists the observation columns that differ most between the real game and here. It showed that power boxes went
   too slowly here (opponents now rush them) and two columns the host never fills (shield left, hypercharge fraction; now flags).
 
-Not there yet: the bot cannot run this policy (it needs `fs_fill` from the detections, `fastsim.c` built for Windows and
-`locate.py`), and nothing was run on a GPU.
+Nothing was run on a GPU yet.
+
+## The bot's own code in the real game
+
+`export.py` writes a policy file with the numbers it needs (brawlers, maps). The bot (`bsrl/brain/fast_policy.py`) rebuilds places,
+tracks, map and clock from its detections and computes the observation in numpy (`fast_obs.py`), so Windows needs no compiler;
+372 scenes give the C code's numbers. `python -m fastsim.host --mode link --onnx FILE --bot ../bsrl` lets that code play the
+exam; `botview.py` hands it what the adapter would (same misses, jitter and delay as `--mode bot`, plus 7 % wrong tiles, poison over
+tiles, HP as a share, no super charge below full, new track numbers after every loss of sight). Policy k4:
+
+| player | battles | rank (95 %) | win | top 3 |
+|---|---|---|---|---|
+| the C code (table above) | 300 | 4.27 ± 0.29 | 12 % ± 4 | 52 % |
+| the bot's code | 300 | 4.38 ± 0.27 | 9 % ± 3 | 44 % |
+| the bot's code, no enemy brawler known (`brain_name_tags` off, the default) | 300 | 4.04 ± 0.28 | 10 % ± 4 | 53 % |
+
+The three are within each other's error. Her place on the map was right in 99.4 % of 202,712 decisions, wrong in 0.3 % and unknown in 0.4 %.
+What this does not test: the detector on real frames, touches on the emulator, the start of the battle clock, thrown shots (the bot
+cannot tell them from straight ones).
 
 ## First version in the real game (`ladder` field battles, Piper vs nine native bots)
 
