@@ -39,9 +39,10 @@ def evaluate(net, dev, main, n=512, seed=9, eyes=1.0, greedy=False, loc=1):
     nm, nb = len(F.maps()), len(F.rows()[0])
     def s(rng, e):
         g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g); b[0] = F.seats(1, loc=loc, stars=2, gadget=1, gears=12, hyper=1, **({**F.vision(1, g, eyes)} if eyes else dict(known=1)))[0]; return e % nm, br, b
-    v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None
+    v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None; keep, net.floor = net.floor, 0.0
     while live.any():
         (x, _, _), h = act(net, torch.as_tensor(v.obs[::10], device=dev), h, greedy); a[::10] = x.cpu().numpy(); t, d, _ = v.step(a); T += t[::10] * live[:, None]; live &= ~d[::10].astype(bool); v.over[:] = 0
+    net.floor = keep
     r = 10 - T[:, 6] * 9; gas = np.mean([v.info(e)[0, 7] >> 1 for e in range(n)]); return dict(gas=round(float(gas), 3), rank=round(float(r.mean()), 2), win=round(float((r < 1.5).mean()), 3), kills=round(float(T[:, 5].mean()), 2), dealt=round(float(T[:, 0].mean()), 1))
 
 
@@ -66,7 +67,7 @@ class Group:
 def args(argv=None):
     ap = argparse.ArgumentParser(); A = ap.add_argument
     A("--run", required=True); A("--minutes", type=float, default=30); A("--envs", type=int, default=512); A("--steps", type=int, default=32); A("--epochs", type=int, default=2); A("--mb", type=int, default=8192); A("--threads", type=int, default=0)
-    A("--lr", type=float, default=5e-4); A("--lr-end", type=float, default=1e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.01); A("--ent-end", type=float, default=.002); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
+    A("--lr", type=float, default=5e-4); A("--lr-end", type=float, default=1e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.01); A("--ent-end", type=float, default=.002); A("--super-floor", type=float, default=.01, help="least chance per decision of the super when it is ready, in training only"); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.5); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
     A("--vision", type=float, default=1.0, help="scale of the bot's eyes' errors and delay"); A("--p-vision", type=float, default=.8); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
@@ -86,6 +87,7 @@ def train(a, quiet=False):
     if a.resume and os.path.exists(last): ck = torch.load(last, map_location=dev, weights_only=False); net.load_state_dict(ck["net"]); t_prev, dec, u = ck.get("secs", 0), ck["dec"], ck.get("upd", 0); snaps = [os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("s")]
     elif a.init: net.load_state_dict(upgrade(torch.load(a.init, map_location=dev, weights_only=False)["net"], net)); snaps.append(a.init)
     opt = torch.optim.Adam(net.parameters(), a.lr, eps=1e-5, fused=cuda)
+    net.floor = a.super_floor
     if ck and "opt" in ck: opt.load_state_dict(ck["opt"])
     old = Net(L.S, a.d, a.e, a.gru).to(dev); old.load_state_dict(net.state_dict()); json.dump(vars(a), open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
     n = a.envs // 2; G = [Group(a, mainb, n, a.seed + 1 + 100 * u + g, dev) for g in range(2)]; S = n * 10; pool = cf.ThreadPoolExecutor(1); w = np.array([W[k] for k in F.TERMS], np.float32); ob = torch.float16 if cuda else torch.float32
@@ -144,7 +146,7 @@ def train(a, quiet=False):
                 lp, en = logp_ent(lg, ba); vv = vv.float(); r = (lp - l0).exp(); adv = (adv - mu) / sd; pl = -torch.min(r * adv, r.clamp(1 - a.clip, 1 + a.clip) * adv).mean(); vl = .5 * (vv - ret).pow(2).mean(); loss = pl + .5 * vl - ent * en.mean()
                 opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); st.append(torch.stack([vl.detach(), en.mean().detach(), ((r - 1) - (lp - l0)).mean().detach()]))
             kl = float(torch.stack(st)[-len(parts):, 2].mean()); stop = kl > a.kl_stop
-        if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 10))
+        if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 2))
         u += 1; now = time.time(); el = t_prev + now - t0
         for q in G: hist.extend(q.hist); q.hist = []
         state = lambda: dict(lrk=lrk, ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))

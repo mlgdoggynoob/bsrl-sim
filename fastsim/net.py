@@ -2,6 +2,7 @@
 trunk (+ optional GRU) -> move | fire | target | aim offset, value. The target is picked by pointing at an entity or one of 16
 fixed directions, scored separately for the attack, the super and the gadget (Piper shoots at a target and jumps away from it);
 the offset (9 steps of 4 degrees) shifts the shot off the computed lead."""
+import math
 import torch, torch.nn as nn, torch.nn.functional as F
 
 NMOVE, NFIRE, NOFF = 17, 5, 9
@@ -14,7 +15,7 @@ def mlp(i, h, o): return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU
 
 class Net(nn.Module):
     def __init__(self, S, d=256, e=64, gru=0):
-        super().__init__()
+        super().__init__(); self.floor = 0.0      # training only: least chance of the super when it is ready, so it is tried in every direction
         self.S = S = {k: int(v) for k, v in S.items()}; self.cfg = dict(d=d, e=e, gru=gru); self.nray = S["NME"] - 242; g = e // 2
         self.me = mlp(self.nray, d, d // 2); self.tiles = nn.Sequential(nn.Linear(242, g * 2), nn.ReLU()); self.en = mlp(S["FE"], e * 2, e); self.un = mlp(S["FU"], g, g); self.pj = mlp(S["FP"], g, g); self.ar = mlp(S["FA"], g, g); self.bx = mlp(S["FB"], g, g); self.cu = mlp(S["FC"], g, g)
         self.trunk = mlp(d // 2 + g * 2 + e * 2 + g * 5, d, d); self.rnn = nn.GRU(d, gru) if gru else None; t = d + gru
@@ -30,7 +31,9 @@ class Net(nn.Module):
 
     def heads(self, h, ready, keys, here):
         S = self.S; mv, fi, of, dr = torch.split(self.pi(h), [NMOVE, NFIRE, NOFF, S["NDIR"] * NAIM], 1); q = self.q(h).view(len(h), NAIM, -1); t = q @ keys.transpose(1, 2).to(q.dtype) / 8
-        fi = fi.masked_fill(torch.cat([torch.zeros_like(ready[:, :1]), ~ready], 1), -1e4); return (mv, fi, torch.cat([t.masked_fill(~here[:, None], -1e4), dr.view(len(h), NAIM, -1) - 1.5], 2), of), self.val(h)[:, 0]
+        fi = fi.masked_fill(torch.cat([torch.zeros_like(ready[:, :1]), ~ready], 1), -1e4)
+        if self.floor > 0: l = F.log_softmax(fi.float(), 1); up = torch.where(ready[:, 1], math.log(self.floor), -1e4)[:, None]; fi = torch.cat([l[:, :2] + math.log(1 - self.floor), torch.logaddexp(l[:, 2:3] + math.log(1 - self.floor), up.to(l.dtype)), l[:, 3:] + math.log(1 - self.floor)], 1)
+        return (mv, fi, torch.cat([t.masked_fill(~here[:, None], -1e4), dr.view(len(h), NAIM, -1) - 1.5], 2), of), self.val(h)[:, 0]
 
     def forward(self, o, h=None):
         """o (B, NOBS), h (1, B, gru) -> logits, value, next h (one step)"""
@@ -71,7 +74,9 @@ def upgrade(sd, net):
     if sd["q.weight"].shape == net.q.weight.shape: return sd
     n = net.S["NDIR"]; sd = dict(sd)
     for k in ("weight", "bias"): sd["q." + k] = torch.cat([sd["q." + k]] * NAIM); p = sd["pi." + k]; sd["pi." + k] = torch.cat([p[:-n]] + [p[-n:]] * NAIM)
-    sd["pi.bias"][NMOVE + 2] += 5; return sd
+    e = net.k_en.out_features; o = NMOVE + NFIRE + NOFF + n
+    for k in ("weight", "bias"): sd["q." + k][e:2 * e] = 0; sd["pi." + k][o:o + n] = 0      # the super starts with no preferred target
+    return sd
 
 
 def load(path, dev="cpu"):
