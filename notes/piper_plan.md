@@ -35,6 +35,9 @@ The game's own Piper, which BC copies, places well below the middle and wins 2 %
 
 ## Stages
 
+Superseded 2026-12-26 by the fast practice version (`fastsim.md`): stages 1-3 practice there first and use the real game as the judge
+and for the finish.
+
 | Stage | Command | Hours | Pass | Stop |
 |---|---|---|---|---|
 | 0 measure | `launch_piper.sh measure`: `bench_hw`, then the ladder on every run's last checkpoint (field and mirror) | 6 | at least 1,000 learner decisions/s | under 500/s: fix speed first |
