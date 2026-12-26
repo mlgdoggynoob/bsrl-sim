@@ -52,20 +52,32 @@ Piper vs nine native bots on the ladder's fixed battles (`python -m fastsim.host
 | player | battles | rank (95 %) | win | top 3 | kills | hits / shot | storm deaths |
 |---|---|---|---|---|---|---|---|
 | native AI's Piper | 300 | 6.73 ± 0.29 | 1 % ± 1 | 14 % | 0.35 | 0.38 | 2 % |
+| k4, the bot's eyes and delay | 300 | 4.27 ± 0.29 | 12 % ± 4 | 52 % | 0.78 | 0.29 | 8 % |
+| k4, clean eyes, no delay | 300 | 3.84 ± 0.29 | 27 % ± 5 | 51 % | 1.52 | 0.40 | 6 % |
+| k4, the bot's eyes, place unknown | 100 | 4.09 ± 0.49 | 16 % ± 7 | 51 % | 0.76 | 0.29 | 10 % |
 | k1, the bot's eyes and delay | 300 | 4.70 ± 0.30 | 8 % ± 3 | 43 % | 0.77 | 0.28 | 16 % |
 | k1, clean eyes, no delay | 100 | 3.62 ± 0.52 | 29 % ± 9 | 58 % | 1.49 | 0.38 | 14 % |
-| k1, the bot's eyes, place unknown | 100 | 4.17 ± 0.47 | 7 % ± 5 | 54 % | 0.53 | 0.25 | 24 % |
 
-k1 = 63 minutes on 4 cloud cores, 22.3 M decisions, from random weights. In fastsim the same policy wins 25 % (rank 3.55)
-through the bot's eyes and 41 % (2.94) with clean ones, so she places 0.7-1.1 worse in the real game than here: the scripted
-opponents are still easier. Of the bot's errors the delay costs most (no delay: 36 % here), then what the detector misses.
-Not knowing her place no longer breaks her (first version: 2 % and 5.14).
+k4 = 60 minutes on 4 cloud cores (6,300 decisions/s with learning), 22.8 M decisions, from random weights, final code:
+`--envs 512 --steps 24 --mb 2048 --amp 1 --p-bots .7 --lr 1.2e-3 --lr-end 2e-4 --ent .008 --snap-min 4`. k1 is an earlier run
+(63 minutes) whose code and settings changed twice on the way. In fastsim k4 wins 27 % (rank 3.51) through the bot's eyes and
+44 % (2.97) with clean ones: she places about 0.8 worse in the real game, so the scripted opponents are still easier. For k1
+the delay cost most of the bot's errors in fastsim (25 % with all of them, 36 % without the delay). Not knowing her place no
+longer breaks her (first version: 2 % and 5.14).
 
 Learned on the way:
 - 11 gradient steps an update moved the policy too little (KL .003). `--mb 2048` and a learning rate steered by the KL
-  (`--kl-target`) took wins from 4 % to 13 % in ten minutes.
+  (`--kl-target`, at most twice `--lr`) fixed that.
+- She fired every bar the moment it was ready, 4 in 10 with nothing in reach (run k3: 9 % wins at 13 M decisions, k4 15 %).
+  An attack now needs an enemy, a summon or a box in reach (`net.py`).
+- Attack, super and gadget used to share one target score, so she jumped onto the enemies she shot at and gave the super up.
+  Each has its own now, and training tries the super now and then (`--super-floor`). She still uses it little; making her jump
+  away from close enemies changed her rank by less than the error (3.85 to 3.78 +- 0.27).
 - `host.compare` lists the observation columns that differ most between the real game and here. It showed that power boxes went
   too slowly here (opponents now rush them) and two columns the host never fills (shield left, hypercharge fraction; now flags).
+
+Not there yet: the bot cannot run this policy (it needs `fs_fill` from the detections, `fastsim.c` built for Windows and
+`locate.py`), and nothing was run on a GPU.
 
 ## First version in the real game (`ladder` field battles, Piper vs nine native bots)
 
