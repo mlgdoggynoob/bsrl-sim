@@ -1,0 +1,51 @@
+# Fast practice version (`fastsim/`): why, what it copies, what it proved
+
+Branch `claude/pro-agent-plan-6zvi86`, 2026-12-26. Asked by the owner: rethink the RL setup from the ground up.
+
+## Why
+
+The trainer plays the real game (libg under qemu) for every decision. In a 4-core container two hosts give 3,209 decisions/s
+with random actions, and boots take 2-5 minutes. Agents that reached a high level in comparable games needed about a billion
+decisions. The rest of the old layout has limits of its own:
+
+- ObsV5's self row (8) and cond (37) hold no map position, clock or gas timer; nirkt's state2 vector had all three.
+- Nothing keeps where an enemy was last seen but the GRU, trained through 8 decisions (0.8 s).
+- 360 aim bins; every trade costs more than it earns (1,000 dealt = 0.5, 1,000 lost = 1.0).
+- BC and the KL anchor copy the native AI's Piper: place 6.81, 2 % wins on mixed battles.
+
+## What fastsim does
+
+- `fastsim.c`: battles of 10 on the 25 shipped maps, movement and walls, shots (volleys, bursts, lobs, melee), damage falloff,
+  ammo, regen, supers in three families, boxes, cubes, gas, camera and bush visibility, scripted opponents. About 3 M
+  decisions/s with observations on the same 4 cores (random actions).
+- One C function builds the observation for a fast battle and for the real host's state (`fs_fill`), so the policy sees the
+  same thing in both. Enemies stay in it for 10 s after they were last seen, with their age.
+- The policy points at an entity and shifts the shot off the computed lead by up to 16 degrees.
+- Reward: dealt and lost health weigh the same; kills, cubes, place, win.
+- No native-AI cloning: PPO from random weights, 70 % of battles against scripted opponents, the rest against itself and
+  older snapshots. 5 decisions/s (4 ticks): at 10 a random walk barely moves and learning started much later.
+
+Constants come from the tables and from recordings of the host (docstring of `fastsim/__init__.py`). Native battles there:
+11.8 k dealt, 12.2 k box damage, 2.4 cubes, 0.95 kills a player; fastsim's scripted battles: 9.0, 11.8, 1.9, 0.76.
+
+## Result in the real game (`ladder` field battles, Piper vs nine native bots)
+
+| player | battles | rank (95 %) | win | top 3 | kills | dealt | taken | hits / shot | storm deaths | seconds alive | rank vs native | win vs native |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| native | 300 | 6.81 ± 0.30 | 2 % ± 2 | 15 % | 0.32 | 6.3 | 7.6 | 0.35 | 3 % | 32 |  |  |
+| rules | 300 | 4.98 ± 0.31 | 2 % ± 2 | 43 % | 0.12 | 3.6 | 6.6 | 0.06 | 18 % | 63 | -1.82 [-2.21, -1.45] | -0 [-3, +2] |
+| fast_f3a | 300 | 3.82 ± 0.31 | 25 % ± 5 | 57 % | 1.51 | 23.9 | 8.8 | 0.47 | 16 % | 71 | -2.98 [-3.38, -2.60] | +23 [+18, +28] |
+| fast_f3a_noloc | 150 | 5.14 ± 0.37 | 2 % ± 2 | 27 % | 0.45 | 8.2 | 7.9 | 0.27 | 55 % | 44 | -1.62 [-2.11, -1.11] | +0 [-3, +3] |
+| fast_f3a_delay1 | 150 | 5.11 ± 0.46 | 9 % ± 5 | 37 % | 0.57 | 14.3 | 9.1 | 0.37 | 15 % | 55 | -1.65 [-2.21, -1.09] | +7 [+2, +13] |
+
+`fast_f3a` had 29.7 M decisions: 28 minutes on 4 cloud cores, no GPU, from random weights (`--run f2`, then `--resume` with
+`--lr 7e-4 --ent .005`; both `--mb 4096 --epochs 2 --envs 384 --p-bots .7`). At 15 minutes: 4.45 ± 0.56 and 19 % over 100 battles.
+It was never trained with a delay or without its place, so those two rows are what the live bot would lose today, not a limit.
+
+These read the battle state cleanly: no vision noise, and Piper's place on the map is known. `noloc` blanks that place,
+`delay1` holds each action back one decision (0.2 s).
+
+## Not copied yet
+
+Gadgets, star powers, gears, hypercharge, summons, status effects, breakable walls, most supers' real effects, vision noise.
+The bot has no way to know its place on the map yet.
