@@ -1,9 +1,11 @@
 """The fastsim policy: encoders for me + rays + the tiles around me, enemies, summons, shots, ground areas, boxes, cubes ->
 trunk (+ optional GRU) -> move | fire | target | aim offset, value. The target is picked by pointing at an entity or one of 16
-fixed directions; the offset (9 steps of 4 degrees) shifts the shot off the computed lead."""
+fixed directions, scored separately for the attack, the super and the gadget (Piper shoots at a target and jumps away from it);
+the offset (9 steps of 4 degrees) shifts the shot off the computed lead."""
 import torch, torch.nn as nn, torch.nn.functional as F
 
 NMOVE, NFIRE, NOFF = 17, 5, 9
+NAIM = 3                   # fire 1-3 (attack, super, gadget) pick a target
 READY = (3, 5, 7, 8)      # self columns that open attack, super, gadget, hypercharge
 
 
@@ -16,7 +18,7 @@ class Net(nn.Module):
         self.S = S = {k: int(v) for k, v in S.items()}; self.cfg = dict(d=d, e=e, gru=gru); self.nray = S["NME"] - 242; g = e // 2
         self.me = mlp(self.nray, d, d // 2); self.tiles = nn.Sequential(nn.Linear(242, g * 2), nn.ReLU()); self.en = mlp(S["FE"], e * 2, e); self.un = mlp(S["FU"], g, g); self.pj = mlp(S["FP"], g, g); self.ar = mlp(S["FA"], g, g); self.bx = mlp(S["FB"], g, g); self.cu = mlp(S["FC"], g, g)
         self.trunk = mlp(d // 2 + g * 2 + e * 2 + g * 5, d, d); self.rnn = nn.GRU(d, gru) if gru else None; t = d + gru
-        self.pi = nn.Linear(t, NMOVE + NFIRE + NOFF + S["NDIR"]); self.q = nn.Linear(t, e); self.k_en, self.k_un, self.k_bx = nn.Linear(e, e), nn.Linear(g, e), nn.Linear(g, e); self.val = nn.Sequential(nn.Linear(t, d // 2), nn.ReLU(), nn.Linear(d // 2, 1))
+        self.pi = nn.Linear(t, NMOVE + NFIRE + NOFF + S["NDIR"] * NAIM); self.q = nn.Linear(t, e * NAIM); self.k_en, self.k_un, self.k_bx = nn.Linear(e, e), nn.Linear(g, e), nn.Linear(g, e); self.val = nn.Sequential(nn.Linear(t, d // 2), nn.ReLU(), nn.Linear(d // 2, 1))
         for l in (self.pi, self.q): nn.init.orthogonal_(l.weight, .01); nn.init.zeros_(l.bias)
 
     def body(self, o):
@@ -27,8 +29,8 @@ class Net(nn.Module):
         ready = cut[0][:, list(READY)] > .5; keys = torch.cat([self.k_en(e), self.k_un(u), self.k_bx(x)], 1); here = torch.cat([E[..., 0], U[..., 0], X[..., 0]], 1) > .5; return h, ready, keys, here
 
     def heads(self, h, ready, keys, here):
-        S = self.S; mv, fi, of, dr = torch.split(self.pi(h), [NMOVE, NFIRE, NOFF, S["NDIR"]], 1); t = (keys * self.q(h)[:, None]).sum(-1) / 8
-        fi = fi.masked_fill(torch.cat([torch.zeros_like(ready[:, :1]), ~ready], 1), -1e4); return (mv, fi, torch.cat([t.masked_fill(~here, -1e4), dr - 1.5], 1), of), self.val(h)[:, 0]
+        S = self.S; mv, fi, of, dr = torch.split(self.pi(h), [NMOVE, NFIRE, NOFF, S["NDIR"] * NAIM], 1); q = self.q(h).view(len(h), NAIM, -1); t = q @ keys.transpose(1, 2).to(q.dtype) / 8
+        fi = fi.masked_fill(torch.cat([torch.zeros_like(ready[:, :1]), ~ready], 1), -1e4); return (mv, fi, torch.cat([t.masked_fill(~here[:, None], -1e4), dr.view(len(h), NAIM, -1) - 1.5], 2), of), self.val(h)[:, 0]
 
     def forward(self, o, h=None):
         """o (B, NOBS), h (1, B, gru) -> logits, value, next h (one step)"""
@@ -47,24 +49,31 @@ class Net(nn.Module):
 
 
 def logp_ent(lg, a):
-    """log-prob and entropy; target and offset count only when the row fires an aimed shot"""
-    lp, en = [], []
-    for k, l in enumerate(lg):
-        l = F.log_softmax(l.float(), 1); lp.append(l.gather(1, a[:, k:k + 1])[:, 0]); en.append(-(l.exp() * l.clamp_min(-50)).sum(1))
-    f = ((a[:, 1] > 0) & (a[:, 1] < 4)).float(); pf = F.softmax(lg[1].float(), 1)[:, 1:4].sum(1)
-    return lp[0] + lp[1] + f * (lp[2] + lp[3]), en[0] + en[1] + pf * (en[2] + en[3])
+    """log-prob and entropy; target (of the fire picked) and offset count only when the row fires an aimed shot"""
+    mv, fi, tg, of = (F.log_softmax(l.float(), -1) for l in lg); r = torch.arange(len(a), device=a.device); k = (a[:, 1] - 1).clamp(0, NAIM - 1); f = ((a[:, 1] > 0) & (a[:, 1] <= NAIM)).float(); h = lambda l: -(l.exp() * l.clamp_min(-50)).sum(-1)
+    lp = mv[r, a[:, 0]] + fi[r, a[:, 1]] + f * (tg[r, k, a[:, 2]] + of[r, a[:, 3]]); pf = fi.exp()[:, 1:NAIM + 1]
+    return lp, h(mv) + h(fi) + (pf * h(tg)).sum(1) + pf.sum(1) * h(of)
 
 
 @torch.no_grad()
 def act(net, o, h=None, greedy=False):
     """-> (actions (B, 4), their log-prob, value), next h"""
-    lg, v, h = net(o, h); a = torch.stack([(l if greedy else l.float() - torch.log(-torch.log(torch.rand_like(l, dtype=torch.float32).clamp(1e-9, 1 - 1e-7)))).argmax(1) for l in lg], 1)
-    return (a, logp_ent(lg, a)[0], v.float()), h
+    (mv, fi, tg, of), v, h = net(o, h); pick = lambda l: (l if greedy else l.float() - torch.log(-torch.log(torch.rand_like(l, dtype=torch.float32).clamp(1e-9, 1 - 1e-7)))).argmax(1)
+    f = pick(fi); t = tg[torch.arange(len(f), device=f.device), (f - 1).clamp(0, NAIM - 1)]; a = torch.stack([pick(mv), f, pick(t), pick(of)], 1)
+    return (a, logp_ent((mv, fi, tg, of), a)[0], v.float()), h
 
 
 def save(net, path, **kw): torch.save({"net": {k.replace("_orig_mod.", ""): v for k, v in net.state_dict().items()}, "S": net.S, "cfg": net.cfg, **kw}, path)
 
 
+def upgrade(sd, net):
+    """weights saved when all shots shared one target score -> one score each, the super tried again (it had been unlearned: it went where the shots went)"""
+    if sd["q.weight"].shape == net.q.weight.shape: return sd
+    n = net.S["NDIR"]; sd = dict(sd)
+    for k in ("weight", "bias"): sd["q." + k] = torch.cat([sd["q." + k]] * NAIM); p = sd["pi." + k]; sd["pi." + k] = torch.cat([p[:-n]] + [p[-n:]] * NAIM)
+    sd["pi.bias"][NMOVE + 2] += 5; return sd
+
+
 def load(path, dev="cpu"):
     """a checkpoint -> (net, dict)"""
-    ck = torch.load(path, map_location=dev, weights_only=False); net = Net(ck["S"], **ck["cfg"]).to(dev); net.load_state_dict(ck["net"]); return net, ck
+    ck = torch.load(path, map_location=dev, weights_only=False); net = Net(ck["S"], **ck["cfg"]).to(dev); net.load_state_dict(upgrade(ck["net"], net)); return net, ck

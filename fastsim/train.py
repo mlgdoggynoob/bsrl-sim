@@ -12,7 +12,7 @@ through pinned memory, the rollout stays on the GPU as half floats, the update r
 import argparse, collections, concurrent.futures as cf, json, os, time
 import numpy as np, torch
 import fastsim as F
-from fastsim.net import Net, act, logp_ent, save, load
+from fastsim.net import Net, act, logp_ent, save, load, upgrade
 
 W = dict(dealt=.12, taken=-.12, healed=.12, box=.01, cubes=.15, kills=.6, place=3., win=3.)   # symmetric trade: an even one is worth 0
 SPEED = ("envs", "steps", "mb", "epochs", "threads", "amp", "compile", "d", "e")               # what tune.py may set
@@ -84,7 +84,7 @@ def train(a, quiet=False):
     L = F.lib(); L.fs_ticks(a.ticks); mainb = F.rows()[0].index(a.brawler); out = work(a.run); os.makedirs(out, exist_ok=True); N = L.NOBS; last = os.path.join(out, "last.pt"); T = a.steps
     net = Net(L.S, a.d, a.e, a.gru).to(dev); t_prev = dec = u = 0; snaps = []; ck = None
     if a.resume and os.path.exists(last): ck = torch.load(last, map_location=dev, weights_only=False); net.load_state_dict(ck["net"]); t_prev, dec, u = ck.get("secs", 0), ck["dec"], ck.get("upd", 0); snaps = [os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("s")]
-    elif a.init: net.load_state_dict(torch.load(a.init, map_location=dev, weights_only=False)["net"]); snaps.append(a.init)
+    elif a.init: net.load_state_dict(upgrade(torch.load(a.init, map_location=dev, weights_only=False)["net"], net)); snaps.append(a.init)
     opt = torch.optim.Adam(net.parameters(), a.lr, eps=1e-5, fused=cuda)
     if ck and "opt" in ck: opt.load_state_dict(ck["opt"])
     old = Net(L.S, a.d, a.e, a.gru).to(dev); old.load_state_dict(net.state_dict()); json.dump(vars(a), open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
@@ -149,7 +149,7 @@ def train(a, quiet=False):
         for q in G: hist.extend(q.hist); q.hist = []
         state = lambda: dict(lrk=lrk, ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
         if now - tsnap > a.snap_min * 60: tsnap = now; p = os.path.join(out, "s%07d.pt" % u); save(net, p, ticks=a.ticks, dec=dec); snaps.append(p)
-        if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"])
+        if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(upgrade(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"], old))
         if now - tsave > a.save_min * 60: tsave = now; save(net, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
         if not quiet and (now - tl > a.eval_min * 60 or u == u0 + 1):
             tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(opt.param_groups[0]["lr"], 6), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})

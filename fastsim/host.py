@@ -143,17 +143,18 @@ def main():
     LA.report(out, [n for n in ("native", "rules") if n not in var and os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])
 
 
-def compare(ckpt, dump, n=50, maps=25):
-    """observations of the same policy here and there (maps = battles dumped, at most 25): the columns whose mean or spread differ most (python -c "import fastsim.host as H; H.compare(ckpt, dump)")"""
+def compare(ckpt, dump, n=50, maps=25, eyes=1):
+    """observations of the same policy here and there (maps = battles dumped, at most 25; eyes=0 for --mode clean): the columns whose mean or spread differ most (python -c "import fastsim.host as H; H.compare(ckpt, dump)")"""
     import glob, torch, fastsim as F
     from fastsim.net import load, act
     net, ck = load(ckpt); L = F.lib(); L.fs_ticks(ck["ticks"]); X = np.concatenate([np.load(p) for p in glob.glob(dump + ".*.npy")]); Y = []; nb = len(F.rows()[0]); pip = F.rows()[0].index("Sniper")
-    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **F.vision(1, g))[0]; return e % maps, br, b
+    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **(F.vision(1, g) if eyes else dict(known=1)))[0]; return e % maps, br, b
     v = F.Vec(n, s, seed=3); live = np.ones(n, bool); a = np.zeros((n * 10, 4), np.int32)
     while live.any(): o = v.obs[::10].copy(); Y.append(o[live]); (x, _, _), _ = act(net, torch.as_tensor(o)); a[::10] = x.numpy(); _, d, _ = v.step(a); live &= ~d[::10].astype(bool); v.over[:] = 0
     Y = np.concatenate(Y); S = L.S; names = ["self%d" % i for i in range(S["FS"])] + ["ray%d.%s" % (i // 4, "wmbg"[i % 4]) for i in range(S["NME"] - S["FS"] - 242)] + ["tile%d" % i for i in range(242)]
     for k in "EUPABC": names += ["%s%d.%d" % (k, i, j) for i in range(S["K" + k]) for j in range(S["F" + k])]
     mx, my, sd = X.mean(0), Y.mean(0), np.maximum(X.std(0), Y.std(0)) + .02; z = (mx - my) / sd; print(len(X), "game rows,", len(Y), "fast rows")
+    for q, w in ((X, "game"), (Y, "fast")): print(w, "share of rows with attack, super, gadget, hypercharge ready and last picked:", [(round(float((q[:, c] > .5).mean()), 3), round(float((np.round(q[:, 43] * 4) == k).mean()), 4)) for k, c in ((1, 3), (2, 5), (3, 7), (4, 8))])
     for i in np.argsort(-np.abs(z))[:45]: print("%-9s game %.3f +- %.3f   fast %.3f +- %.3f" % (names[i], mx[i], X[:, i].std(), my[i], Y[:, i].std()))
 
 

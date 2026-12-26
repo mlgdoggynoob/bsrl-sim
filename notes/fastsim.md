@@ -45,6 +45,28 @@ checked in more detail: jump time, landing, four bombs (six hypercharged) and wh
 
 79 gadgets, star powers other than Piper's, R-T's and Draco's supers, Charlie's cocoon, Willow's control, map objects other than walls.
 
+## Second version in the real game (every player with gadget, star power, gears, hypercharge)
+
+Piper vs nine native bots on the ladder's fixed battles (`python -m fastsim.host`):
+
+| player | battles | rank (95 %) | win | top 3 | kills | hits / shot | storm deaths |
+|---|---|---|---|---|---|---|---|
+| native AI's Piper | 300 | 6.73 ± 0.29 | 1 % ± 1 | 14 % | 0.35 | 0.38 | 2 % |
+| k1, the bot's eyes and delay | 300 | 4.70 ± 0.30 | 8 % ± 3 | 43 % | 0.77 | 0.28 | 16 % |
+| k1, clean eyes, no delay | 100 | 3.62 ± 0.52 | 29 % ± 9 | 58 % | 1.49 | 0.38 | 14 % |
+| k1, the bot's eyes, place unknown | 100 | 4.17 ± 0.47 | 7 % ± 5 | 54 % | 0.53 | 0.25 | 24 % |
+
+k1 = 63 minutes on 4 cloud cores, 22.3 M decisions, from random weights. In fastsim the same policy wins 25 % (rank 3.55)
+through the bot's eyes and 41 % (2.94) with clean ones, so she places 0.7-1.1 worse in the real game than here: the scripted
+opponents are still easier. Of the bot's errors the delay costs most (no delay: 36 % here), then what the detector misses.
+Not knowing her place no longer breaks her (first version: 2 % and 5.14).
+
+Learned on the way:
+- 11 gradient steps an update moved the policy too little (KL .003). `--mb 2048` and a learning rate steered by the KL
+  (`--kl-target`) took wins from 4 % to 13 % in ten minutes.
+- `host.compare` lists the observation columns that differ most between the real game and here. It showed that power boxes went
+  too slowly here (opponents now rush them) and two columns the host never fills (shield left, hypercharge fraction; now flags).
+
 ## First version in the real game (`ladder` field battles, Piper vs nine native bots)
 
 | player | battles | rank (95 %) | win | top 3 | kills | dealt | taken | hits / shot | storm deaths | seconds alive | rank vs native | win vs native |
