@@ -1,15 +1,17 @@
-"""A fastsim policy in the real game: the ladder's field battles (python -m ladder: battle k = map k mod 25, nine random
+"""A fastsim policy in the real game: the ladder's fixed battles (python -m ladder: battle k = map k mod 25, nine random
 brawlers played by the game's own AI, the player under test on Piper), scored as ladder.py scores them.
 
-    python -m fastsim.host --ckpt $SIM_WORK/fast/f1/last.pt --episodes 300 --n 4 [--also noloc:100,delay1:100]
-The host's state fills a fastsim World, so the same C code computes the observation and the aim. Only what the camera and
-the bush rule allow is used. Clean reading (no vision noise). --also plays the first battles again on the same hosts with one
-thing changed: delayD holds every action back D decisions, noloc blanks the inputs that need Piper's place on the map
-(position, distances to the gas edge)."""
-import argparse, collections, json, multiprocessing as mp, os, time
+    python -m fastsim.host --ckpt $SIM_WORK/fast/f1/last.pt --episodes 300 --n 4 [--also bot:150,clean:100]
+The host's state fills a fastsim World, so the same C code finds what the camera and the bush rule show, makes the tracks and
+computes the observation and the aim. --mode sets what stands between the game and the policy, --also plays the first battles
+again with another mode on the same hosts:
+  clean   exact positions, no delay, everyone's brawler known, her place on the map known
+  bot     the live bot's eyes and hands: detector misses and jitter, 1-5 ticks of delay, brawlers known 3 times in 4, place known
+  noloc   bot, and her place on the map is not known
+  delay2 / delay4 / ...   clean with that many ticks of delay
+Every player carries a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: none, the first tables)."""
+import argparse, functools, json, multiprocessing as mp, os, time
 import numpy as np
-
-LOC_COLS = list(range(14, 22))   # self columns: gas margin, in gas, map x / y, 4 edge distances
 
 
 def split(a):
@@ -18,37 +20,101 @@ def split(a):
     return c, j, a[k:k + a[6] * 12].reshape(-1, 12)
 
 
+@functools.lru_cache(None)
+def ids():
+    """data id -> fastsim row for projectiles, summons, areas and items; tiles.csv row + 1 -> tile bits; thrown per projectile row"""
+    import fastsim as F
+    from nbpc import diversity as D
+    K = F.kit_tables(); ix = {k: {n: i for i, n in enumerate(K[k][0])} for k in K}; rows = lambda f: [r for r in D._rows(f, live=False) if r[next(iter(r))]]
+    pj = {}; by_logic = {}
+    for n, i in ix["pj"].items(): by_logic.setdefault(n, i)
+    sk = rows("projectiles_skin.csv")
+    for r in sk:
+        if r["Name"] in ix["pj"]: by_logic.setdefault(r.get("LogicProjectile") or r["Name"], ix["pj"][r["Name"]])
+    for k, r in enumerate(sk): pj[k] = ix["pj"].get(r["Name"], by_logic.get(r.get("LogicProjectile"), -1))
+    un = {k: ix["un"][r["Name"]] for k, r in enumerate(rows("characters.csv")) if r["Name"] in ix["un"]}
+    ar = {k: ix["ar"].get(r["Name"], ix["ar"].get(r.get("Logic"), -1)) for k, r in enumerate(rows("area_effects_skin.csv"))}
+    it = {}; items = rows("items.csv")
+    for k, r in enumerate(items): it[k] = ix["it"].get(r["Name"], ix["it"].get(r.get(list(r)[1]) or "", -1))
+    y = lambda r, k: r.get(k) == "true"; tb = np.zeros(256, np.uint8); tb[0] = 3
+    for n, (i, r) in D.table("tiles.csv").items():
+        if i % 1000000 < 255: tb[i % 1000000 + 1] = y(r, "BlocksProjectiles") | y(r, "BlocksMovement") << 1 | y(r, "IsForest") << 2 | y(r, "IsDestructible") << 3
+    return pj, un, ar, it, tb
+
+
+def modes(name, rng):
+    """the seat columns of a mode for one battle"""
+    import fastsim as F
+    if name.startswith("delay"): return dict(loc=1, known=1, latency=int(name[5:]))
+    if name == "clean": return dict(loc=1, known=1)
+    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng).items()}; return dict(v, loc=float(name != "noloc"))
+
+
+class State:
+    """one battle: host responses -> the World of the player under test"""
+    def __init__(self, L, cfg, mode, k, ticks):
+        import fastsim as F
+        self.F, self.L, self.dt = F, L, ticks; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
+        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
+        for c, x in m.items(): self.seat[0, F.SEAT.index(c)] = x
+        for c, x in cfg["tag"].get("kit", {}).items(): self.seat[0, F.SEAT.index(c)] = x
+
+    def fill(self, r, st, start, grid=None):
+        from env_v5 import gadget_ready, hyper_ready
+        c, j, it = split(st); pji, uni, ari, iti, tb = ids(); P = np.zeros((10, 16), np.float32); W = self.F.maps()[self.map][1]; H = len(self.tiles) // W
+        for i in range(10):
+            p = r.pl[i]; q = self.prev.get(i, (p.x, p.y)); far = abs(p.x - q[0]) + abs(p.y - q[1]) > 1200
+            P[i] = (self.br[i], p.alive and p.hp > 0 and not p.eliminated, p.x, p.y, 0 if far else (p.x - q[0]) / self.dt, 0 if far else (p.y - q[1]) / self.dt, p.hp, p.max_hp, p.ammo / 1000, min(1, p.super_charge / p.super_max) if p.super_max > 0 else 0, p.cubes_total, 0, gadget_ready(r, i), hyper_ready(r, i), getattr(r, "hyp_left")[i] > 0, 0); self.prev[i] = (p.x, p.y)
+        thr = self.F.kit_tables()["pj"][1]; wpn = self.F.kit_tables()["br"][1]; sk = self.F.kit_tables()["sk"][1]; J = []
+        for q in j:
+            vx, vy = int(q[3]) - int(q[6]), int(q[4]) - int(q[7])
+            if not 0 <= q[2] < 10 or not 0 < abs(vx) + abs(vy) < 2000: continue
+            row = pji.get(int(q[1]) % 1000000, -1); row = row if row >= 0 else max(0, int(sk[int(wpn[self.br[q[2]]][6])][13])); J.append((q[2], q[3], q[4], vx, vy, row, q[9], 10, 0))
+        pj = np.array(J, np.float32).reshape(-1, 9); bx = c[(c[:, 1] == 16000120) & (c[:, 6] > 0)][:, [3, 4, 6]].astype(np.float32); cu = it[it[:, 1] == 18000009][:, 3:5].astype(np.float32)
+        U = np.array([(q[2], uni[int(q[1]) % 1000000], q[3], q[4], q[6], max(q[7], 1)) for q in c if q[1] // 1000000 == 16 and int(q[1]) % 1000000 in uni and q[6] > 0 and 0 <= q[2] < 10], np.float32).reshape(-1, 6)
+        A = np.array([(q[2] if 0 <= q[2] < 10 else -1, ari[int(q[1]) % 1000000], q[3], q[4]) for q in it if q[1] // 1000000 == 17 and ari.get(int(q[1]) % 1000000, -1) >= 0], np.float32).reshape(-1, 4)
+        I = np.array([(q[2] if 0 <= q[2] < 10 else -1, iti[int(q[1]) % 1000000], q[3], q[4]) for q in it if q[1] // 1000000 == 18 and iti.get(int(q[1]) % 1000000, -1) >= 0], np.float32).reshape(-1, 4)
+        if grid is not None:   # the live tiles around her: broken walls and bushes
+            x0, y0 = int(P[0, 2] // 300) - 12, int(P[0, 3] // 300) - 12; g = tb[grid[0].astype(int)]; ys, xs = np.mgrid[0:25, 0:25]; ok = (xs + x0 >= 0) & (xs + x0 < W) & (ys + y0 >= 0) & (ys + y0 < H) & (grid[0] > 0); self.tiles[((ys + y0) * W + xs + x0)[ok]] = g[ok]
+        f = np.ascontiguousarray; self.L.fs_fill(self.p, self.map, r.tick - start + 1, max(0, (r.tick - 440) // 100), self.tiles, f(self.seat.reshape(-1)), P.reshape(-1), len(pj), f(pj).reshape(-1), len(U), f(U).reshape(-1), len(A), f(A).reshape(-1), len(I), f(I).reshape(-1), len(bx), f(bx).reshape(-1), len(cu), f(cu).reshape(-1))
+
+
+def kit(cfg, k, plain):
+    """every player with a gadget, a star power, two gears and a hypercharge; Piper's own as most live Pipers: Auto Aimer, Snappy Sniping, damage + shield gears"""
+    if plain: return cfg
+    import env_v5 as E
+    rng = np.random.default_rng([99, k]); cfg = E.with_hyper(E.with_gears(E.with_star_powers(E.with_gadgets(cfg, rng), rng), rng)); d = cfg["div"]; ge = {g["name"]: g["id"] for g in E.gear_rows()}
+    d["gadget"][0] = E.gadget_cards()["Sniper"][0]; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge["LowHealthDamage"], ge["ConsumableShield"]]
+    return {**cfg, "tag": {**cfg["tag"], "kit": dict(gadget=1, stars=2, gears=4 | 8, hyper=1)}}
+
+
 def play(a, ks, conn, w):
     try:
         import torch, env_v5 as E, fastsim as F, ladder as LA
-        from fastsim.net import Net, act
+        from fastsim.net import load, act
         from nbpc.maenv import MAEnv
-        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; locs = E.locations(); mi = {m[0]: i for i, m in enumerate(F.maps())}
-        thrown = F.rows()[1][:, 12] > .5; ck = torch.load(a.ckpt, map_location="cpu"); net = Net(L.sizes, ck["d"]); net.load_state_dict(ck["net"]); L.fs_ticks(ck["ticks"]); roster = E.heroes(); queue = list(ks)
-        def cfg(v, k): c = LA.battle_cfg(a.suite, k, "Sniper", locs, roster); c["tag"]["v"] = v; return c
-        env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=ck["ticks"], fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True)
-        W = np.zeros(L.WORLD, np.uint8); cur = None; prev = {}; o = np.zeros(L.NOBS, np.float32); hold = collections.deque(); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32)
+        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks)
+        def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster), k, a.plain); c["tag"]["v"] = v; return c
+        # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
+        env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True)
+        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []
         try:
             while True:
-                _, ids, _ = env.poll(min_ready=1, max_wait=.003)
+                obs, idn, _ = env.poll(min_ready=1, max_wait=.003)
                 for r in env.episodes[n_ep:]: conn.send(r)
                 n_ep = len(env.episodes); s = env.I[0]
                 if s.state == "idle": break
-                if not len(ids): continue
-                r = s.inst.resp; st = s.inst.state_i32[:r.state_ints].copy(); c, j, it = split(st); ch = s.cfg["tag"]["chr"]
-                if s.battle != cur: cur = s.battle; W[:] = 0; prev = {}; hold.clear()
-                P = np.zeros((10, 12), np.float32)
-                for i in range(10):
-                    p = r.pl[i]; q = prev.get(i, (p.x, p.y)); P[i] = (ix[ch[i]], p.alive and p.hp > 0 and not p.eliminated, p.x, p.y, (p.x - q[0]) / ck["ticks"], (p.y - q[1]) / ck["ticks"], p.hp, p.max_hp, p.ammo / 1000, p.super_max > 0 and p.super_charge >= p.super_max, p.cubes_total, 0); prev[i] = (p.x, p.y)
-                pj = np.array([(q[2], q[3], q[4], q[3] - q[6], q[4] - q[7], thrown[int(P[q[2], 0])]) for q in j if 0 <= q[2] < 10 and 0 < abs(int(q[3]) - int(q[6])) + abs(int(q[4]) - int(q[7])) < 2000], np.float32).reshape(-1, 6)
-                bx = c[(c[:, 1] == 16000120) & (c[:, 6] > 0)][:, [3, 4, 6]].astype(np.float32); cu = it[it[:, 1] == 18000009][:, 3:5].astype(np.float32); t = r.tick - s.start_tick
-                L.fs_fill(W.ctypes.data, mi[s.cfg["tag"]["loc"]], t + 1, max(0, (r.tick - 440) // 100), P, len(pj), np.ascontiguousarray(pj), len(bx), np.ascontiguousarray(bx), len(cu), np.ascontiguousarray(cu)); L.fs_obs1(W.ctypes.data, 0, o)
-                v = s.cfg["tag"]["v"]
-                if v == "noloc": o[LOC_COLS] = 0
-                x = act(net, torch.as_tensor(o[None]), a.greedy)[0].numpy()[0].astype(np.int32); L.fs_aim(W.ctypes.data, 0, x, an, di); d = float(min(di[0], 2600))
-                hold.append((int(x[0]), int(x[1]), int(round(np.degrees(an[0]))) % 360, int(np.clip(d / 2600 * 8 - .5, 0, 7)))); A = hold.popleft() if len(hold) > (int(v[5:]) if v.startswith("delay") else 0) else (0, 0, 0, 0)
-                env.send(ids, np.array([A], np.int64))
+                if not len(idn): continue
+                r = s.inst.resp
+                if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt); q = []; mv = 0; n = 0; h = None
+                if n % dt == 0:
+                    S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32); L.fs_aim(S.p, 0, x, an, di); L.fs_last(S.p, 0, int(x[0]), int(x[1]))
+                    d = float(min(di[0], 2600)); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), int(x[0]), int(x[1]), int(round(np.degrees(an[0]))) % 360, int(np.clip(d / 2600 * 8 - .5, 0, 7))))
+                f = (0, 0, 0)
+                if q and q[0][0] <= n: _, mv, *f = q.pop(0)
+                n += 1; env.send(idn, np.array([(mv, *f)], np.int64))
         finally: env.close()
+        if a.dump: np.save("%s.%d.npy" % (a.dump, w), np.stack(seen))
         conn.send(None)
     except Exception:
         import traceback; conn.send({"error": traceback.format_exc()})
@@ -56,10 +122,10 @@ def play(a, ks, conn, w):
 
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", required=True); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--also", default=""); A("--greedy", type=int, default=0); A("--name", default=""); a = ap.parse_args()
+    A("--ckpt", required=True); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); a = ap.parse_args()
     import env_v5 as E, ladder as LA
-    out = os.path.join(E.WORK, "ladder", "%s_Sniper" % a.suite); os.makedirs(out, exist_ok=True); nm = a.name or "fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
-    var = {"": a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: nm + ("_" + v if v else ""); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
+    out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or "fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
+    var = {a.mode: a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: nm + "_" + v; path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
     todo = [(v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])]; ctx = mp.get_context("spawn"); left = []; ps = []
     for w in range(min(a.n, len(todo))): c, d = ctx.Pipe(); p = ctx.Process(target=play, args=(a, todo[w::a.n], d, w), daemon=True); p.start(); d.close(); left.append(c); ps.append(p)
     t0 = time.time(); k = 0
@@ -71,8 +137,22 @@ def main():
             if r["player"]: continue
             with open(path[r["tag"]["v"]], "a") as f: f.write(json.dumps(r) + "\n")
             k += 1
-            if k % 50 == 0: print(nm, k, "%.0f s" % (time.time() - t0), flush=True)
+            if k % 25 == 0: print(nm, k, "%.0f s" % (time.time() - t0), flush=True)
     LA.report(out, [n for n in ("native", "rules") if os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])
+
+
+def compare(ckpt, dump, n=48):
+    """observations of the same policy here and there: the columns whose mean or spread differ most (python -c "import fastsim.host as H; H.compare(ckpt, dump)")"""
+    import glob, torch, fastsim as F
+    from fastsim.net import load, act
+    net, ck = load(ckpt); L = F.lib(); L.fs_ticks(ck["ticks"]); X = np.concatenate([np.load(p) for p in glob.glob(dump + ".*.npy")]); Y = []; nb = len(F.rows()[0]); pip = F.rows()[0].index("Sniper")
+    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **F.vision(1, g))[0]; return e % len(F.maps()), br, b
+    v = F.Vec(n, s, seed=3); live = np.ones(n, bool); a = np.zeros((n * 10, 4), np.int32)
+    while live.any(): o = v.obs[::10].copy(); Y.append(o[live]); (x, _, _), _ = act(net, torch.as_tensor(o)); a[::10] = x.numpy(); _, d, _ = v.step(a); live &= ~d[::10].astype(bool); v.over[:] = 0
+    Y = np.concatenate(Y); S = L.S; names = ["self%d" % i for i in range(S["FS"])] + ["ray%d.%s" % (i // 4, "wmbg"[i % 4]) for i in range(S["NME"] - S["FS"] - 242)] + ["tile%d" % i for i in range(242)]
+    for k in "EUPABC": names += ["%s%d.%d" % (k, i, j) for i in range(S["K" + k]) for j in range(S["F" + k])]
+    mx, my, sd = X.mean(0), Y.mean(0), np.maximum(X.std(0), Y.std(0)) + .02; z = (mx - my) / sd; print(len(X), "game rows,", len(Y), "fast rows")
+    for i in np.argsort(-np.abs(z))[:45]: print("%-9s game %.3f +- %.3f   fast %.3f +- %.3f" % (names[i], mx[i], X[:, i].std(), my[i], Y[:, i].std()))
 
 
 if __name__ == "__main__": main()

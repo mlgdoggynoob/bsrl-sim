@@ -13,22 +13,39 @@ decisions. The rest of the old layout has limits of its own:
 - 360 aim bins; every trade costs more than it earns (1,000 dealt = 0.5, 1,000 lost = 1.0).
 - BC and the KL anchor copy the native AI's Piper: place 6.81, 2 % wins on mixed battles.
 
-## What fastsim does
+## What fastsim does (second version, after the owner's "make it as close to showdown as we get")
 
-- `fastsim.c`: battles of 10 on the 25 shipped maps, movement and walls, shots (volleys, bursts, lobs, melee), damage falloff,
-  ammo, regen, supers in three families, boxes, cubes, gas, camera and bush visibility, scripted opponents. About 3 M
-  decisions/s with observations on the same 4 cores (random actions).
-- One C function builds the observation for a fast battle and for the real host's state (`fs_fill`), so the policy sees the
-  same thing in both. Enemies stay in it for 10 s after they were last seen, with their age.
-- The policy points at an entity and shifts the shot off the computed lead by up to 16 degrees.
-- Reward: dealt and lost health weigh the same; kills, cubes, place, win.
-- No native-AI cloning: PPO from random weights, 70 % of battles against scripted opponents, the rest against itself and
-  older snapshots. 5 decisions/s (4 ticks): at 10 a random walk barely moves and learning started much later.
+- `kits.py` reads every brawler's kit from the game's tables: skill rows point at projectile, area, status, summon, item and
+  gadget rows, and `fastsim.c` follows them. 106 brawlers' attacks and supers, 133 of 212 gadgets, Piper's two star powers,
+  gears, hypercharge with hypercharged supers.
+- Rules: knockback, slows, stuns, silence, fear, shields, damage over time, dashes and jumps, summons, traps, chain shots,
+  walls and bushes that break (each battle has its own map), boxes, cubes, gas, camera and bush visibility.
+- The bot's eyes and hands: `perceive()` turns what is on screen into tracks with detector misses, jitter and unknown brawlers,
+  and orders reach the game 1-5 ticks late (`fastsim.vision`; ranges around `obs_v5.NOISE` and the bot's measured latency).
+- One C function builds the observation for a fast battle and for the real host's state (`fs_fill`). Enemies stay in it for 10 s.
+- The policy points at an entity (enemy, summon, box) or one of 16 directions and shifts the shot by up to 16 degrees.
+- Reward: dealt and lost health weigh the same; kills, cubes, place, win. No native-AI cloning.
+- `train.py`: two groups of battles take turns, so the CPU and the graphics card work at the same time; half floats, bf16.
+  `tune.py` finds the fastest settings on any PC and `--auto 1` uses them. `launch_fast.sh` has the steps. No GPU test yet.
+- `locate.py`: her place on the map from the walls and bushes in view. One look finds the right map and tile in 60 of 60 tries
+  at 5, 15 and 30 % wrong tiles with 10 % hidden (the bot's tile model is wrong on about 7 %). Not in the bot yet.
 
-Constants come from the tables and from recordings of the host (docstring of `fastsim/__init__.py`). Native battles there:
-11.8 k dealt, 12.2 k box damage, 2.4 cubes, 0.95 kills a player; fastsim's scripted battles: 9.0, 11.8, 1.9, 0.76.
+## How close it is (`python -m fastsim.parity`: super_audit's scenes in the real game and here)
 
-## Result in the real game (`ladder` field battles, Piper vs nine native bots)
+| | damage | movement | pull | push | summons |
+|---|---|---|---|---|---|
+| attacks | 93 of 106 | 106 | | | 106 |
+| supers | 85 of 106 | 102 | 97 | 100 | 104 |
+
+Agree = within 20 %, or 150 damage or 100 units apart. One scene per brawler, one target standing still. Some misses are the scene's (Surge, Clancy
+and Byron hit nothing in the host's). Too strong here: Crow, Bo, Brock, Barley, Lumi (supers that scatter). Piper's own kit was
+checked in more detail: jump time, landing, four bombs (six hypercharged) and when each goes off.
+
+## Not copied yet
+
+79 gadgets, star powers other than Piper's, R-T's and Draco's supers, Charlie's cocoon, Willow's control, map objects other than walls.
+
+## First version in the real game (`ladder` field battles, Piper vs nine native bots)
 
 | player | battles | rank (95 %) | win | top 3 | kills | dealt | taken | hits / shot | storm deaths | seconds alive | rank vs native | win vs native |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -42,10 +59,5 @@ Constants come from the tables and from recordings of the host (docstring of `fa
 `--lr 7e-4 --ent .005`; both `--mb 4096 --epochs 2 --envs 384 --p-bots .7`). At 15 minutes: 4.45 ± 0.56 and 19 % over 100 battles.
 It was never trained with a delay or without its place, so those two rows are what the live bot would lose today, not a limit.
 
-These read the battle state cleanly: no vision noise, and Piper's place on the map is known. `noloc` blanks that place,
+Numbers of the first version (three families of supers, no kits, clean eyes). These read the battle state cleanly: no vision noise, and Piper's place on the map is known. `noloc` blanks that place,
 `delay1` holds each action back one decision (0.2 s).
-
-## Not copied yet
-
-Gadgets, star powers, gears, hypercharge, summons, status effects, breakable walls, most supers' real effects, vision noise.
-The bot has no way to know its place on the map yet.
