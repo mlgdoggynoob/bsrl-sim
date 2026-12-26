@@ -8,6 +8,7 @@ import torch, torch.nn as nn, torch.nn.functional as F
 NMOVE, NFIRE, NOFF = 17, 5, 9
 NAIM = 3                   # fire 1-3 (attack, super, gadget) pick a target
 READY = (3, 5, 7, 8)      # self columns that open attack, super, gadget, hypercharge
+REACH = 53                 # self column: her range / 3000
 
 
 def mlp(i, h, o): return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU(), nn.Linear(h, o), nn.ReLU())
@@ -27,7 +28,8 @@ class Net(nn.Module):
         E, U, P, A, X, C = (c.view(B, S["K" + k], -1) for c, k in zip(cut[2:], "EUPABC")); pool = lambda f, r: f(r) * (r[..., :1] > .5)
         e, u, p, a, x, c = pool(self.en, E), pool(self.un, U), pool(self.pj, P), pool(self.ar, A), pool(self.bx, X), pool(self.cu, C)
         h = self.trunk(torch.cat([self.me(cut[0]), self.tiles(cut[1]), e.amax(1), e.sum(1) / 3, u.amax(1), p.amax(1), a.amax(1), x.amax(1), c.amax(1)], 1))
-        ready = cut[0][:, list(READY)] > .5; keys = torch.cat([self.k_en(e), self.k_un(u), self.k_bx(x)], 1); here = torch.cat([E[..., 0], U[..., 0], X[..., 0]], 1) > .5; return h, ready, keys, here
+        ready = cut[0][:, list(READY)] > .5; rng = cut[0][:, REACH:REACH + 1] + .05      # an attack needs an enemy (seen or remembered), summon or box in reach: else every bar went into empty ground
+        ready = torch.cat([ready[:, :1] & (((E[..., 0] > .5) & (E[..., 14] > .5)).any(1) | ((U[..., 0] > .5) & (U[..., 3] < rng)).any(1) | ((X[..., 0] > .5) & (X[..., 3] < rng)).any(1))[:, None], ready[:, 1:]], 1); keys = torch.cat([self.k_en(e), self.k_un(u), self.k_bx(x)], 1); here = torch.cat([E[..., 0], U[..., 0], X[..., 0]], 1) > .5; return h, ready, keys, here
 
     def heads(self, h, ready, keys, here):
         S = self.S; mv, fi, of, dr = torch.split(self.pi(h), [NMOVE, NFIRE, NOFF, S["NDIR"] * NAIM], 1); q = self.q(h).view(len(h), NAIM, -1); t = q @ keys.transpose(1, 2).to(q.dtype) / 8
