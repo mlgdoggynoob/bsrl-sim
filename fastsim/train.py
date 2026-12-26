@@ -66,7 +66,7 @@ class Group:
 def args(argv=None):
     ap = argparse.ArgumentParser(); A = ap.add_argument
     A("--run", required=True); A("--minutes", type=float, default=30); A("--envs", type=int, default=512); A("--steps", type=int, default=32); A("--epochs", type=int, default=2); A("--mb", type=int, default=8192); A("--threads", type=int, default=0)
-    A("--lr", type=float, default=5e-4); A("--lr-end", type=float, default=1e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.01); A("--ent-end", type=float, default=.002); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
+    A("--lr", type=float, default=5e-4); A("--lr-end", type=float, default=1e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.01); A("--ent-end", type=float, default=.002); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.5); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
     A("--vision", type=float, default=1.0, help="scale of the bot's eyes' errors and delay"); A("--p-vision", type=float, default=.8); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
@@ -105,6 +105,7 @@ def train(a, quiet=False):
         b["OK"][t] = up(m); full = torch.zeros((S, 4), dtype=torch.long, device=dev); full.index_copy_(0, ix, x)
         if len(io): full.index_copy_(0, jo, y)
         q.full = full.to("cpu").numpy().astype(np.int32); q.m = m
+    lrk = ck.get("lrk", 1.0) if ck else 1.0
     while True:
         el = t_prev + time.time() - t0; fr = min(1, el / 60 / a.minutes)
         if fr >= 1 or (a.updates and u - u0 >= a.updates) or (a.secs and u - u0 > 2 and time.time() - t0 > a.secs): break
@@ -125,7 +126,7 @@ def train(a, quiet=False):
             for t in range(T - 1, -1, -1): nd = 1 - b["D"][t]; dl = b["R"][t] + a.gamma * b["V"][t + 1] * nd - b["V"][t]; g_ = (dl + a.gamma * a.lam * nd * g_) * b["OK"][t]; adv[t] = g_
             b["ADV"] = adv; b["RET"] = adv + b["V"][:T]
         ok = torch.cat([b["OK"].reshape(-1) for b in B]); c = lambda k: torch.cat([b[k][:T].reshape((T * S,) + b[k].shape[2:]) for b in B]) if not a.gru else torch.cat([b[k][:T] for b in B], 1); nk = int(ok.sum()); dec += nk; ent = a.ent + (a.ent_end - a.ent) * fr
-        for q in opt.param_groups: q["lr"] = a.lr + (a.lr_end - a.lr) * fr
+        for q in opt.param_groups: q["lr"] = lrk * (a.lr + (a.lr_end - a.lr) * fr)
         bl, bg, br = c("LP"), c("ADV"), c("RET"); st = []; mk = torch.cat([b["OK"] for b in B], 1); g2 = bg[mk] if a.gru else bg.reshape(-1)[ok]; mu, sd = g2.mean(), g2.std() + 1e-6; stop = False
         for ep in range(a.epochs):
             if stop: break
@@ -142,15 +143,16 @@ def train(a, quiet=False):
                     with ac(): lg, vv, _ = fwd(O)
                 lp, en = logp_ent(lg, ba); vv = vv.float(); r = (lp - l0).exp(); adv = (adv - mu) / sd; pl = -torch.min(r * adv, r.clamp(1 - a.clip, 1 + a.clip) * adv).mean(); vl = .5 * (vv - ret).pow(2).mean(); loss = pl + .5 * vl - ent * en.mean()
                 opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); st.append(torch.stack([vl.detach(), en.mean().detach(), ((r - 1) - (lp - l0)).mean().detach()]))
-            if float(torch.stack(st)[-len(parts):, 2].mean()) > a.kl_stop: stop = True
+            kl = float(torch.stack(st)[-len(parts):, 2].mean()); stop = kl > a.kl_stop
+        if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 10))
         u += 1; now = time.time(); el = t_prev + now - t0
         for q in G: hist.extend(q.hist); q.hist = []
-        state = lambda: dict(ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
+        state = lambda: dict(lrk=lrk, ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
         if now - tsnap > a.snap_min * 60: tsnap = now; p = os.path.join(out, "s%07d.pt" % u); save(net, p, ticks=a.ticks, dec=dec); snaps.append(p)
         if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"])
         if now - tsave > a.save_min * 60: tsave = now; save(net, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
         if not quiet and (now - tl > a.eval_min * 60 or u == u0 + 1):
-            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
+            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(opt.param_groups[0]["lr"], 6), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
             print(json.dumps(row), flush=True); log.write(json.dumps(row) + "\n"); log.flush()
     sp = (dec - dec0) / (time.time() - t0); pool.shutdown()
     if quiet: return sp

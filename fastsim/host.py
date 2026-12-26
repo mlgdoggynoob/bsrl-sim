@@ -9,6 +9,7 @@ again with another mode on the same hosts:
   bot     the live bot's eyes and hands: detector misses and jitter, 1-5 ticks of delay, brawlers known 3 times in 4, place known
   noloc   bot, and her place on the map is not known
   delay2 / delay4 / ...   clean with that many ticks of delay
+  native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 Every player carries a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: none, the first tables)."""
 import argparse, functools, json, multiprocessing as mp, os, time
 import numpy as np
@@ -94,7 +95,7 @@ def play(a, ks, conn, w):
         from fastsim.net import load, act
         from nbpc.maenv import MAEnv
         torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks)
-        def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster), k, a.plain); c["tag"]["v"] = v; return c
+        def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain); c["tag"]["v"] = v; return c
         # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
         env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True)
         cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []
@@ -106,6 +107,7 @@ def play(a, ks, conn, w):
                 if s.state == "idle": break
                 if not len(idn): continue
                 r = s.inst.resp
+                if s.cfg["tag"]["v"] == "native": env.send(idn, np.zeros((len(idn), 4), np.int64)); continue
                 if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt); q = []; mv = 0; n = 0; h = None
                 if n % dt == 0:
                     S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32); L.fs_aim(S.p, 0, x, an, di); L.fs_last(S.p, 0, int(x[0]), int(x[1]))
@@ -125,7 +127,7 @@ def main():
     A("--ckpt", required=True); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); a = ap.parse_args()
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or "fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
-    var = {a.mode: a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: nm + "_" + v; path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
+    var = {a.mode: a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: v if v == "native" else nm + "_" + v; path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
     todo = [(v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])]; ctx = mp.get_context("spawn"); left = []; ps = []
     for w in range(min(a.n, len(todo))): c, d = ctx.Pipe(); p = ctx.Process(target=play, args=(a, todo[w::a.n], d, w), daemon=True); p.start(); d.close(); left.append(c); ps.append(p)
     t0 = time.time(); k = 0
@@ -138,15 +140,15 @@ def main():
             with open(path[r["tag"]["v"]], "a") as f: f.write(json.dumps(r) + "\n")
             k += 1
             if k % 25 == 0: print(nm, k, "%.0f s" % (time.time() - t0), flush=True)
-    LA.report(out, [n for n in ("native", "rules") if os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])
+    LA.report(out, [n for n in ("native", "rules") if n not in var and os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])
 
 
-def compare(ckpt, dump, n=48):
-    """observations of the same policy here and there: the columns whose mean or spread differ most (python -c "import fastsim.host as H; H.compare(ckpt, dump)")"""
+def compare(ckpt, dump, n=50, maps=25):
+    """observations of the same policy here and there (maps = battles dumped, at most 25): the columns whose mean or spread differ most (python -c "import fastsim.host as H; H.compare(ckpt, dump)")"""
     import glob, torch, fastsim as F
     from fastsim.net import load, act
     net, ck = load(ckpt); L = F.lib(); L.fs_ticks(ck["ticks"]); X = np.concatenate([np.load(p) for p in glob.glob(dump + ".*.npy")]); Y = []; nb = len(F.rows()[0]); pip = F.rows()[0].index("Sniper")
-    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **F.vision(1, g))[0]; return e % len(F.maps()), br, b
+    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **F.vision(1, g))[0]; return e % maps, br, b
     v = F.Vec(n, s, seed=3); live = np.ones(n, bool); a = np.zeros((n * 10, 4), np.int32)
     while live.any(): o = v.obs[::10].copy(); Y.append(o[live]); (x, _, _), _ = act(net, torch.as_tensor(o)); a[::10] = x.numpy(); _, d, _ = v.step(a); live &= ~d[::10].astype(bool); v.over[:] = 0
     Y = np.concatenate(Y); S = L.S; names = ["self%d" % i for i in range(S["FS"])] + ["ray%d.%s" % (i // 4, "wmbg"[i % 4]) for i in range(S["NME"] - S["FS"] - 242)] + ["tile%d" % i for i in range(242)]
