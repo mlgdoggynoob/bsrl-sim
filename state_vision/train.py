@@ -24,7 +24,7 @@ from state_vision import labels as LB
 from state_vision.data import C, K, TICK_S, TILE, W, H, names, read, tile_map, to_ground
 from state_vision.net import BINARY, FINE, GH, GROUP, GW, NC, NR, NT, PAD, SCALE, SHOTS, ST, build, cell_px, fill, heads, split, _params
 
-FAST = 12.0                              # tiles / s, --crowd: about the fastest fifth of the enemy shots (5 rendered battles)
+FAST = 12.0                              # tiles / s, --crowd: the fastest 14 % of the enemy shots (6 rendered battles)
 SIG = np.where(GROUP == 1, .7, 1.0)      # heat spot size in cells
 WR = np.array([1, 1, .5, .5, .2, .2, 2, .5], np.float32)   # loss weight per regression channel (cells, tiles / s, fraction, shots / tiles)
 
@@ -131,7 +131,7 @@ class Frames:
         if self.train: fs = augment(fs, rng)
         o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]; heat, reg, m = targets(o, z["me"][i]); tile, ph = tile_targets(z, i, self.cg)
         out = np.concatenate(fs, 2).transpose(2, 0, 1), np.array([a, b], np.float32) * TICK_S, heat, np.nan_to_num(reg), m * np.isfinite(reg), tile, ph; ex = {}
-        if self.fine: h, r, m = targets(o, z["me"][i], True); ex.update(shot_heat=h, shot_reg=np.nan_to_num(r), shot_m=m * np.isfinite(r))
+        if self.fine: h, r, m = targets(o, z["me"][i], True); ex.update(shot_heat=h, shot_reg=np.where(m > 0, r, np.nan))
         if self.lb and self.lb[n]:
             q = self.lb[n]; k = slice(q["obj_off"][i], q["obj_off"][i + 1]); ex.update(sig=signal_targets(q["obj"][k], q["sig"][k]), own=(q["own"][i] / _scale(LB.OWN)).astype(np.float32))
         return out + (ex,) if ex else out
@@ -162,7 +162,7 @@ def loss(o, gap, heat, reg, m, tile, ph, ex=None):
     """-> sum, its parts: PARTS, those of heads that are not there left out"""
     if ex is not None:
         o = split(o); l, p = loss({k: o[k] for k in PARTS[:4]}, gap, heat, reg, m, tile, ph)
-        if "shot_heat" in ex: lh, lr = spots(o["shot_heat"].float(), ex["shot_heat"]), places(o["shot_reg"].float(), ex["shot_reg"], ex["shot_m"]); l, p = l + lh + lr, (*p, lh, lr)
+        if "shot_heat" in ex: lh, lr = spots(o["shot_heat"].float(), ex["shot_heat"]), places(o["shot_reg"].float(), ex["shot_reg"].nan_to_num(), ex["shot_reg"].isfinite()); l, p = l + lh + lr, (*p, lh, lr)
         if "sig" in ex: a, b = signal_loss(o["sig"], ex["sig"], LB.SIG, 36), signal_loss(o["own"], ex["own"], LB.OWN, 4); l, p = l + a + b, (*p, a, b)   # 36 cells = 4 objects
         return l, p
     import torch.nn.functional as F
@@ -200,9 +200,7 @@ def parts_of(a):
 
 def speed(a):
     """images / s of the loader alone, from the disk and not from the page cache"""
-    import resource
-    from torch.utils.data import DataLoader
-    tr, _, _ = parts_of(a); ds = frames(a, tr); held = lambda: resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    tr = parts_of(a)[0]; ds = frames(a, tr)
     for b in tr:
         with open(b + ".jpgs", "rb") as f: os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
     size = sum(os.path.getsize(b + ".jpgs") for b in tr) / 1e9; it = iter(loader(a, ds, 10 ** 6)); t = time.time(); next(it); t0 = time.time(); n = 0
@@ -314,7 +312,7 @@ def check():
     out = {k: v.copy() for k, v in split(np.zeros((1, sum(OUT.values()), GH, GW), np.float32)).items()}; out["tile"][0, 0] = 20; on = lambda x: np.where(x == 1, 9, -9).astype(np.float32); one = lambda v: torch.tensor(v)[None]
     out.update(heat=on(h)[None], reg=r[None], shot_heat=on(fh)[None], shot_reg=fr[None], sig=np.nan_to_num(t)[None], own=np.nan_to_num(ow / _scale(LB.OWN))[None], known=np.ones(len(LB.SIG) + len(LB.OWN), bool))
     for k in np.flatnonzero([q in BINARY for q in LB.SIG]): out["sig"][0, k] = np.where(t[k] > .5, 9, -9)
-    y = [*map(one, (np.zeros(2), h, r, m, tile, np.zeros((4, GH, GW), np.float32))), dict(shot_heat=one(fh), shot_reg=one(fr), shot_m=one(fm), sig=one(t), own=one((ow / _scale(LB.OWN)).astype(np.float32)))]
+    y = [*map(one, (np.zeros(2), h, r, m, tile, np.zeros((4, GH, GW), np.float32))), dict(shot_heat=one(fh), shot_reg=one(np.where(fm > 0, fr, np.nan)), sig=one(t), own=one((ow / _scale(LB.OWN)).astype(np.float32)))]
     f = lambda: loss({k: torch.tensor(v) for k, v in out.items()}, *y); l, q = f(); assert l < .01 and len(q) == len(PARTS), q
     out["heat"][0, 7, 51, 102] = 9; assert f()[0] == l; out["heat"][0, 8, 51, 102] = 9; assert f()[0] > l + 1; out["heat"][0, 8, 51, 102] = -9
     out["own"][0, 0] += 1; out["own"][0, 6] += 1; assert abs(f()[1][-1].item() - .9 / 4 / len(LB.OWN)) < 1e-6; out["own"][0, 0] -= 1   # .9 = smooth L1 of 1; a signal without a label costs nothing

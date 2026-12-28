@@ -10,12 +10,12 @@
 #           newbrawler  the full run's options without WITHOUT=A,B (names of characters.csv), 6,000 steps: does it hold for a new brawler?
 #   --dry: print the commands and stop. Calling a stage again goes on where it stopped (a finished step is skipped, a training goes
 #   on from last.pt); the first step that fails ends it. Nothing here starts by itself.
-#   Settings and their defaults: DATA=~/data/sv1 RUNS=~/runs/vision BATCH=16 WORKERS=14 VAL=20 STEPS=6000 FULL_STEPS=50000 LOADER=random
+#   Settings and their defaults: DATA=~/data/sv1 RUNS=~/runs/vision BATCH=16 WORKERS=14 VAL=20 STEPS=6000 FULL_STEPS=50000 LOADER=random EXTRA="more train flags"
 set -euo pipefail
 stage=${1:?launch_vision: STAGE needed (labels, speed, runs, full, signals, newbrawler)}; dry=${2:-}
 case $dry in ""|--dry) ;; *) echo "launch_vision: unknown option $dry"; exit 2;; esac
 DATA=${DATA:-$HOME/data/sv1}; RUNS=${RUNS:-$HOME/runs/vision}; STEPS=${STEPS:-6000}; FULL_STEPS=${FULL_STEPS:-50000}; WORKERS=${WORKERS:-14}
-common=(--batch "${BATCH:-16}" --workers "$WORKERS" --val "${VAL:-20}")
+common=(--batch "${BATCH:-16}" --workers "$WORKERS" --val "${VAL:-20}" --prefetch 2 ${EXTRA:-})   # 2 ready batches a worker: 28 of 250 MB (all heads), 4 would need 14 GB of /dev/shm
 
 flags() { case $1 in
   A) ;;
@@ -58,11 +58,11 @@ case $stage in
     for r in A B C D; do f=$(flags $r); train $r "$STEPS" --base "$b" --every 1000 --loader "${LOADER:-random}" $f; done
     c=(python -m state_vision.tune --compare "$RUNS"/{A,B,C,D} --out "$RUNS/keep.txt"); echo "+ ${c[*]}"; [ -n "$dry" ] || "${c[@]}";;
   full) b=$(base) || { echo "$b"; exit 2; }; k=$(kept); f=$(flags "$k"); echo "options of run $k"
-    train full "$FULL_STEPS" --base "$b" --every 5000 --loader blocks --prefetch 2 $f;;
+    train full "$FULL_STEPS" --base "$b" --every 5000 --loader blocks $f;;
   signals) r=$RUNS/signals
-    step "$r/.train" python -m state_vision.train "$DATA/train" --out "$r" --from "$RUNS/full/last.pt" --only-signals 1 --steps "$STEPS" --every 1000 --loader blocks --prefetch 2 "${common[@]}" --labels new
+    step "$r/.train" python -m state_vision.train "$DATA/train" --out "$r" --from "$RUNS/full/last.pt" --only-signals 1 --steps "$STEPS" --every 1000 --loader blocks "${common[@]}" --labels new
     finish "$r" "$RUNS/full/thr.txt";;
   newbrawler) b=$(base) || { echo "$b"; exit 2; }; k=$(kept); f=$(flags "$k")
-    train newbrawler "$STEPS" --base "$b" --every 1000 --loader blocks --prefetch 2 --without "${WITHOUT:?launch_vision: WITHOUT=A,B needed}" $f;;
+    train newbrawler "$STEPS" --base "$b" --every 1000 --loader blocks --without "${WITHOUT:?launch_vision: WITHOUT=A,B needed}" $f;;
   *) echo "launch_vision: unknown stage $stage"; exit 2;;
 esac
