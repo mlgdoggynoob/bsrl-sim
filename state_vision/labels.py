@@ -51,6 +51,7 @@ FAR = 180            # units between the drawn and the logic place: me at a walk
 FAR_T = 1.5          # and for shots this many ticks of their own flight (they are .43 back, 1.1 in the first drawn frame)
 HP_STEP = .01        # share of the bar in one tick: the drawn HP is one tick old; under this (pets that wear out) the error does not matter
 ENDED = 2            # frames: the client draws a shot for .1 s after its end
+TURN = 3             # ticks a facing must hold (within 37 degrees): the model turns, it does not jump
 WIND = 3             # ticks before a shot that count as winding up
 FLASH, FADE = ("Damage", "BulletExplosion", "Pushback", "Stun", "DamageAndStatusEffect", "Effect"), 6   # areas that act once and are drawn as one burst: they stay in the dump for .7 s, most
                      # bursts are gone after .3 s (Tick's, Bo's), some are not (Lumi's): from then on neither a thing to find nor nothing
@@ -160,7 +161,7 @@ def label(z):
             if p is not None and r[6] > 0:   # facing as the game turns a model: to the shot while attacking, else to the walk; kept when standing
                 fan = np.array(first.get(j, {}).get(i, [(0, 0)])); s = fan.sum(0) * (np.hypot(*fan.sum(0)) > .3 * np.hypot(*fan.T).sum())   # a fan of shots: its middle; a circle points nowhere
                 if np.hypot(*s) <= 5 and q is not None and r[14] <= 0: s = (r[3] - q[3], r[4] - q[4])
-                if np.hypot(*s) > 5: face[j, clip[i]] = np.array(s) / np.hypot(*s)
+                if np.hypot(*s) > 5: s = np.array(s) / np.hypot(*s); old = face.get((j, clip[i])); face[j, clip[i]] = s, old[1] if old and s @ old[0] > .8 else i
             if r[6] <= 0 or r[19] != 1: continue
             box = int(r[1]) in G.BOX_IDS; o = int(r[2])
             if o < 0 and not box: continue
@@ -173,7 +174,7 @@ def label(z):
                 e = status(o); im = max(float(r[11] > 0), np.nan_to_num(e.get("immune", 0.0))); s.update(e, immune=im, super=np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan)
                 if o == me: own[i, [O[k] for k in ("super", *STATUS)]] = [s.get(k, np.nan) for k in ("super", *STATUS)]
                 f = face.get((j, clip[i])); new = first.get(j, {}); go = [k for k in range(1, WIND + 1) if i + k in new and same(i, i + k)]
-                if f is not None and face_on: s["face_x"], s["face_y"] = f
+                if f is not None and face_on and i - f[1] >= TURN: s["face_x"], s["face_y"] = f[0]
                 if go: s["windup"] = 1.0 if r[14] > 0 else np.nan   # an attack that starts in the next ticks cannot be seen yet
                 elif same(i, i + WIND): s["windup"] = 0.0
             elif not box:
@@ -216,7 +217,7 @@ def label(z):
         if pst is not None:
             g = {k: float(v[i, me]) for k, v in pst.items()}
             if g["hyp_max"] > 0: own[i, O["hyper_charge"]] = min(1.0, g["hyp_charge"] / g["hyp_max"]); own[i, O["hyper_on"]] = g["hyp_left"] > 0
-            if g["gad_kind"] > 0: own[i, O["gadget_ready"]] = g["gad_charges"] > 0 and g["gad_cd"] <= 0; own[i, O["gadget_uses"]] = g["gad_charges"]; own[i, O["gadget_cd"]] = max(0, g["gad_cd"]) * TICK_S
+            if g["gad_kind"] > 0: own[i, O["gadget_ready"]] = g["gad_charges"] > 0 and g["gad_cd"] <= 0; own[i, O["gadget_uses"]] = g["gad_charges"] if g["gad_charges"] < 100 else np.nan; own[i, O["gadget_cd"]] = max(0, g["gad_cd"]) * TICK_S
     a = np.array(rows, np.float64).reshape(-1, len(LCOLS)); s = np.array(sig, np.float32).reshape(-1, len(SIG)); fr = np.array(frame, int); q = np.array(xyz, float).reshape(-1, 3); cam = z["cam"][fr].T
     a[:, L["u"]], a[:, L["v"]] = to_px(*q.T, cam, P); a[:, L["gu"]], a[:, L["gv"]] = to_px(a[:, L["gx"]], a[:, L["gy"]], 0, cam, P)
     f = a[:, L["flag"]].astype(int); a[(f & BAD_VEL) > 0, L["vx"]:L["vy"] + 1] = np.nan
@@ -293,7 +294,7 @@ def check():
     r = at(4, 2); assert tuple(sig[r, :3]) == (800, 2000, 1) and val(at(4, 1), "super") == .25 and val(at(4, 7), "hp_abs") == 1000 and np.isnan(val(at(4, 7), "super"))
     assert [val(at(i, 2), "windup") for i in range(1, 5)][1:3] == [1, 0] and np.isnan(val(at(1, 2), "windup")) and np.isnan(val(at(6, 2), "windup")) and val(at(4, 3), "windup") == 0
     assert np.isnan(val(at(4, 2), "face_x")); q = label(dict(z, facing=1)); face = lambda i, j: q["sig"][at(i, j), S["face_x"]:S["face_y"] + 1].tolist()
-    assert face(1, 2) == [1, 0] and face(3, 2) == face(6, 2) == [0, 1] and np.isnan(face(1, 1)).all()                   # walk, then the aim of the shot
+    assert np.isnan(face(3, 2)).all() and face(4, 3) == [1, 0] and np.isnan(face(5, 2)).all() and face(6, 2) == [0, 1] and np.isnan(face(1, 1)).all()                   # walk, then the aim of the shot
     assert [val(at(i, 1), "immune") for i in (1, 2)] == [1, 0] and np.isnan(val(at(2, 1), "stun"))
     r = at(1, 23); assert val(r, "lob") == 1 and np.allclose(sig[r, S["land_dx"]:S["land_t"] + 1], (800 / 300, 0, .4)) and val(at(1, 20), "width") == .5 and val(r, "width") == 0 and val(r, "damage") == 900   # 8 of 10 steps to go
     assert val(at(1, 20), "lob") == 0 and np.isnan(val(at(1, 20), "land_t"))

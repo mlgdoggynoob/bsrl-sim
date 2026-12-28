@@ -24,7 +24,7 @@ others close by with full supers; --settle N = the last N ticks before a clip go
 Frames of one `clip` are consecutive ticks (50 ms); test clips are long so that trackers can run on them.
 obj has only what the client draws in the frame: u, v = pixel of the drawn point, gx, gy = its place on the ground.
 """
-import argparse, glob, os, sys, time, zlib
+import argparse, functools, glob, os, sys, time, zlib
 from fractions import Fraction
 import numpy as np
 
@@ -133,10 +133,21 @@ def tables(split, only="", without=""):
     return maps, skins, D.THEMES
 
 
+@functools.lru_cache(None)
+def gadget_cards():
+    """brawler -> its gadget cards that a drawn battle survives: those with a countdown over the head (accessories.csv ShowCountdown: Sandy's
+    sleep, Tara's and Buzz's vision, ...) crash the client within the first 50 ticks"""
+    import env_v5 as E
+    from nbpc import diversity as D
+    bad = {r["Name"] for r in D._rows("accessories.csv", live=False) if r["ShowCountdown"].lower() == "true"}; card = [r for r in D._rows("cards.csv", live=False) if r["Name"]]
+    return {b: [c for c in cs if card[c % 1000000]["Skill"] not in bad] for b, cs in E.gadget_cards().items()}
+
+
 def with_kits(div, chr_, rng):
     """the battle setup with a gadget, a star power, two gears and a hypercharge for everybody (fastsim/host.py kit() without Piper's own)"""
     import env_v5 as E
-    return E.with_hyper(E.with_gears(E.with_star_powers(E.with_gadgets(dict(div=div, tag=dict(chr=chr_)), rng), rng), rng))["div"]
+    div = {**div, "gadget": [int(rng.choice(g)) if (g := gadget_cards().get(b)) else 0 for b in chr_]}
+    return E.with_hyper(E.with_gears(E.with_star_powers(dict(div=div, tag=dict(chr=chr_)), rng), rng))["div"]
 
 
 def orders(r, pos, li, rng, p):
@@ -348,6 +359,9 @@ def check():
     assert not set(m[0]) & set(t[0]) and not {s for v in m[1].values() for s in v} & {s for v in t[1].values() for s in v}
     print(f"data OK: train {len(m[0])} maps, {len(m[1])} brawlers, {sum(map(len, m[1].values()))} skins; test {len(t[0])}, {len(t[1])}, {sum(map(len, t[1].values()))}")
     a = tables("all"); assert len(a[0]) == len(m[0]) + len(t[0]) and set(tables("all", "Sniper,Crow")[1]) == {"Sniper", "Crow"} and "Crow" not in tables("train", "", "Crow")[1]
+    import env_v5 as E
+    g, all_ = gadget_cards(), E.gadget_cards(); assert 0 < sum(map(len, all_.values())) - sum(map(len, g.values())) < 30 and len(g["Sandstorm"]) == len(all_["Sandstorm"]) - 1
+    kit = with_kits({}, ["Sniper", "Crow"], np.random.default_rng(0)); assert all(len(kit[k]) == 2 for k in ("gadget", "star", "gear", "hyper")) and kit["gadget"][0] in g["Sniper"]
     from state_vision import labels
     labels.check()
 
