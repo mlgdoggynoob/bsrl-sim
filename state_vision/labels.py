@@ -49,6 +49,7 @@ STEP_SHOT = 500      # units a tick (33 tiles / s): ordinary shots go up to 350 
 JUMP = 100           # units: a step over this with neighbours under a third of it is a set-down, not a run (walking = 36 to 60, dashes last 3 ticks and more)
 FAR = 180            # units between the drawn and the logic place: me at a walk is up to 160 back, others 20, a dash at 300 a tick 130
 FAR_T = 1.5          # and for shots this many ticks of their own flight (they are .43 back, 1.1 in the first drawn frame)
+HP_STEP = .01        # share of the bar in one tick: the drawn HP is one tick old; under this (pets that wear out) the error does not matter
 ENDED = 2            # frames: the client draws a shot for .1 s after its end
 WIND = 3             # ticks before a shot that count as winding up
 GAP = 10             # ticks not stored: a birth or an end in a gap this long is known to .25 s
@@ -68,7 +69,7 @@ def load(base, z=None):
 @functools.lru_cache(None)
 def tables():
     """the game tables by row number (data id % 1000000), each row (pictured for my team, pictured for the other, ...):
-    shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label | item: + area row or None (what it sets off) | char: moves, shoots"""
+    shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label | item: + area row or None (what it sets off), goes off by itself | char: moves, shoots"""
     import csv
     from nbpc import diversity as D
     from obs_v5 import _HARM_T, _area_lut
@@ -97,7 +98,7 @@ def tables():
         areas.append((e or clip(r["OwnExportName"], r["BlueExportName"], r["NeutralExportName"], r["ExportNameTop"], r["BlueSCW"]), (e or clip(r["RedExportName"], r["NeutralExportName"], r["ExportNameTopRed"], r["RedSCW"])) and not yes(a, "DontShowToEnemy"),
                       num(a, "Radius") / TILE, *area(a or None), float(a.get("Type", "").startswith(("Heal", "Hot")) or num(al, "Healing") > 0), num(a, "TimeMs") / 1000, bool(lut[len(areas) + 1, 0] > 0 and lut[len(areas) + 1, 1:].any())))
     logic = {r["Logic"]: row[r["Name"]] for r in reversed(R["as_"])}   # an item names a skin row or a logic row
-    item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), None if "Soul" in r["Name"] else row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"]))) for r in R["it"]]   # Gus' souls: their team picks them up
+    item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), None if "Soul" in r["Name"] else row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"])), not yes(r, "CanBePickedUp")) for r in R["it"]]   # Gus' souls: their team picks them up
     char = [(float(num(r, "Speed") > 0), float(bool(r["AutoAttackProjectile"] or by["sk"].get(r["WeaponSkill"], {}).get("Projectiles")))) for r in R["ch"]]
     return dict(shot=shot, area=areas, item=item, char=char)
 
@@ -117,11 +118,11 @@ def label(z):
     ids = {}   # frames where an area is in the dump
     for i, d in enumerate(D):
         for r in d["items"]: ids.setdefault(int(r[0]), []).append(i)
-    first, seen = {}, set()   # (character, clip) -> frames where a new shot of theirs is there | direction of that shot
+    first, seen = {}, set()   # character -> {frame: directions of their shots that are new in it}
     for i, d in enumerate(D):
         for r in d["proj"]:
             j = int(r[0])
-            if j not in seen and same(i, i - 1): first.setdefault(int(r[8]), {}).setdefault(i, r)
+            if j not in seen and same(i, i - 1): first.setdefault(int(r[8]), {}).setdefault(i, []).append((r[3] - r[6], r[4] - r[7]) if r[6] or r[7] else (0, 0))
             seen.add(j)
     rows, sig, frame, xyz, tag = [], [], [], [], []; own = np.full((n, len(OWN)), np.nan, np.float32); face = {}; shooters = {int(r[8]) for d in D for r in d["proj"]}
 
@@ -154,16 +155,16 @@ def label(z):
             j = int(r[0]); p = ctl.get(j); q, w = prev.get(j), nxt.get(j)
             if r[18] != 0: continue
             if p is not None and r[6] > 0:   # facing as the game turns a model: to the shot while attacking, else to the walk; kept when standing
-                f = first.get(j, {}).get(i); s = (f[3] - f[6], f[4] - f[7]) if f is not None and (f[6] or f[7]) else None
-                if s is None and q is not None and r[14] <= 0: s = (r[3] - q[3], r[4] - q[4])
-                if s is not None and np.hypot(*s) > 5: face[j, clip[i]] = np.array(s) / np.hypot(*s)
+                fan = np.array(first.get(j, {}).get(i, [(0, 0)])); s = fan.sum(0) * (np.hypot(*fan.sum(0)) > .3 * np.hypot(*fan.T).sum())   # a fan of shots: its middle; a circle points nowhere
+                if np.hypot(*s) <= 5 and q is not None and r[14] <= 0: s = (r[3] - q[3], r[4] - q[4])
+                if np.hypot(*s) > 5: face[j, clip[i]] = np.array(s) / np.hypot(*s)
             if r[6] <= 0 or r[19] != 1: continue
             box = int(r[1]) in G.BOX_IDS; o = int(r[2])
             if o < 0 and not box: continue
             step = lambda a, b: np.hypot(b[3] - a[3], b[4] - a[4]) if a is not None and b is not None else np.nan
             s0, s1, s2 = step(q, r), step(r, w), step(w, at[i + 2].get(j) if same(i, i + 2) else None); far = r[20] != G.NIL and np.hypot(r[3] - r[20], r[4] - r[21]) > FAR; flag = BAD_PLACE * far
             if s1 > STEP_CHAR or s1 > JUMP and s0 < s1 / 3 and s2 < s1 / 3 or far: flag |= BAD_VEL   # far: the picture slides after the logic
-            if r[7] <= 0 or r[6] > r[7] or q is not None and (q[6] != r[6] or q[7] != r[7]): flag |= BAD_HP
+            if r[7] <= 0 or r[6] > r[7] or q is not None and abs(q[6] / max(1, q[7]) - r[6] / max(1, r[7])) > HP_STEP: flag |= BAD_HP
             hp = min(1.0, r[6] / max(1, r[7])); s = dict(hp_abs=r[6], hp_max=r[7])
             if p is not None:
                 e = status(o); im = max(float(r[11] > 0), np.nan_to_num(e.get("immune", 0.0))); s.update(e, immune=im, super=np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan)
@@ -204,10 +205,10 @@ def label(z):
                 if not pic and not hurts: continue   # nothing to see and no harm: not there
                 add(cls, r, 9, 0 if pic else IGNORE, rule="area without a picture: ignore" if not pic else "" if old else "area without damage: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=0.0, left=end_of(j, i))
             elif r[1] // 1000000 == 18 and r[2] >= 0 and T["item"][row][0 if friend else 1]:
-                k = T["item"][row][2]
+                k, timed = T["item"][row][2:]
                 if k is None: add(cls, r, 9, IGNORE, z0=0, vel=(0.0, 0.0), rule="other item with a picture: ignore"); continue
                 _, _, rad, hurts, slows, heals, *_ = T["area"][k]
-                add(cls, r, 9, rule="mine or bomb: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=1.0, left=end_of(j, i))
+                add(cls, r, 9, rule="mine or bomb: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=1.0, left=end_of(j, i) if timed else np.nan)   # a mine waits for someone
         if pst is not None:
             g = {k: float(v[i, me]) for k, v in pst.items()}
             if g["hyp_max"] > 0: own[i, O["hyper_charge"]] = min(1.0, g["hyp_charge"] / g["hyp_max"]); own[i, O["hyper_on"]] = g["hyp_left"] > 0
