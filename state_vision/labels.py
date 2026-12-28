@@ -21,7 +21,7 @@ Areas on the ground = area effects, and items that set one off when stepped on (
 """
 import argparse, functools, os, re
 import numpy as np
-from state_vision.data import COLS, K, TICK_S, TILE, names, to_px
+from state_vision.data import CLASSES, COLS, K, TICK_S, TILE, names, to_px
 
 LCOLS = COLS + ("flag", "data")
 L = {n: i for i, n in enumerate(LCOLS)}
@@ -97,7 +97,7 @@ def tables():
         areas.append((e or clip(r["OwnExportName"], r["BlueExportName"], r["NeutralExportName"], r["ExportNameTop"], r["BlueSCW"]), (e or clip(r["RedExportName"], r["NeutralExportName"], r["ExportNameTopRed"], r["RedSCW"])) and not yes(a, "DontShowToEnemy"),
                       num(a, "Radius") / TILE, *area(a or None), float(a.get("Type", "").startswith(("Heal", "Hot")) or num(al, "Healing") > 0), num(a, "TimeMs") / 1000, bool(lut[len(areas) + 1, 0] > 0 and lut[len(areas) + 1, 1:].any())))
     logic = {r["Logic"]: row[r["Name"]] for r in reversed(R["as_"])}   # an item names a skin row or a logic row
-    item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"]))) for r in R["it"]]
+    item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), None if "Soul" in r["Name"] else row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"]))) for r in R["it"]]   # Gus' souls: their team picks them up
     char = [(float(num(r, "Speed") > 0), float(bool(r["AutoAttackProjectile"] or by["sk"].get(r["WeaponSkill"], {}).get("Projectiles")))) for r in R["ch"]]
     return dict(shot=shot, area=areas, item=item, char=char)
 
@@ -129,7 +129,7 @@ def label(z):
         f = ids[j]; a, b = f[0], f[-1]
         if b + 1 < n and tick[b + 1] - tick[b] <= GAP: return (tick[b + 1] - (tick[b + 1] - tick[b] - 1) / 2 - tick[i]) * TICK_S
         s = T["area"][int(at[i][j][1]) % 1000000][6] if at[i][j][1] // 1000000 == 17 else 0
-        if s and a and tick[a] - tick[a - 1] <= GAP: return max(0.0, s - (tick[i] - tick[a] + (tick[a] - tick[a - 1] - 1) / 2) * TICK_S)
+        if s and a and tick[a] - tick[a - 1] <= GAP: return max(0.0, s + TICK_S - (tick[i] - tick[a] + (tick[a] - tick[a - 1] - 1) / 2) * TICK_S)
         return np.nan
 
     for i, d in enumerate(D):
@@ -242,7 +242,64 @@ def sheet(folder, out, n=6, seed=0):
 
 
 def check():
-    pass
+    """one battle made by hand, 8 ticks, me = player 0 on the left; every rule and signal once"""
+    import state2 as G
+    from nbpc import diversity as D
+    T = tables(); ident = lambda f, t, name: t * 1000000 + [r["Name"] for r in D._rows(f, live=False) if r["Name"]].index(name)
+    pj, ar, it, ch = (functools.partial(ident, f, t) for f, t in (("projectiles_skin.csv", 6), ("area_effects_skin.csv", 17), ("items.csv", 18), ("characters.csv", 16)))
+    assert it("BattleRoyaleBuff") == G.CUBE_ITEM and {ch("LootBox")} == G.BOX_IDS and ch("Sniper") == G.SNIPER   # a data id counts the named rows
+    N = G.NIL; X, Y = 9000, 9000; tick = [100 + i for i in range(8)]
+
+    def char(i, data, own, x, y, hp=1000, cool=0, back=0, prot=0): return [i, data, own, x, y, 0, hp, 2000, 0, 0, 0, prot, 0, 3000, cool, 0, 0, 0, 0, 1, x - back, y, 0]
+
+    def shot(i, data, own, x, y, z=0, v=150, src=N, end=0, trav=0, per=0, lag=60): return [i, pj(data), own, x, y, z, x - v, y, src, 900, trav, per, end, 0, 1, *((x - lag, y, z) if lag is not None else (N,) * 3)]
+
+    def thing(i, data, own, x, y): return [i, data, own, x, y, 0, 0, 0, 1, x, y, 0]
+    st = []
+    for i in range(8):
+        P = [[0, 0, 1, 0, 1000, 4000, 1, 0], [1, 1, 2, 0, 4000, 4000, 1, 0], [2, 1, 3, 0, 0, 4000, 1, 0], [3, 0, 4, 0, 0, 4000, 1, 0]]
+        c = [char(1, G.SNIPER, 0, X, Y, back=400 if i == 0 else 140, prot=i < 2), char(2, G.SNIPER, 1, X + 40 * i, Y - 900, 800 if i >= 4 else 1000, cool=300 if i >= 2 else 0, back=17), char(3, G.SNIPER, 2, X + 200 * i, Y - 1500),
+             char(4, G.SNIPER, 3, X + (0 if i < 3 else 700), Y + 600), char(5, ch("MechanicTurret"), 1, X + 900, Y), char(6, ch("ShamanPet"), 0, X + 900, Y + 300), char(7, ch("LootBox"), -1, X - 900, Y), char(8, ch("ShamanPet"), 1, X + (0 if i < 4 else 160), Y + 900)]
+        j = [shot(20, "CactusProjectile", 1, X - 600 + 150 * min(i, 3), Y - 600, 400, end=1 if i >= 3 else 0), shot(21, "FuryProjectile", 1, X, Y - 300)]
+        if i >= 3: j.append(shot(22, "CactusProjectile", 1, X - 900, Y + 150 * i - 1200, src=2, lag=None)); j[-1][6:8] = [X - 900, Y + 150 * i - 1350]
+        if i < 5: j.append(shot(23, "VoodooProjectileEarth", 1, X - 900 + 100 * i, Y + 300, 500, 100, trav=100 + 100 * i, per=100))
+        a = [thing(30, ar("IceDudeUltiArea"), 1, X, Y), thing(31, ar("CactusSpikeExplosion"), 1, X, Y), thing(32, it("Mine"), 1, X, Y + 300), thing(33, it("SilencerHugger"), 1, X, Y), thing(34, G.CUBE_ITEM, -1, X, Y)] + [thing(35, ar("Bo_def_atk_area"), 0, X, Y)] * (i < 6) \
+            + [thing(36, ar("Barley_def_ulti"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)]
+        b = [v for r in P + c + j + a for v in r]; st.append(np.array([G.MAGIC, 8 + len(b), tick[i], len(P), len(c), len(j), len(a), 0] + b, "<i4"))
+    z = dict(st=np.concatenate(st).view(np.uint8), st_off=np.cumsum([0] + [4 * len(x) for x in st]), tick=np.array(tick), clip=np.zeros(8, int), local=np.zeros(8, int), cam=np.full((8, 2), 9000.0), obj=np.zeros((0, 12)))
+    o = label(z); obj, sig, off = o["obj"], o["sig"], o["obj_off"]; val = lambda i, name: sig[i, S[name]]
+
+    def at(i, j, k=None):
+        """row of object j in frame i, or None"""
+        q = [r for r in range(off[i], off[i + 1]) if obj[r, L["id"]] == j]; assert len(q) <= 1; return q[0] if q else None
+    F = lambda i, j: int(obj[at(i, j), L["flag"]])
+    r = at(2, 30); assert F(2, 30) == 0 and CLASSES[int(obj[r, 0])] == "enemy_area" and abs(obj[r, L["radius"]] - 1100 / 300) < 1e-6 and obj[r, L["data"]] == ar("IceDudeUltiArea") and val(r, "hurts") == 0   # an area that only makes slippery is drawn
+    assert F(2, 31) == IGNORE and val(at(2, 31), "hurts") == 1 and at(2, 37) is None                                    # harm without a picture; nothing to see and no harm
+    r = at(2, 32); assert F(2, 32) == 0 and val(r, "trap") == 1 and val(r, "hurts") == 1 and obj[r, L["radius"]] == 2 and val(at(2, 30), "trap") == 0 and F(2, 33) == IGNORE   # a mine; a thing stuck to someone
+    assert F(2, 21) == IGNORE and F(2, 20) == 0                                                                         # a shot without a picture
+    assert [None if at(i, 20) is None else F(i, 20) for i in range(8)] == [0, 0, 0, IGNORE, IGNORE, None, None, None]   # ended shots
+    import proj
+    P_ = proj.load_params(); r = at(2, 20); assert np.allclose(obj[r, 1:3], to_px(8640, 8400, 400, (9000, 9000), P_)) and obj[r, L["gx"]] == 8700 and np.allclose(obj[r, 10:12], to_px(8700, 8400, 0, (9000, 9000), P_))   # u, v: drawn
+    r = at(5, 22); assert np.allclose(obj[r, 1:3], obj[r, 10:12]) and np.allclose(obj[r, 5:7], (0, 10))                 # not in the client's list yet: the logic's place
+    assert np.allclose([obj[at(i, 3), L["vx"]] for i in range(7)], 200 / 15) and [F(i, 4) for i in range(5)] == [0, 0, BAD_VEL, 0, 0] and np.isnan(obj[at(2, 4), L["vx"]]) and obj[at(1, 4), L["vx"]] == 0   # a dash, a set-down
+    assert [F(i, 8) for i in range(5)] == [0, 0, 0, BAD_VEL, 0]                                                         # a jump of one tick under the limit
+    assert F(0, 1) == BAD_PLACE | BAD_VEL and F(1, 1) == 0 and [F(i, 2) for i in range(6)] == [0, 0, 0, 0, BAD_HP, 0]   # a sliding picture; HP one tick late
+    r = at(4, 2); assert tuple(sig[r, :3]) == (800, 2000, 1) and val(at(4, 1), "super") == .25 and val(at(4, 7), "hp_abs") == 1000 and np.isnan(val(at(4, 7), "super"))
+    assert [val(at(i, 2), "windup") for i in range(1, 5)][1:3] == [1, 0] and np.isnan(val(at(1, 2), "windup")) and np.isnan(val(at(6, 2), "windup")) and val(at(4, 3), "windup") == 0
+    assert np.isnan(val(at(4, 2), "face_x")); q = label(dict(z, facing=1)); face = lambda i, j: q["sig"][at(i, j), S["face_x"]:S["face_y"] + 1].tolist()
+    assert face(1, 2) == [1, 0] and face(3, 2) == face(6, 2) == [0, 1] and np.isnan(face(1, 1)).all()                   # walk, then the aim of the shot
+    assert [val(at(i, 1), "immune") for i in (1, 2)] == [1, 0] and np.isnan(val(at(2, 1), "stun"))
+    r = at(1, 23); assert val(r, "lob") == 1 and np.allclose(sig[r, S["land_dx"]:S["land_t"] + 1], (800 / 300, 0, .4)) and val(at(1, 20), "width") == .5 and val(r, "width") == 0 and val(r, "damage") == 900   # 8 of 10 steps to go
+    assert val(at(1, 20), "lob") == 0 and np.isnan(val(at(1, 20), "land_t"))
+    assert np.allclose([val(at(i, 35), "left") for i in (0, 5)], (.3, .05)) and np.allclose(val(at(3, 36), "left"), T["area"][ar("Barley_def_ulti") % 1000000][6] - .05) and np.isnan(val(at(3, 30), "left"))   # seen to go; table time; neither
+    assert (val(at(2, 5), "moves"), val(at(2, 5), "shoots"), val(at(2, 6), "moves"), val(at(2, 6), "shoots")) == (0, 1, 1, 0) and np.isnan(val(at(2, 2), "moves"))
+    from state_vision.data import PST
+    h = np.full((8, 4, len(PST)), -1); k = {n: i for i, n in enumerate(PST)}; own = lambda pst: dict(zip(OWN, label(dict(z, pst=pst, pst_cols=np.array(PST)))["own"][3].tolist()))
+    for a, b in dict(hyp_left=0, hyp_charge=500, hyp_max=2000, gad_charges=2, gad_cd=60, gad_kind=1, gear_shield=0).items(): h[:, 0, k[a]] = b
+    a = own(h); assert (a["super"], a["hyper_charge"], a["hyper_on"], a["gadget_ready"], a["gadget_uses"], a["gadget_cd"]) == (.25, .25, 0, 0, 2, 3) and np.isnan(a["stun"]) and np.isnan(o["own"][3, O["hyper_charge"]])
+    h[:, 0, k["st_flags"]] = 1 << 2 | 1 << 4; a = own(h); assert [a[x] for x in STATUS] == [0, 0, 1, 0, 1, 0]
+    assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 8 and o["counts"][RULES.index("area without damage: added")] == 8
+    print("labels OK:", len(T["area"]), "areas,", len(T["shot"]), "shots,", sum(not a[0] for a in T["shot"]), "of them without a picture")
 
 
 if __name__ == "__main__":
