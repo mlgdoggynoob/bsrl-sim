@@ -103,6 +103,54 @@ The three are within each other's error. Her place on the map was right in 99.4 
 What this does not test: the detector on real frames, touches on the emulator, the start of the battle clock, thrown shots (the bot
 cannot tell them from straight ones).
 
+## The drawn exam (`--mode pixels_*`): which battles crash, and why (2026-12-28)
+
+27 of the first 60 battles killed the drawn host in their first tick, the same ones for every player. Each had a card whose owner gets
+a second bar on the client that the simulation does not send (the player-card cases that `engine/native/loader/bar_fix.c` leaves out),
+so the client misreads the first snapshot; the crash site differs from battle to battle:
+
+| card | battles of 0-59 (of 0-99) | pairs run: crashes with the card, plays without |
+|---|---|---|
+| gadgets with a countdown over the head (`accessories.csv` ShowCountdown, 10 brawlers) | 22 (33) | battles 2, 4, 6 |
+| Mr. P's star power `SpawnerDude_unique` | 4 more (6 more) | battles 14, 20, 27, 51 |
+| Fang's star power `KickerDude_unique_2` | 1 more (1 more) | battle 54 |
+
+The other 33 of 0-59 play. Every other card `host.py` hands out (75 star powers, 202 gadgets, all with hypercharges) was drawn for up to 160 ticks,
+ten a battle: none crashes. Gears, maps, areas and Sandy herself are not a cause. `host.drawable()` swaps the bad cards for the brawler's other
+one in `pixels_*` (40 of 0-99 change, 27 of 0-59; the rest, and so every row played before, stay the same battle) and undrawn modes
+keep theirs. With the swap the first 400 ticks of battles 60-79 play, and 15 whole battles that used to crash (2, 4, 5, 6, 10, 12, 14, 19, 20, 23, 27-31) were
+played to the end by policy k4 (through `link`'s eyes) on a drawing host: no crash.
+
+`--want 60` plays battles 0, 1, 2, ... until every mode has the same 60. One whose host still dies three times goes into `crashed.json` beside the rows,
+by host build, and is left out for every mode, then and in later runs (delete the file to try them again).
+
+    # WSL, in ~/bsrl-sim after `source env.sh`; the files are the owner's
+    DET=/path/det_v8.onnx SEG=/path/seg_v6.onnx P=work/onnx/piper_fast.onnx B=../bsrl
+    # today's eyes, det + seg on every tick, and the state network: the same 60 battles each
+    python -m fastsim.host --mode pixels_today --also pixels_looks,pixels_state --want 60 --n 4 --name old --onnx $P --eyes work/onnx/sv_full.onnx,$DET,$SEG --bot $B
+    # a new network on those battles; its table starts with the old rows
+    python -m fastsim.host --mode pixels_state --want 60 --n 4 --name new --vs old_pixels_state,old_pixels_looks,old_pixels_today --onnx $P --eyes work/onnx/NEW.onnx,$DET,$SEG --bot $B
+    # perfect eyes on the same battles, not drawn
+    python -m fastsim.host --mode link --want 60 --drawn 1 --n 4 --name old --onnx $P --bot $B
+
+Undrawn modes in a run with `--drawn 1` play the drawn kits and save their rows as `*_drawn`; add `old_link_drawn` to `--vs` to see them.
+
+## What the signals are worth (`--mode link`, `--signals 1`)
+
+With `--signals 1` the bot's policy gets the numbers a reader could take off the screen (`o["sig"]`): HP numbers, thrown shots and their landing, width and
+damage of shots, areas that hurt, mines, still summons, her super and hypercharge bar and statuses. They come from the exact state with gaps (`botview.GAPS`): the
+HP gaps are measured with the digit reader on one drawn battle; all the others are assumed, since no network with signal outputs was trained yet. Policy k4, `link`, the same 298 battles
+(300 planned; the time ran out on two), 2 hosts, bot at 93b3e5d:
+
+| policy | rank (95 %) | win | top 3 | kills | seconds alive |
+|---|---|---|---|---|---|
+| signals off | 4.33 ± 0.28 | 10 % ± 3 | 47 % | 0.71 | 65 |
+| signals on | 4.25 ± 0.28 | 10 % ± 3 | 52 % | 0.81 | 69 |
+| on - off, battle by battle | -0.08 [-0.43, +0.28] | 0 points [-5, +4] | +6 points [-2, +13] | +0.10 [-0.07, +0.28] | +4 [-1, +10] |
+
+No gain shown. After 103 battles it had looked like one (-0.69 [-1.27, -0.12]), so do not read less than 300. A gain over 0.4 ranks for this policy is unlikely; a smaller one
+would need well over 1,000 battles. Brawlers were known 3 times in 4 here; `linkid0` (nobody known, where an HP number says more) and a policy trained longer were not tried.
+
 ## First version in the real game (`ladder` field battles, Piper vs nine native bots)
 
 | player | battles | rank (95 %) | win | top 3 | kills | dealt | taken | hits / shot | storm deaths | seconds alive | rank vs native | win vs native |
