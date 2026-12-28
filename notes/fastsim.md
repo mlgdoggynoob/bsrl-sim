@@ -105,9 +105,9 @@ cannot tell them from straight ones).
 
 ## The drawn exam (`--mode pixels_*`): which battles crash, and why (2026-12-28)
 
-27 of the first 60 battles killed the drawn host in their first tick, the same ones for every player. Each had a card whose owner gets
-a second bar on the client that the simulation does not send (the player-card cases that `engine/native/loader/bar_fix.c` leaves out),
-so the client misreads the first snapshot; the crash site differs from battle to battle:
+27 of the first 60 battles killed the drawn host in their first tick, the same ones for every player. Each had one of
+these cards. Likely reason (from the crash sites and `engine/native/loader/bar_fix.c`, not proved): the client gives their owner a second bar
+that the simulation does not send, so it misreads the first snapshot; the crash site differs from battle to battle:
 
 | card | battles of 0-59 (of 0-99) | pairs run: crashes with the card, plays without |
 |---|---|---|
@@ -115,13 +115,13 @@ so the client misreads the first snapshot; the crash site differs from battle to
 | Mr. P's star power `SpawnerDude_unique` | 4 more (6 more) | battles 14, 20, 27, 51 |
 | Fang's star power `KickerDude_unique_2` | 1 more (1 more) | battle 54 |
 
-The other 33 of 0-59 play. Every other card `host.py` hands out (75 star powers, 202 gadgets, all with hypercharges) was drawn for up to 160 ticks,
+The other 33 of 0-59 play (their first 100 to 400 ticks were drawn). Every other card `host.py` hands out (75 star powers, 202 gadgets, all with hypercharges) was drawn for up to 160 ticks,
 ten a battle: none crashes. Gears, maps, areas and Sandy herself are not a cause. `host.drawable()` swaps the bad cards for the brawler's other
 one in `pixels_*` (40 of 0-99 change, 27 of 0-59; the rest, and so every row played before, stay the same battle) and undrawn modes
 keep theirs. With the swap the first 400 ticks of battles 60-79 play, and 15 whole battles that used to crash (2, 4, 5, 6, 10, 12, 14, 19, 20, 23, 27-31) were
 played to the end by policy k4 (through `link`'s eyes) on a drawing host: no crash.
 
-`--want 60` plays battles 0, 1, 2, ... until every mode has the same 60. One whose host still dies three times goes into `crashed.json` beside the rows,
+Rows of the same policy and eyes from before the swap still count (`--name full` goes on with `full_*.jsonl`). `--want 60` plays battles 0, 1, 2, ... until every mode has the same 60. One whose host still dies three times goes into `crashed.json` beside the rows,
 by host build, and is left out for every mode, then and in later runs (delete the file to try them again).
 
     # WSL, in ~/bsrl-sim after `source env.sh`; the files are the owner's

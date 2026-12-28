@@ -97,8 +97,8 @@ UNDRAWN = ("SpawnerDude_unique", "KickerDude_unique_2")      # star powers the d
 
 def drawable(div, chrs):
     """a battle's setup -> the same, the cards the drawn game crashes on swapped for the brawler's other one (none left: no card): gadgets with a
-    countdown over the head (state_vision.data.gadget_cards) and UNDRAWN. The client gives their players a second bar that the simulation
-    does not send (engine/native/loader/bar_fix.c), so it misreads the first snapshot. A battle without such a card stays as it was, so rows played before the swap count on"""
+    countdown over the head (state_vision.data.gadget_cards) and UNDRAWN. Likely the client gives their players a second bar that the
+    simulation does not send (engine/native/loader/bar_fix.c), so it misreads the first snapshot. A battle without such a card stays as it was, so rows played before the swap count on"""
     import env_v5 as E
     from nbpc import diversity as D
     from state_vision.data import gadget_cards
