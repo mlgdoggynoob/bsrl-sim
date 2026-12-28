@@ -7,6 +7,7 @@
 
 One worker = one game instance. Every player is a native bot; every SCENE ticks some of them are moved next to player 0
 (the camera's brawler) so that fights stay on screen. Train and test share no map and no skin (split_of).
+Two battles in three have teams of 2 or 3 (mates), the rest are solo.
 Frames: 1280 x 720 RGB, the middle 16:9 of the 2400 x 1080 render, most battles passed through H.264 as the live picture
 is, stored as JPEG. A battle is OUT/<split>/<name>.jpgs (the JPEGs back to back) + <name>.npz:
   off (n + 1,) bytes | tick, clip (n,) | cam (n, 2) world anchor | obj (m, F) with obj_off (n + 1,) rows per frame, columns
@@ -137,6 +138,10 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base):
     loc = maps[rng.integers(len(maps))]; n = D.players_of(loc)
     chr_ = [sorted(skins)[i] for i in rng.integers(len(skins), size=n)]; skin = [skins[c][rng.integers(len(skins[c]))] for c in chr_]
     div = D.make_div(location=loc, theme=None if rng.random() < .5 else themes[rng.integers(len(themes))], chr=chr_, skin=skin)
+    size = int(rng.choice((1, 2, 3), p=(.4, .3, .3))); group = [0] * n   # solo, or teams of 2 / 3 in the same battle
+    if size > 1:
+        for k, p in enumerate(rng.permutation(n)[:n // size * size]): group[int(p)] = k // size + 1
+        div["team_groups"] = group
     gas = int(rng.random() < .7); allm = 0xffffffff; pix = (1600, 720)
     inst.reset(int(rng.integers(1 << 30)), div=div, gas=gas, native_mask=allm, intro_ai=True, flags=Q.F_STATE | Q.F_MAP)
     MW, MH = inst.resp.map_w, inst.resp.map_h
@@ -156,6 +161,7 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base):
             y, x = free[rng.integers(len(free))] * TILE + TILE // 2; put[li] = (int(x), int(y))
         d = np.hypot((free[:, 1] + .5) * TILE - x, (free[:, 0] + .5) * TILE - y); near = free[(d > 500) & (d < 3000)]
         others = [k for k in pos if k != li]; rng.shuffle(others)
+        if group[li] and rng.random() < .6: others.sort(key=lambda k: group[k] != group[li])   # my team first
         if len(near):
             for k in others[:int(rng.integers(1, 6))]:
                 ty, tx = near[rng.integers(len(near))]; put[k] = (int(tx * TILE + 150), int(ty * TILE + 150))

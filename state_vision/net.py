@@ -1,7 +1,7 @@
 """The state network: the last 3 frames -> what is where on the ground, in one pass.
 
     python -m state_vision.net                                  # self-check (CPU)
-    python -m state_vision.net CKPT --export OUT.onnx [--fp16]  # uint8 frames in, dense maps out
+    python -m state_vision.net CKPT --export OUT.onnx [--fp16] [--thr ...]  # uint8 frames in, dense maps out
 
 Backbone and neck of a YOLO26s detector (layers 0..16, stride 8), its first convolution widened to 9 channels (newest frame
 first; the detector's weights on the newest, zeros on the others), one small head. GRID cells of 8 x 8 px, channels OUT:
@@ -112,14 +112,16 @@ def exporter(net):
     return E()
 
 
-def export(net, path, fp16=False):
-    import torch
+def export(net, path, fp16=False, thr=(.3,)):
+    """thr: one score threshold, or one per class; it and the camera go into the metadata, so the bot needs no copy of them"""
+    import json, torch
     e = exporter(net); dev = "cuda" if fp16 and torch.cuda.is_available() else "cpu"
     e = (e.half() if fp16 else e).to(dev)
     torch.onnx.export(e, (torch.zeros(3, H, W, 3, dtype=torch.uint8, device=dev), torch.full((2,), .05, device=dev)), path, opset_version=17,
                       input_names=["frames", "gap"], output_names=["heat", "reg", "tile", "phase"], dynamo=False)
     import onnx
-    m = onnx.load(path); onnx.helper.set_model_props(m, {"classes": ",".join(CLASSES), "input": "3x720x1280x3 uint8 RGB newest first"}); onnx.save(m, path)
+    m = onnx.load(path); onnx.helper.set_model_props(m, {"classes": ",".join(CLASSES), "input": "3x720x1280x3 uint8 RGB newest first",
+        "thr": json.dumps(np.broadcast_to(np.asarray(thr, float), NC).tolist()), "proj": json.dumps({k: float(_params()[k]) for k in ("u0", "v0", "Fx", "Fy", "D", "th", "ox", "oy")})}); onnx.save(m, path)
 
 
 def check():
@@ -138,8 +140,8 @@ def check():
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("ckpt", nargs="?"); ap.add_argument("--export"); ap.add_argument("--fp16", action="store_true"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("ckpt", nargs="?"); ap.add_argument("--export"); ap.add_argument("--fp16", action="store_true"); ap.add_argument("--thr", type=float, nargs="*", default=[.3]); a = ap.parse_args()
     if a.export:
         import torch
-        n = build(); n.load_state_dict(torch.load(a.ckpt, map_location="cpu", weights_only=True)["ema"]); export(n, a.export, a.fp16)
+        n = build(); n.load_state_dict(torch.load(a.ckpt, map_location="cpu", weights_only=True)["ema"]); export(n, a.export, a.fp16, a.thr)
     else: check()
