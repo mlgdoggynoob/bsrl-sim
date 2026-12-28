@@ -57,6 +57,9 @@ TURN = 3             # ticks a facing must hold (within 37 degrees): the model t
 WIND = 3             # ticks before a shot that count as winding up
 FLASH, FADE = ("Damage", "BulletExplosion", "Pushback", "Stun", "DamageAndStatusEffect", "Effect"), 6   # areas that act once and are drawn as one burst: they stay in the dump for .7 s, most
                      # bursts are gone after .3 s (Tick's, Bo's), some are not (Lumi's): from then on neither a thing to find nor nothing
+HYPER_SHIELD = 5     # percent: every hypercharge takes this much off a hit (characters.csv OverchargeShieldPercent); alone it is no shield, hyper_on and fast say it
+SPENT, CAST = 4, 40  # ticks: a spent super's ring stays round the feet for 2 to 4 ticks, and as long as the cast lasts (up to 24 ticks, Barley's, Frank's): the charge is then neither full nor empty to see
+RISE = 2             # ticks before the ring of a super that has just filled up is drawn
 GAP = 10             # ticks not stored: a birth or an end in a gap this long is known to .25 s
 
 EMPTY = re.compile("empty|dummy", re.I)   # gen_particle_empty, particle_dummy, ...: clips with nothing in them
@@ -130,7 +133,7 @@ def label(z):
             j = int(r[0])
             if j not in seen and same(i, i - 1): first.setdefault(int(r[8]), {}).setdefault(i, []).append((r[3] - r[6], r[4] - r[7]) if r[6] or r[7] else (0, 0))
             seen.add(j)
-    rows, sig, frame, xyz, tag = [], [], [], [], []; own = np.full((n, len(OWN)), np.nan, np.float32); face = {}; shooters = {int(r[8]) for d in D for r in d["proj"]}
+    rows, sig, frame, xyz, tag = [], [], [], [], []; full, less = {}, {}; own = np.full((n, len(OWN)), np.nan, np.float32); face = {}; shooters = {int(r[8]) for d in D for r in d["proj"]}
 
     def end_of(j, i):   # seconds until the area is gone: seen to go, or its table time from its first sight
         f = ids[j]; a, b = f[0], f[-1]
@@ -155,8 +158,13 @@ def label(z):
         def status(p):   # {signal: 0 / 1 / NaN} of player p from the host's own fields
             if pst is None: return {}
             f = int(pst["st_flags"][i, p]); o = {k: float(f >> b & 1) if f >= 0 else np.nan for b, k in enumerate(STATUS)}
+            if 0 < pst["st_shield"][i, p] <= HYPER_SHIELD: o["shield"] = 0.0
             if pst["gear_shield"][i, p] > 0: o["shield"] = 1.0
             return o
+
+        def charge(p, cool):   # share of player p's super, NaN while the ring round the feet does not show it yet or still
+            c = np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan; k = int(p[0]); (full if c >= 1 else less)[k] = tick[i]; ago = tick[i] - (less if c >= 1 else full).get(k, -1e9)
+            return np.nan if ago <= (RISE if c >= 1 else CAST if cool > 0 else SPENT) else c
         for r in d["chars"]:
             j = int(r[0]); p = ctl.get(j); q, w = prev.get(j), nxt.get(j)
             if r[18] != 0: continue
@@ -173,8 +181,8 @@ def label(z):
             if r[7] <= 0 or r[6] > r[7] or q is not None and abs(q[6] / max(1, q[7]) - r[6] / max(1, r[7])) > HP_STEP: flag |= BAD_HP
             hp = min(1.0, r[6] / max(1, r[7])); s = dict(hp_abs=r[6], hp_max=r[7])
             if p is not None:
-                e = status(o); im = max(float(r[11] > 0), np.nan_to_num(e.get("immune", 0.0))); s.update(e, immune=im, super=np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan)
-                if o == me: own[i, [O[k] for k in ("super", *STATUS)]] = [s.get(k, np.nan) for k in ("super", *STATUS)]
+                e = status(o); im = max(float(r[11] > 0), np.nan_to_num(e.get("immune", 0.0))); s.update(e, immune=im, super=charge(p, r[14]))
+                if o == me: own[i, [O[k] for k in ("super", *STATUS)]] = [np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan, *(s.get(k, np.nan) for k in STATUS)]
                 f = face.get((j, clip[i])); new = first.get(j, {}); go = [k for k in range(1, WIND + 1) if i + k in new and same(i, i + k)]
                 if f is not None and face_on and i - f[1] >= TURN: s["face_x"], s["face_y"] = f[0]
                 if go: s["windup"] = 1.0 if r[14] > 0 else np.nan   # an attack that starts in the next ticks cannot be seen yet
@@ -308,6 +316,11 @@ def check():
     for a, b in dict(hyp_left=0, hyp_charge=500, hyp_max=2000, gad_charges=2, gad_cd=60, gad_kind=1, gear_shield=0).items(): h[:, 0, k[a]] = b
     a = own(h); assert (a["super"], a["hyper_charge"], a["hyper_on"], a["gadget_ready"], a["gadget_uses"], a["gadget_cd"]) == (.25, .25, 0, 0, 2, 3) and np.isnan(a["stun"]) and np.isnan(o["own"][3, O["hyper_charge"]])
     h[:, 0, k["st_flags"]] = 1 << 2 | 1 << 4; a = own(h); assert [a[x] for x in STATUS] == [0, 0, 1, 0, 1, 0]
+    h[:, 0, k["st_shield"]] = HYPER_SHIELD; a = own(h); h[:, 0, k["st_shield"]] = 43; assert (a["shield"], own(h)["shield"]) == (0, 1)   # a hypercharge's 5 % alone; 40 % and it
+    b = np.concatenate(st)
+    for i, x in enumerate(z["st_off"][:-1] // 4): b[x + 8 + 8 * np.arange(1, 4) + 4] = np.array([4000 * (i < 3), 4000 * (i < 2), 4000 * (i > 3)])   # charge of players 1 (still cooling down), 2, 3
+    a = label(dict(z, st=b.view(np.uint8))); sup = lambda j: a["sig"][[at(i, j) for i in range(8)], S["super"]].tolist()
+    assert np.array_equal([sup(j) for j in (2, 3, 4)], [[1] * 3 + [np.nan] * 5, [1] * 2 + [np.nan] * 4 + [0] * 2, [0] * 4 + [np.nan] * 2 + [1] * 2], equal_nan=True)
     assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 8 and o["counts"][RULES.index("area without damage: added")] == 8
     print("labels OK:", len(T["area"]), "areas,", len(T["shot"]), "shots,", sum(not a[0] for a in T["shot"]), "of them without a picture")
 
