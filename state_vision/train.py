@@ -114,6 +114,10 @@ class Frames:
             w += [1 + (z["obj"][z["obj_off"][j]:z["obj_off"][j + 1], 0] == K["enemy_shot"]).any() + (crowd * hard(z["obj"][z["obj_off"][j]:z["obj_off"][j + 1]]) if crowd else 0) for j in i]
         self.w = np.array(w, float)
 
+    def known(self):
+        """(len(SIG) + len(OWN),) bool: the signals that the labels show with more than one value"""
+        k = lambda a: np.array([len(np.unique(v[np.isfinite(v)])) > 1 for v in a.T]); return np.r_[k(np.concatenate([q["sig"] for q in self.lb])), k(np.concatenate([q["own"] for q in self.lb]))]
+
     def __len__(self): return len(self.idx)
 
     def __getitem__(self, q): return self.make(*self.idx[q], np.random.default_rng() if self.train else np.random.default_rng(q))
@@ -229,6 +233,7 @@ def run(a):
     with open(os.path.join(a.out, "split.json"), "w") as f: json.dump({"data": os.path.abspath(a.data), "val": [os.path.basename(b) for b in va], "without": [os.path.basename(b) for b in out]}, f)
     net = build(a.base, a.fine, a.signals)
     if first: fill(net, first); print("weights of", a.start, flush=True)
+    if a.signals: k = ds.known(); net.s.known[:] = torch.tensor(k); print("signals without labels:", " ".join(n for n, q in zip((*LB.SIG, *("own " + n for n in LB.OWN)), k) if not q) or "none", flush=True)
     net = net.to(dev, memory_format=torch.channels_last); ema = {k: v.detach().clone().float() for k, v in net.state_dict().items()}
     old = [p for n, p in net.named_parameters() if n.startswith("b.")]; new = [p for n, p in net.named_parameters() if not n.startswith("b.")]
     if a.only_signals:
@@ -307,7 +312,7 @@ def check():
     t = signal_targets(n, sg); assert t[1, 48, 100] == 3 and np.isnan(t[LB.S["damage"], 48, 100]) and np.isnan(t[LB.S["damage"], 51, 102]) and t[LB.S["damage"], 13, 13] == np.float32(.6) and np.isfinite(t).sum() < 9 * 20
     # maps that say exactly this cost nothing, and decode gives the rows back; the ignored shot may be there or not
     out = {k: v.copy() for k, v in split(np.zeros((1, sum(OUT.values()), GH, GW), np.float32)).items()}; out["tile"][0, 0] = 20; on = lambda x: np.where(x == 1, 9, -9).astype(np.float32); one = lambda v: torch.tensor(v)[None]
-    out.update(heat=on(h)[None], reg=r[None], shot_heat=on(fh)[None], shot_reg=fr[None], sig=np.nan_to_num(t)[None], own=np.nan_to_num(ow / _scale(LB.OWN))[None])
+    out.update(heat=on(h)[None], reg=r[None], shot_heat=on(fh)[None], shot_reg=fr[None], sig=np.nan_to_num(t)[None], own=np.nan_to_num(ow / _scale(LB.OWN))[None], known=np.ones(len(LB.SIG) + len(LB.OWN), bool))
     for k in np.flatnonzero([q in BINARY for q in LB.SIG]): out["sig"][0, k] = np.where(t[k] > .5, 9, -9)
     y = [*map(one, (np.zeros(2), h, r, m, tile, np.zeros((4, GH, GW), np.float32))), dict(shot_heat=one(fh), shot_reg=one(fr), shot_m=one(fm), sig=one(t), own=one((ow / _scale(LB.OWN)).astype(np.float32)))]
     f = lambda: loss({k: torch.tensor(v) for k, v in out.items()}, *y); l, q = f(); assert l < .01 and len(q) == len(PARTS), q

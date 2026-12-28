@@ -16,6 +16,7 @@ Two more heads, both off by default (build(fine=, signals=); a checkpoint says b
             channels of reg with du, dv in cells of FINE px. The coarse heat of the shots is then not used.
   signals   sig (len(SIG)) a map per signal of labels.py, read at an object's 8 px cell; own (len(OWN)) one vector per frame.
             The raw outputs are scaled (SCALE) and logits (BINARY); units() turns them into the units of labels.py.
+            A signal that the training labels never showed (or only ever with one value) is NaN in decode's rows and in the export.
 decode() turns one frame's maps into rows; it needs numpy only."""
 import argparse
 import numpy as np
@@ -67,6 +68,7 @@ def build(base=None, fine=False, signals=False):
                 self.s = nn.ModuleDict(dict(p=Conv(c2, 48, 3, 2), h=Conv(160 + 48, 96, 3), o=nn.Conv2d(96, len(SIG), 1),
                     b=nn.Sequential(Conv(c2, 32, 3, 2), Conv(32, 16, 3, 2), nn.Flatten(), nn.Linear(16 * 20 * 25, 64), nn.SiLU()),   # flat: a button has a fixed place
                     w=nn.Sequential(nn.Linear(96 + 64, 64), nn.SiLU(), nn.Linear(64, len(OWN)))))
+                self.s.register_buffer("known", torch.zeros(len(SIG) + len(OWN), dtype=torch.bool))   # train.py: the signals that its labels have
             for p in self.parameters(): p.requires_grad_(True)   # a loaded detector comes frozen
 
         def forward(self, x, gap):
@@ -84,7 +86,7 @@ def build(base=None, fine=False, signals=False):
             if signals:
                 h = self.s["h"](torch.cat([t, self.s["p"](y[2])], 1)); o["sig"] = self.s["o"](h)
                 a = torch.softmax(2 * o["heat"][:, 0].detach().float().flatten(1), 1).to(h.dtype)   # where I stand: nearly all weight on the best cells of `me`
-                o["own"] = self.s["w"](torch.cat([(h.flatten(2) * a[:, None]).sum(2), self.s["b"](y[2][:, :, BUTTONS[0], BUTTONS[1]])], 1))
+                o["known"] = self.s.known; o["own"] = self.s["w"](torch.cat([(h.flatten(2) * a[:, None]).sum(2), self.s["b"](y[2][:, :, BUTTONS[0], BUTTONS[1]])], 1))
             return o
     return StateNet()
 
@@ -129,8 +131,8 @@ def cell_px():
     return (u + .5) * ST, (v + .5) * ST - PAD
 
 
-def units(names, raw):
-    """raw outputs of the signal heads, columns `names` on axis 1 -> the units of labels.py"""
+def units(names, raw, known):
+    """raw outputs of the signal heads, columns `names` on axis 1 -> the units of labels.py, NaN where not known (len(names),)"""
     import torch
     out = []
     for i, n in enumerate(names):
@@ -140,7 +142,7 @@ def units(names, raw):
         elif n in ("face_x", "face_y"): v = v / torch.sqrt(raw[:, names.index("face_x")] ** 2 + raw[:, names.index("face_y")] ** 2 + 1e-6)
         else: v = (v if n in ("land_dx", "land_dy") else v.clamp(min=0)) * SCALE.get(n, 1)
         out.append(v)
-    return torch.stack(out, 1)
+    return torch.where(known.reshape((1, -1) + (1,) * (raw.dim() - 2)), torch.stack(out, 1), torch.nan)
 
 
 def peaks(heat, thr):
@@ -174,9 +176,9 @@ def decode(heat, reg, thr=.3, shot=None, sig=None):
 
 def rows(o, thr=.3, i=0):
     """the network's raw output (as split gives it), frame i of the batch -> decode's rows"""
-    n = {k: v[i].float().cpu().numpy() for k, v in o.items() if k not in ("sig", "own")}
+    n = {k: v[i].float().cpu().numpy() for k, v in o.items() if k not in ("sig", "own", "known")}
     return decode(n["heat"], n["reg"], thr, (n["shot_heat"], n["shot_reg"]) if "shot_heat" in n else None,
-                  units(SIG, o["sig"][i:i + 1].float())[0].cpu().numpy() if "sig" in o else None)
+                  units(SIG, o["sig"][i:i + 1].float(), o["known"][:len(SIG)])[0].cpu().numpy() if "sig" in o else None)
 
 
 def exporter(net):
@@ -199,7 +201,7 @@ def exporter(net):
             o = split(self.net(x, gap[None].to(x.dtype)))
             r = o["heat"][0].float(), o["reg"][0].float(), o["tile"][0].argmax(0).to(torch.uint8), o["phase"][0].float()
             if "shot_heat" in o: r += o["shot_heat"][0].float(), o["shot_reg"][0].float()
-            return r + (units(SIG, o["sig"].float())[0], units(OWN, o["own"].float())[0]) if "sig" in o else r
+            return r + (units(SIG, o["sig"].float(), o["known"][:len(SIG)])[0], units(OWN, o["own"].float(), o["known"][len(SIG):])[0]) if "sig" in o else r
     return E()
 
 
@@ -254,10 +256,11 @@ def check():
     r = decode(heat, reg, .3, (sh, sr), sg); assert r[:, 0].tolist() == [7, 7, 8] and tuple(r[0, 2:4]) == (200.75 * 4, 80.5 * 4 - 8) and tuple(r[0, 6:8]) == (3, -4)
     assert np.allclose(r[0, 4:6], to_ground(201 * 4, 81.5 * 4 - 8, (0, 0), _params())) and r[:, 10 + S["damage"]].tolist() == [700, 800, 700] and np.isnan(r[:, 10 + S["hp_abs"]]).all()
     # old weights fit a network with more heads, and give the same places there
-    m = fill(build(fine=True, signals=True), n0).eval(); size = sum(p.numel() for p in m.parameters())
+    m = fill(build(fine=True, signals=True), n0).eval(); m.s.known[S["super"]] = True; size = sum(p.numel() for p in m.parameters())
     with torch.no_grad(): c = m(full, gap[None]); d = exporter(m)(x, gap)
     assert all(torch.equal(c[k], a[k]) for k in a) and heads(m.state_dict()) == dict(fine=True, signals=True) and c["shot_heat"].shape == (1, 2, 184, 320) and [tuple(t.shape) for t in d[4:]] == [(2, 184, 320), (8, 184, 320), (len(SIG), GH, GW), (len(OWN),)]
-    u = units(SIG, torch.tensor([[1.0, 2, 1.5, 3, -4] + [0] * 8 + [-1] * 12])).numpy()[0]
+    assert torch.isfinite(d[6]).all((1, 2)).nonzero().flatten().tolist() == [S["super"]] and torch.isnan(d[7]).all()   # an output that nothing trained says so
+    u = units(SIG, torch.tensor([[1.0, 2, 1.5, 3, -4] + [0] * 8 + [-1] * 12]), torch.arange(len(SIG)) != S["heals"]).numpy()[0]; assert np.flatnonzero(np.isnan(u)).tolist() == [S["heals"]]
     assert np.allclose([u[S[k]] for k in ("hp_abs", "hp_max", "super", "face_x", "face_y", "stun", "land_dx", "damage", "left")], (3000, 6000, 1, .6, -.8, .5, -3, 0, 0), atol=1e-3)
     try: fill(build(), m.state_dict()); raise SystemExit("weights with more heads than the network must be refused")
     except ValueError: pass
@@ -265,8 +268,10 @@ def check():
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("ckpt", nargs="?"); ap.add_argument("--export"); ap.add_argument("--fp16", action="store_true"); ap.add_argument("--thr", type=float, nargs="*", default=[.3]); ap.add_argument("--bench", nargs="+"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument("ckpt", nargs="?"); ap.add_argument("--export"); ap.add_argument("--fp16", action="store_true"); ap.add_argument("--thr", nargs="*", default=[.3], help="numbers, or a file of tune.py"); ap.add_argument("--bench", nargs="+"); a = ap.parse_args()
     if a.export:
-        export(restore(a.ckpt), a.export, a.fp16, a.thr)
-    elif a.bench: raise SystemExit(not bench(a.bench))
+        if len(a.thr) == 1 and str(a.thr[0]).endswith(".txt"):
+            with open(a.thr[0]) as f: a.thr = f.read().split()
+        export(restore(a.ckpt), a.export, a.fp16, [float(t) for t in a.thr])
+    elif a.bench: bench(a.bench)
     else: check()
