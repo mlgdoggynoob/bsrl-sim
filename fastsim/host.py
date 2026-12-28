@@ -104,11 +104,19 @@ def play(a, ks, conn, w):
         def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain); c["tag"]["v"] = v; return c
         # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
         env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True, **(dict(pixels=True, frame_stack=1, obs_size=(1600, 720)) if any(v.startswith("pixels") for v, _ in ks) else {}))
-        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []; bot = cur_bot = None
+        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []; bot = cur_bot = None; tries = {}; stuck = 0
         try:
             while True:
-                obs, idn, _ = env.poll(min_ready=1, max_wait=.003)
-                for r in env.episodes[n_ep:]: conn.send(r)
+                try: obs, idn, _ = env.poll(min_ready=1, max_wait=.003); stuck = 0
+                except RuntimeError as e:   # a drawn host that crashes again while it boots needs more than poll's 120 s
+                    stuck += 1
+                    if "no instance progressed" not in str(e) or stuck > 4: raise
+                    continue
+                for r in env.episodes[n_ep:]:
+                    if not r["restart"]: conn.send(r); continue
+                    v, k = r["tag"]["v"], r["tag"]["k"]; tries[v, k] = tries.get((v, k), 0) + 1   # the host died in this battle: no rank, play it again
+                    if tries[v, k] < 3: queue.append((v, k))
+                    else: print("battle %d of %s crashed 3 times: left out" % (k, v), flush=True)
                 n_ep = len(env.episodes); s = env.I[0]
                 if s.state == "idle":
                     if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
@@ -149,7 +157,7 @@ def main():
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or "fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
     var = {a.mode: a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: v if v == "native" else nm + "_" + v; path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
-    todo = [(v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])]; ctx = mp.get_context("spawn"); left = []; ps = []
+    todo = sorted(((v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])), key=lambda x: x[1]); ctx = mp.get_context("spawn"); left = []; ps = []
     for w in range(min(a.n, len(todo))): c, d = ctx.Pipe(); p = ctx.Process(target=play, args=(a, todo[w::a.n], d, w), daemon=True); p.start(); d.close(); left.append(c); ps.append(p)
     t0 = time.time(); k = 0; place = np.zeros(3, int)
     while left:
