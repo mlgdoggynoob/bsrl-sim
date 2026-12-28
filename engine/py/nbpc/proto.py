@@ -104,10 +104,15 @@ class Resp(C.Structure):
         # player: the star power card in its config, the effect the host re-implements for it (0 = none), counts [hits taken
         # reduced, hits dealt boosted, heals / reload answers, kills that fed the card]
         ("star_valid", C.c_int32), ("star_card", C.c_int32 * MAXP), ("star_kind", C.c_int32 * MAXP),
-        ("star_stat", (C.c_int32 * 4) * MAXP)]
+        ("star_stat", (C.c_int32 * 4) * MAXP),
+        # status round (appended): env.c status_publish; all 0 (st_valid 0) with a host without it. Per player: STF_* bits, move speed
+        # in percent of normal, damage reduction in percent, ticks of stun left (nbenv_proto.h says what is counted)
+        ("st_valid", C.c_int32), ("st_flags", C.c_int32 * MAXP), ("st_speed", C.c_int32 * MAXP), ("st_shield", C.c_int32 * MAXP),
+        ("st_left", C.c_int32 * MAXP)]
 
 
 GAD_NONE, GAD_DASH, GAD_HEAL, GAD_SHIELD, GAD_SPAWN, GAD_PROJECTILE, GAD_STATUS, GAD_SUPER = range(8)   # Resp.gad_kind (nbenv_proto.h NBE_GAD_*)
+STF_STUN, STF_SILENCE, STF_SLOW, STF_FAST, STF_SHIELD, STF_IMMUNE, STF_CC_IMMUNE, STF_FEAR = (1 << k for k in range(8))   # Resp.st_flags (NBE_STF_*)
 
 
 class Hdr(C.Structure):
