@@ -32,7 +32,7 @@ import argparse, functools, os
 from types import SimpleNamespace
 import numpy as np
 from state_vision import labels as LB
-from state_vision.data import C, CLASSES, K, TICK_S, TILE, names, read
+from state_vision.data import C, CLASSES, K, TILE, names
 
 MATCH, WARM, NEW = 300.0, 6, 2   # units; frames; a shot is new in its first NEW frames on screen
 VIEW_X, VIEW_UP, VIEW_DOWN, SLOPE = 3850.0, 3090.0, 2330.0, -0.138   # the policy's view window around my brawler
@@ -264,22 +264,10 @@ def rows_of(d, i):
     return np.c_[d[:, 0], d[:, 4:6] - at, d[:, 6:9], d[:, 9], d[:, 1], np.full(len(d), i)]
 
 
-def predict(fs, ckpt, out, thr=.1, every=1):
-    import torch
-    from concurrent.futures import ThreadPoolExecutor
-    from state_vision.net import PAD, build, decode, split
-    dev = "cuda" if torch.cuda.is_available() else "cpu"; os.makedirs(out, exist_ok=True)
-    n = build(); n.load_state_dict(torch.load(ckpt, map_location="cpu", weights_only=True)["ema"]); n.to(dev).eval()
-    with ThreadPoolExecutor(8) as ex, torch.no_grad(), torch.autocast(dev, torch.bfloat16):
-        for b in fs:
-            z = dict(np.load(b + ".npz")); N = len(z["tick"]); clip = z["clip"]; rows = [np.zeros((0, 9))]; uv = [np.zeros((0, 2))]; done = np.zeros(N, bool); f = {k: ex.submit(read, b, z, k) for k in range(N)}
-            for i in range(2, N, every):
-                if clip[i] != clip[i - 2]: continue
-                x = torch.as_tensor(np.concatenate([f[i - k].result() for k in range(3)], 2)).to(dev).permute(2, 0, 1)[None].float() / 255
-                o = split(n(torch.nn.functional.pad(x, (0, 0, PAD, PAD), value=114 / 255), torch.full((1, 2), TICK_S, device=dev)))
-                h = o["heat"][0].float(); h = torch.where(torch.nn.functional.max_pool2d(h[None], 3, 1, 1)[0] == h, h, -99.0)
-                d = decode(h.cpu().numpy(), o["reg"][0].float().cpu().numpy(), thr); rows.append(rows_of(d, i)); uv.append(d[d[:, 0] != K["me"], 2:4]); done[i] = True
-            np.savez(os.path.join(out, os.path.basename(b) + ".npz"), rows=np.concatenate(rows), done=done, uv=np.concatenate(uv))
+def predict(fs, ckpt, out, thr=.1):
+    """run a state network with any heads (tune.predict does the work: this file stays free of torch)"""
+    from state_vision.tune import predict as run
+    run(fs, ckpt, out, thr)
 
 
 def _fake(d, n=10):
@@ -327,11 +315,11 @@ def check():
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(); ap.add_argument("data", nargs="?"); ap.add_argument("--ckpt"); ap.add_argument("--out"); ap.add_argument("--pred", nargs="*"); ap.add_argument("--every", type=int, default=1)
+    ap = argparse.ArgumentParser(); ap.add_argument("data", nargs="?"); ap.add_argument("--ckpt"); ap.add_argument("--out"); ap.add_argument("--pred", nargs="*")
     ap.add_argument("--thr", type=float, nargs="*", default=[.3], help="one, or one per class"); ap.add_argument("--breakdown", action="store_true"); ap.add_argument("--signals", action="store_true")
     ap.add_argument("--brawlers"); ap.add_argument("--not-brawlers"); a = ap.parse_args()
     if not a.data: check()
-    elif a.ckpt: predict(names(a.data), a.ckpt, a.out, every=a.every)
+    elif a.ckpt: predict(names(a.data), a.ckpt, a.out)
     else:
         t = np.array(a.thr if len(a.thr) > 1 else a.thr * len(CLASSES)); fs = names(a.data); pick, who = None, ""
         if a.brawlers or a.not_brawlers:

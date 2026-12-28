@@ -266,7 +266,7 @@ def worker(a, w):
     while time.time() < end and (not a.battles or k < a.battles) and fails < 40:
         try:
             if inst is None:
-                inst = Instance(w, tag=f"sv{a.split[:2]}{w}", gl=True, size="2400x1080", bell=True, log_dir=os.path.join(a.out, "logs")).start(); inst.wait_ready(120)
+                inst = Instance(w, tag=f"sv{a.split[:2]}{os.getpid()}_{w}", gl=True, size="2400x1080", bell=True, log_dir=os.path.join(a.out, "logs")).start(); inst.wait_ready(120)
             n = battle(inst, rng, a.split, tab, P, _area_lut(), _tile_lut(), a.frames, os.path.join(out, f"s{a.seed}w{w}b{k:05d}"), a.kits, a.crowd, a.facing, a.settle)
             done += n; k += n > 0
         except Exception as e:   # some brawlers crash this client: a new instance, the next battle
