@@ -3,7 +3,7 @@
     python -m state_vision.score                                     # self-check
     python -m state_vision.score DATA/test --ckpt RUN/last.pt --out PRED      # run the state network -> PRED/<battle>.npz
     python -m state_vision.score DATA/test --pred A B [--thr .3]     # table: one column per prediction folder
-        --breakdown                  where the missed enemy shots are: crowded, alone, no picture; and the doubles
+        --breakdown                  where the missed enemy shots are: crowded, alone, no picture
         --signals                    the signal columns against the labels' (needs labels.py's files)
         --brawlers A,B | --not-brawlers A,B      only what belongs to these brawlers / to anything else (names as in characters.csv)
 
@@ -19,8 +19,8 @@ and so are the WARM frames after the recorder set a brawler down elsewhere (data
 
 Three rulers (RULERS), printed side by side, never one instead of another: a kinder ruler is not a better network.
   old       data.py's labels and pairs() as it was: its table never changes, so that old scores stay comparable. It loses pairs
-            where objects crowd (see pairs()): reports made from the truth itself, with .11 tiles of noise, score 25 % missed
-            and 25 % false on five crowded battles
+            where objects crowd (see pairs()): reports made from the truth itself, moved by .1 tile, score 24 % of the enemy shots
+            missed and 21 % false on five rendered battles with crowded shots, and 0 / 0 on two without
   paired    the same labels, every pair found
   repaired  paired, on the labels of labels.py (<battle>.lbl.npz) for the battles that have them:
             - a row with IGNORE is not missed, and a report of its class within MATCH of it is not false;
@@ -40,7 +40,7 @@ WEAK = .1                        # predict() stores nothing under this score
 SHOT0 = 6000000                  # data id of the first projectiles_skin.csv row
 SHOTS, AREAS = (K["enemy_shot"], K["mate_shot"]), (K["enemy_area"], K["mate_area"])
 RULERS = ("old", "paired", "repaired")
-KINDS = ("no picture", "same or next cell", "within 1 tile", "alone")   # breakdown()
+KINDS = ("no picture", "3D model only", "same or next cell", "within 1 tile", "alone")   # breakdown()
 YES_NO = {"windup", "stun", "slow", "fast", "silence", "shield", "immune", "lob", "hurts", "slows", "heals", "trap", "moves", "shoots", "hyper_on", "gadget_ready"}   # 0 / 1 signals
 
 
@@ -92,11 +92,13 @@ def things(z, i):
 
 
 @functools.cache
-def no_picture():
-    """data ids of the shots without a picture in the game's table: projectiles_skin.csv rows with neither a 2D (ExportName) nor a
-    3D (SCW) one. A row that names an empty picture (gen_particle_empty: Frank's wave) is not one of them: its trail shows it"""
+def pictures():
+    """(data ids of the shots without a picture in the game's table, of those with only a 3D one): projectiles_skin.csv rows with no
+    ExportName (2D), and no SCW (3D) or one. A row that names an empty picture (gen_particle_empty: Frank's wave) is neither: its trail
+    shows it. Tick's bomb is 3D only: it is drawn, but 15 to 50 px beside its label, the further the higher it flies"""
     from nbpc.diversity import _rows
-    return np.array([SHOT0 + i for i, r in enumerate(_rows("projectiles_skin.csv")) if not any(r[k] for k in ("BlueExportName", "RedExportName", "BlueSCW", "RedSCW"))])
+    r = [(SHOT0 + i, r["BlueSCW"] or r["RedSCW"]) for i, r in enumerate(_rows("projectiles_skin.csv")) if not r["BlueExportName"] and not r["RedExportName"]]
+    return np.array([i for i, m in r if not m]), np.array([i for i, m in r if m])
 
 
 def picker(who, but=False):
@@ -188,8 +190,8 @@ def shot_kind(f):
     e = np.flatnonzero(f.o[:, 0] == K["enemy_shot"]); c = np.floor(np.c_[f.o[e, C["u"]], f.o[e, C["v"]] + 8] / 8)
     cell = np.abs(c[:, None] - c[None]).max(2) <= 1; tile = np.hypot(*(f.t[e][:, None] - f.t[e][None]).transpose(2, 0, 1)) < TILE; cell[np.diag_indices(len(e))] = tile[np.diag_indices(len(e))] = False
     data = {int(r[0]): int(r[1]) for r in things(f.z, f.i)} if "st" in f.z else {}
-    bare = np.isin([data.get(int(j), 0) for j in f.o[e, C["id"]]], no_picture()) if data else np.zeros(len(e), bool)
-    return e[f.tv[e]], np.where(bare, 0, np.where(cell.any(1), 1, np.where(tile.any(1), 2, 3)))[f.tv[e]]
+    d = np.array([data.get(int(j), 0) for j in f.o[e, C["id"]]], int); none, model = pictures() if data else ((), ())
+    return e[f.tv[e]], np.select([np.isin(d, none), np.isin(d, model), cell.any(1), tile.any(1)], [0, 1, 2, 3], 4)[f.tv[e]]
 
 
 def breakdown(truth, pred, thr, pick=None, ruler="old"):
@@ -283,7 +285,7 @@ def predict(fs, ckpt, out, thr=.1, every=1):
 def _fake(d, n=10):
     """a made-up battle with raw states, repaired labels and reports in folder d -> its name; the same in each of its n frames (4 are scored)"""
     import state2 as S
-    bare = int(no_picture()[0]); up = SHOT0; N = S.NIL; os.makedirs(d + "/p", exist_ok=True)
+    bare = int(pictures()[0][0]); up = SHOT0; N = S.NIL; os.makedirs(d + "/p", exist_ok=True)
     shots = [(1, 1000, 0, 1, up), (2, 1200, 0, 1, up), (3, -1500, 0, 2, bare), (4, 0, 1500, 2, up), (5, 30, 1500, 1, up), (6, -1500, -1500, 1, up)]   # id, x, y, owner, data id
     body = [[k, k, 100 + k, 0, 0, 1, 1, 0] for k in range(3)] + [[100 + k, S.SNIPER, k, x, y, 0, 500, 1000] + [0] * 11 + [1, N, N, N] for k, x, y in ((0, 0, 0), (1, 2000, 1000), (2, -2500, -1000))]
     body += [[j, k, own, x, y, 0, x, y, 0, 0, 0, 0, 0, 0, 1, N, N, N] for j, x, y, own, k in shots] + [[7, 17000000, 2, 2000, -1500, 0, 0, 1, 1, N, N, N]]
@@ -315,7 +317,7 @@ def check():
     assert four(old["enemy_shot"], *q) == (6, 3, 3, 1, 0) and four(new["enemy_shot"], *q) == (5, 2, 2, 1, 2)   # the ignored shot and what is reported in the unlabelled area
     assert four(was["enemy_shot"], *q) == (6, 2, 4, 1, 0)   # the old ruler loses the pair at the ignored shot
     assert four(old["mate_shot"], *q) == four(new["mate_shot"], *q) == (0, 0, 1, 0, 0) and four(new["enemy_area"], *q) == (1, 0, 0, 0, 0) and old["enemy_area"]["n"] == 0
-    r = breakdown(b, P, thr, ruler="paired"); assert [four(v, "n", "miss", "weak", "weak1") for v in r.values()] == [(1, 1, 0, 0), (2, 1, 0, 0), (2, 1, 1, 1), (1, 0, 0, 0)] and len(r["within 1 tile"]["vel"]) == 4
+    r = breakdown(b, P, thr, ruler="paired"); assert [four(v, "n", "miss", "weak", "weak1") for v in r.values()] == [(1, 1, 0, 0), (0, 0, 0, 0), (2, 1, 0, 0), (2, 1, 1, 1), (1, 0, 0, 0)] and len(r["within 1 tile"]["vel"]) == 4
     assert breakdown(b, P, thr, ruler="repaired")["alone"]["n"] == 0
     a, c = (score(b, P, thr, picker(["B"], but), "paired")["enemy_shot"] for but in (False, True)); assert four(a, *q) == (4, 2, 1, 1, 0) and four(c, *q) == (2, 1, 2, 0, 0)
     g = score_signals(b, P, thr); assert g["sig.lob"] == dict(n=8, silent=0, ones=4, bal=1, auc=1) and g["own.stun"] == dict(n=4, silent=0, ones=2, bal=1, auc=1)

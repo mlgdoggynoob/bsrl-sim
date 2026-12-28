@@ -9,7 +9,7 @@ Writes REVIEW/miss_01.jpg.. and false_01.jpg.. (20 items a sheet), review.csv an
 red square = reported enemy shot, yellow square = a weak report (under the threshold); the thick one is the item.
 Mistakes are those of score.py's ruler "paired" (every pair found, data.py's labels), drawn at random from all of them, --seed.
 Columns: number, kind (miss / false), battle, frame, x, y (world units), guess, verdict. guess = a first sort by the raw state:
-  double (another report has found that shot) | label hidden (the repaired label says IGNORE) | no picture (score.no_picture()) |
+  double (another report has found that shot) | label hidden (the repaired label says IGNORE) | no picture | 3D model only (both score.pictures()) |
   shot just ended (up to .4 s ago; score.py itself lets .15 s pass) | area without label (one is drawn here) | plain
 verdict = one of, by eye:
   visible      the right answer can be seen in the frames, so a better network could give it (a double too)
@@ -56,7 +56,7 @@ def mistakes(truth, pred, thr):
         item = lambda kind, x, y, u, v, guess: dict(kind=kind, battle=os.path.basename(f.b), frame=f.i, x=round(float(x)), y=round(float(y)), guess=guess, u=float(u), v=float(v), base=f.b, marks=marks)
         for x in e:
             if x in f.got: tot["hit"] += 1; continue
-            r = f.o[x]; j = int(r[C["id"]]); out[0].append(item("miss", r[C["gx"]], r[C["gy"]], r[C["u"]], r[C["v"]], "label hidden" if j in no else "no picture" if data.get(j) in SC.no_picture() else "plain"))
+            r = f.o[x]; j = int(r[C["id"]]); out[0].append(item("miss", r[C["gx"]], r[C["gy"]], r[C["u"]], r[C["v"]], "label hidden" if j in no else "no picture" if data.get(j) in SC.pictures()[0] else "3D model only" if data.get(j) in SC.pictures()[1] else "plain"))
         for j in np.flatnonzero((f.q[:, 0] == shot) & f.spare & f.qv):
             tot["extra"] += 1; out[1].append(item("false", *(me[:2] + f.q[j, 1:3]), *at[j], guess_false(f, j, lab)))
     return *out, tot
