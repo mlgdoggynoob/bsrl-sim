@@ -107,6 +107,7 @@ class Frames:
             if new or signals:
                 q = LB.load(b)
                 if q is None: raise SystemExit(f"{LB.path(b)} is missing: python -m state_vision.labels {os.path.dirname(b)}")
+                q["obj"] = q["obj"].astype(np.float32)   # 1,986 battles: 0.4 GB and as much again for the signals
                 if new: z["obj"], z["obj_off"] = q["obj"], q["obj_off"]
                 self.lb.append(q if signals else None)
             self.z.append(z); c = z["clip"]; i = np.arange(2, len(c)); i = i[(c[i] == c[i - 2]) & (z["tick"][i] - z["tick"][i - 2] == 2)]
@@ -180,9 +181,10 @@ def spots(h, heat):
 
 
 def places(o, reg, m):
+    """smooth L1 of the regression channels; on the fine grid a pixel of place costs what it costs on the coarse one"""
     import torch
     import torch.nn.functional as F
-    w = torch.as_tensor(WR, device=m.device).repeat(m.shape[1] // NR)[None, :, None, None]
+    w = torch.as_tensor(WR, device=m.device); w = w.repeat(3) if m.shape[1] > NR else w * torch.where(torch.arange(NR, device=w.device) < 4, FINE / ST, 1.0); w = w[None, :, None, None]
     return (F.smooth_l1_loss(o, reg, reduction="none", beta=.2) * m * w).sum() / m[:, ::NR].sum().clamp(min=1)
 
 

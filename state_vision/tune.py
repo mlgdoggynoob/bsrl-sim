@@ -6,7 +6,7 @@
     python -m state_vision.tune --compare A B C D [--out FILE]      # folders of runs, in this order -> the kept one's name
 
 Threshold of a class: the one of GRID with the highest F1 = 2 hit / (2 hit + missed + false), so a missed object weighs as much as a false
-one; .3 for a class with fewer than FEW objects and for `me` (its best cell is taken).
+one; .3 for a class with fewer than FEW objects or none found, and for `me` (its best cell is taken).
 compare: a run replaces the best one before it if, for enemy shots, missed or false falls by GAIN points or more and nothing else gets
 worse: missed and false of every class by more than PT points, errors of place, velocity, HP and radius by more than REL (classes with
 MANY objects), and its export (net.py --bench) is not over LIMIT_MS on a GPU. The brackets are 95 % of 2,000 redraws of the
@@ -52,12 +52,12 @@ def pick(bases, pred, jobs=None):
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(jobs) as ex: res = list(ex.map(_score, [(bases, pred, np.full(len(CLASSES), t)) for t in GRID]))
     f1 = np.array([[2 * r[c]["hit"] / max(1, r[c]["hit"] + r[c]["n"] + r[c]["extra"]) for r in res] for c in CLASSES])
-    return np.where([res[0][c]["n"] >= FEW for c in CLASSES], GRID[f1.argmax(1)], .3), f1
+    return np.where([res[0][c]["n"] >= FEW and f.any() for c, f in zip(CLASSES, f1)], GRID[f1.argmax(1)], .3), f1
 
 
 def numbers(res):
     """score()'s result -> {class: dict(n, missed, false (percent), place, vel, hp, rad)}"""
-    mean = lambda v, f=np.mean: float(f(v)) if len(v) else 0.0
+    mean = lambda v, f=np.mean: float(f(v)) if len(v) else np.nan   # nothing found: no error to compare
     return {c: dict(n=r["n"], missed=100 * (1 - r["hit"] / r["n"]), false=100 * r["extra"] / max(1, r["extra"] + r["hit"]), place=mean(r["err"]), vel=mean(r["vel"], np.median), hp=mean(r["hp"]), rad=mean(r["rad"]))
             for c, r in res.items() if r["n"]}
 
