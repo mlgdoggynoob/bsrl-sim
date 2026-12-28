@@ -218,7 +218,7 @@ def worker(a, w):
 
 
 def names(folder):
-    return sorted(f[:-4] for f in glob.glob(os.path.join(folder, "*.npz")) if not f.endswith(".tmp.npz"))
+    return sorted(f[:-4] for f in glob.glob(os.path.join(folder, "*.npz")) if not f.endswith((".tmp.npz", ".lbl.npz")))
 
 
 def read(base, z, i):
@@ -236,18 +236,26 @@ def tile_map(z, i):
     return t
 
 
-def draw(f, z, i, P):
-    """labels on a frame: a cross at the drawn point, a line = 0.2 s of motion, walls / bushes as dots on the ground"""
+def draw(f, z, i, P, lab=None):
+    """labels on a frame: a cross at the drawn point, a line = 0.2 s of motion, walls / bushes as dots on the ground.
+    lab = labels.load(): the repaired ones, grey = ignored, magenta = place not to be trusted, a `v` / `h` behind the name = velocity /
+    HP masked, a thin line to the logic's place, a yellow arrow = facing, a ring = where a thrown shot lands"""
     import cv2
     from obs_v5 import SEG
-    f = np.ascontiguousarray(f[..., ::-1]).copy(); cam = z["cam"][i]
-    for o in z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]:
-        name = CLASSES[int(o[0])]; col = (0, 0, 255) if "enemy" in name else (0, 200, 255) if name in ("box", "cube") else (0, 255, 0)
+    f = np.ascontiguousarray(f[..., ::-1]).copy(); cam = z["cam"][i]; pix = lambda x, y: tuple(int(v) for v in to_px(x, y, 0, cam, P))
+    if lab is not None: from state_vision.labels import BAD_HP, BAD_PLACE, BAD_VEL, IGNORE, L, S
+    q = z if lab is None else lab; k0, k1 = q["obj_off"][i:i + 2]
+    for j, o in enumerate(q["obj"][k0:k1], k0):
+        name = CLASSES[int(o[0])]; col = (0, 0, 255) if "enemy" in name else (0, 200, 255) if name in ("box", "cube") else (0, 255, 0); mark = ""
+        if lab is not None:
+            s, g = q["sig"][j], int(o[L["flag"]]); col = (150, 150, 150) if g & IGNORE else (255, 0, 255) if g & BAD_PLACE else col; mark = " v" * (g & BAD_VEL > 0) + " h" * (g & BAD_HP > 0)
+            cv2.line(f, (int(o[1]), int(o[2])), (int(o[10]), int(o[11])), col, 1)
+            if np.isfinite(s[S["face_x"]]): cv2.arrowedLine(f, (int(o[10]), int(o[11])), pix(o[3] + 300 * s[S["face_x"]], o[4] + 300 * s[S["face_y"]]), (0, 255, 255), 2, tipLength=.3)
+            if s[S["lob"]] == 1 and np.isfinite(s[S["land_t"]]): cv2.circle(f, pix(o[3] + 300 * s[S["land_dx"]], o[4] + 300 * s[S["land_dy"]]), 14, col, 2)
+            mark += " windup" * (s[S["windup"]] == 1) + " trap" * (s[S["trap"]] == 1) + (f" {s[S['left']]:.1f}s" if np.isfinite(s[S["left"]]) else "")
         p = (int(o[1]), int(o[2])); cv2.drawMarker(f, p, col, cv2.MARKER_CROSS if "shot" not in name else cv2.MARKER_TILTED_CROSS, 14, 2)
-        cv2.putText(f, name.replace("enemy", "e").replace("mate", "m"), (p[0] + 6, p[1] - 6), 0, .45, col, 1)
-        if np.isfinite(o[5]):
-            a = to_px(o[3], o[4], 0, cam, P); b = to_px(o[3] + o[5] * 60, o[4] + o[6] * 60, 0, cam, P)
-            cv2.line(f, tuple(int(v) for v in a), tuple(int(v) for v in b), col, 2)
+        cv2.putText(f, name.replace("enemy", "e").replace("mate", "m") + mark, (p[0] + 6, p[1] - 6), 0, .45, col, 1)
+        if np.isfinite(o[5]): cv2.line(f, pix(o[3], o[4]), pix(o[3] + o[5] * 60, o[4] + o[6] * 60), col, 2)
         if o[8] > 0:
             a = to_px(o[3] + o[8] * 300, o[4], 0, cam, P); cv2.ellipse(f, (int(o[10]), int(o[11])), (int(abs(a[0] - o[10])), int(abs(a[0] - o[10]) * .8)), 0, 0, 360, col, 1)
     t = tile_map(z, i)
@@ -258,12 +266,16 @@ def draw(f, z, i, P):
 
 
 def sheet(folder, path, n=9, seed=0):
+    """n random frames with the old labels; battles that labels.py has read get a second sheet with the repaired ones (<path>_new.png)"""
     import cv2, proj
-    P = proj.load_params(); rng = np.random.default_rng(seed); fs = names(folder); out = []
+    from state_vision import labels
+    P = proj.load_params(); rng = np.random.default_rng(seed); fs = names(folder); out, new = [], []
     for _ in range(n):
-        b = fs[rng.integers(len(fs))]; z = np.load(b + ".npz"); i = int(rng.integers(len(z["tick"])))
-        out.append(draw(read(b, z, i), z, i, P))
-    cv2.imwrite(path, np.concatenate([np.concatenate(out[k:k + 3], 1) for k in range(0, n, 3)], 0))
+        b = fs[rng.integers(len(fs))]; z = np.load(b + ".npz"); i = int(rng.integers(len(z["tick"]))); f = read(b, z, i); q = labels.load(b)
+        out.append(draw(f, z, i, P)); new.append(np.zeros_like(out[-1]) if q is None else draw(f, z, i, P, q))
+    grid = lambda s: np.concatenate([np.concatenate(s[k:k + 3], 1) for k in range(0, n, 3)], 0)
+    cv2.imwrite(path, grid(out))
+    if any(x.any() for x in new): cv2.imwrite(os.path.splitext(path)[0] + "_new.png", grid(new))
 
 
 def check():

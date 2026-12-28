@@ -1,18 +1,27 @@
 """Repaired labels and signal labels, built from the raw state stored with every battle (no rendering).
 
     python -m state_vision.labels                         # self-check
-    python -m state_vision.labels DATA/train --workers 8  # writes <battle>.lbl.npz beside every <battle>.npz
+    python -m state_vision.labels DATA/train --workers 8  # writes <battle>.lbl.npz beside every <battle>.npz (--redo: also where there is one)
+    python -m state_vision.labels --sheet DATA/train OUT.png   # frames with the old labels on the left, the repaired ones on the right
 
 data.py's own `obj` stays as it is (the "old" labels). <battle>.lbl.npz holds:
   obj (m, 14), obj_off (n + 1,)  rows per frame, columns LCOLS = data.COLS + flag, data
       u, v = pixel of the DRAWN place (cx, cy, cz of the dump), the thing the network finds; gx, gy and gu, gv = the game logic's
       place, the answer the policy gets; vx, vy = NaN and flag & BAD_VEL where the value is impossible; data = the game's data id
+      (float64: the ids do not fit float32)
   sig (m, len(SIG))   a row's signals, NaN = does not apply or is not known (the loss skips it)
   own (n, len(OWN))   my own buttons and status per frame, NaN = not known
-flag is a bit set: a row with IGNORE is neither a thing to find nor "nothing here"."""
-import os
+  counts (len(RULES),)   rows every rule touched
+flag is a bit set: a row with IGNORE is neither a thing to find nor "nothing here".
+
+The picture runs behind the dump. Other things are drawn .43 ticks back; my own brawler slides after its place (26 % of the way per
+tick: 140 units back at a walk). HP is one tick back. In the first frame after ticks that were not drawn everything is far behind.
+Picture = what the tables name for that side: a clip, a model, or an effect that has particles or a clip (tables()).
+Areas on the ground = area effects, and items that set one off when stepped on (mines, bombs: trap = 1).
+"""
+import argparse, functools, os, re
 import numpy as np
-from state_vision.data import COLS
+from state_vision.data import COLS, K, TICK_S, TILE, names, to_px
 
 LCOLS = COLS + ("flag", "data")
 L = {n: i for i, n in enumerate(LCOLS)}
@@ -30,6 +39,21 @@ SIG = ("hp_abs", "hp_max",                                      # B1 C5 E4: hit 
 S = {n: i for i, n in enumerate(SIG)}
 OWN = ("super", "hyper_charge", "hyper_on", "gadget_ready", "gadget_uses", "gadget_cd", "stun", "slow", "fast", "silence", "shield", "immune")   # D1..D4; shares and 0 / 1; gadget_cd in seconds
 O = {n: i for i, n in enumerate(OWN)}
+STATUS = ("stun", "silence", "slow", "fast", "shield", "immune")   # bits 0.. of the host's st_flags
+
+RULES = ("old rows", "rows", "area without damage: added", "mine or bomb: added", "area without a picture: ignore", "other item with a picture: ignore",
+         "shot without a picture: ignore", "ended shot: ignore", "drawn over .1 tile from the logic", "bad velocity", "bad HP", "bad place", "frames score.moved() leaves out")
+
+STEP_CHAR = 300      # units a tick (20 tiles / s): the fastest dash of the skill table (ChargeSpeed 6000) is 300; the two above it (8000, 9000) are leaps between two places
+STEP_SHOT = 500      # units a tick (33 tiles / s): ordinary shots go up to 350 (Speed 7000); 10000, 15000 and 29000 are lines and instant hits
+JUMP = 100           # units: a step over this with neighbours under a third of it is a set-down, not a run (walking = 36 to 60, dashes last 3 ticks and more)
+FAR = 180            # units between the drawn and the logic place: me at a walk is up to 160 back, others 20, a dash at 300 a tick 130
+FAR_T = 1.5          # and for shots this many ticks of their own flight (they are .43 back, 1.1 in the first drawn frame)
+ENDED = 2            # frames: the client draws a shot for .1 s after its end
+WIND = 3             # ticks before a shot that count as winding up
+GAP = 10             # ticks not stored: a birth or an end in a gap this long is known to .25 s
+
+EMPTY = re.compile("empty|dummy", re.I)   # gen_particle_empty, particle_dummy, ...: clips with nothing in them
 
 
 def path(base): return base + ".lbl.npz"
@@ -39,3 +63,197 @@ def load(base, z=None):
     """a battle's repaired labels -> dict(obj, obj_off, sig, own), or None when labels.py has not run on it"""
     if not os.path.exists(path(base)): return None
     with np.load(path(base)) as q: return {k: q[k] for k in q.files}
+
+
+@functools.lru_cache(None)
+def tables():
+    """the game tables by row number (data id % 1000000), each row (pictured for my team, pictured for the other, ...):
+    shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label | item: + area row or None (what it sets off) | char: moves, shoots"""
+    import csv
+    from nbpc import diversity as D
+    from obs_v5 import _HARM_T, _area_lut
+    lut = _area_lut()[0]   # the old rule: an area counts when it does something to someone
+    R = {k: [r for r in D._rows(f + ".csv", live=False) if r["Name"]] for k, f in dict(ps="projectiles_skin", pl="projectiles_logic", as_="area_effects_skin", al="area_effects_logic",
+         se="status_effects_logic", it="items", ch="characters", sk="skills").items()}
+    by = {k: {r["Name"]: r for r in v} for k, v in R.items()}; num = lambda r, k: int((r.get(k) or "0").split(";")[0] or 0); yes = lambda r, k: r.get(k, "").lower() == "true"
+    with open(os.path.join(D.ASSETS, "csv_client", "effects.csv"), newline="", encoding="utf-8") as f: rows = list(csv.reader(f))
+    eff = {}; cur = None
+    for r in rows[2:]:   # a nameless row goes on with the effect above
+        r = dict(zip(rows[0], r)); cur = r["Name"] or cur; eff.setdefault(cur, []).append(r)
+    clip = lambda *n: any(x and not EMPTY.search(x) for x in n)
+
+    def drawn(n, d=0): return bool(n) and d < 4 and any(clip(r["ParticleEmitterName"], r["ExportName"]) or drawn(r["Effect"], d + 1) for r in eff.get(n, ()))
+
+    def area(a, d=0):   # what an area does to the other team, itself or as the area it turns into (a warning before a blast)
+        if a is None: return [0.0, 0.0]
+        e = by["se"].get(a["StatusEffectEnemy"], {}); v = [a["Type"] in _HARM_T or num(a, "Damage") > 0 or num(e, "Damage") > 0 or yes(e, "FullStun"), num(e, "SpeedReducePercent") > 0 or num(e, "SpeedReduceAbsolute") > 0]
+        return np.maximum(v, area(by["al"].get(a["ChainAreaEffect"]), d + 1)).tolist() if d < 3 else v
+    shot = [(clip(r["BlueExportName"], r["BlueSCW"]) or drawn(r["TrailEffect"]) or drawn(r["SpecialTrailEffect"]), clip(r["RedExportName"], r["RedSCW"]) or drawn(r["TrailEffect"]) or drawn(r["SpecialTrailEffect"]),
+             yes(q, "Indirect"), num(q, "Radius") / TILE) for r in R["ps"] for q in [by["pl"][r["LogicProjectile"]]]]
+    areas, row = [], {}
+    for r in R["as_"]:
+        a = by["al"].get(r["Logic"] or r["Name"], {}); e = drawn(r["Effect"]) or drawn(r["LoopingEffect"]); al = by["se"].get(a.get("StatusEffectAlly"), {})
+        row[r["Name"]] = len(areas)
+        areas.append((e or clip(r["OwnExportName"], r["BlueExportName"], r["NeutralExportName"], r["ExportNameTop"], r["BlueSCW"]), (e or clip(r["RedExportName"], r["NeutralExportName"], r["ExportNameTopRed"], r["RedSCW"])) and not yes(a, "DontShowToEnemy"),
+                      num(a, "Radius") / TILE, *area(a or None), float(a.get("Type", "").startswith(("Heal", "Hot")) or num(al, "Healing") > 0), num(a, "TimeMs") / 1000, bool(lut[len(areas) + 1, 0] > 0 and lut[len(areas) + 1, 1:].any())))
+    logic = {r["Logic"]: row[r["Name"]] for r in reversed(R["as_"])}   # an item names a skin row or a logic row
+    item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"]))) for r in R["it"]]
+    char = [(float(num(r, "Speed") > 0), float(bool(r["AutoAttackProjectile"] or by["sk"].get(r["WeaponSkill"], {}).get("Projectiles")))) for r in R["ch"]]
+    return dict(shot=shot, area=areas, item=item, char=char)
+
+
+def flight(p, v):
+    """a thrown shot: the ticks left and the landing place, from the dump's share of the way flown (per mille) and its share per tick"""
+    n = max(0, 1000 - int(p[10])) // max(1, int(p[11])); return p[3] + v[0] * n, p[4] + v[1] * n, n
+
+
+def label(z):
+    """a stored battle -> dict(obj, obj_off, sig, own, counts)"""
+    import proj, state2 as G
+    from state_vision.score import moved
+    T = tables(); st, so, clip, tick, n = z["st"], z["st_off"], z["clip"], z["tick"], len(z["tick"]); D = [G.parse(st[so[i]:so[i + 1]].tobytes()) for i in range(n)]
+    P = proj.load_params(); face_on = "facing" in z and bool(z["facing"]); pst = {k: z["pst"][:, :, j] for j, k in enumerate(z["pst_cols"].tolist())} if "pst" in z else None
+    same = lambda i, j: 0 <= j < n and clip[i] == clip[j]; at = [{int(r[0]): r for k in ("chars", "proj", "items") for r in d[k]} for d in D]
+    ids = {}   # frames where an area is in the dump
+    for i, d in enumerate(D):
+        for r in d["items"]: ids.setdefault(int(r[0]), []).append(i)
+    first, seen = {}, set()   # (character, clip) -> frames where a new shot of theirs is there | direction of that shot
+    for i, d in enumerate(D):
+        for r in d["proj"]:
+            j = int(r[0])
+            if j not in seen and same(i, i - 1): first.setdefault(int(r[8]), {}).setdefault(i, r)
+            seen.add(j)
+    rows, sig, frame, xyz, tag = [], [], [], [], []; own = np.full((n, len(OWN)), np.nan, np.float32); face = {}; shooters = {int(r[8]) for d in D for r in d["proj"]}
+
+    def end_of(j, i):   # seconds until the area is gone: seen to go, or its table time from its first sight
+        f = ids[j]; a, b = f[0], f[-1]
+        if b + 1 < n and tick[b + 1] - tick[b] <= GAP: return (tick[b + 1] - (tick[b + 1] - tick[b] - 1) / 2 - tick[i]) * TICK_S
+        s = T["area"][int(at[i][j][1]) % 1000000][6] if at[i][j][1] // 1000000 == 17 else 0
+        if s and a and tick[a] - tick[a - 1] <= GAP: return max(0.0, s - (tick[i] - tick[a] + (tick[a] - tick[a - 1] - 1) / 2) * TICK_S)
+        return np.nan
+
+    for i, d in enumerate(D):
+        pl = d["players"]; me = int(z["local"][i]); team = {int(r[0]): int(r[1]) for r in pl}; mine = team[me]; ctl = {int(p[3]) if int(p[3]) not in (0, G.NIL) else int(p[2]): p for p in pl}
+        prev, nxt = at[i - 1] if same(i, i - 1) else {}, at[i + 1] if same(i, i + 1) else {}
+
+        def add(cls, r, c, flag=0, hp=0.0, rad=0.0, vel=None, z0=None, rule="", **s):
+            """r: the dump row, c: where cx, cy, cz stand in it, z0: the height that counts"""
+            h = max(0, int(r[5])) if z0 is None else z0; x, y, w = (r[c], r[c + 1], max(0, r[c + 2]) if z0 is None else z0) if r[c] != G.NIL else (r[3], r[4], h)
+            q = nxt.get(int(r[0])); v = vel if vel is not None else (q[3] - r[3], q[4] - r[4]) if q is not None else (np.nan, np.nan); k = 1 / (TILE * TICK_S)
+            rows.append([K[cls], 0, 0, r[3], r[4], v[0] * k, v[1] * k, hp, rad, r[0], 0, 0, flag, r[1]]); xyz.append((x, y, w)); frame.append(i); tag.append(rule)
+            g = np.full(len(SIG), np.nan, np.float32)
+            for a, b in s.items(): g[S[a]] = b
+            sig.append(g)
+
+        def status(p):   # {signal: 0 / 1 / NaN} of player p from the host's own fields
+            if pst is None: return {}
+            f = int(pst["st_flags"][i, p]); o = {k: float(f >> b & 1) if f >= 0 else np.nan for b, k in enumerate(STATUS)}
+            if pst["gear_shield"][i, p] > 0: o["shield"] = 1.0
+            return o
+        for r in d["chars"]:
+            j = int(r[0]); p = ctl.get(j); q, w = prev.get(j), nxt.get(j)
+            if r[18] != 0: continue
+            if p is not None and r[6] > 0:   # facing as the game turns a model: to the shot while attacking, else to the walk; kept when standing
+                f = first.get(j, {}).get(i); s = (f[3] - f[6], f[4] - f[7]) if f is not None and (f[6] or f[7]) else None
+                if s is None and q is not None and r[14] <= 0: s = (r[3] - q[3], r[4] - q[4])
+                if s is not None and np.hypot(*s) > 5: face[j, clip[i]] = np.array(s) / np.hypot(*s)
+            if r[6] <= 0 or r[19] != 1: continue
+            box = int(r[1]) in G.BOX_IDS; o = int(r[2])
+            if o < 0 and not box: continue
+            step = lambda a, b: np.hypot(b[3] - a[3], b[4] - a[4]) if a is not None and b is not None else np.nan
+            s0, s1, s2 = step(q, r), step(r, w), step(w, at[i + 2].get(j) if same(i, i + 2) else None); far = r[20] != G.NIL and np.hypot(r[3] - r[20], r[4] - r[21]) > FAR; flag = BAD_PLACE * far
+            if s1 > STEP_CHAR or s1 > JUMP and s0 < s1 / 3 and s2 < s1 / 3 or far: flag |= BAD_VEL   # far: the picture slides after the logic
+            if r[7] <= 0 or r[6] > r[7] or q is not None and (q[6] != r[6] or q[7] != r[7]): flag |= BAD_HP
+            hp = min(1.0, r[6] / max(1, r[7])); s = dict(hp_abs=r[6], hp_max=r[7])
+            if p is not None:
+                e = status(o); im = max(float(r[11] > 0), np.nan_to_num(e.get("immune", 0.0))); s.update(e, immune=im, super=np.clip(p[4] / p[5], 0, 1) if p[5] > 0 else np.nan)
+                if o == me: own[i, [O[k] for k in ("super", *STATUS)]] = [s.get(k, np.nan) for k in ("super", *STATUS)]
+                f = face.get((j, clip[i])); new = first.get(j, {}); go = [k for k in range(1, WIND + 1) if i + k in new and same(i, i + k)]
+                if f is not None and face_on: s["face_x"], s["face_y"] = f
+                if go: s["windup"] = 1.0 if r[14] > 0 else np.nan   # an attack that starts in the next ticks cannot be seen yet
+                elif same(i, i + WIND): s["windup"] = 0.0
+            elif not box:
+                t = T["char"][int(r[1]) % 1000000]; s.update(moves=t[0], shoots=max(t[1], float(j in shooters)))
+            add("box" if box else "me" if p is not None and o == me else ("mate" if team.get(o) == mine else "enemy") + ("" if p is not None else "_summon"), r, 20, flag, hp, **s)
+        for r in d["proj"]:
+            if r[14] != 1: continue
+            j = int(r[0]); friend = team.get(int(r[2])) == mine; b, e, lob, wid = T["shot"][int(r[1]) % 1000000]; flag = 0; w = nxt.get(j); rule = ""
+            v = (r[3] - r[6], r[4] - r[7]) if (r[6] or r[7]) and (r[3] != r[6] or r[4] != r[7]) else (w[3] - r[3], w[4] - r[4]) if w is not None else (np.nan, np.nan)
+            if r[12]:
+                k = 1
+                while same(i, i - k) and j in at[i - k] and at[i - k][j][12]: k += 1
+                if k > ENDED: continue
+                flag, rule = IGNORE, "ended shot: ignore"; v = (np.nan, np.nan)
+            elif not (b if friend else e): flag, rule = IGNORE, "shot without a picture: ignore"
+            sp = np.hypot(*v)
+            if sp > STEP_SHOT: flag |= BAD_VEL
+            if r[15] != G.NIL and np.hypot(r[3] - r[15], r[4] - r[16]) > max(FAR, FAR_T * np.nan_to_num(sp)): flag |= BAD_PLACE
+            s = dict(lob=float(lob), width=wid, damage=r[9])
+            if lob and np.isfinite(sp):
+                x, y, t = flight(r, v); k = 1
+                while same(i, i + k) and j in at[i + k] and not at[i + k][j][12]: k += 1
+                if same(i, i + k) and j in at[i + k]: x, y, t = *at[i + k][j][3:5], k
+                s.update(land_dx=(x - r[3]) / TILE, land_dy=(y - r[4]) / TILE, land_t=t * TICK_S)
+            add("mate_shot" if friend else "enemy_shot", r, 15, flag, vel=v, rule=rule, **s)
+        for r in d["items"]:
+            if r[8] != 1: continue
+            j = int(r[0]); friend = team.get(int(r[2])) == mine; row = int(r[1]) % 1000000; cls = "mate_area" if friend else "enemy_area"
+            if r[1] == G.CUBE_ITEM: add("cube", r, 9, z0=0, vel=(0.0, 0.0)); continue
+            if r[1] // 1000000 == 17:
+                b, e, rad, hurts, slows, heals, _, old = T["area"][row]; pic = (b if friend else e) and rad > 0
+                if not pic and not hurts: continue   # nothing to see and no harm: not there
+                add(cls, r, 9, 0 if pic else IGNORE, rule="area without a picture: ignore" if not pic else "" if old else "area without damage: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=0.0, left=end_of(j, i))
+            elif r[1] // 1000000 == 18 and r[2] >= 0 and T["item"][row][0 if friend else 1]:
+                k = T["item"][row][2]
+                if k is None: add(cls, r, 9, IGNORE, z0=0, vel=(0.0, 0.0), rule="other item with a picture: ignore"); continue
+                _, _, rad, hurts, slows, heals, *_ = T["area"][k]
+                add(cls, r, 9, rule="mine or bomb: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=1.0, left=end_of(j, i))
+        if pst is not None:
+            g = {k: float(v[i, me]) for k, v in pst.items()}
+            if g["hyp_max"] > 0: own[i, O["hyper_charge"]] = min(1.0, g["hyp_charge"] / g["hyp_max"]); own[i, O["hyper_on"]] = g["hyp_left"] > 0
+            if g["gad_kind"] > 0: own[i, O["gadget_ready"]] = g["gad_charges"] > 0 and g["gad_cd"] <= 0; own[i, O["gadget_uses"]] = g["gad_charges"]; own[i, O["gadget_cd"]] = max(0, g["gad_cd"]) * TICK_S
+    a = np.array(rows, np.float64).reshape(-1, len(LCOLS)); s = np.array(sig, np.float32).reshape(-1, len(SIG)); fr = np.array(frame, int); q = np.array(xyz, float).reshape(-1, 3); cam = z["cam"][fr].T
+    a[:, L["u"]], a[:, L["v"]] = to_px(*q.T, cam, P); a[:, L["gu"]], a[:, L["gv"]] = to_px(a[:, L["gx"]], a[:, L["gy"]], 0, cam, P)
+    f = a[:, L["flag"]].astype(int); a[(f & BAD_VEL) > 0, L["vx"]:L["vy"] + 1] = np.nan
+    from state_vision.data import H, W
+    ok = (a[:, L["u"]] >= -8) & (a[:, L["u"]] < W + 8) & (a[:, L["v"]] >= -8) & (a[:, L["v"]] < H + 8); a, s, fr, f, q, tag = a[ok], s[ok], fr[ok], f[ok], q[ok], np.array(tag)[ok].tolist()
+    cnt = {k: tag.count(k) for k in RULES}
+    cnt.update({"old rows": len(z["obj"]), "rows": len(a), "drawn over .1 tile from the logic": int((np.hypot(q[:, 0] - a[:, L["gx"]], q[:, 1] - a[:, L["gy"]]) > 30).sum()), "bad velocity": int((f & BAD_VEL > 0).sum()), "bad HP": int((f & BAD_HP > 0).sum()),
+                "bad place": int((f & BAD_PLACE > 0).sum()), "frames score.moved() leaves out": int(moved(z).sum())})
+    return dict(obj=a, obj_off=np.searchsorted(fr, np.arange(n + 1)), sig=s, own=own, counts=np.array([cnt[k] for k in RULES]))
+
+
+def build(base):
+    """writes <battle>.lbl.npz -> its counts per rule"""
+    with np.load(base + ".npz") as q: o = label({k: q[k] for k in q.files})
+    np.savez_compressed(base + ".lbl.tmp.npz", **o); os.replace(base + ".lbl.tmp.npz", path(base)); return o["counts"]
+
+
+def sheet(folder, out, n=6, seed=0):
+    """n frames, old labels left, repaired ones right (data.draw), from as many battles as there are"""
+    import cv2, proj
+    from state_vision.data import draw, read
+    P = proj.load_params(); rng = np.random.default_rng(seed); fs = [b for b in names(folder) if os.path.exists(path(b))]; rows = []
+    for b in [fs[k % len(fs)] for k in rng.permutation(max(n, len(fs)))[:n]]:
+        z = dict(np.load(b + ".npz")); q = load(b); w = np.bincount(np.repeat(np.arange(len(z["tick"])), np.diff(q["obj_off"])), q["obj"][:, L["cls"]] >= K["enemy_shot"], len(z["tick"])) + .1
+        w[np.r_[True, np.diff(z["clip"]) != 0]] = 0; i = int(rng.choice(len(w), p=w / w.sum())); f = read(b, z, i)   # frames with shots and areas more often, never a clip's first
+        rows.append(np.concatenate([draw(f, z, i, P), draw(f, z, i, P, q)], 1))
+    cv2.imwrite(out, np.concatenate(rows, 0))
+
+
+def check():
+    pass
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("data", nargs="?"); ap.add_argument("out", nargs="?"); ap.add_argument("--workers", type=int, default=1); ap.add_argument("--redo", action="store_true"); ap.add_argument("--sheet", action="store_true"); a = ap.parse_args()
+    if a.data is None: check()
+    elif a.sheet: sheet(a.data, a.out)
+    else:
+        from multiprocessing import Pool
+        fs = [b for b in names(a.data) if a.redo or not os.path.exists(path(b))]; tot = np.zeros(len(RULES), int)
+        with Pool(a.workers) as p:
+            for k, c in enumerate(p.imap_unordered(build, fs), 1):
+                tot += c
+                if k % 50 == 0: print(k, "of", len(fs), flush=True)
+        print(f"{len(fs)} battles"); [print(f"{v:9d}  {k}") for k, v in zip(RULES, tot)]
