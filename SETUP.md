@@ -576,6 +576,10 @@ result with `engine/`:
   column, line under the row, build and live value; a missing cell is skipped and logged), and Rico's Robo Retreat speed
   (`starfx.c` `SPEED_LOWHP_PCT`) is 25 % instead of 35 %. `py/nbpc/diversity.py`: `_rows` / `table` take `live` (default:
   the same switch) and apply the same cells. `python -m live_numbers`, `python -m live_numbers_check`.
+- `status_labels.patch` (a diff on top of the earlier patches): the statuses of every player in the response, appended at its end
+  (`st_valid`, `st_flags`, `st_speed`, `st_shield`, `st_left`; bits in `py/nbpc/proto.py` `STF_*`), read-only: `env.c`
+  `status_publish`. `python -m status_label_check`.
+- `glhost_libm.patch`: the GL host keeps `libm` loaded; Mesa's software renderer jumped to address 0 without it.
 - `newbrawl_kit.patch` (issue #31, a diff on top of `sp6.patch`): Cosmo's and Vince's star powers, gadgets and
   hypercharges, whose cards and rows `python -m v70_port` also appends (off without them). In `newbrawl.c`: the equipped star
   card per player (env.c calls `newbrawl_reset_player` beside starfx's), Precession (the orbit turns 25 % faster), Ammo

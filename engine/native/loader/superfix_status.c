@@ -1100,6 +1100,17 @@ int superfix_status_blocked(uint8_t *ch) {
 }
 int superfix_status_silenced(uint8_t *ch) { return ch && U8(ch, CH_SILENCE); }
 int superfix_status_cc_immune(uint8_t *ch) { return ch && U8(ch, CH_CCIMM); }
+int superfix_status_feared(uint8_t *ch) { return ch && (U8(ch, CH_TAUNT) || U8(ch, CH_FEAR)); }   /* taunted or feared */
+/* ticks until superfix_status_blocked ends (the longest of the stun ticks and the statuses that set the two bytes), 0 = not
+ * blocked; a read for env.c's status_publish: changes nothing */
+int superfix_status_stun_left(uint8_t *ch) {
+    if (!superfix_status_blocked(ch)) return 0;
+    int t = now_tick(ch), id = I32(ch, 8), left = I32(ch, CH_STUN_TICKS) > 1 ? I32(ch, CH_STUN_TICKS) : 1;
+    for (int i = 0; i < g_nst; i++) { const St *s = &g_st[i];
+        if (s->ch == ch && s->ch_id == id && ((U8(ch, CH_LOSECTL) && U8(s->data, SE_LOSECTL)) || (U8(ch, CH_STASIS) && U8(s->data, SE_STASIS))) &&
+            s->until - t + 1 > left) left = s->until - t + 1; }   /* + 1: the bytes still hold in the tick the status ends in */
+    return left;
+}
 
 /* one int field over a character's live statuses (in their on phases), combined like superfix_status_mods: Stacking
  * statuses add up once per source, the others count with their largest value, the larger of the two wins. src != NULL:
