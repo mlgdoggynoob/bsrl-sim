@@ -183,7 +183,26 @@ typedef struct {
     int32_t star_card[NBE_MAXP];
     int32_t star_kind[NBE_MAXP];
     int32_t star_stat[NBE_MAXP][4];
+    /* status round (appended): what is on each player's brawler after the step (env.c status_publish); all 0 (st_valid 0) with a host
+     * without it. A dead, absent or respawning player: no flags, speed 100. */
+    int32_t st_valid;                 /* 1 = written by a host with it (every response) */
+    int32_t st_flags[NBE_MAXP];       /* NBE_STF_* */
+    int32_t st_speed[NBE_MAXP];       /* move speed in percent of the brawler's own (100 = normal, 0 = rooted): statuses and hypercharge,
+                                         Bolt's ramp, Ash's Rage, Surge's stages. Not the gears' and star powers' own speeds */
+    int32_t st_shield[NBE_MAXP];      /* percent taken off a hit: statuses, gadgets, skills (Rosa's super), hypercharge. Not star powers'
+                                         reductions, nor shields that are hit points (gear_shield, Poco's overheal) */
+    int32_t st_left[NBE_MAXP];        /* ticks until the longest-running stun ends (0 = not stunned) */
 } NbeResp;
+/* NbeResp.st_flags */
+#define NBE_STF_STUN 1        /* can neither move nor attack (libg's test 0xb38b54): stunned, frozen, asleep, in stasis; also while a brawler's
+                               * own skill holds it (Willow's dive: with IMMUNE). A root is not a stun: it can attack (SLOW, st_speed 0) */
+#define NBE_STF_SILENCE 2     /* no super, gadget or hypercharge */
+#define NBE_STF_SLOW 4        /* st_speed < 100 */
+#define NBE_STF_FAST 8        /* st_speed > 100 */
+#define NBE_STF_SHIELD 16     /* st_shield > 0 */
+#define NBE_STF_IMMUNE 32     /* takes no damage: spawn protection or a 100 % shield (a leaping brawler: NbePlayer.leaping) */
+#define NBE_STF_CC_IMMUNE 64  /* cannot be stunned or silenced */
+#define NBE_STF_FEAR 128      /* taunted or feared: walks by itself and does not attack */
 /* NbeResp.gad_kind: what an activation does (one re-implementation per kind, from the gadget's own data rows) */
 #define NBE_GAD_NONE 0
 #define NBE_GAD_DASH 1        /* moves the brawler (displacement along the aim) */

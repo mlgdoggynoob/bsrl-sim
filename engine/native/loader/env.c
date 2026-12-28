@@ -246,6 +246,8 @@ int superfix_status_hp_boost(uint8_t *ch) __attribute__((weak)); int hyper_stalk
 int superfix_status_redirect(uint8_t *ch, uint8_t **src) __attribute__((weak));   /* issue #113: Wendy's dome */
 int superfix_status_blocked(uint8_t *ch) __attribute__((weak));
 int superfix_status_silenced(uint8_t *ch) __attribute__((weak));
+int superfix_status_cc_immune(uint8_t *ch) __attribute__((weak)); int superfix_status_feared(uint8_t *ch) __attribute__((weak));
+int superfix_status_stun_left(uint8_t *ch) __attribute__((weak));
 int superfix_nori_cast(void *sim, int pidx, uint8_t *ch, double deg, double share) __attribute__((weak));   /* superfix_moves.c: Nori's rod cast */
 int superfix_status_taunt(uint8_t *ch, int *x, int *y) __attribute__((weak));   /* issue #19: 1 taunted, 2 feared */
 /* issue #19: where a taunted (1) / feared (2) character is made to walk: to its source, or 1000 u straight away from it */
@@ -2699,6 +2701,41 @@ static void fill_players(void *sim) {
         p->reserved[0] = I32(ps[i], 0x98); p->reserved[1] = I32(ps[i], 0x9c); p->reserved[2] = I32(ps[i], 12);   /* rl round: hypercharge charge / max, team */
     }
 }
+/* status round: NbeResp.st_*, a read of the brawlers as they stand after the step (nbenv_proto.h says what each means). It calls only
+ * getters, so the simulation is the same with and without it. Call it after hyper_publish (it reads hyp_left / hyp_shield_pct). */
+static int skill_shield(uint8_t *ch) {   /* the percent the damage root 0xb422d0 takes from libg's own shields (0xb42720..0xb427f4) */
+    if (I32(ch, 0x4a4) > 0 && I32(ch, 0xb38) > 0) return I32(ch, 0xb38);   /* a timed one */
+    uint8_t **sk = PTR(ch, 0x458); int n = I32(ch, 0x464);
+    for (int k = 0; sk && k < n && k < 16; k++) if (sk[k] && I32(sk[k], 8) > 0) {   /* a running skill of BehaviorType Shield (7): Rosa's super */
+        uint8_t *d = ((uint8_t *(*)(void *, int))B(0xb7adfc))(sk[k], 0); int v = d && I32(d, 0x1a8) == 7 ? ((int (*)(void *))B(0xb0dc5c))(d) : 0;
+        if (v > 0) return v;
+    }
+    return 0;
+}
+static void status_publish(void *sim) {   /* every response */
+    int np; void **ps = players(sim, &np); R->st_valid = 1;
+    for (int i = 0; i < NBE_MAXP; i++) {
+        R->st_flags[i] = R->st_shield[i] = R->st_left[i] = 0; R->st_speed[i] = 100;
+        uint8_t *c = i < np && ps[i] && !waiting(i) ? obj_by_id(sim, player_char_id(ps[i])) : NULL;
+        if (!c || VTOF(c) != VT_CHAR || I32(c, 0x3c4) <= 0) continue;
+        int f = 0, base = base_speed(c), v = hyper_speed(i, ps[i], c), s;
+        if (v <= 0) v = base;
+        if (superfix_status_speed && (s = superfix_status_speed(c, v)) >= 0) v = s;   /* as rec_move */
+        if (base > 0) R->st_speed[i] = (int)(100L * v / base);
+        int a = skill_shield(c), h = R->hyp_left[i] > 0 ? R->hyp_shield_pct[i] : 0;
+        if (I32(c, 0x954) > a) a = I32(c, 0x954);   /* the root takes the larger of the two */
+        if (a > 100) a = 100;
+        R->st_shield[i] = 100 - (100 - a) * (100 - h) / 100;
+        if (superfix_status_blocked && superfix_status_blocked(c)) { f |= NBE_STF_STUN; R->st_left[i] = superfix_status_stun_left ? superfix_status_stun_left(c) : 1; }
+        if (superfix_status_silenced && superfix_status_silenced(c)) f |= NBE_STF_SILENCE;
+        if (R->st_speed[i] != 100) f |= R->st_speed[i] < 100 ? NBE_STF_SLOW : NBE_STF_FAST;
+        if (R->st_shield[i] > 0) f |= NBE_STF_SHIELD;
+        if (U8(c, 0x431) || R->st_shield[i] >= 100) f |= NBE_STF_IMMUNE;   /* +0x431: spawn protection */
+        if (superfix_status_cc_immune && superfix_status_cc_immune(c)) f |= NBE_STF_CC_IMMUNE;
+        if (superfix_status_feared && superfix_status_feared(c)) f |= NBE_STF_FEAR;
+        R->st_flags[i] = f;
+    }
+}
 /* ---------------- encoded observations (encode.c = state2.encode) */
 typedef struct { int W, H; uint8_t *wall, *water, *bush, *tile; } EncMap;
 typedef struct { int id, x, y; } PrevPos;
@@ -2890,6 +2927,7 @@ static void publish(void *sim, uint32_t seq, int status, const char *err) {
     { int np; void **ps = players(sim, &np); hyper_publish(R, ps, np); }   /* hypercharge round */
     gear_publish(R);                                                        /* gear round */
     starfx_publish(R);                                                      /* star power round */
+    status_publish(sim);                                                    /* status round */
     R->njumps = 0; for (int i = 0; i < E.njobs && i < NBE_MAXP; i++) { int *j = R->jumps[R->njumps++]; j[0] = E.jobs[i].id; j[1] = E.jobs[i].t; j[2] = E.jobs[i].T; j[3] = E.jobs[i].x1; j[4] = E.jobs[i].y1; }
     R->ncubes = 0; for (int i = 0; i < E.ncube && i < NBE_MAXP; i++) { R->cubes[R->ncubes][0] = E.cube_id[i]; R->cubes[R->ncubes++][1] = E.cube_n[i]; }
     R->cam_valid = 0;
