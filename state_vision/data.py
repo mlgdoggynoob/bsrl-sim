@@ -154,7 +154,7 @@ def player_state(r, n):
     """(n, len(PST)) of a host response"""
     a = lambda k, valid=1: [int(getattr(r, k)[i]) if valid and hasattr(r, k) else -1 for i in range(n)]; hyp, gad = getattr(r, "hyp_valid", 0), getattr(r, "gad_valid", 0)
     return np.array([a("hyp_left", hyp), *([int(r.pl[i].reserved[k]) if hyp and r.hyp_card[i] else -1 for i in range(n)] for k in (0, 1)), a("gad_charges", gad), a("gad_cd", gad), a("gad_kind", gad),
-                     a("gear_shield", getattr(r, "gear_valid", 0)), a("st_flags"), a("st_speed"), a("st_shield")], np.int32).T
+                     a("gear_shield", getattr(r, "gear_valid", 0)), *(a(k, getattr(r, "st_valid", 1)) for k in ("st_flags", "st_speed", "st_shield"))], np.int32).T
 
 
 def heal(inst, li):

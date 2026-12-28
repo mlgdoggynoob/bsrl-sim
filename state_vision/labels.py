@@ -41,7 +41,7 @@ OWN = ("super", "hyper_charge", "hyper_on", "gadget_ready", "gadget_uses", "gadg
 O = {n: i for i, n in enumerate(OWN)}
 STATUS = ("stun", "silence", "slow", "fast", "shield", "immune")   # bits 0.. of the host's st_flags
 
-RULES = ("old rows", "rows", "area without damage: added", "mine or bomb: added", "area without a picture: ignore", "other item with a picture: ignore",
+RULES = ("old rows", "rows", "area without damage: added", "mine or bomb: added", "area without a picture: ignore", "area not drawn yet or faded: ignore", "other item with a picture: ignore",
          "shot without a picture: ignore", "ended shot: ignore", "drawn over .1 tile from the logic", "bad velocity", "bad HP", "bad place", "frames score.moved() leaves out")
 
 STEP_CHAR = 300      # units a tick (20 tiles / s): the fastest dash of the skill table (ChargeSpeed 6000) is 300; the two above it (8000, 9000) are leaps between two places
@@ -52,6 +52,8 @@ FAR_T = 1.5          # and for shots this many ticks of their own flight (they a
 HP_STEP = .01        # share of the bar in one tick: the drawn HP is one tick old; under this (pets that wear out) the error does not matter
 ENDED = 2            # frames: the client draws a shot for .1 s after its end
 WIND = 3             # ticks before a shot that count as winding up
+FLASH, FADE = ("Damage", "BulletExplosion", "Pushback", "Stun", "DamageAndStatusEffect", "Effect"), 6   # areas that act once and are drawn as one burst: they stay in the dump for .7 s, most
+                     # bursts are gone after .3 s (Tick's, Bo's), some are not (Lumi's): from then on neither a thing to find nor nothing
 GAP = 10             # ticks not stored: a birth or an end in a gap this long is known to .25 s
 
 EMPTY = re.compile("empty|dummy", re.I)   # gen_particle_empty, particle_dummy, ...: clips with nothing in them
@@ -69,7 +71,7 @@ def load(base, z=None):
 @functools.lru_cache(None)
 def tables():
     """the game tables by row number (data id % 1000000), each row (pictured for my team, pictured for the other, ...):
-    shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label | item: + area row or None (what it sets off), goes off by itself | char: moves, shoots"""
+    shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label, one flash | item: + area row or None (what it sets off), goes off by itself | char: moves, shoots"""
     import csv
     from nbpc import diversity as D
     from obs_v5 import _HARM_T, _area_lut
@@ -96,7 +98,8 @@ def tables():
         a = by["al"].get(r["Logic"] or r["Name"], {}); e = drawn(r["Effect"]) or drawn(r["LoopingEffect"]); al = by["se"].get(a.get("StatusEffectAlly"), {})
         row[r["Name"]] = len(areas)
         areas.append((e or clip(r["OwnExportName"], r["BlueExportName"], r["NeutralExportName"], r["ExportNameTop"], r["BlueSCW"]), (e or clip(r["RedExportName"], r["NeutralExportName"], r["ExportNameTopRed"], r["RedSCW"])) and not yes(a, "DontShowToEnemy"),
-                      num(a, "Radius") / TILE, *area(a or None), float(a.get("Type", "").startswith(("Heal", "Hot")) or num(al, "Healing") > 0), num(a, "TimeMs") / 1000, bool(lut[len(areas) + 1, 0] > 0 and lut[len(areas) + 1, 1:].any())))
+                      num(a, "Radius") / TILE, *area(a or None), float(a.get("Type", "").startswith(("Heal", "Hot")) or num(al, "Healing") > 0), num(a, "TimeMs") / 1000, bool(lut[len(areas) + 1, 0] > 0 and lut[len(areas) + 1, 1:].any()),
+                      a.get("Type") in FLASH and not any(r[k] for k in ("LoopingEffect", "OwnExportName", "BlueExportName", "RedExportName", "NeutralExportName", "ExportNameTop", "BlueSCW"))))
     logic = {r["Logic"]: row[r["Name"]] for r in reversed(R["as_"])}   # an item names a skin row or a logic row
     item = [(clip(r["ExportName"], r["SCW"]) or drawn(r["LoopingEffect"]), clip(r["ExportNameEnemy"], r["SCWEnemy"]) or drawn(r["LoopingEffect"]), None if "Soul" in r["Name"] else row.get(r["TriggerAreaEffect"], logic.get(r["TriggerAreaEffect"])), not yes(r, "CanBePickedUp")) for r in R["it"]]   # Gus' souls: their team picks them up
     char = [(float(num(r, "Speed") > 0), float(bool(r["AutoAttackProjectile"] or by["sk"].get(r["WeaponSkill"], {}).get("Projectiles")))) for r in R["ch"]]
@@ -201,9 +204,10 @@ def label(z):
             j = int(r[0]); friend = team.get(int(r[2])) == mine; row = int(r[1]) % 1000000; cls = "mate_area" if friend else "enemy_area"
             if r[1] == G.CUBE_ITEM: add("cube", r, 9, z0=0, vel=(0.0, 0.0)); continue
             if r[1] // 1000000 == 17:
-                b, e, rad, hurts, slows, heals, _, old = T["area"][row]; pic = (b if friend else e) and rad > 0
+                b, e, rad, hurts, slows, heals, _, old, flash = T["area"][row]; pic = (b if friend else e) and rad > 0
                 if not pic and not hurts: continue   # nothing to see and no harm: not there
-                add(cls, r, 9, 0 if pic else IGNORE, rule="area without a picture: ignore" if not pic else "" if old else "area without damage: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=0.0, left=end_of(j, i))
+                f = ids[j][0]; age = tick[i] - tick[f - 1] - 1 if f else 99; gone = pic and (age == 0 or flash and age >= FADE)   # the picture comes one tick after the area
+                add(cls, r, 9, 0 if pic and not gone else IGNORE, rule="area without a picture: ignore" if not pic else "area not drawn yet or faded: ignore" if gone else "" if old else "area without damage: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=0.0, left=end_of(j, i))
             elif r[1] // 1000000 == 18 and r[2] >= 0 and T["item"][row][0 if friend else 1]:
                 k, timed = T["item"][row][2:]
                 if k is None: add(cls, r, 9, IGNORE, z0=0, vel=(0.0, 0.0), rule="other item with a picture: ignore"); continue
@@ -265,7 +269,7 @@ def check():
         if i >= 3: j.append(shot(22, "CactusProjectile", 1, X - 900, Y + 150 * i - 1200, src=2, lag=None)); j[-1][6:8] = [X - 900, Y + 150 * i - 1350]
         if i < 5: j.append(shot(23, "VoodooProjectileEarth", 1, X - 900 + 100 * i, Y + 300, 500, 100, trav=100 + 100 * i, per=100))
         a = [thing(30, ar("IceDudeUltiArea"), 1, X, Y), thing(31, ar("CactusSpikeExplosion"), 1, X, Y), thing(32, it("Mine"), 1, X, Y + 300), thing(33, it("SilencerHugger"), 1, X, Y), thing(34, G.CUBE_ITEM, -1, X, Y)] + [thing(35, ar("Bo_def_atk_area"), 0, X, Y)] * (i < 6) \
-            + [thing(36, ar("Barley_def_ulti"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)]
+            + [thing(36, ar("Barley_def_ulti"), 0, X, Y), thing(38, ar("Bo_def_atk_area"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)]
         b = [v for r in P + c + j + a for v in r]; st.append(np.array([G.MAGIC, 8 + len(b), tick[i], len(P), len(c), len(j), len(a), 0] + b, "<i4"))
     z = dict(st=np.concatenate(st).view(np.uint8), st_off=np.cumsum([0] + [4 * len(x) for x in st]), tick=np.array(tick), clip=np.zeros(8, int), local=np.zeros(8, int), cam=np.full((8, 2), 9000.0), obj=np.zeros((0, 12)))
     o = label(z); obj, sig, off = o["obj"], o["sig"], o["obj_off"]; val = lambda i, name: sig[i, S[name]]
@@ -276,6 +280,7 @@ def check():
     F = lambda i, j: int(obj[at(i, j), L["flag"]])
     r = at(2, 30); assert F(2, 30) == 0 and CLASSES[int(obj[r, 0])] == "enemy_area" and abs(obj[r, L["radius"]] - 1100 / 300) < 1e-6 and obj[r, L["data"]] == ar("IceDudeUltiArea") and val(r, "hurts") == 0   # an area that only makes slippery is drawn
     assert F(2, 31) == IGNORE and val(at(2, 31), "hurts") == 1 and at(2, 37) is None                                    # harm without a picture; nothing to see and no harm
+    assert [F(i, 36) for i in range(1, 8)] == [IGNORE] + [0] * 6 and [F(i, 38) for i in range(1, 8)] == [IGNORE] + [0] * 5 + [IGNORE]   # drawn from the second tick; a burst fades
     r = at(2, 32); assert F(2, 32) == 0 and val(r, "trap") == 1 and val(r, "hurts") == 1 and obj[r, L["radius"]] == 2 and val(at(2, 30), "trap") == 0 and F(2, 33) == IGNORE   # a mine; a thing stuck to someone
     assert F(2, 21) == IGNORE and F(2, 20) == 0                                                                         # a shot without a picture
     assert [None if at(i, 20) is None else F(i, 20) for i in range(8)] == [0, 0, 0, IGNORE, IGNORE, None, None, None]   # ended shots
