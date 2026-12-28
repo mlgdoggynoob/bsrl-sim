@@ -18,6 +18,7 @@ The picture runs behind the dump. Other things are drawn .43 ticks back; my own 
 tick: 140 units back at a walk). HP is one tick back. A height is drawn .85 as high (HEIGHT). In the first frame after ticks that were not drawn everything is far behind.
 Picture = what the tables name for that side: a clip, a model, or an effect that has particles or a clip (tables()).
 Areas on the ground = area effects, and items that set one off when stepped on (mines, bombs: trap = 1).
+A mine that is still flying is drawn at its height; in the client's first frame of it the dump has a wrong place (IGNORE).
 """
 import argparse, functools, os, re
 import numpy as np
@@ -203,7 +204,7 @@ def label(z):
             sp = np.hypot(*v)
             if sp > STEP_SHOT: flag |= BAD_VEL
             if r[15] != G.NIL and np.hypot(r[3] - r[15], r[4] - r[16]) > max(FAR, FAR_T * np.nan_to_num(sp)): flag |= BAD_PLACE
-            s = dict(lob=float(lob), width=wid, damage=r[9])
+            s = dict(lob=float(lob), width=wid, damage=r[9] or np.nan)   # 0: the harm comes from the area or the pet it leaves (Crow's super, Nita's), so the shot says nothing
             if lob and np.isfinite(sp):
                 x, y, t = flight(r, v); k = 1
                 while same(i, i + k) and j in at[i + k] and not at[i + k][j][12]: k += 1
@@ -223,7 +224,8 @@ def label(z):
                 k, timed = T["item"][row][2:]
                 if k is None: add(cls, r, 9, IGNORE, z0=0, vel=(0.0, 0.0), rule="other item with a picture: ignore"); continue
                 _, _, rad, hurts, slows, heals, *_ = T["area"][k]
-                add(cls, r, 9, rule="mine or bomb: added", rad=rad, z0=0, vel=(0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=1.0, left=end_of(j, i) if timed else np.nan)   # a mine waits for someone
+                new = r[9] != G.NIL and (np.hypot(r[3] - r[9], r[4] - r[10]) > FAR or abs(r[5] - r[11]) > 2 * FAR)   # the client's first frame of it: nothing is drawn at the place in the dump
+                add(cls, r, 9, IGNORE * new, rule="mine or bomb: added", rad=rad, vel=None if r[5] > 0 else (0.0, 0.0), hurts=hurts, slows=slows, heals=heals, trap=1.0, left=end_of(j, i) if timed else np.nan)   # a mine waits for someone
         if pst is not None:
             g = {k: float(v[i, me]) for k, v in pst.items()}
             if g["hyp_max"] > 0: own[i, O["hyper_charge"]] = min(1.0, g["hyp_charge"] / g["hyp_max"]); own[i, O["hyper_on"]] = g["hyp_left"] > 0
@@ -261,6 +263,7 @@ def check():
     """one battle made by hand, 8 ticks, me = player 0 on the left; every rule and signal once"""
     import state2 as G
     from nbpc import diversity as D
+    import proj
     T = tables(); ident = lambda f, t, name: t * 1000000 + [r["Name"] for r in D._rows(f, live=False) if r["Name"]].index(name)
     pj, ar, it, ch = (functools.partial(ident, f, t) for f, t in (("projectiles_skin.csv", 6), ("area_effects_skin.csv", 17), ("items.csv", 18), ("characters.csv", 16)))
     assert it("BattleRoyaleBuff") == G.CUBE_ITEM and {ch("LootBox")} == G.BOX_IDS and ch("Sniper") == G.SNIPER   # a data id counts the named rows
@@ -280,7 +283,9 @@ def check():
         if i >= 3: j.append(shot(22, "CactusProjectile", 1, X - 900, Y + 150 * i - 1200, src=2, lag=None)); j[-1][6:8] = [X - 900, Y + 150 * i - 1350]
         if i < 5: j.append(shot(23, "VoodooProjectileEarth", 1, X - 900 + 100 * i, Y + 300, 500, 100, trav=100 + 100 * i, per=100))
         a = [thing(30, ar("IceDudeUltiArea"), 1, X, Y), thing(31, ar("CactusSpikeExplosion"), 1, X, Y), thing(32, it("Mine"), 1, X, Y + 300), thing(33, it("SilencerHugger"), 1, X, Y), thing(34, G.CUBE_ITEM, -1, X, Y)] + [thing(35, ar("Bo_def_atk_area"), 0, X, Y)] * (i < 6) \
-            + [thing(36, ar("Barley_def_ulti"), 0, X, Y), thing(38, ar("Bo_def_atk_area"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)]
+            + [thing(36, ar("Barley_def_ulti"), 0, X, Y), thing(38, ar("Bo_def_atk_area"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)] \
+            + [thing(39, it("Mine"), 1, X + 100 * i, Y - 300), thing(40, it("Mine"), 1, X, Y + 900)]
+        a[-2][5] = a[-2][11] = 600 * (i < 4); a[-1][9] -= 2000 * (i == 2)
         b = [v for r in P + c + j + a for v in r]; st.append(np.array([G.MAGIC, 8 + len(b), tick[i], len(P), len(c), len(j), len(a), 0] + b, "<i4"))
     z = dict(st=np.concatenate(st).view(np.uint8), st_off=np.cumsum([0] + [4 * len(x) for x in st]), tick=np.array(tick), clip=np.zeros(8, int), local=np.zeros(8, int), cam=np.full((8, 2), 9000.0), obj=np.zeros((0, 12)))
     o = label(z); obj, sig, off = o["obj"], o["sig"], o["obj_off"]; val = lambda i, name: sig[i, S[name]]
@@ -292,10 +297,11 @@ def check():
     r = at(2, 30); assert F(2, 30) == 0 and CLASSES[int(obj[r, 0])] == "enemy_area" and abs(obj[r, L["radius"]] - 1100 / 300) < 1e-6 and obj[r, L["data"]] == ar("IceDudeUltiArea") and val(r, "hurts") == 0   # an area that only makes slippery is drawn
     assert F(2, 31) == IGNORE and val(at(2, 31), "hurts") == 1 and at(2, 37) is None                                    # harm without a picture; nothing to see and no harm
     assert [F(i, 36) for i in range(1, 8)] == [IGNORE] + [0] * 6 and [F(i, 38) for i in range(1, 8)] == [IGNORE] + [0] * 5 + [IGNORE]   # drawn from the second tick; a burst fades
+    r = at(2, 39); assert F(2, 39) == 0 and np.allclose(obj[r, 1:3], to_px(9200, 8700, 600 * HEIGHT, (9000, 9000), proj.load_params())) and np.allclose(obj[r, 5:7], (100 / 15, 0)) and np.allclose(obj[at(5, 39), 1:7:4], (to_px(9500, 8700, 0, (9000, 9000), proj.load_params())[0], 0))   # a mine in the air, and down
+    assert [F(i, 40) for i in (1, 2, 3)] == [0, IGNORE, 0]                                                               # the client has only just got it
     r = at(2, 32); assert F(2, 32) == 0 and val(r, "trap") == 1 and val(r, "hurts") == 1 and obj[r, L["radius"]] == 2 and val(at(2, 30), "trap") == 0 and F(2, 33) == IGNORE   # a mine; a thing stuck to someone
     assert F(2, 21) == IGNORE and F(2, 20) == 0                                                                         # a shot without a picture
     assert [None if at(i, 20) is None else F(i, 20) for i in range(8)] == [0, 0, 0, IGNORE, IGNORE, None, None, None]   # ended shots
-    import proj
     P_ = proj.load_params(); r = at(2, 20); assert np.allclose(obj[r, 1:3], to_px(8640, 8400, 400 * HEIGHT, (9000, 9000), P_)) and obj[r, L["gx"]] == 8700 and np.allclose(obj[r, 10:12], to_px(8700, 8400, 0, (9000, 9000), P_))   # u, v: drawn
     r = at(5, 22); assert np.allclose(obj[r, 1:3], obj[r, 10:12]) and np.allclose(obj[r, 5:7], (0, 10))                 # not in the client's list yet: the logic's place
     assert np.allclose([obj[at(i, 3), L["vx"]] for i in range(7)], 200 / 15) and [F(i, 4) for i in range(5)] == [0, 0, BAD_VEL, 0, 0] and np.isnan(obj[at(2, 4), L["vx"]]) and obj[at(1, 4), L["vx"]] == 0   # a dash, a set-down
@@ -308,6 +314,7 @@ def check():
     assert [val(at(i, 1), "immune") for i in (1, 2)] == [1, 0] and np.isnan(val(at(2, 1), "stun"))
     r = at(1, 23); assert val(r, "lob") == 1 and np.allclose(sig[r, S["land_dx"]:S["land_t"] + 1], (800 / 300, 0, .4)) and val(at(1, 20), "width") == .5 and val(r, "width") == 0 and val(r, "damage") == 900   # 8 of 10 steps to go
     assert np.allclose(obj[at(7, 22), 5:7], (0, 10))   # a clip's last frame
+    b = np.concatenate(st); x = z["st_off"][1] // 4 + 8 + 4 * 8 + 8 * 23 + 9; assert b[x] == 900; b[x] = 0; a = label(dict(z, st=b.view(np.uint8))); assert np.isnan(a["sig"][at(1, 20), S["damage"]]) and a["sig"][at(1, 21), S["damage"]] == 900   # harm by what it leaves
     assert val(at(1, 20), "lob") == 0 and np.isnan(val(at(1, 20), "land_t"))
     assert np.allclose([val(at(i, 35), "left") for i in (0, 5)], (.3, .05)) and np.allclose(val(at(3, 36), "left"), T["area"][ar("Barley_def_ulti") % 1000000][6] - .05) and np.isnan(val(at(3, 30), "left"))   # seen to go; table time; neither
     assert (val(at(2, 5), "moves"), val(at(2, 5), "shoots"), val(at(2, 6), "moves"), val(at(2, 6), "shoots")) == (0, 1, 1, 0) and np.isnan(val(at(2, 2), "moves"))
@@ -321,7 +328,7 @@ def check():
     for i, x in enumerate(z["st_off"][:-1] // 4): b[x + 8 + 8 * np.arange(1, 4) + 4] = np.array([4000 * (i < 3), 4000 * (i < 2), 4000 * (i > 3)])   # charge of players 1 (still cooling down), 2, 3
     a = label(dict(z, st=b.view(np.uint8))); sup = lambda j: a["sig"][[at(i, j) for i in range(8)], S["super"]].tolist()
     assert np.array_equal([sup(j) for j in (2, 3, 4)], [[1] * 3 + [np.nan] * 5, [1] * 2 + [np.nan] * 4 + [0] * 2, [0] * 4 + [np.nan] * 2 + [1] * 2], equal_nan=True)
-    assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 8 and o["counts"][RULES.index("area without damage: added")] == 8
+    assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 24 and o["counts"][RULES.index("area without damage: added")] == 8
     print("labels OK:", len(T["area"]), "areas,", len(T["shot"]), "shots,", sum(not a[0] for a in T["shot"]), "of them without a picture")
 
 
