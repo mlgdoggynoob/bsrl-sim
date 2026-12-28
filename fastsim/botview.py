@@ -3,8 +3,11 @@ takes the exam: python -m fastsim.host --mode link --onnx OUT.onnx --bot ../bsrl
 
 Every battle's sight errors are those of --mode bot (F.vision: place jitter, missed enemies and shots, unknown brawlers) plus what
 only the adapter has: 7 % of the tiles read wrong, poison painted over tiles, HP as a share, no super charge below full, no box HP, a new track number
-each time an enemy was out of sight, shooters linked only when seen, cubes of others unread for the first look."""
-import sys, numpy as np
+each time an enemy was out of sight, shooters linked only when seen, cubes of others unread for the first look.
+
+PixelSide (--mode pixels_*) is the whole bot instead: the game draws every tick and the bot's own Brain (vision, adapter, policy) plays from
+the picture. Only the HUD's text (cubes, players left) comes from the state, and nobody's brawler is known (brain_name_tags off)."""
+import functools, sys, numpy as np
 
 WRONG = .07
 
@@ -52,3 +55,41 @@ class BotSide:
 
     def act(self, tick):
         P = self.S.raw[0]; hero = self.pol.heroes[next(iter(self.pol.trained))]; a, _ = self.pol.step(self.arrays(tick), self.pol.cond(hero, 1, int(P[0, 10]), int(P[:, 1].sum()))); w = self.pol.world; self.where.append(2 if w.k is None else int(w.k == self.S.map and np.hypot(*(w.xy - P[0, 2:4])) < 60)); return a
+
+
+class _Hud:
+    """the numbers brain.hud reads off the screen's text, from the state"""
+    left, cubes = 10, 0
+    def submit(self, *a, **k): pass
+    def reset(self, **k): pass
+    def track_cubes(self, tid): return None
+    def values(self): return 1, self.cubes, self.left
+
+
+@functools.lru_cache(None)
+def brain(mode, onnx, eyes, repo):
+    """the bot's Brain with the eyes of a mode: pixels_state = the state network on every tick, pixels_looks = det + seg with brain_looks,
+    pixels_today = det + seg once a decision; eyes = STATE,DET,SEG files"""
+    if repo not in sys.path: sys.path.insert(0, repo)
+    from bsrl.brain import fast_policy, player, vision, vision_state
+    st, det, seg = eyes.split(","); wc = type("Wc", (), {"overlay": None})(); v = vision_state.StateVision(path=st, det_path=det) if mode == "pixels_state" else vision.Vision(det, seg)
+    b = player.Brain(None, wc, vision=v, policy=fast_policy.load_policy(onnx, threads=1), send=lambda *e: None, looks=mode != "pixels_today"); b.hud = _Hud(); b.next_t = float("inf")
+    b._start_match = b._end_match = lambda *a: None   # no rows in the bot's match log
+    return b
+
+
+class PixelSide:
+    def __init__(self, mode, onnx, eyes, repo, S, clock):
+        b = self.b = brain(mode, onnx, eyes, repo); p = self.pol = b.policy; self.S, self.clock = S, clock; self.name = next(iter(p.trained)); self.hero = p.hero(self.name); start = clock()
+        def reset(): type(p).reset(p); p.t0 = start   # the exam has no countdown
+        p.reset, p.clock = reset, clock; reset(); b.was, b.bat_t, b.seen_t, b.act, b.ad = False, -1e9, None, np.zeros(4, int), b._adapter(); self.where = []; self.blind = 0
+        if hasattr(b.vision, "old"): b.vision.old = []
+
+    def see(self, frame, decide):
+        """a drawn frame (720, 1280, 3) RGB -> the action on a decision, else None"""
+        b = self.b; b.wc.frame_seen_at = self.clock() + 1e-6
+        if not decide:
+            if b.looks and b.was: b._look(frame, self.hero)
+            return None
+        P = self.S.raw[0]; b.hud.cubes, b.hud.left = int(P[0, 10]), int(P[:, 1].sum()); bat, _, _ = b._decide(frame, self.hero, self.name, self.clock()); self.blind += not bat
+        w = self.pol.world; self.where.append(2 if w.k is None else int(w.k == self.S.map and np.hypot(*(w.xy - P[0, 2:4])) < 150)); return b.act if bat else np.zeros(4, int)

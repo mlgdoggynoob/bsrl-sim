@@ -11,6 +11,8 @@ again with another mode on the same hosts:
   delay2 / delay4 / ...   clean with that many ticks of delay
   link    the live bot's own code plays the exported file (--onnx, --bot; fastsim.botview says what it gets to see)
   linkid0 link with nobody's brawler known (the bot's brain_name_tags setting off, its default)
+  pixels_state / pixels_looks / pixels_today   the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes STATE,DET,SEG files;
+          fastsim.botview.PixelSide): the state network / det + seg on every tick / det + seg once a decision. Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 Every player carries a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: none, the first tables)."""
 import argparse, functools, json, multiprocessing as mp, os, time
@@ -50,7 +52,7 @@ def modes(name, rng):
     import fastsim as F
     if name.startswith("delay"): return dict(loc=1, known=1, latency=int(name[5:]))
     if name == "clean": return dict(loc=1, known=1)
-    if name.startswith("link"): name = "bot"
+    if name.startswith(("link", "pixels")): name = "bot"
     v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng).items()}; return dict(v, loc=float(name != "noloc"))
 
 
@@ -96,24 +98,33 @@ def play(a, ks, conn, w):
     try:
         import torch, env_v5 as E, fastsim as F, ladder as LA
         from fastsim.net import load, act
-        from fastsim.botview import BotSide
+        from fastsim.botview import BotSide, PixelSide
         from nbpc.maenv import MAEnv
         torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks)
         def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain); c["tag"]["v"] = v; return c
         # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
-        env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True)
+        env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True, **(dict(pixels=True, frame_stack=1, obs_size=(1600, 720)) if any(v.startswith("pixels") for v, _ in ks) else {}))
         cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []; bot = cur_bot = None
         try:
             while True:
                 obs, idn, _ = env.poll(min_ready=1, max_wait=.003)
                 for r in env.episodes[n_ep:]: conn.send(r)
                 n_ep = len(env.episodes); s = env.I[0]
-                if s.state == "idle": break
+                if s.state == "idle":
+                    if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
+                    break
                 if not len(idn): continue
                 r = s.inst.resp
                 if s.cfg["tag"]["v"] == "native": env.send(idn, np.zeros((len(idn), 4), np.int64)); continue
                 if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt); q = []; mv = 0; n = 0; h = None; bot = None
-                if n % dt == 0 and s.cfg["tag"]["v"].startswith("link"):
+                if s.cfg["tag"]["v"].startswith("pixels"):
+                    if n % dt == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0])
+                    if bot is None:
+                        if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
+                        bot = cur_bot = PixelSide(s.cfg["tag"]["v"], a.onnx, a.eyes, a.bot, S, lambda: n * .05)
+                    x = bot.see(np.ascontiguousarray(s.stack[:, 160:1440]), n % dt == 0)
+                    if x is not None: q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
+                elif n % dt == 0 and s.cfg["tag"]["v"].startswith("link"):
                     S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); now = lambda: n * .05
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
@@ -134,7 +145,7 @@ def play(a, ks, conn, w):
 
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", required=True); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--onnx", default="", help="link: the exported policy"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo"); a = ap.parse_args()
+    A("--ckpt", required=True); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels_*: STATE,DET,SEG model files"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo"); a = ap.parse_args()
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or "fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt)))
     var = {a.mode: a.episodes, **{x.split(":")[0]: int(x.split(":")[1]) for x in a.also.split(",") if x}}; name = lambda v: v if v == "native" else nm + "_" + v; path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
