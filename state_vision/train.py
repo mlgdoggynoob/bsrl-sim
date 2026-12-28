@@ -12,7 +12,7 @@ Options, all off by default (launch_vision.sh has the runs of the vision plan):
                      loss around IGNORE rows; BAD_ values and NaN are left out
   --fine 1           shots on a 4 px grid as well (net.py); the coarse shot heat is still trained, as help for the shared layers
   --crowd W          a frame with crowded enemy shots gets W more weight in the draw, one with a fast enemy shot W more
-  --signals 1        the outputs for labels.py SIG and OWN, with NaN = no loss
+  --signals 1        the outputs for labels.py SIG and OWN, with NaN = no loss; none for labels.py UNSEEN (the network then says NaN)
   --from CKPT        start from a checkpoint's averaged weights; heads that it lacks start fresh
   --only-signals 1   train the signal heads alone: every other output stays bit for bit what --from gives
   --without A,B      leave out every battle in which one of these brawlers (names of characters.csv) plays; the last VAL of
@@ -109,7 +109,7 @@ class Frames:
                 if q is None: raise SystemExit(f"{LB.path(b)} is missing: python -m state_vision.labels {os.path.dirname(b)}")
                 q["obj"] = q["obj"].astype(np.float32)   # 1,986 battles: 0.4 GB and as much again for the signals
                 if new: z["obj"], z["obj_off"] = q["obj"], q["obj_off"]
-                self.lb.append(q if signals else None)
+                self.lb.append(LB.seen(q) if signals else None)   # without the columns that the pictures do not show
             self.z.append(z); c = z["clip"]; i = np.arange(2, len(c)); i = i[(c[i] == c[i - 2]) & (z["tick"][i] - z["tick"][i - 2] == 2)]
             self.idx += [(n, int(j)) for j in i]
             w += [1 + (z["obj"][z["obj_off"][j]:z["obj_off"][j + 1], 0] == K["enemy_shot"]).any() + (crowd * hard(z["obj"][z["obj_off"][j]:z["obj_off"][j + 1]]) if crowd else 0) for j in i]

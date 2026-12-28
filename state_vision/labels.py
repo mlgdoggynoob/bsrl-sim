@@ -40,6 +40,9 @@ SIG = ("hp_abs", "hp_max",                                      # B1 C5 E4: hit 
 S = {n: i for i, n in enumerate(SIG)}
 OWN = ("super", "hyper_charge", "hyper_on", "gadget_ready", "gadget_uses", "gadget_cd", "stun", "slow", "fast", "silence", "shield", "immune")   # D1..D4; shares and 0 / 1; gadget_cd in seconds
 O = {n: i for i, n in enumerate(OWN)}
+UNSEEN = ("slow", "silence", "shield", "immune", "left", "gadget_ready", "gadget_uses", "gadget_cd")   # columns of SIG and OWN that data.py's pictures do not show, looked at
+         # in 22 battles: a slowed brawler, a shield gear and Lou's gadget look like nothing (Rosa's super is a yellow dome, but most shields are not hers), an area's age does not
+         # show, the gadget button has one look; silence never came up. train.py leaves them out
 STATUS = ("stun", "silence", "slow", "fast", "shield", "immune")   # bits 0.. of the host's st_flags
 
 RULES = ("old rows", "rows", "area without damage: added", "mine or bomb: added", "area without a picture: ignore", "area not drawn yet or faded: ignore", "other item with a picture: ignore",
@@ -61,6 +64,7 @@ FLASH, FADE = ("Damage", "BulletExplosion", "Pushback", "Stun", "DamageAndStatus
 HYPER_SHIELD = 5     # percent: every hypercharge takes this much off a hit (characters.csv OverchargeShieldPercent); alone it is no shield, hyper_on and fast say it
 SPENT, CAST = 4, 40  # ticks: a spent super's ring stays round the feet for 2 to 4 ticks, and as long as the cast lasts (up to 24 ticks, Barley's, Frank's): the charge is then neither full nor empty to see
 RISE = 2             # ticks before the ring of a super that has just filled up is drawn
+FOREVER = 60         # s: table times over this (300, 500, 600: Rosa's hypercharged super) mean "until something else ends it"
 GAP = 10             # ticks not stored: a birth or an end in a gap this long is known to .25 s
 
 EMPTY = re.compile("empty|dummy", re.I)   # gen_particle_empty, particle_dummy, ...: clips with nothing in them
@@ -73,6 +77,11 @@ def load(base, z=None):
     """a battle's repaired labels -> dict(obj, obj_off, sig, own), or None when labels.py has not run on it"""
     if not os.path.exists(path(base)): return None
     with np.load(path(base)) as q: return {k: q[k] for k in q.files}
+
+
+def seen(q):
+    """load()'s dict with the UNSEEN columns not known"""
+    sig, own = q["sig"].copy(), q["own"].copy(); sig[:, [S[n] for n in UNSEEN if n in S]] = np.nan; own[:, [O[n] for n in UNSEEN if n in O]] = np.nan; return {**q, "sig": sig, "own": own}
 
 
 @functools.lru_cache(None)
@@ -140,6 +149,7 @@ def label(z):
         f = ids[j]; a, b = f[0], f[-1]
         if b + 1 < n and tick[b + 1] - tick[b] <= GAP: return (tick[b + 1] - (tick[b + 1] - tick[b] - 1) / 2 - tick[i]) * TICK_S
         s = T["area"][int(at[i][j][1]) % 1000000][6] if at[i][j][1] // 1000000 == 17 else 0
+        if s > FOREVER: return np.nan
         if s and a and tick[a] - tick[a - 1] <= GAP: return max(0.0, s + TICK_S - (tick[i] - tick[a] + (tick[a] - tick[a - 1] - 1) / 2) * TICK_S)
         return np.nan
 
@@ -283,7 +293,7 @@ def check():
         if i >= 3: j.append(shot(22, "CactusProjectile", 1, X - 900, Y + 150 * i - 1200, src=2, lag=None)); j[-1][6:8] = [X - 900, Y + 150 * i - 1350]
         if i < 5: j.append(shot(23, "VoodooProjectileEarth", 1, X - 900 + 100 * i, Y + 300, 500, 100, trav=100 + 100 * i, per=100))
         a = [thing(30, ar("IceDudeUltiArea"), 1, X, Y), thing(31, ar("CactusSpikeExplosion"), 1, X, Y), thing(32, it("Mine"), 1, X, Y + 300), thing(33, it("SilencerHugger"), 1, X, Y), thing(34, G.CUBE_ITEM, -1, X, Y)] + [thing(35, ar("Bo_def_atk_area"), 0, X, Y)] * (i < 6) \
-            + [thing(36, ar("Barley_def_ulti"), 0, X, Y), thing(38, ar("Bo_def_atk_area"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)] \
+            + [thing(36, ar("Barley_def_ulti"), 0, X, Y), thing(38, ar("Bo_def_atk_area"), 0, X, Y), thing(41, ar("RosaOverchargedUltiArea"), 0, X, Y)] * (i > 0) + [thing(37, ar("RopeDudeSuperChargeArea"), 1, X, Y)] \
             + [thing(39, it("Mine"), 1, X + 100 * i, Y - 300), thing(40, it("Mine"), 1, X, Y + 900)]
         a[-2][5] = a[-2][11] = 600 * (i < 4); a[-1][9] -= 2000 * (i == 2)
         b = [v for r in P + c + j + a for v in r]; st.append(np.array([G.MAGIC, 8 + len(b), tick[i], len(P), len(c), len(j), len(a), 0] + b, "<i4"))
@@ -317,6 +327,7 @@ def check():
     b = np.concatenate(st); x = z["st_off"][1] // 4 + 8 + 4 * 8 + 8 * 23 + 9; assert b[x] == 900; b[x] = 0; a = label(dict(z, st=b.view(np.uint8))); assert np.isnan(a["sig"][at(1, 20), S["damage"]]) and a["sig"][at(1, 21), S["damage"]] == 900   # harm by what it leaves
     assert val(at(1, 20), "lob") == 0 and np.isnan(val(at(1, 20), "land_t"))
     assert np.allclose([val(at(i, 35), "left") for i in (0, 5)], (.3, .05)) and np.allclose(val(at(3, 36), "left"), T["area"][ar("Barley_def_ulti") % 1000000][6] - .05) and np.isnan(val(at(3, 30), "left"))   # seen to go; table time; neither
+    assert T["area"][ar("RosaOverchargedUltiArea") % 1000000][6] == 600 and F(3, 41) == 0 and np.isnan(val(at(3, 41), "left"))   # a table time that is none
     assert (val(at(2, 5), "moves"), val(at(2, 5), "shoots"), val(at(2, 6), "moves"), val(at(2, 6), "shoots")) == (0, 1, 1, 0) and np.isnan(val(at(2, 2), "moves"))
     from state_vision.data import PST
     h = np.full((8, 4, len(PST)), -1); k = {n: i for i, n in enumerate(PST)}; own = lambda pst: dict(zip(OWN, label(dict(z, pst=pst, pst_cols=np.array(PST)))["own"][3].tolist()))
@@ -329,6 +340,8 @@ def check():
     a = label(dict(z, st=b.view(np.uint8))); sup = lambda j: a["sig"][[at(i, j) for i in range(8)], S["super"]].tolist()
     assert np.array_equal([sup(j) for j in (2, 3, 4)], [[1] * 3 + [np.nan] * 5, [1] * 2 + [np.nan] * 4 + [0] * 2, [0] * 4 + [np.nan] * 2 + [1] * 2], equal_nan=True)
     assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 24 and o["counts"][RULES.index("area without damage: added")] == 8
+    a = seen(o); k = [n in UNSEEN for n in SIG]; assert np.isnan(a["sig"][:, k]).all() and np.array_equal(a["sig"][:, ~np.array(k)], sig[:, ~np.array(k)], equal_nan=True) and np.isfinite(sig[:, S["left"]]).any() and np.isfinite(sig[:, S["immune"]]).any()
+    assert set(UNSEEN) <= set(SIG) | set(OWN) and np.isnan(a["own"][:, O["immune"]]).all() and np.isfinite(a["own"][:, O["super"]]).all()
     print("labels OK:", len(T["area"]), "areas,", len(T["shot"]), "shots,", sum(not a[0] for a in T["shot"]), "of them without a picture")
 
 
