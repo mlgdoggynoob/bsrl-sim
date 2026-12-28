@@ -4,7 +4,7 @@
     python -m state_vision.data OUT --split train --workers 6 --minutes 30
     python -m state_vision.data OUT --split test --workers 4 --battles 24
     python -m state_vision.data OUT --sheet sheet.png                 # labels drawn on frames, to look at (sheet_new.png: the repaired ones)
-    python -m state_vision.data OUT --split all --kits 1 --facing 1 --crowd .3    # the network for the bot
+    python -m state_vision.data OUT --split all --kits 1 --facing 1 --crowd .3 --settle 8    # the network for the bot
 
 One worker = one game instance. Every player is a native bot; every SCENE ticks some of them are moved next to player 0
 (the camera's brawler) so that fights stay on screen. Train and test share no map and no skin (split_of).
@@ -19,7 +19,8 @@ is, stored as JPEG. A battle is OUT/<split>/<name>.jpgs (the JPEGs back to back)
 Options, all off by default: --split all = every map and skin; --kits 1 = everybody has a gadget, a star power, gears and a hypercharge
 as live players do, some charged, and is told now and then to use them (the native bots never do); --facing 1 = the models turn to
 their aim or walk as in the live game (without it every brawler looks at the camera); --crowd P = that share of the scenes has 5 to 9
-others close by with full supers; --brawlers A,B / --without A,B = only / not these (characters.csv names).
+others close by with full supers; --settle N = the last N ticks before a clip go one at a time (the picture of my own brawler catches up
+26 % per drawn frame, so after a jump of many ticks it stands a tile or more from where the game has it); --brawlers A,B / --without A,B = only / not these (characters.csv names).
 Frames of one `clip` are consecutive ticks (50 ms); test clips are long so that trackers can run on them.
 obj has only what the client draws in the frame: u, v = pixel of the drawn point, gx, gy = its place on the ground.
 """
@@ -165,7 +166,7 @@ def heal(inst, li):
     if len(c) and 0 < c[0, 6] < .4 * c[0, 7]: inst.setup(positions={li: (int(c[0, 3]), int(c[0, 4]))})
 
 
-def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0, facing=0):
+def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0, facing=0, settle=0):
     """play one battle and store it; -> frames stored. Without kits and crowd not one draw of rng differs from before they were there"""
     import cv2, state2 as S
     from nbpc import proto as Q, diversity as D
@@ -213,7 +214,9 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0
         inst.setup(positions=put, super_fill=[k for k in pos if rng.random() < (.9 if busy else .35)], unprotect=list(pos), hyper_fill=[k for k in pos if rng.random() < .35] if kits else ())
         inst.step(ticks=4, flags=Q.F_STATE, native_mask=allm)   # the camera arrives
         for _ in range(max(1, SCENE // (CLIP + SKIP)) if split != "test" else 1):
-            if split != "test": step(int(rng.integers(3, 2 * SKIP - 2)), .15, flags=Q.F_STATE)
+            if split != "test":
+                k = int(rng.integers(3, 2 * SKIP - 2)); one = min(settle, k - 1); step(k - one, .15, flags=Q.F_STATE)
+                for _ in range(one): step(1, 0, flags=Q.F_STATE)
             for t_ in range(length):
                 if t_ % 10 == 0: heal(inst, li)
                 step(1, .01, flags=Q.F_STATE | Q.F_PIXELS | Q.F_MAP, pix=pix); r = inst.resp
@@ -252,7 +255,7 @@ def worker(a, w):
         try:
             if inst is None:
                 inst = Instance(w, tag=f"sv{a.split[:2]}{w}", gl=True, size="2400x1080", bell=True, log_dir=os.path.join(a.out, "logs")).start(); inst.wait_ready(120)
-            n = battle(inst, rng, a.split, tab, P, _area_lut(), _tile_lut(), a.frames, os.path.join(out, f"s{a.seed}w{w}b{k:05d}"), a.kits, a.crowd, a.facing)
+            n = battle(inst, rng, a.split, tab, P, _area_lut(), _tile_lut(), a.frames, os.path.join(out, f"s{a.seed}w{w}b{k:05d}"), a.kits, a.crowd, a.facing, a.settle)
             done += n; k += n > 0
         except Exception as e:   # some brawlers crash this client: a new instance, the next battle
             fails += 1; print(f"worker {w}: {type(e).__name__} {str(e)[:160]}", flush=True)
@@ -353,7 +356,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("out", nargs="?"); ap.add_argument("--split", default="train", choices=("train", "test", "all"))
     ap.add_argument("--workers", type=int, default=6); ap.add_argument("--minutes", type=float, default=30); ap.add_argument("--battles", type=int, default=0, help="per worker (0 = until the time is up)")
     ap.add_argument("--frames", type=int, default=360, help="per battle"); ap.add_argument("--seed", type=int, default=0); ap.add_argument("--worker", type=int, default=-1)
-    ap.add_argument("--kits", type=int, default=0); ap.add_argument("--facing", type=int, default=0); ap.add_argument("--crowd", type=float, default=0.0); ap.add_argument("--brawlers", default=""); ap.add_argument("--without", default="")
+    ap.add_argument("--kits", type=int, default=0); ap.add_argument("--facing", type=int, default=0); ap.add_argument("--crowd", type=float, default=0.0); ap.add_argument("--settle", type=int, default=0); ap.add_argument("--brawlers", default=""); ap.add_argument("--without", default="")
     ap.add_argument("--sheet"); ap.add_argument("--check", action="store_true"); a = ap.parse_args()
     if a.check: check()
     elif a.sheet: sheet(a.out, a.sheet)
