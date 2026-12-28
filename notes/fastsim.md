@@ -122,7 +122,8 @@ keep theirs. With the swap the first 400 ticks of battles 60-79 play, and 15 who
 played to the end by policy k4 (through `link`'s eyes) on a drawing host: no crash.
 
 Rows of the same policy and eyes from before the swap still count (`--name full` goes on with `full_*.jsonl`). `--want 60` plays battles 0, 1, 2, ... until every mode has the same 60. One whose host still dies three times goes into `crashed.json` beside the rows,
-by host build, and is left out for every mode, then and in later runs (delete the file to try them again).
+by host build, and is left out for every mode, then and in later runs (delete the file to try them again). Until now a battle that died before its first tick
+was dropped without a retry or a word, so a run could end with fewer rows than asked.
 
     # WSL, in ~/bsrl-sim after `source env.sh`; the files are the owner's
     DET=/path/det_v8.onnx SEG=/path/seg_v6.onnx P=work/onnx/piper_fast.onnx B=../bsrl

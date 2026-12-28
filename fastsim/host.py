@@ -122,11 +122,19 @@ def play(a, ks, conn, w):
         from fastsim.net import load, act
         from fastsim.botview import BotSide, PixelSide
         from nbpc.maenv import MAEnv
-        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks)
+        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
         def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain, a.drawn or v.startswith("pixels")); c["tag"]["v"] = v; return c
+        class Env(MAEnv):
+            def _restart(self, i, why):
+                """the host died in a battle: no rank, play it again. Here and not from env.episodes: one that dies before its first tick has no row there, and the queue must be filled before the next reset"""
+                if self.I[i].state != "boot":
+                    t = self.I[i].cfg["tag"]; v, k = t["v"], t["k"]; tries[v, k] = tries.get((v, k), 0) + 1
+                    if tries[v, k] < 3: queue.append((v, k))
+                    else: print("battle %d of %s crashed 3 times: left out" % (k, v), flush=True); conn.send(dict(crash=(v, k)))
+                return super()._restart(i, why)
         # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
-        env = MAEnv(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True, **(dict(pixels=True, frame_stack=1, obs_size=(1600, 720)) if any(v.startswith("pixels") for v, _ in ks) else {}))
-        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []; bot = cur_bot = None; tries = {}; stuck = 0
+        env = Env(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True, **(dict(pixels=True, frame_stack=1, obs_size=(1600, 720)) if any(v.startswith("pixels") for v, _ in ks) else {}))
+        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; mv = 0; h = None; seen = []; bot = cur_bot = None; stuck = 0
         try:
             while True:
                 try: obs, idn, _ = env.poll(min_ready=1, max_wait=.003); stuck = 0
@@ -135,10 +143,7 @@ def play(a, ks, conn, w):
                     if "no instance progressed" not in str(e) or stuck > 4: raise
                     continue
                 for r in env.episodes[n_ep:]:
-                    if not r["restart"]: conn.send(r); continue
-                    v, k = r["tag"]["v"], r["tag"]["k"]; tries[v, k] = tries.get((v, k), 0) + 1   # the host died in this battle: no rank, play it again
-                    if tries[v, k] < 3: queue.append((v, k))
-                    else: print("battle %d of %s crashed 3 times: left out" % (k, v), flush=True); conn.send(dict(crash=(v, k)))
+                    if not r["restart"]: conn.send(r)
                 n_ep = len(env.episodes); s = env.I[0]
                 if s.state == "idle":
                     if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
