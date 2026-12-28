@@ -17,6 +17,7 @@ def mlp(i, h, o): return nn.Sequential(nn.Linear(i, h), nn.LayerNorm(h), nn.ReLU
 class Net(nn.Module):
     def __init__(self, S, d=256, e=64, gru=0):
         super().__init__(); self.floor = 0.0      # training only: least chance of the super when it is ready, so it is tried in every direction
+        self.register_buffer("ready", torch.tensor(READY), persistent=False)      # on the card: a CUDA graph cannot copy an index from the CPU
         self.S = S = {k: int(v) for k, v in S.items()}; self.cfg = dict(d=d, e=e, gru=gru); self.nray = S["NME"] - 242; g = e // 2
         self.me = mlp(self.nray, d, d // 2); self.tiles = nn.Sequential(nn.Linear(242, g * 2), nn.ReLU()); self.en = mlp(S["FE"], e * 2, e); self.un = mlp(S["FU"], g, g); self.pj = mlp(S["FP"], g, g); self.ar = mlp(S["FA"], g, g); self.bx = mlp(S["FB"], g, g); self.cu = mlp(S["FC"], g, g)
         self.trunk = mlp(d // 2 + g * 2 + e * 2 + g * 5, d, d); self.rnn = nn.GRU(d, gru) if gru else None; t = d + gru
@@ -28,7 +29,7 @@ class Net(nn.Module):
         E, U, P, A, X, C = (c.view(B, S["K" + k], -1) for c, k in zip(cut[2:], "EUPABC")); pool = lambda f, r: f(r) * (r[..., :1] > .5)
         e, u, p, a, x, c = pool(self.en, E), pool(self.un, U), pool(self.pj, P), pool(self.ar, A), pool(self.bx, X), pool(self.cu, C)
         h = self.trunk(torch.cat([self.me(cut[0]), self.tiles(cut[1]), e.amax(1), e.sum(1) / 3, u.amax(1), p.amax(1), a.amax(1), x.amax(1), c.amax(1)], 1))
-        ready = cut[0][:, list(READY)] > .5; rng = cut[0][:, REACH:REACH + 1] + .05      # an attack needs an enemy (seen or remembered), summon or box in reach: else every bar went into empty ground
+        ready = cut[0][:, self.ready] > .5; rng = cut[0][:, REACH:REACH + 1] + .05      # an attack needs an enemy (seen or remembered), summon or box in reach: else every bar went into empty ground
         ready = torch.cat([ready[:, :1] & (((E[..., 0] > .5) & (E[..., 14] > .5)).any(1) | ((U[..., 0] > .5) & (U[..., 3] < rng)).any(1) | ((X[..., 0] > .5) & (X[..., 3] < rng)).any(1))[:, None], ready[:, 1:]], 1); keys = torch.cat([self.k_en(e), self.k_un(u), self.k_bx(x)], 1); here = torch.cat([E[..., 0], U[..., 0], X[..., 0]], 1) > .5; return h, ready, keys, here
 
     def heads(self, h, ready, keys, here):

@@ -632,6 +632,13 @@ Notes: `nbpc.maenv`'s VRAM guard (`NBENV_MAX_VRAM_MB`) reads AMD's sysfs file an
 does not use the GPU in the hosts; only client-mode rendering does). The patched qemu (`engine/native/qemu/build.sh`)
 is about 2x faster than the system `qemu-aarch64`: if `setup.sh` printed "qemu build failed", fix that first.
 
+## fastsim on Windows without WSL
+`fastsim` (the fast copy: practice only, not the exam in the real game) runs in plain Windows Python with a CUDA PyTorch, numpy
+and `zig` on PATH (it compiles `fastsim.c`; the OpenMP runtime is PyTorch's). `env.sh` is for Linux, so set by hand: `SIM_WORK`
+(a folder for outputs), `NBHOST_APK` (a folder with `assets/csv_logic/*.csv`; a v70 game's tables work too) and `PYTHONPATH` =
+`<repo>;<repo>\engine\py;<repo>\engine\train`. Then `python -m fastsim`, `python -m fastsim.tune` and
+`python -m fastsim.train --run piper_fast --auto 1 --resume 1 --minutes N`.
+
 ## Troubleshooting
 - **Nothing printed after start.** `MAEnv` retries a failed boot forever without a message. Boot one `nbpc.instance`
   with `log_dir=.` and read its `game_*.log`.
