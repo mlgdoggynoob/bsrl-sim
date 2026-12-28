@@ -199,14 +199,14 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0
     def step(ticks, p, **kw):
         """ticks steps of the native bots; kits: with chance p a player presses a button in the first"""
         act = {}
-        if kits:
+        if kits and not over():
             s = S.parse(inst.state_bytes()); at = {int(p[0]): int(p[3]) if int(p[3]) not in (0, S.NIL) else int(p[2]) for p in s["players"]}
             act = orders(inst.resp, {k: c for k, i in at.items() for c in s["chars"] if c[0] == i and c[6] > 0 and c[18] == 0}, li, rng, p)
         if act and ticks > 1: inst.step(act, ticks=1, native_mask=allm & ~sum(1 << k for k in act), **kw); act = {}; ticks -= 1
         inst.step(act, ticks=ticks, native_mask=allm & ~sum(1 << k for k in act), **kw)
     inst.step(ticks=int(rng.integers(40, 300)), flags=Q.F_STATE, native_mask=allm)
-    clip = 0; length = CLIP if split != "test" else 120
-    while len(jpg) < frames:
+    clip = 0; length = CLIP if split != "test" else 120; over = lambda: inst.resp.done or not inst.resp.state_ints   # an ended battle has no state any more
+    while len(jpg) < frames and not over():
         r = inst.resp; ch = S.parse(inst.state_bytes()); li = int(r.local_index)
         ctl = {int(p[0]): int(p[3]) if int(p[3]) not in (0, S.NIL) else int(p[2]) for p in ch["players"]}
         pos = {k: c for c in ch["chars"] for k, i in ctl.items() if c[0] == i and c[6] > 0 and c[18] == 0}
@@ -228,11 +228,12 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0
             if split != "test":
                 k = int(rng.integers(3, 2 * SKIP - 2)); one = min(settle, k - 1); step(k - one, .15, flags=Q.F_STATE)
                 for _ in range(one): step(1, 0, flags=Q.F_STATE)
+            if over(): break
             for t_ in range(length):
                 if t_ % 10 == 0: heal(inst, li)
                 step(1, .01, flags=Q.F_STATE | Q.F_PIXELS | Q.F_MAP, pix=pix); r = inst.resp
                 px = inst.pixels_rgba()
-                if px is None or r.done: break
+                if px is None or over(): break
                 f = np.ascontiguousarray(px[::-1, X0:X0 + W, :3])
                 if codec: f = codec(f)
                 jpg.append(cv2.imencode(".jpg", f[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, q])[1].tobytes())
