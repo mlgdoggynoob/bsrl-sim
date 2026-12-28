@@ -313,7 +313,7 @@ def draw(f, z, i, P, lab=None):
             cv2.line(f, (int(o[1]), int(o[2])), (int(o[10]), int(o[11])), col, 1)
             if np.isfinite(s[S["face_x"]]): cv2.arrowedLine(f, (int(o[10]), int(o[11])), pix(o[3] + 300 * s[S["face_x"]], o[4] + 300 * s[S["face_y"]]), (0, 255, 255), 2, tipLength=.3)
             if s[S["lob"]] == 1 and np.isfinite(s[S["land_t"]]): cv2.circle(f, pix(o[3] + 300 * s[S["land_dx"]], o[4] + 300 * s[S["land_dy"]]), 14, col, 2)
-            mark += " windup" * (s[S["windup"]] == 1) + " trap" * (s[S["trap"]] == 1) + (f" {s[S['left']]:.1f}s" if np.isfinite(s[S["left"]]) else "")
+            mark += " windup" * int(s[S["windup"]] == 1) + " trap" * int(s[S["trap"]] == 1) + (f" {s[S['left']]:.1f}s" if np.isfinite(s[S["left"]]) else "")
         p = (int(o[1]), int(o[2])); cv2.drawMarker(f, p, col, cv2.MARKER_CROSS if "shot" not in name else cv2.MARKER_TILTED_CROSS, 14, 2)
         cv2.putText(f, name.replace("enemy", "e").replace("mate", "m") + mark, (p[0] + 6, p[1] - 6), 0, .45, col, 1)
         if np.isfinite(o[5]): cv2.line(f, pix(o[3], o[4]), pix(o[3] + o[5] * 60, o[4] + o[6] * 60), col, 2)
