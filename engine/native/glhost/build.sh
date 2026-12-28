@@ -6,5 +6,5 @@
 # Needs: gcc, libegl-dev, libgles-dev, libx11-dev, zlib1g-dev, libzstd-dev.
 set -e
 cd "$(dirname "$0")"
-gcc -O1 -g -rdynamic -Wall -o nbgl.tmp nbgl.c -lEGL -lz -lzstd -lGLESv2 -lX11 -lm
+gcc -O1 -g -rdynamic -Wall -o nbgl.tmp nbgl.c -lEGL -lz -lzstd -lGLESv2 -lX11 -Wl,--no-as-needed -lm   # libm is kept although nbgl itself needs none: Mesa's compiled shaders call sincosf, else at address 0
 mv -f nbgl.tmp nbgl && echo "built native/glhost/nbgl"

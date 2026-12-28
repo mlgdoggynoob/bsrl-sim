@@ -11,7 +11,7 @@ super and hypercharge bar and statuses. Everything else, and every random draw o
 
 PixelSide (--mode pixels_*) is the whole bot instead: the game draws every tick and the bot's own Brain (vision, adapter, policy) plays from
 the picture. Only the HUD's text (cubes, players left) comes from the state, and nobody's brawler is known (brain_name_tags off).
-signals=1 there only switches the policy's signals on: o["sig"] is what the bot's readers make of the picture."""
+signals=1 there is the bot's brain_signals: its own readers fill o["sig"] from the picture."""
 import functools, sys, numpy as np
 
 WRONG = .07
@@ -139,7 +139,7 @@ def brain(mode, onnx, eyes, repo, signals=0):
     if repo not in sys.path: sys.path.insert(0, repo)
     from bsrl.brain import fast_policy, player, vision, vision_state
     st, det, seg = eyes.split(","); wc = type("Wc", (), {"overlay": None})(); v = vision_state.StateVision(path=st, det_path=det) if mode == "pixels_state" else vision.Vision(det, seg)
-    b = player.Brain(None, wc, vision=v, policy=fast_policy.load_policy(onnx, threads=1, **SIG if signals else {}), send=lambda *e: None, looks=mode != "pixels_today"); b.hud = _Hud(); b.next_t = float("inf")
+    b = player.Brain(None, wc, vision=v, policy=fast_policy.load_policy(onnx, threads=1, **SIG if signals else {}), send=lambda *e: None, looks=mode != "pixels_today", **(SIG if signals else {})); b.hud = _Hud(); b.next_t = float("inf")
     b._start_match = b._end_match = lambda *a: None   # no rows in the bot's match log
     return b
 

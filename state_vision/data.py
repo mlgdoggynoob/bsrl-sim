@@ -146,8 +146,12 @@ def gadget_cards():
 def with_kits(div, chr_, rng):
     """the battle setup with a gadget, a star power, two gears and a hypercharge for everybody (fastsim/host.py kit() without Piper's own)"""
     import env_v5 as E
+    from fastsim.host import UNDRAWN
     div = {**div, "gadget": [int(rng.choice(g)) if (g := gadget_cards().get(b)) else 0 for b in chr_]}
-    return E.with_hyper(E.with_gears(E.with_star_powers(dict(div=div, tag=dict(chr=chr_)), rng), rng))["div"]
+    div = E.with_hyper(E.with_gears(E.with_star_powers(dict(div=div, tag=dict(chr=chr_)), rng), rng))["div"]; row = [r["Name"] for r in E.D._rows("cards.csv", live=False) if r["Name"]]
+    for i, b in enumerate(chr_):   # star powers that crash the drawn game: the brawler's other one
+        if div["star"][i] and row[div["star"][i] % 1000000] in UNDRAWN: div["star"][i] = next(c for c in E.star_cards(False)[b] if row[c % 1000000] not in UNDRAWN)
+    return div
 
 
 def orders(r, pos, li, rng, p):

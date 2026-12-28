@@ -80,8 +80,8 @@ def load(base, z=None):
 
 
 def seen(q):
-    """load()'s dict with the UNSEEN columns not known"""
-    sig, own = q["sig"].copy(), q["own"].copy(); sig[:, [S[n] for n in UNSEEN if n in S]] = np.nan; own[:, [O[n] for n in UNSEEN if n in O]] = np.nan; return {**q, "sig": sig, "own": own}
+    """load()'s dict as the network can learn it: the UNSEEN columns not known, a brawler's super as 1 = full, 0 = not (its share shows on nobody)"""
+    sig, own = q["sig"].copy(), q["own"].copy(); sig[:, [S[n] for n in UNSEEN if n in S]] = np.nan; k = np.isfinite(sig[:, S["super"]]); sig[k, S["super"]] = sig[k, S["super"]] >= 1; own[:, [O[n] for n in UNSEEN if n in O]] = np.nan; return {**q, "sig": sig, "own": own}
 
 
 @functools.lru_cache(None)
@@ -340,7 +340,8 @@ def check():
     a = label(dict(z, st=b.view(np.uint8))); sup = lambda j: a["sig"][[at(i, j) for i in range(8)], S["super"]].tolist()
     assert np.array_equal([sup(j) for j in (2, 3, 4)], [[1] * 3 + [np.nan] * 5, [1] * 2 + [np.nan] * 4 + [0] * 2, [0] * 4 + [np.nan] * 2 + [1] * 2], equal_nan=True)
     assert o["counts"][RULES.index("bad HP")] == 1 and o["counts"][RULES.index("mine or bomb: added")] == 24 and o["counts"][RULES.index("area without damage: added")] == 8
-    a = seen(o); k = [n in UNSEEN for n in SIG]; assert np.isnan(a["sig"][:, k]).all() and np.array_equal(a["sig"][:, ~np.array(k)], sig[:, ~np.array(k)], equal_nan=True) and np.isfinite(sig[:, S["left"]]).any() and np.isfinite(sig[:, S["immune"]]).any()
+    a = seen(o); k = [n in UNSEEN for n in SIG]; q = S["super"]; assert np.array_equal(a["sig"][:, q], np.where(np.isnan(sig[:, q]), np.nan, sig[:, q] >= 1), equal_nan=True); a["sig"][:, q] = sig[:, q]
+    assert np.isnan(a["sig"][:, k]).all() and np.array_equal(a["sig"][:, ~np.array(k)], sig[:, ~np.array(k)], equal_nan=True) and np.isfinite(sig[:, S["left"]]).any() and np.isfinite(sig[:, S["immune"]]).any()
     assert set(UNSEEN) <= set(SIG) | set(OWN) and np.isnan(a["own"][:, O["immune"]]).all() and np.isfinite(a["own"][:, O["super"]]).all()
     print("labels OK:", len(T["area"]), "areas,", len(T["shot"]), "shots,", sum(not a[0] for a in T["shot"]), "of them without a picture")
 
