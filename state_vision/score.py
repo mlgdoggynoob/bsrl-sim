@@ -7,7 +7,8 @@
 A prediction file: rows (m, 9) = class (data.CLASSES), dx, dy world units from my brawler, vx, vy tiles / s, HP fraction,
 radius tiles, score, frame; done (n,) bool = frames it read. Only objects inside the policy's view count (view()); a found object = same class, within
 MATCH units, one to one, nearest first. A shot reported where one has just ended (its hit is still drawn) is neither right
-nor wrong. Frames before the WARM-th of a clip are left out (trackers start cold)."""
+nor wrong. Frames before the WARM-th of a clip are left out (trackers start cold),
+and so are the WARM frames after the recorder set a brawler down elsewhere (data.py SCENE; no battle has such jumps)."""
 import argparse, os
 import numpy as np
 from state_vision.data import C, CLASSES, K, TICK_S, TILE, names, read
@@ -39,17 +40,28 @@ def ended(z, i, me, back=3):
     p = np.concatenate(p); return p[p[:, 12] != 0][:, 3:5] - me[:2]
 
 
+def moved(z):
+    """(n,) bool: a character was set down elsewhere (over 2 tiles in one tick) in the last WARM frames"""
+    from state2 import parse
+    st, so = z["st"], z["st_off"]; out = np.zeros(len(so) - 1, bool); last = {}
+    for i in range(len(out)):
+        at = {int(r[0]): (r[3], r[4]) for r in parse(st[so[i]:so[i + 1]].tobytes())["chars"]}
+        if i and z["clip"][i] == z["clip"][i - 1] and any(j in last and np.hypot(x - last[j][0], y - last[j][1]) > 2 * TILE for j, (x, y) in at.items()): out[i:i + WARM] = True
+        last = at
+    return out
+
+
 def score(truth, pred, thr):
     """-> {class: dict(n, hit, extra, err (list, tiles), vel, vel0 (new objects), known0, hp, rad)}"""
     res = {c: dict(n=0, hit=0, extra=0, err=[], vel=[], new=0, new_hit=0, vel0=[], hp=[], rad=[]) for c in CLASSES}
     for b in truth:
         z = dict(np.load(b + ".npz")); f = os.path.join(pred, os.path.basename(b) + ".npz")
         if not os.path.exists(f): continue
-        p = np.load(f); rows, done = p["rows"], p["done"]; rows = rows[rows[:, 7] >= thr[rows[:, 0].astype(int)]]; clip = z["clip"]; seen = {}
+        p = np.load(f); rows, done = p["rows"], p["done"]; rows = rows[rows[:, 7] >= thr[rows[:, 0].astype(int)]]; clip = z["clip"]; seen = {}; jump = moved(z) if "st" in z else np.zeros(len(clip), bool)
         for i in range(len(clip)):
             o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]; start = np.searchsorted(clip, clip[i])
             for j in o[:, C["id"]]: seen.setdefault((clip[i], j), i)
-            if i - start < WARM or not done[i] or not np.isfinite(z["me"][i, 0]): continue
+            if i - start < WARM or jump[i] or not done[i] or not np.isfinite(z["me"][i, 0]): continue
             me = z["me"][i]; cx = z["cam"][i, 0] - me[0]; q = rows[rows[:, 8] == i]
             t = np.c_[o[:, C["gx"]] - me[0], o[:, C["gy"]] - me[1]]
             tv, qv = view(t[:, 0], t[:, 1], cx), view(q[:, 1], q[:, 2], cx)
@@ -94,7 +106,7 @@ def predict(fs, ckpt, out, thr=.1, every=1):
     n = build(); n.load_state_dict(torch.load(ckpt, map_location="cpu", weights_only=True)["ema"]); n.to(dev).eval()
     with ThreadPoolExecutor(8) as ex, torch.no_grad(), torch.autocast(dev, torch.bfloat16):
         for b in fs:
-            z = np.load(b + ".npz"); N = len(z["tick"]); clip = z["clip"]; rows = [np.zeros((0, 9))]; done = np.zeros(N, bool); f = {k: ex.submit(read, b, z, k) for k in range(N)}
+            z = dict(np.load(b + ".npz")); N = len(z["tick"]); clip = z["clip"]; rows = [np.zeros((0, 9))]; done = np.zeros(N, bool); f = {k: ex.submit(read, b, z, k) for k in range(N)}
             for i in range(2, N, every):
                 if clip[i] != clip[i - 2]: continue
                 x = torch.as_tensor(np.concatenate([f[i - k].result() for k in range(3)], 2)).to(dev).permute(2, 0, 1)[None].float() / 255
