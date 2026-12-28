@@ -15,7 +15,7 @@ data.py's own `obj` stays as it is (the "old" labels). <battle>.lbl.npz holds:
 flag is a bit set: a row with IGNORE is neither a thing to find nor "nothing here".
 
 The picture runs behind the dump. Other things are drawn .43 ticks back; my own brawler slides after its place (26 % of the way per
-tick: 140 units back at a walk). HP is one tick back. In the first frame after ticks that were not drawn everything is far behind.
+tick: 140 units back at a walk). HP is one tick back. A height is drawn .85 as high (HEIGHT). In the first frame after ticks that were not drawn everything is far behind.
 Picture = what the tables name for that side: a clip, a model, or an effect that has particles or a clip (tables()).
 Areas on the ground = area effects, and items that set one off when stepped on (mines, bombs: trap = 1).
 """
@@ -44,6 +44,8 @@ STATUS = ("stun", "silence", "slow", "fast", "shield", "immune")   # bits 0.. of
 RULES = ("old rows", "rows", "area without damage: added", "mine or bomb: added", "area without a picture: ignore", "area not drawn yet or faded: ignore", "other item with a picture: ignore",
          "shot without a picture: ignore", "ended shot: ignore", "drawn over .1 tile from the logic", "bad velocity", "bad HP", "bad place", "frames score.moved() leaves out")
 
+HEIGHT = .85         # drawn height / cz with this camera: the client draws .6 of the height under a steeper camera than proj.py fits. Measured on 14 battles as
+                     # the height where the moving pixels are: .83 for thrown shots above 1200 units, .86 for 550 to 1200; 1 is 20 px off for Tick's bombs
 STEP_CHAR = 300      # units a tick (20 tiles / s): the fastest dash of the skill table (ChargeSpeed 6000) is 300; the two above it (8000, 9000) are leaps between two places
 STEP_SHOT = 500      # units a tick (33 tiles / s): ordinary shots go up to 350 (Speed 7000); 10000, 15000 and 29000 are lines and instant hits
 JUMP = 100           # units: a step over this with neighbours under a third of it is a set-down, not a run (walking = 36 to 60, dashes last 3 ticks and more)
@@ -145,7 +147,7 @@ def label(z):
             """r: the dump row, c: where cx, cy, cz stand in it, z0: the height that counts"""
             h = max(0, int(r[5])) if z0 is None else z0; x, y, w = (r[c], r[c + 1], max(0, r[c + 2]) if z0 is None else z0) if r[c] != G.NIL else (r[3], r[4], h)
             q = nxt.get(int(r[0])); v = vel if vel is not None else (q[3] - r[3], q[4] - r[4]) if q is not None else (np.nan, np.nan); k = 1 / (TILE * TICK_S)
-            rows.append([K[cls], 0, 0, r[3], r[4], v[0] * k, v[1] * k, hp, rad, r[0], 0, 0, flag, r[1]]); xyz.append((x, y, w)); frame.append(i); tag.append(rule)
+            rows.append([K[cls], 0, 0, r[3], r[4], v[0] * k, v[1] * k, hp, rad, r[0], 0, 0, flag, r[1]]); xyz.append((x, y, w * HEIGHT)); frame.append(i); tag.append(rule)
             g = np.full(len(SIG), np.nan, np.float32)
             for a, b in s.items(): g[S[a]] = b
             sig.append(g)
@@ -183,7 +185,7 @@ def label(z):
         for r in d["proj"]:
             if r[14] != 1: continue
             j = int(r[0]); friend = team.get(int(r[2])) == mine; b, e, lob, wid = T["shot"][int(r[1]) % 1000000]; flag = 0; w = nxt.get(j); rule = ""
-            v = (r[3] - r[6], r[4] - r[7]) if (r[6] or r[7]) and (r[3] != r[6] or r[4] != r[7]) else (w[3] - r[3], w[4] - r[4]) if w is not None else (np.nan, np.nan)
+            v = (r[3] - r[6], r[4] - r[7]) if (r[6] or r[7]) and (r[3] != r[6] or r[4] != r[7]) else (w[3] - r[3], w[4] - r[4]) if w is not None else (r[3] - q[3], r[4] - q[4]) if (q := prev.get(j)) is not None else (np.nan, np.nan)
             if r[12]:
                 k = 1
                 while same(i, i - k) and j in at[i - k] and at[i - k][j][12]: k += 1
@@ -286,7 +288,7 @@ def check():
     assert F(2, 21) == IGNORE and F(2, 20) == 0                                                                         # a shot without a picture
     assert [None if at(i, 20) is None else F(i, 20) for i in range(8)] == [0, 0, 0, IGNORE, IGNORE, None, None, None]   # ended shots
     import proj
-    P_ = proj.load_params(); r = at(2, 20); assert np.allclose(obj[r, 1:3], to_px(8640, 8400, 400, (9000, 9000), P_)) and obj[r, L["gx"]] == 8700 and np.allclose(obj[r, 10:12], to_px(8700, 8400, 0, (9000, 9000), P_))   # u, v: drawn
+    P_ = proj.load_params(); r = at(2, 20); assert np.allclose(obj[r, 1:3], to_px(8640, 8400, 400 * HEIGHT, (9000, 9000), P_)) and obj[r, L["gx"]] == 8700 and np.allclose(obj[r, 10:12], to_px(8700, 8400, 0, (9000, 9000), P_))   # u, v: drawn
     r = at(5, 22); assert np.allclose(obj[r, 1:3], obj[r, 10:12]) and np.allclose(obj[r, 5:7], (0, 10))                 # not in the client's list yet: the logic's place
     assert np.allclose([obj[at(i, 3), L["vx"]] for i in range(7)], 200 / 15) and [F(i, 4) for i in range(5)] == [0, 0, BAD_VEL, 0, 0] and np.isnan(obj[at(2, 4), L["vx"]]) and obj[at(1, 4), L["vx"]] == 0   # a dash, a set-down
     assert [F(i, 8) for i in range(5)] == [0, 0, 0, BAD_VEL, 0]                                                         # a jump of one tick under the limit
@@ -297,6 +299,7 @@ def check():
     assert np.isnan(face(3, 2)).all() and face(4, 3) == [1, 0] and np.isnan(face(5, 2)).all() and face(6, 2) == [0, 1] and np.isnan(face(1, 1)).all()                   # walk, then the aim of the shot
     assert [val(at(i, 1), "immune") for i in (1, 2)] == [1, 0] and np.isnan(val(at(2, 1), "stun"))
     r = at(1, 23); assert val(r, "lob") == 1 and np.allclose(sig[r, S["land_dx"]:S["land_t"] + 1], (800 / 300, 0, .4)) and val(at(1, 20), "width") == .5 and val(r, "width") == 0 and val(r, "damage") == 900   # 8 of 10 steps to go
+    assert np.allclose(obj[at(7, 22), 5:7], (0, 10))   # a clip's last frame
     assert val(at(1, 20), "lob") == 0 and np.isnan(val(at(1, 20), "land_t"))
     assert np.allclose([val(at(i, 35), "left") for i in (0, 5)], (.3, .05)) and np.allclose(val(at(3, 36), "left"), T["area"][ar("Barley_def_ulti") % 1000000][6] - .05) and np.isnan(val(at(3, 30), "left"))   # seen to go; table time; neither
     assert (val(at(2, 5), "moves"), val(at(2, 5), "shoots"), val(at(2, 6), "moves"), val(at(2, 6), "shoots")) == (0, 1, 1, 0) and np.isnan(val(at(2, 2), "moves"))
