@@ -6,12 +6,12 @@
     python -m fastsim.parity     # the same scenes in the real game and here, side by side (boots a host)
     python -m fastsim.train      # PPO in it; python -m fastsim.tune: settings for this PC; python -m fastsim.host: the policy in the real game
 
-The C file is compiled on first use into $SIM_WORK (gcc / clang with OpenMP). Kits are rows of numbers read from the game's
+The C file is compiled on first use into $SIM_WORK (gcc / clang with OpenMP; on Windows zig cc with the OpenMP runtime that comes with PyTorch). Kits are rows of numbers read from the game's
 tables (kits.py), maps come from maps.csv (maps()). Constants measured on recordings of the real host: move speed = Speed /
 19.2 units a tick, volley angle = Spread x 0.375 degrees, reload = RechargeTime / 48 ticks, super charge = damage x
 UltiChargeMul / 800,000, damage and HP x 2 (power 11), boxes 8,500 HP and 17-20 a battle, regen 13 % every 20 ticks after 60
 quiet ticks, gas 20 % a second, knockback 6 x strength units over 10 ticks."""
-import ctypes as C, functools, os, subprocess
+import ctypes as C, functools, os, subprocess, sys
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,15 +30,28 @@ def load(L, T, ms):
     for k, (_, W, H, c, sx, sy, bx, by) in enumerate(ms): L.fs_map(k, W, H, c, len(sx), sx, sy, len(bx), bx, by)
 
 
+def build(src, so):
+    """compile fastsim.c to so (written beside it first: two processes may build at once)"""
+    tmp = "%s.%d" % (so, os.getpid()); flags = ["-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared"]
+    if sys.platform == "win32":      # zig has no OpenMP runtime of its own: link PyTorch's, which is in the process anyway
+        d, l = tmp + ".def", tmp + ".omp.lib"; made = [d, l, tmp]
+        with open(d, "w") as f: f.write("LIBRARY libiomp5md.dll\nEXPORTS\n" + "\n".join("__kmpc_" + k for k in "fork_call push_num_threads global_thread_num dispatch_init_4 dispatch_next_4 dispatch_deinit".split()))
+        subprocess.run(["zig", "dlltool", "-m", "i386:x86-64", "-D", "libiomp5md.dll", "-d", d, "-l", l], check=True)
+        subprocess.run(["zig", "cc", *flags, "-s", "-o", tmp, src, l], check=True)
+    else: made = []; subprocess.run([os.environ.get("CC", "gcc"), *flags, "-fPIC", "-o", tmp, src, "-lm"], check=True)
+    os.replace(tmp, so)
+    for p in made:
+        if os.path.exists(p): os.remove(p)
+
+
 @functools.lru_cache(None)
 def lib(game=True):
     """the compiled library with the game's kits and maps (game=False: none loaded, for the self-check)"""
     from fastsim.kits import COLS
     src = os.path.join(HERE, "fastsim.c"); work = os.path.expanduser(os.environ.get("SIM_WORK", "~/nb68/rl")); os.makedirs(work, exist_ok=True)
-    so = os.path.join(work, "fastsim_%d.so" % int(os.path.getmtime(src)))
-    if not os.path.exists(so):
-        tmp = "%s.%d" % (so, os.getpid())
-        subprocess.run([os.environ.get("CC", "gcc"), "-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared", "-fPIC", "-o", tmp, src, "-lm"], check=True); os.replace(tmp, so)
+    so = os.path.join(work, "fastsim_%d.%s" % (int(os.path.getmtime(src)), "dll" if sys.platform == "win32" else "so"))
+    if sys.platform == "win32": import torch      # loads libiomp5md.dll, which the library needs
+    if not os.path.exists(so): build(src, so)
     L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
     for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i],
                      fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i],
@@ -114,9 +127,12 @@ def bots(k, rng, level=1.0):
     u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), **loadout(k, rng))
 
 
+PAIRS = np.array([1 << i | 1 << j for i in range(6) for j in range(i)])      # two different gears of six; rng.choice per seat took a third of a reset
+
+
 def loadout(k, rng, full=.7):
     """what live players carry: a gadget, gears, a hypercharge (each kept with chance `full`)"""
-    g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=np.array([sum(1 << int(b) for b in rng.choice(6, 2, replace=False)) for _ in range(k)]) * g(), hyper=g())
+    g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=PAIRS[rng.integers(0, 15, k)] * g(), hyper=g())
 
 
 def vision(k, rng, scale=1.0):

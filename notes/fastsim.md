@@ -26,7 +26,7 @@ decisions. The rest of the old layout has limits of its own:
 - The policy points at an entity (enemy, summon, box) or one of 16 directions and shifts the shot by up to 16 degrees.
 - Reward: dealt and lost health weigh the same; kills, cubes, place, win. No native-AI cloning.
 - `train.py`: two groups of battles take turns, so the CPU and the graphics card work at the same time; half floats, bf16.
-  `tune.py` finds the fastest settings on any PC and `--auto 1` uses them. `launch_fast.sh` has the steps. No GPU test yet.
+  `tune.py` finds the fastest settings on any PC and `--auto 1` uses them. `launch_fast.sh` has the steps.
 - `locate.py`: her place on the map from the walls and bushes in view. One look finds the right map and tile in 60 of 60 tries
   at 5, 15 and 30 % wrong tiles with 10 % hidden (the bot's tile model is wrong on about 7 %). The bot has its own faster copy.
 
@@ -76,7 +76,14 @@ Learned on the way:
 - `host.compare` lists the observation columns that differ most between the real game and here. It showed that power boxes went
   too slowly here (opponents now rush them) and two columns the host never fills (shield left, hypercharge fraction; now flags).
 
-Nothing was run on a GPU yet.
+## First runs on a graphics card (2026-12-27, Windows 11, RTX 5070 Ti, Ryzen 7 7800X3D, kits from a v70 game's tables)
+
+- Decisions a second with learning: 36,000 at the default settings, 147,000 with `--envs 2048 --mb 8192`, 498,000 with `--graph 1` as
+  well (`python -m fastsim.tune`). Without graphs a gradient step took 12 ms whatever its size: the card waited on Python.
+- The policy acted on 32-bit observations and learned from the 16-bit copies. Where rounding opened or shut "an enemy is in reach",
+  the stored action had another chance (up to 0.8 in log-prob after 6 updates), the KL jumped to 0.06-0.10 and `--kl-target` held the
+  learning rate at a tenth. It acts on the 16-bit numbers now; `graph_check` compares the two. CPU runs (k1, k4) never had this.
+- The KL that steers the learning rate could count gradient steps of the epoch before (small last minibatches are skipped).
 
 ## The bot's own code in the real game
 
