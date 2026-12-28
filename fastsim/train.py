@@ -8,14 +8,16 @@ Seats: --p-bots of the battles hold 1-3 learners and scripted opponents, the res
 snapshot plays. Learners see through the bot's eyes (fastsim.vision: detector errors, 1-5 ticks of delay) in --p-vision of the
 seats and do not know their place on the map in --p-noloc.
 Speed: two groups of battles take turns (one is stepped by the CPU threads while the policy runs the other), observations go
-through pinned memory, the rollout stays on the GPU as half floats, the update runs in bf16 (--amp), fused Adam, --compile."""
+through pinned memory, the rollout stays on the GPU as half floats, the update runs in bf16 (--amp), fused Adam, --compile. --graph 1
+records the policy step, the advantages and the gradient step as CUDA graphs, each then started by one call: this small network
+otherwise waits on Python to start its operations one by one. Not with --gru."""
 import argparse, collections, concurrent.futures as cf, json, os, time
 import numpy as np, torch
 import fastsim as F
 from fastsim.net import Net, act, logp_ent, save, load, upgrade
 
 W = dict(dealt=.12, taken=-.12, healed=.12, box=.01, cubes=.15, kills=.6, place=3., win=3.)   # symmetric trade: an even one is worth 0
-SPEED = ("envs", "steps", "mb", "epochs", "threads", "amp", "compile", "d", "e")               # what tune.py may set
+SPEED = ("envs", "steps", "mb", "epochs", "threads", "amp", "compile", "graph", "d", "e")               # what tune.py may set
 
 
 def work(*p): return os.path.join(os.path.expanduser(os.environ.get("SIM_WORK", "work")), "fast", *p)
@@ -71,12 +73,21 @@ def args(argv=None):
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.7); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
     A("--vision", type=float, default=1.0, help="scale of the bot's eyes' errors and delay"); A("--p-vision", type=float, default=.8); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
-    A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--auto", type=int, default=0)
+    A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--graph", type=int, default=0, help="1: CUDA graphs (fastest on a card; no --gru)"); A("--auto", type=int, default=0)
     A("--updates", type=int, default=0, help="stop after this many updates"); A("--secs", type=float, default=0, help="stop this long after the first update (tune.py)"); a = ap.parse_args(argv)
     if a.auto:
         p = work("tuned.json"); t = json.load(open(p)) if os.path.exists(p) else {}; print("speed settings from tune.py:", t.get("set") or "none saved, using the defaults")
         for k, v in (t.get("set") or {}).items(): setattr(a, k, v)
     return a
+
+
+def graphed(f):
+    """record what f() starts on the card -> (replay, f's outputs: the same tensors, refilled by each replay)"""
+    s = torch.cuda.Stream()
+    with torch.cuda.stream(s): [f() for _ in range(3)]      # allocations and one-time choices happen outside the graph, on its stream
+    torch.cuda.synchronize(); g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g, stream=s): r = f()
+    return g.replay, r
 
 
 def train(a, quiet=False):
@@ -86,16 +97,55 @@ def train(a, quiet=False):
     net = Net(L.S, a.d, a.e, a.gru).to(dev); t_prev = dec = u = 0; snaps = []; ck = None
     if a.resume and os.path.exists(last): ck = torch.load(last, map_location=dev, weights_only=False); net.load_state_dict(ck["net"]); t_prev, dec, u = ck.get("secs", 0), ck["dec"], ck.get("upd", 0); snaps = [os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("s")]
     elif a.init: net.load_state_dict(upgrade(torch.load(a.init, map_location=dev, weights_only=False)["net"], net)); snaps.append(a.init)
+    graph = bool(a.graph) and cuda; assert not (graph and a.gru), "--graph 1 does not run with --gru"
     opt = torch.optim.Adam(net.parameters(), a.lr, eps=1e-5, fused=cuda)
     net.floor = a.super_floor
     if ck and "opt" in ck: opt.load_state_dict(ck["opt"])
+    for q in opt.param_groups: q["lr"] = torch.tensor(a.lr, device=dev) if graph else a.lr; q["capturable"] = graph
     old = Net(L.S, a.d, a.e, a.gru).to(dev); old.load_state_dict(net.state_dict()); json.dump(vars(a), open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
     n = a.envs // 2; G = [Group(a, mainb, n, a.seed + 1 + 100 * u + g, dev) for g in range(2)]; S = n * 10; pool = cf.ThreadPoolExecutor(1); w = np.array([W[k] for k in F.TERMS], np.float32); ob = torch.float16 if cuda else torch.float32
-    B = [dict(O=torch.zeros((T, S, N), dtype=ob, device=dev), A=torch.zeros((T, S, 4), dtype=torch.long, device=dev), LP=torch.zeros((T, S), device=dev), V=torch.zeros((T + 1, S), device=dev), R=torch.zeros((T, S), device=dev), D=torch.zeros((T, S), device=dev), OK=torch.zeros((T, S), dtype=torch.bool, device=dev), ST=torch.zeros((T, S), dtype=torch.bool, device=dev)) for _ in range(2)]
-    H = [[torch.zeros((1, S, max(a.gru, 1)), device=dev) for _ in range(2)] for _ in range(2)]; H0 = [None, None]; hist = collections.deque(maxlen=3000); log = open(os.path.join(out, "log.jsonl"), "a"); t0 = time.time(); tsnap = tl = tsave = t0; dec0 = dec; rng = np.random.default_rng(a.seed + 2 + u); up = lambda x: torch.as_tensor(x).to(dev, non_blocking=True); ac = lambda: torch.autocast(dev.type, torch.bfloat16, enabled=amp); u0 = u
+    zeros = lambda t, *s, ty=torch.float32: torch.zeros((2, t, S) + s, dtype=ty, device=dev)      # group, step, seat
+    X = dict(O=zeros(T, N, ty=ob), A=zeros(T, 4, ty=torch.long), LP=zeros(T), V=zeros(T + 1), R=zeros(T), D=zeros(T), ADV=zeros(T), RET=zeros(T), OK=zeros(T, ty=torch.bool), ST=zeros(T, ty=torch.bool)); B = [{k: x[g] for k, x in X.items()} for g in range(2)]
+    H = [[torch.zeros((1, S, max(a.gru, 1)), device=dev) for _ in range(2)] for _ in range(2)]; H0 = [None, None]; hist = collections.deque(maxlen=3000); log = open(os.path.join(out, "log.jsonl"), "a"); t0 = time.time(); tsnap = tl = tsave = t0; dec0 = dec; rng = np.random.default_rng(a.seed + 2 + u); up = lambda x: torch.as_tensor(x).to(dev, non_blocking=True); ac = lambda: torch.autocast(dev.type, torch.bfloat16, enabled=amp, cache_enabled=not graph); u0 = u
+    hp = torch.tensor([0., 1., a.ent], device=dev)      # advantage mean and deviation, entropy weight of this update
+    def gae():
+        g_ = torch.zeros((2, S), device=dev)
+        for t in range(T - 1, -1, -1): nd = 1 - X["D"][:, t]; dl = X["R"][:, t] + a.gamma * X["V"][:, t + 1] * nd - X["V"][:, t]; g_ = (dl + a.gamma * a.lam * nd * g_) * X["OK"][:, t]; X["ADV"][:, t] = g_
+        X["RET"].copy_(X["ADV"] + X["V"][:, :T])
+    def grad(lg, vv, ba, l0, adv, ret):
+        """one gradient step -> value loss, entropy, KL"""
+        lp, en = logp_ent(lg, ba); vv = vv.float(); r = (lp - l0).exp(); adv = (adv - hp[0]) / hp[1]; pl = -torch.min(r * adv, r.clamp(1 - a.clip, 1 + a.clip) * adv).mean(); vl = .5 * (vv - ret).pow(2).mean(); loss = pl + .5 * vl - hp[2] * en.mean()
+        opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); return torch.stack([vl.detach(), en.mean().detach(), ((r - 1) - (lp - l0)).mean().detach()])
+    def learn(j):
+        O, *z = (X[k].flatten(0, 2)[j] for k in ("O", "A", "LP", "ADV", "RET"))
+        with ac(): lg, vv, _ = fwd(O)
+        return grad(lg, vv, *z)
+    if graph:
+        nb = int(np.ceil(n * a.p_bots)); M, Mo = 3 * nb + 10 * (n - nb), 9 * (n - nb) if a.p_old > 0 else 0      # the most learners and older selves a group can hold: a graph's sizes are fixed, spare places read and write row S
+        go, gi, gj, jb = torch.zeros((S + 1, N), dtype=ob, device=dev), torch.full((M,), S, device=dev), torch.full((Mo,), S, device=dev), torch.zeros(a.mb, dtype=torch.long, device=dev)
+        def policy():
+            row = lambda z, ix: torch.zeros((S + 1,) + z.shape[1:], dtype=z.dtype, device=dev).index_copy_(0, ix, z)[:S]
+            with ac():
+                (x, lp, val), _ = act(net, go[gi]); y = act(old, go[gj])[0][0] if Mo else x[:0]
+            return row(torch.cat([x, y]), torch.cat([gi, gj])).int(), row(lp, gi), row(val, gi)
+        run_pi, out_pi = graphed(policy); run_gae, _ = graphed(gae)
+        ws = [p.detach().clone() for p in net.parameters()]; os_ = {p: {k: v.clone() for k, v in s.items()} for p, s in opt.state.items()}
+        run_mb, out_mb = graphed(lambda: learn(jb))
+        with torch.no_grad():      # recording took real gradient steps on empty data: put the weights and Adam's memory back, in place (the graph holds their addresses)
+            for p, w0 in zip(net.parameters(), ws): p.copy_(w0)
+            for p, s in opt.state.items():
+                for k, v in s.items(): v.copy_(os_[p][k]) if p in os_ else v.zero_()
+        def step_pi(q, m):
+            """the graph on group q's observations for the seats m (its older selves beside them) -> actions, log-prob, value of every seat"""
+            pad = lambda s, k: torch.from_numpy(np.concatenate([np.flatnonzero(s), np.full(k - s.sum(), S)])); go[:S].copy_(q.pin.to(dev, non_blocking=True)); gi.copy_(pad(m, M))
+            if Mo: gj.copy_(pad(q.up & q.old, Mo))
+            run_pi(); return out_pi
     def infer(g, q, t):
         """the policy (and the league seat's older self) picks group g's actions for step t; its battles then step on the CPU"""
-        o = q.pin.to(dev, non_blocking=True); m = q.up & ~q.old; ix = up(np.flatnonzero(m)); io = np.flatnonzero(q.up & q.old); b = B[g]; b["O"][t].copy_(o)
+        m = q.up & ~q.old; b = B[g]
+        if graph:
+            x, lp, val = step_pi(q, m); b["O"][t].copy_(go[:S]); b["A"][t].copy_(x); b["LP"][t].copy_(lp); b["V"][t].copy_(val); b["OK"][t] = up(m); q.full = x.cpu().numpy(); return
+        o = b["O"][t]; o.copy_(q.pin.to(dev, non_blocking=True)); ix = up(np.flatnonzero(m)); io = np.flatnonzero(q.up & q.old)      # act on the rounded numbers the update will read: rounding can open or shut "an enemy is in reach", and the action then has another chance
         if a.gru: st = up(q.start); H[g][0] = H[g][0] * (~st)[None, :, None]; H[g][1] = H[g][1] * (~st)[None, :, None]; b["ST"][t] = st
         with ac():
             (x, lp, val), h = act(net, o[ix], H[g][0][:, ix] if a.gru else None)
@@ -106,7 +156,7 @@ def train(a, quiet=False):
         for k, z in (("A", x), ("LP", lp), ("V", val)): b[k][t].index_copy_(0, ix, z.to(b[k].dtype))
         b["OK"][t] = up(m); full = torch.zeros((S, 4), dtype=torch.long, device=dev); full.index_copy_(0, ix, x)
         if len(io): full.index_copy_(0, jo, y)
-        q.full = full.to("cpu").numpy().astype(np.int32); q.m = m
+        q.full = full.to("cpu").numpy().astype(np.int32)
     lrk = ck.get("lrk", 1.0) if ck else 1.0
     while True:
         el = t_prev + time.time() - t0; fr = min(1, el / 60 / a.minutes)
@@ -122,30 +172,31 @@ def train(a, quiet=False):
                 infer(g, q, t); q.fut = pool.submit(q.step)
         for g, q in enumerate(G): done_step(g, T - 1)
         with torch.no_grad(), ac():
-            for g, q in enumerate(G): m = up(q.up & ~q.old); o = q.pin.to(dev, non_blocking=True); z = [net(o[k:k + 16384], H[g][0][:, k:k + 16384] if a.gru else None)[1].float() for k in range(0, S, 16384)]; B[g]["V"][T] = torch.cat(z) * m
-        for b in B:
-            adv = torch.zeros_like(b["R"]); g_ = torch.zeros(S, device=dev)
-            for t in range(T - 1, -1, -1): nd = 1 - b["D"][t]; dl = b["R"][t] + a.gamma * b["V"][t + 1] * nd - b["V"][t]; g_ = (dl + a.gamma * a.lam * nd * g_) * b["OK"][t]; adv[t] = g_
-            b["ADV"] = adv; b["RET"] = adv + b["V"][:T]
-        ok = torch.cat([b["OK"].reshape(-1) for b in B]); c = lambda k: torch.cat([b[k][:T].reshape((T * S,) + b[k].shape[2:]) for b in B]) if not a.gru else torch.cat([b[k][:T] for b in B], 1); nk = int(ok.sum()); dec += nk; ent = a.ent + (a.ent_end - a.ent) * fr
-        for q in opt.param_groups: q["lr"] = lrk * (a.lr + (a.lr_end - a.lr) * fr)
-        bl, bg, br = c("LP"), c("ADV"), c("RET"); st = []; mk = torch.cat([b["OK"] for b in B], 1); g2 = bg[mk] if a.gru else bg.reshape(-1)[ok]; mu, sd = g2.mean(), g2.std() + 1e-6; stop = False
+            for g, q in enumerate(G):
+                if graph: B[g]["V"][T].copy_(step_pi(q, q.up & ~q.old)[2]); continue
+                m = up(q.up & ~q.old); o = q.pin.to(dev, non_blocking=True); z = [net(o[k:k + 16384], H[g][0][:, k:k + 16384] if a.gru else None)[1].float() for k in range(0, S, 16384)]; B[g]["V"][T] = torch.cat(z) * m
+        run_gae() if graph else gae()
+        ok = X["OK"].flatten(); c = lambda k: torch.cat([b[k] for b in B], 1); nk = int(ok.sum()); dec += nk; ent = a.ent + (a.ent_end - a.ent) * fr
+        lr = lrk * (a.lr + (a.lr_end - a.lr) * fr)
+        for q in opt.param_groups:
+            if graph: q["lr"].fill_(lr)
+            else: q["lr"] = lr
+        st = []; stop = False; g2 = X["ADV"].flatten()[ok]; hp.copy_(torch.stack([g2.mean(), g2.std() + 1e-6, torch.tensor(ent, device=dev)]))
+        if a.gru: bl, bg, br, mk = c("LP"), c("ADV"), c("RET"), c("OK")
         for ep in range(a.epochs):
             if stop: break
+            i0 = len(st)
             if a.gru: parts = torch.randperm(2 * S, device=dev).split(max(64, a.mb // T))
-            else: parts = torch.nonzero(ok)[:, 0][torch.randperm(nk, device=dev)].split(a.mb)
+            else: parts = torch.nonzero(ok)[:, 0][torch.randperm(nk, device=dev)]; parts = (parts if nk >= a.mb or not graph else parts.repeat(a.mb // nk + 1)[:a.mb]).split(a.mb)
             for j in parts:
-                if not a.gru and len(j) < a.mb // 2 and len(parts) > 1: continue
+                if not a.gru and len(j) < (a.mb if graph else a.mb // 2) and len(parts) > 1: continue
                 if a.gru:
-                    O = torch.cat([b["O"] for b in B], 1)[:, j] if False else torch.cat([B[0]["O"][:, j[j < S]], B[1]["O"][:, j[j >= S] - S]], 1); j = torch.cat([j[j < S], j[j >= S]]); sel = mk[:, j].reshape(-1); h0 = torch.cat(H0, 1)[:, j]; sta = torch.cat([b["ST"] for b in B], 1)[:, j]; f = lambda z: z[:, j].flatten(0, 1)[sel]
+                    O = torch.cat([B[0]["O"][:, j[j < S]], B[1]["O"][:, j[j >= S] - S]], 1); j = torch.cat([j[j < S], j[j >= S]]); sel = mk[:, j].reshape(-1); h0 = torch.cat(H0, 1)[:, j]; sta = c("ST")[:, j]; f = lambda z: z[:, j].flatten(0, 1)[sel]
                     with ac(): lg, vv = net.seq(O, h0, sta)
-                    lg = [l[sel] for l in lg]; vv = vv[sel]; ba, l0, adv, ret = f(torch.cat([b["A"] for b in B], 1)), f(bl), f(bg), f(br)
-                else:
-                    half = T * S; a0, a1 = j[j < half], j[j >= half] - half; pick = lambda k: torch.cat([B[0][k][:T].reshape((half,) + B[0][k].shape[2:])[a0], B[1][k][:T].reshape((half,) + B[1][k].shape[2:])[a1]]); O, ba, l0, adv, ret = (pick(k) for k in ("O", "A", "LP", "ADV", "RET"))
-                    with ac(): lg, vv, _ = fwd(O)
-                lp, en = logp_ent(lg, ba); vv = vv.float(); r = (lp - l0).exp(); adv = (adv - mu) / sd; pl = -torch.min(r * adv, r.clamp(1 - a.clip, 1 + a.clip) * adv).mean(); vl = .5 * (vv - ret).pow(2).mean(); loss = pl + .5 * vl - ent * en.mean()
-                opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); st.append(torch.stack([vl.detach(), en.mean().detach(), ((r - 1) - (lp - l0)).mean().detach()]))
-            kl = float(torch.stack(st)[-len(parts):, 2].mean()); stop = kl > a.kl_stop
+                    st.append(grad([l[sel] for l in lg], vv[sel], f(c("A")), f(bl), f(bg), f(br)))
+                elif graph: jb.copy_(j); run_mb(); st.append(out_mb.clone())
+                else: st.append(learn(j))
+            kl = float(torch.stack(st)[i0:, 2].mean()); stop = kl > a.kl_stop
         if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 2))
         u += 1; now = time.time(); el = t_prev + now - t0
         for q in G: hist.extend(q.hist); q.hist = []
@@ -154,7 +205,7 @@ def train(a, quiet=False):
         if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(upgrade(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"], old))
         if now - tsave > a.save_min * 60: tsave = now; save(net, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
         if not quiet and (now - tl > a.eval_min * 60 or u == u0 + 1):
-            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(opt.param_groups[0]["lr"], 6), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
+            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(lr, 6), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
             print(json.dumps(row), flush=True); log.write(json.dumps(row) + "\n"); log.flush()
     sp = (dec - dec0) / (time.time() - t0); pool.shutdown()
     if quiet: return sp

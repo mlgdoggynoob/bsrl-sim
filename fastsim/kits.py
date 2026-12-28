@@ -7,7 +7,7 @@ A skill (attack, super, gadget shot) points at projectile, area, status, unit an
 follows them as the game does: shot -> hit -> area -> status, chain shots, traps, summons. Column order = COLS, which the C
 enum repeats (Lib checks the counts). Numbers are the table's, x2 for power level 11. What the tables do not say (what a
 UniqueProperty does) is in the C code by its number, for the ones that change a fight."""
-import functools, math
+import functools, math, os
 import numpy as np
 
 COLS = dict(
@@ -24,16 +24,32 @@ SKILL = {t: i for i, t in enumerate("Attack Charge Area AreaBuff Shield Invisibi
 AIR = {2, 3, 6, 9, 11, 16, 18, 19, 20, 22}     # ChargeTypes that fly over walls and cannot be hit (host env.c, gadget.c)
 # reload (ms) of the attacks whose table row does not hold it: the ammo comes back by a rule of its own (Lumi and Pierce pick it
 # up, Angelo and Nori hold the button). Guesses at the pace a player reaches
+# a v70 game's tables write words where build 68 has these numbers: the ones the sim reads, from the rows both builds have
+# (notes/super_research, env.c, gadget.c). Any other word is OTHER: a pattern or charge with no rule of its own here
+OTHER = 99
+WORDS = dict(AttackPattern=dict(Swipe=1, Sweep=2, SwipeMinigun=3, VFormation=6, FullSpreadFromStart=7, DiceFive=9, ChangingProjectile=11, HoldToFocus=13, Sequence=14, SequenceIncreaseSpread=16, HoldToBuildUpDamage=17, Trident=20, SidesToCenter=22, CenterWithParallelSides=23),
+             ChargeType=dict(Normal=1, JumpKnives=2, Jump=3, Slash=4, Dodge=5, JumpBomb=6, Bounce=7, Chain=8, Slam=9, RoundTripPercent=10, LeapJump=11, FireTackle=12, Cannon=16, Conductor=17, JumpAttack=18, Attach=19, MosquitoFlight=20, Underground=22, Ghost=25, BounceShredder=27),
+             UniqueProperty=dict(IS_FISHTANK=14, IS_INSECTMAN=54))
 RELOADS = dict(MorningstarWeapon=1300, KatanaKidWeaponSlash=600, BulletstormWeapon=1700, InsectManWeapon=1000)
 FAMILY = ("shots", "dash", "jump", "area", "summon", "buff", "hide", "trap")     # what a super is, for the policy's view of a brawler
 
 
 @functools.lru_cache(None)
 def raw():
+    """the tables by row name, build 68's or a v70 game's (read as build 68 would write them)"""
     from nbpc import diversity as D
     R = lambda f: {r["Name"]: r for r in D._rows(f, live=False) if r.get("Name")}
-    return dict(ch=R("characters.csv"), sk=R("skills.csv"), pl=R("projectiles_logic.csv"), ps=R("projectiles_skin.csv"), al=R("area_effects_logic.csv"),
-                as_=R("area_effects_skin.csv"), st=R("status_effects_logic.csv"), it=R("items.csv"), ac=R("accessories.csv"), ca=R("cards.csv"))
+    has = lambda f: os.path.exists(os.path.join(D.ASSETS, "csv_logic", f)); items = R("items.csv" if has("items.csv") else "items_logic.csv")
+    if "Bomb" not in items and "PiperdefBomb" in items: items["Bomb"] = items["PiperdefBomb"]      # v70's name for what Piper's super drops
+    T = dict(ch=R("characters.csv"), sk=R("skills.csv"), pl=R("projectiles_logic.csv"), ps=R("projectiles_skin.csv"), al=R("area_effects_logic.csv"),
+                as_=R("area_effects_skin.csv"), st=R("status_effects_logic.csv"), it=items, ac=R("accessories.csv"), ca=R("cards.csv"), act=R("character_actions.csv" if has("character_actions.csv") else "actions.csv"))
+    for t, cols in (("sk", ("AttackPattern", "ChargeType")), ("ch", ("UniqueProperty",))):
+        for r in T[t].values():
+            for c in cols:
+                if r.get(c) and not r[c].lstrip("-").isdigit(): r[c] = str(WORDS[c].get(r[c], OTHER))
+    for r in T["al"].values():
+        if r.get("BorderWidth"): r["InnerRadius"] = str(int(r["Radius"]) - int(r["BorderWidth"]))      # v70 gives the ring's width, build 68 the hole's radius
+    return T
 
 
 def n(r, k, d=0.0):
@@ -116,6 +132,7 @@ class Build:
     def pj(self, name):
         s = self.R["ps"].get(name, {}); r = self.R["pl"].get(s.get("LogicProjectile") or name) or self.R["pl"].get(name)
         if not r: return -1
+        s = {**r, **s}      # v70 keeps a shot's areas, statuses, item and chain in the logic row
         def f():
             hit = [self.R_action(a) for a in (r.get("OnEnemyHitActions") or "").split(";") if a]; ste = self.st(s.get("StatusEffectEnemy")) if s.get("StatusEffectEnemy") else next((x for x in hit if x >= 0), -1)
             a2 = s.get("SpawnAreaEffectObject2") or ""
@@ -130,9 +147,7 @@ class Build:
         return self.row("pj", name, f)
 
     def R_action(self, a):
-        from nbpc import diversity as D
-        if not hasattr(self, "acts"): self.acts = {r["Name"]: r for r in D._rows("character_actions.csv", live=False) if r.get("Name")}
-        return self.st(first(self.acts.get(a, {}).get("StatusEffects")))
+        return self.st(first(self.R["act"].get(a, {}).get("StatusEffects")))
 
     # ---- skills and brawlers
     def sk(self, name, hyper=False, dmg=None):
