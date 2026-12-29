@@ -11,12 +11,14 @@ first; the detector's weights on the newest, zeros on the others), one small hea
               ground (cells) | velocity vx, vy (tiles / s) | HP fraction | ammo (group 0, `me`) or radius (group 2, tiles)
   tile (18)  obs_v5.SEG class of the ground under the cell | phase (4) sin, cos of 2 pi x / tile, 2 pi y / tile there
 `gap` (B, 2): seconds from the newest frame to the one before, and from that one to the oldest.
-Two more heads, both off by default (build(fine=, signals=); a checkpoint says by its keys which it has):
+Three more parts, all off by default (build(fine=, signals=, motion=); a checkpoint says by its keys which it has):
   fine      enemy and mate shots on a grid of FINE px cells: shot_heat (2) logits in the order SHOTS, shot_reg (8) = the shot
             channels of reg with du, dv in cells of FINE px. The coarse heat of the shots is then not used.
   signals   sig (len(SIG)) a map per signal of labels.py, read at an object's 8 px cell; own (len(OWN)) one vector per frame.
             The raw outputs are scaled (SCALE) and logits (BINARY); units() turns them into the units of labels.py.
             A signal that the training labels never showed (or only ever with one value) is NaN in decode's rows and in the export.
+  motion    a small path of its own from the frame differences into the stride 8 features of the backbone, so that every later layer
+            sees movement. Without it the older frames start at weight zero in the detector's first layer and are learned late.
 decode() turns one frame's maps into rows; it needs numpy only."""
 import argparse
 import numpy as np
@@ -29,7 +31,7 @@ NC, NR, NT = len(CLASSES), 8, 18
 OUT = {"heat": NC, "reg": 3 * NR, "tile": NT, "phase": 4}
 ROW = ("cls", "score", "u", "v", "x", "y", "vx", "vy", "hp", "extra")   # x, y world units from the camera anchor
 SHOTS, FINE = (7, 8), 4                    # enemy_shot, mate_shot; px of a cell on the fine grid
-HEADS = ("f.", "s.")                       # weights of the two optional heads
+HEADS = ("f.", "s.", "m.")                 # weights of the optional parts
 BINARY = ("windup", "stun", "slow", "fast", "silence", "shield", "immune", "lob", "hurts", "slows", "heals", "trap", "moves", "shoots", "hyper_on", "gadget_ready")
 SCALE = {"hp_abs": 3000, "hp_max": 3000, "damage": 1000, "land_dx": 3, "land_dy": 3, "left": 3, "gadget_uses": 3, "gadget_cd": 10}   # about the size of a usual value; 1 for the others
 APPLIES = np.array([[c in ((0, 1, 2, 3, 4, 5) if i < 2 else (0, 1, 2) if i < S["lob"] else SHOTS if i < S["hurts"] else (9, 10) if i < S["moves"] else (3, 4))
@@ -38,7 +40,7 @@ BUTTONS = (slice(104, 184), slice(220, 320))   # the lower right of the picture 
 LIMIT_MS = 8.0                             # frames to rows, median, on the owner's card (VISION_PLAN.md)
 
 
-def build(base=None, fine=False, signals=False):
+def build(base=None, fine=False, signals=False, motion=False):
     """StateNet; base = a detector .pt to start from"""
     import torch
     from torch import nn
@@ -69,13 +71,18 @@ def build(base=None, fine=False, signals=False):
                     b=nn.Sequential(Conv(c2, 32, 3, 2), Conv(32, 16, 3, 2), nn.Flatten(), nn.Linear(16 * 20 * 25, 64), nn.SiLU()),   # flat: a button has a fixed place
                     w=nn.Sequential(nn.Linear(96 + 64, 64), nn.SiLU(), nn.Linear(64, len(OWN)))))
                 self.s.register_buffer("known", torch.zeros(len(SIG) + len(OWN), dtype=torch.bool))   # train.py: the signals that its labels have
+            if motion:   # ends in zeros: a network that gets it later starts as it was
+                self.m = nn.Sequential(Conv(9, 32, 3, 2), Conv(32, 64, 3, 2), Conv(64, 96, 3, 2), Conv(96, 96, 3), nn.Conv2d(96, self.b[4].cv2.conv.out_channels, 1))
+                with torch.no_grad(): self.m[-1].weight.zero_(); self.m[-1].bias.zero_()
             for p in self.parameters(): p.requires_grad_(True)   # a loaded detector comes frozen
 
         def forward(self, x, gap):
             """x (B, 9, 736, 1280) in 0..1, gap (B, 2) -> (B, sum(OUT), GH, GW), or with more heads a dict of split's parts and theirs"""
-            y = []
-            for l in self.b:
-                x = l(x if l.f == -1 else [x if j == -1 else y[j] for j in l.f]); y.append(x)
+            y = []; d = self.m(torch.cat([x[:, :3] - x[:, 3:6], x[:, 3:6] - x[:, 6:], x[:, :3]], 1)) if motion else None
+            for i, l in enumerate(self.b):
+                x = l(x if l.f == -1 else [x if j == -1 else y[j] for j in l.f])
+                if motion and i == 4: x = x + d
+                y.append(x)
             g = (gap * 10)[:, :, None, None].expand(-1, -1, GH, GW)
             t = self.t(torch.cat([x, self.p2(y[2]), g.to(x.dtype)], 1)); o = self.o(t)
             if not (fine or signals): return o
@@ -93,7 +100,7 @@ def build(base=None, fine=False, signals=False):
 
 def heads(sd):
     """build()'s arguments for the heads that weights have"""
-    return dict(fine=any(k.startswith("f.") for k in sd), signals=any(k.startswith("s.") for k in sd))
+    return dict(fine=any(k.startswith("f.") for k in sd), signals=any(k.startswith("s.") for k in sd), motion=any(k.startswith("m.") for k in sd))
 
 
 def fill(net, sd):
@@ -258,10 +265,16 @@ def check():
     # old weights fit a network with more heads, and give the same places there
     m = fill(build(fine=True, signals=True), n0).eval(); m.s.known[S["super"]] = True; size = sum(p.numel() for p in m.parameters())
     with torch.no_grad(): c = m(full, gap[None]); d = exporter(m)(x, gap)
-    assert all(torch.equal(c[k], a[k]) for k in a) and heads(m.state_dict()) == dict(fine=True, signals=True) and c["shot_heat"].shape == (1, 2, 184, 320) and [tuple(t.shape) for t in d[4:]] == [(2, 184, 320), (8, 184, 320), (len(SIG), GH, GW), (len(OWN),)]
+    assert all(torch.equal(c[k], a[k]) for k in a) and heads(m.state_dict()) == dict(fine=True, signals=True, motion=False) and c["shot_heat"].shape == (1, 2, 184, 320) and [tuple(t.shape) for t in d[4:]] == [(2, 184, 320), (8, 184, 320), (len(SIG), GH, GW), (len(OWN),)]
     assert torch.isfinite(d[6]).all((1, 2)).nonzero().flatten().tolist() == [S["super"]] and torch.isnan(d[7]).all()   # an output that nothing trained says so
     u = units(SIG, torch.tensor([[1.0, 2, 1.5, 3, -4] + [0] * 8 + [-1] * 12]), torch.arange(len(SIG)) != S["heals"]).numpy()[0]; assert np.flatnonzero(np.isnan(u)).tolist() == [S["heals"]]
     assert np.allclose([u[S[k]] for k in ("hp_abs", "hp_max", "super", "face_x", "face_y", "stun", "land_dx", "damage", "left")], (3000, 6000, 1, .6, -.8, .5, -3, 0, 0), atol=1e-3)
+    # the motion path: old weights give the same places until it has learned something, then only movement in it changes them
+    m = fill(build(motion=True), n0).eval(); y = full.roll(9, 3); y[:, :3] = full[:, :3]; g = gap[None]
+    with torch.no_grad():
+        c = split(m(full, g)); assert all(torch.equal(c[k], a[k]) for k in a) and heads(m.state_dict()) == dict(fine=False, signals=False, motion=True)
+        m.m[-1].weight.normal_(0, .1); assert (split(m(y, g))["reg"] - split(n(y, g))["reg"]).abs().max() > 0; k = exporter(m)(x, gap); assert len(k) == 4 and torch.isfinite(k[1]).all()
+    m = fill(build(fine=True, signals=True), n0)
     try: fill(build(), m.state_dict()); raise SystemExit("weights with more heads than the network must be refused")
     except ValueError: pass
     print("net OK:", sum(v.numel() for k, v in n0.items() if v.dtype.is_floating_point and "running" not in k), "parameters,", size, "with both heads")

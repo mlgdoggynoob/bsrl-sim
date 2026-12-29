@@ -13,6 +13,8 @@ Options, all off by default (launch_vision.sh has the runs of the vision plan):
   --fine 1           shots on a 4 px grid as well (net.py); the coarse shot heat is still trained, as help for the shared layers
   --crowd W          a frame with crowded enemy shots gets W more weight in the draw, one with a fast enemy shot W more
   --signals 1        the outputs for labels.py SIG and OWN, with NaN = no loss; none for labels.py UNSEEN (the network then says NaN)
+  --motion 1         net.py's own path for movement
+  --me W             my own brawler's place and velocity count W times in the loss: every other place is measured from it
   --from CKPT        start from a checkpoint's averaged weights; heads that it lacks start fresh
   --only-signals 1   train the signal heads alone: every other output stays bit for bit what --from gives
   --without A,B      leave out every battle in which one of these brawlers (names of characters.csv) plays; the last VAL of
@@ -29,10 +31,10 @@ SIG = np.where(GROUP == 1, .7, 1.0)      # heat spot size in cells
 WR = np.array([1, 1, .5, .5, .2, .2, 2, .5], np.float32)   # loss weight per regression channel (cells, tiles / s, fraction, shots / tiles)
 
 
-def targets(o, me, fine=False):
+def targets(o, me, fine=False, own=1.0):
     """obj rows of a frame -> heat (NC, GH, GW), reg (24, GH, GW), mask (24, ...): the 3 x 3 cells around each object, its own cell last
     heat 1 = here, -1 = no loss (around IGNORE rows). Rows may have the two more columns of labels.py.
-    fine: the shots alone, on the 4 px grid -> heat (2, ...), reg (8, ...), mask"""
+    fine: the shots alone, on the 4 px grid -> heat (2, ...), reg (8, ...), mask. own: the mask of my own place and velocity"""
     st, gh, gw = (FINE, GH * ST // FINE, GW * ST // FINE) if fine else (ST, GH, GW); flag = o[:, LB.L["flag"]].astype(int) if o.shape[1] > len(C) else np.zeros(len(o), int)
     if fine: k = np.isin(o[:, 0], SHOTS); o, flag = o[k], flag[k]
     heat = np.zeros((len(SHOTS) if fine else NC, gh, gw), np.float32); reg = np.zeros((1 if fine else 3, NR, gh, gw), np.float32); m = np.zeros_like(reg)
@@ -52,7 +54,7 @@ def targets(o, me, fine=False):
                     if not (0 <= x < gw and 0 <= y < gh): continue
                     ex = me[3] if k == 0 else r[C["radius"]]
                     reg[g, :, y, x] = (cu[j] - x - .5, cv[j] - y - .5, gu - x - .5, gv - y - .5, r[C["vx"]] if mv else 0, r[C["vy"]] if mv else 0, r[C["hp"]], ex)
-                    m[g, :, y, x] = (1, 1, at, at, mv, mv, GROUP[k] == 0 and not flag[j] & LB.BAD_HP, k == 0 or GROUP[k] == 2)
+                    w = own if k == 0 else 1; m[g, :, y, x] = (1, 1, at * w, at * w, mv * w, mv * w, GROUP[k] == 0 and not flag[j] & LB.BAD_HP, k == 0 or GROUP[k] == 2)
     n = 2 * ST // st   # 16 px to each side
     for j in np.flatnonzero(skip): heat[row[j], max(0, iv[j] - n):max(0, iv[j] + n + 1), max(0, iu[j] - n):max(0, iu[j] + n + 1)] = -1
     for j in np.flatnonzero(ok): heat[row[j], iv[j], iu[j]] = 1
@@ -99,8 +101,8 @@ def augment(fs, rng):
 class Frames:
     """torch dataset over stored battles; new, crowd, fine, signals: the options of the same name"""
 
-    def __init__(self, bases, train=True, new=False, crowd=0.0, fine=False, signals=False):
-        self.fine, self.lb = fine, []
+    def __init__(self, bases, train=True, new=False, crowd=0.0, fine=False, signals=False, own=1.0):
+        self.fine, self.lb, self.own = fine, [], own
         self.b, self.z, self.idx, w = bases, [], [], []; self.train, self.cg = train, cell_ground()
         for n, b in enumerate(bases):
             with np.load(b + ".npz") as z: z = {k: z[k] for k in ("off", "tick", "clip", "cam", "tile_i", "gas", "obj", "obj_off", "me", "tiles")}
@@ -130,7 +132,7 @@ class Frames:
         far = [(a, b) for a in (1, 2) for b in (1, 2) if i - a - b >= 0 and z["clip"][i - a - b] == z["clip"][i]]
         a, b = far[rng.integers(len(far))]; fs = [frame(j) for j in (i, i - a, i - a - b)]
         if self.train: fs = augment(fs, rng)
-        o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]; heat, reg, m = targets(o, z["me"][i]); tile, ph = tile_targets(z, i, self.cg)
+        o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]; heat, reg, m = targets(o, z["me"][i], own=self.own); tile, ph = tile_targets(z, i, self.cg)
         out = np.concatenate(fs, 2).transpose(2, 0, 1), np.array([a, b], np.float32) * TICK_S, heat, np.nan_to_num(reg), m * np.isfinite(reg), tile, ph; ex = {}
         if self.fine: h, r, m = targets(o, z["me"][i], True); ex.update(shot_heat=h, shot_reg=np.where(m > 0, r, np.nan))
         if self.lb and self.lb[n]:
@@ -210,7 +212,7 @@ def speed(a):
     print(f"loader {a.loader}: {n / (time.time() - t0):.0f} images/s over {time.time() - t0:.0f} s (first batch after {t0 - t:.1f} s; {a.workers} workers, {len(tr)} battles, {size:.1f} GB)", flush=True)
 
 
-def frames(a, bases, train=True): return Frames(bases, train, a.labels == "new", a.crowd if train else 0, a.fine, a.signals)
+def frames(a, bases, train=True): return Frames(bases, train, a.labels == "new", a.crowd if train else 0, a.fine, a.signals, a.me)
 
 
 def loader(a, ds, steps, seed=0, pin=False):
@@ -231,7 +233,7 @@ def run(a):
     if a.only_signals and not first and not os.path.exists(last): raise SystemExit("--only-signals needs --from CKPT")
     tr, va, out = parts_of(a); ds, dv = frames(a, tr), frames(a, va, False); print(len(tr), "battles", len(ds), "samples; val", len(dv), flush=True)
     with open(os.path.join(a.out, "split.json"), "w") as f: json.dump({"data": os.path.abspath(a.data), "val": [os.path.basename(b) for b in va], "without": [os.path.basename(b) for b in out]}, f)
-    net = build(a.base, a.fine, a.signals)
+    net = build(a.base, a.fine, a.signals, a.motion)
     if first: fill(net, first); print("weights of", a.start, flush=True)
     if a.signals: k = ds.known(); net.s.known[:] = torch.tensor(k); print("signals without labels:", " ".join(n for n, q in zip((*LB.SIG, *("own " + n for n in LB.OWN)), k) if not q) or "none", flush=True)
     net = net.to(dev, memory_format=torch.channels_last); ema = {k: v.detach().clone().float() for k, v in net.state_dict().items()}
@@ -301,6 +303,8 @@ def check():
     out = np.zeros((1, sum(OUT.values()), GH, GW), np.float32); out[0, :NC] = np.where(h == 1, 9, -9); out[0, NC:NC + 24] = r; tile = np.zeros((GH, GW), np.int64); out[0, NC + 24] = 20
     y = [torch.tensor(v)[None] for v in (np.zeros(2), h, r, m, tile, np.zeros((4, GH, GW), np.float32))]; l, _ = loss(torch.tensor(out), *y); assert l < .01, l   # perfect maps cost nothing
     d = decode(out[0, :NC], r); assert np.allclose(d[:, 2:4], [[804, 404], [800.5, 400]]) and np.allclose(d[0, 6:9], (1, -2, .5))
+    q = o.copy(); q[1, 0] = K["me"]; _, r1, m1 = targets(q, (0, 0, 1, 3)); _, r4, m4 = targets(q, (0, 0, 1, 3), own=4.0)   # --me: my place alone, not how many cells count
+    assert (r1 == r4).all() and (m4[:, 51, 100] == [1, 1, 4, 4, 0, 0, 1, 1] + [0] * 16).all() and (m4[::8] == m1[::8]).all()
     # repaired labels: drawn place apart from the logic place, an IGNORE row, broken velocity / HP / place
     n = np.zeros((5, len(LB.LCOLS)), np.float32); n[0, :12] = o[0]; n[0, 1:3] = 804, 380; n[0, LB.L["flag"]] = LB.BAD_HP | LB.BAD_PLACE; n[1, :12] = o[1]; n[1, 5] = 7; n[1, LB.L["flag"]] = LB.BAD_VEL
     n[2, :12] = (K["enemy_shot"], 820, 400, 0, 0, 3, 4, 0, 0, 3, 820, 400); n[2, LB.L["flag"]] = LB.IGNORE; n[3, :12] = (K["enemy_shot"], 805, 401, 150, 0, 13, 0, 0, 0, 4, 809, 401); n[4, :12] = (K["mate_shot"], 100, 100, 0, 0, 1, 1, 0, 0, 5, 100, 100)
@@ -330,6 +334,7 @@ if __name__ == "__main__":
     ap.add_argument("--batch", type=int, default=16); ap.add_argument("--lr", type=float, default=1e-3); ap.add_argument("--workers", type=int, default=12); ap.add_argument("--val", type=int, default=6, help="battles")
     ap.add_argument("--every", type=int, default=1000); ap.add_argument("--hours", type=float, default=99.0); ap.add_argument("--log", type=int, default=100, help="steps between log lines")
     ap.add_argument("--labels", choices=("old", "new"), default="old"); ap.add_argument("--fine", type=int, default=0); ap.add_argument("--crowd", type=float, default=0.0); ap.add_argument("--signals", type=int, default=0)
+    ap.add_argument("--motion", type=int, default=0); ap.add_argument("--me", type=float, default=1.0)
     ap.add_argument("--from", dest="start"); ap.add_argument("--only-signals", type=int, default=0); ap.add_argument("--without"); ap.add_argument("--loader", choices=("random", "blocks"), default="random")
     ap.add_argument("--prefetch", type=int, default=4, help="batches ready per worker"); ap.add_argument("--speed", type=float, default=0.0, help="seconds")
     ap.add_argument("--no-amp", action="store_true"); ap.add_argument("--check", action="store_true"); a = ap.parse_args()

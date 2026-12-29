@@ -4,13 +4,14 @@
 #   STAGE   labels    <battle>.lbl.npz beside every training battle (state_vision/labels.py)
 #           speed     images / s of both loaders, a minute each, nothing trained (take LOADER=blocks for `runs` if it is faster)
 #           runs      A old labels | B repaired labels | C = B + shots on a 4 px grid | D = C + crowded and fast shots drawn more often:
+#                     (more in LIST: E = C + the motion path | F = E + my own place counts 4 times)
 #                     6,000 steps, thresholds from held-out training battles, export and ms for each, then the plan's keep rule -> $RUNS/keep.txt
 #           full      50,000 steps with what was kept (KEEP=C to decide it yourself), blocks loader
 #           signals   the signal heads alone on top of `full`: its places do not change
 #           newbrawler  the full run's options without WITHOUT=A,B (names of characters.csv), 6,000 steps: does it hold for a new brawler?
 #   --dry: print the commands and stop. Calling a stage again goes on where it stopped (a finished step is skipped, a training goes
 #   on from last.pt); the first step that fails ends it. Nothing here starts by itself.
-#   Settings and their defaults: DATA=~/data/sv1 RUNS=~/runs/vision BATCH=16 WORKERS=14 VAL=20 STEPS=6000 FULL_STEPS=50000 LOADER=random EXTRA="more train flags"
+#   Settings and their defaults: DATA=~/data/sv1 RUNS=~/runs/vision BATCH=16 WORKERS=14 VAL=20 STEPS=6000 FULL_STEPS=50000 LOADER=random LIST="A B C D" EXTRA="more train flags"
 set -euo pipefail
 stage=${1:?launch_vision: STAGE needed (labels, speed, runs, full, signals, newbrawler)}; dry=${2:-}
 case $dry in ""|--dry) ;; *) echo "launch_vision: unknown option $dry"; exit 2;; esac
@@ -22,6 +23,8 @@ flags() { case $1 in
   B) echo "--labels new";;
   C) echo "--labels new --fine 1";;
   D) echo "--labels new --fine 1 --crowd 2";;
+  E) echo "--labels new --fine 1 --motion 1";;
+  F) echo "--labels new --fine 1 --motion 1 --me 4";;
   *) echo "launch_vision: no run $1" >&2; exit 2;; esac; }
 
 step() {   # MARKER COMMAND...: once
@@ -55,8 +58,8 @@ case $stage in
   labels) step "$RUNS/.labels" python -m state_vision.labels "$DATA/train" --workers "$WORKERS";;
   speed) for l in random blocks; do c=(python -m state_vision.train "$DATA/train" --speed 60 --loader $l "${common[@]}"); echo "+ ${c[*]}"; [ -n "$dry" ] || "${c[@]}"; done;;
   runs) b=$(base) || { echo "$b"; exit 2; }
-    for r in A B C D; do f=$(flags $r); train $r "$STEPS" --base "$b" --every 1000 --loader "${LOADER:-random}" $f; done
-    c=(python -m state_vision.tune --compare "$RUNS"/{A,B,C,D} --out "$RUNS/keep.txt"); echo "+ ${c[*]}"; [ -n "$dry" ] || "${c[@]}";;
+    for r in ${LIST:-A B C D}; do f=$(flags $r); train $r "$STEPS" --base "$b" --every 1000 --loader "${LOADER:-random}" $f; done
+    c=(python -m state_vision.tune --compare $(for r in ${LIST:-A B C D}; do echo "$RUNS/$r"; done) --out "$RUNS/keep.txt"); echo "+ ${c[*]}"; [ -n "$dry" ] || "${c[@]}";;
   full) b=$(base) || { echo "$b"; exit 2; }; k=$(kept); f=$(flags "$k"); echo "options of run $k"
     train full "$FULL_STEPS" --base "$b" --every 5000 --loader blocks $f;;
   signals) r=$RUNS/signals
