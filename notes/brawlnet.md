@@ -68,7 +68,7 @@ High risk, high reward was the brief. Numbers are policy k4 (22.8 M decisions, c
 | Opponents that dodge | `bots()`, seat column `dodge` | in |
 | Flipped maps | `--mirror`: 100 maps from 25 | built, for the race |
 | Practice where she loses | `--weak-maps`: her wins run from 7 % on `Survival602` and `606` to 30 % on `681` (about 655 battles each) | built, for the race |
-| What to carry | `loadout.py`, 16,384 battles: shield gear 3.88 against 4.06 without, Snappy Sniping 3.92, Ambush 4.02, neither 4.06; the two gadgets and other gears are within .1 | measured in the copy only |
+| What to carry | see "Practice without builds" | Snappy Sniping, damage and healing gears |
 | Ten decisions a second | `--ticks 2` | built, for the race |
 | The bot measures its own delay | the bot's `brain/delay.py` | in, made-up traces only |
 | Several policies vote | the last snapshots each propose actions to the try-out | not built |
@@ -82,3 +82,24 @@ Not wanted (owner): learning from pro players on Brawl TV.
 `python -m fastsim.race` trains the built ones from the same policy for the same time and plays the same battles. On the cloud's cores a run is seconds of a graphics
 card's work, so nothing was concluded there.
 
+## Practice without builds (Dec 29)
+Owner's choice: no star powers, gears, gadgets or hypercharges in practice, because most of them are not copied or not checked against the game. Everyone but Piper gets
+random damage, HP and reload (up to 20 % either way) and walking speed (10 %), drawn per battle (`fastsim.STRENGTH`). Piper always carries `fastsim.PIPER`: Snappy
+Sniping, the damage and healing gears, no gadget, no hypercharge; the exam, the export and the bot give her the same. The exam keeps full builds for the other nine.
+
+Policy k4 (it practiced with builds, so this is what she loses by carrying less, not what the new practice is worth), 300 battles each in the real game's code, the bot's delay:
+
+| she carries | rank | wins |
+|---|---|---|
+| gadget, hypercharge, damage + shield gears (before) | 3.77 | 21 % |
+| hypercharge, damage + shield gears | 4.46 | 14 % |
+| hypercharge, damage + healing gears | 4.23 | 17 % |
+| hypercharge, damage + bush speed gears | 4.30 | 13 % |
+| damage + healing gears (`piper`) | 4.39 | 16 % |
+
+The gadget alone: -7 points [-13, -1], rank +.70 [+.36, +1.05]. The three second gears are within luck of each other (healing against bush +4 points [-1, +9]).
+All of it together: -5 points [-11, +1], rank +.62 [+.26, +.97].
+Whether opponents' hypercharges hurt a Piper who never met one is not known: k4 had practiced against them. The exam after the first practice hour is the test.
+In the copy (3,072 paired battles): no gadget -2.6 +- 1.9 points; without it shield 17.8 %, healing 15.8 %, bush 15.1 %. Her own hypercharge -.5 +- 1.9 points and everyone
+else's -.9 +- 1.9 (2,560 battles, scripted opponents that use it when she is near).
+An earlier table here had the shield gear best over 16,384 battles of the copy: there the shield never came back once spent. It does now (10 s at full HP, as in `engine/native/loader/gear.c`).

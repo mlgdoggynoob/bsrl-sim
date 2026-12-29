@@ -51,7 +51,7 @@
 #define NDIR 16
 #define NTGT (KE + KU + KB + NDIR)
 #define NTERM 8           /* dealt taken healed box cubes kills place win */
-#define NSEAT 18          /* floats per seat in fs_reset (kits: Seat) */
+#define NSEAT 20          /* floats per seat in fs_reset (kits: Seat) */
 #define PI 3.14159265f
 
 enum { B_SPEED, B_HP, B_CRAD, B_SCH, B_SCHU, B_OCH, B_WPN, B_ULT, B_OWPN, B_OULT, B_GD1, B_GD2, B_UP, B_SPB, B_DMB, B_SHB, B_LOWSP, B_D0, NBR = B_D0 + 20 };
@@ -82,9 +82,9 @@ typedef struct {
     int act, actuntil, actnext;                                                         /* a lasting super: spin, flight, field */
     int dash, dashsk, dashhitp, dashhitu, dashback; uint64_t dashhitb; float dvx, dvy, dx0, dy0, ddmg; uint8_t air, dsup;
     int kt, stun, silence, ctrl, ctrlby, ctrluntil, hypon, slowu, spdu, shu, dmbu, recvu, invu, csu; float kx, ky, slowa, slowp, spda, spdp, shield, dmb, recv, cs; uint8_t inv;
-    Dot dot[NDOT]; int gad, gadcd, nextpj, sp, gears; float gearsh; int vol, frz; float frzv, held; int imm;
+    Dot dot[NDOT]; int gad, gadcd, nextpj, sp, gears; float gearsh; int shfull, vol, frz; float frzv, held; int imm;
     float acc[NTERM]; int bot; float bskill, bnoise, bagg, bstrafe, bkit; int bdir, bhold, bside; int gast, gasdead;
-    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2]; float bdodge, dmgx; Nz nz;       /* omv, of: the orders before the last one */
+    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2]; float bdodge, dmgx, spdx, relx; Nz nz;       /* omv, of: the orders before the last one */
 } Pl;
 typedef struct { float x, y, vx, vy, hp, ammo; int cubes, t, tshot; } Mem;         /* a track of an enemy as he was when last seen: place, speed, share of his HP, cubes; shots counted */
 typedef struct {
@@ -133,8 +133,9 @@ static void break_tiles(World *w, float x, float y, float r) {
 static void drop_cubes(World *w, float x, float y, int n) {
     for (int i = 0; i < MCUBE && n > 0; i++) if (!w->con[i]) { float a = uf(w) * 2 * PI, r = n > 1 ? 250 : 60; w->con[i] = 1;
         w->cx[i] = x + cosf(a) * r; w->cy[i] = y + sinf(a) * r; if (cell(w, w->cx[i], w->cy[i]) & 2) { w->cx[i] = x; w->cy[i] = y; } n--; } }
+static inline float x1(float x) { return x > 0 ? x : 1; }      /* a multiplier of the seat row: 0 = not given */
 static inline float power(const World *w, const Pl *p) {   /* a brawler's damage multiplier now */
-    float m = (1 + CUBEDMG * p->cubes) * (p->dmgx > 0 ? p->dmgx : 1); if (p->hypon > w->tick) m *= 1 + BR(p)[B_DMB] / 100; if (p->dmbu > w->tick) m *= 1 + p->dmb / 100; if ((p->gears & GR_DMG) && p->hp < p->mhp * .5f) m *= 1.15f; return m; }
+    float m = (1 + CUBEDMG * p->cubes) * x1(p->dmgx); if (p->hypon > w->tick) m *= 1 + BR(p)[B_DMB] / 100; if (p->dmbu > w->tick) m *= 1 + p->dmb / 100; if ((p->gears & GR_DMG) && p->hp < p->mhp * .5f) m *= 1.15f; return m; }
 static void charge(World *w, int by, float d, float sch) {
     if (by < 0) return; Pl *q = w->p + by; if (!q->alive) return; q->sup = fminf(1, q->sup + d * sch * ((q->gears & GR_SUPER) ? 1.1f : 1)); if (q->hypon <= w->tick && sch > 0) q->hyp = fminf(1, q->hyp + d * BR(q)[B_OCH]); }
 static void hurt(World *w, int v, int by, float d, float sch) {
@@ -306,7 +307,7 @@ static void contacts(World *w, int i) {   /* what a ground dash runs into */
     for (int k = 0; k < NU; k++) if (w->u[k].on && w->u[k].own != i && !(p->dashhitu >> k & 1) && hyp2(w->u[k].x - p->x, w->u[k].y - p->y) < 300) { p->dashhitu |= 1 << k; hurt_unit(w, k, i, p->ddmg, sch); }
     for (int b = 0; b < w->nbox; b++) if (w->bhp[b] > 0 && !(p->dashhitb >> b & 1) && hyp2(w->bx[b] - p->x, w->by[b] - p->y) < 330) { p->dashhitb |= 1ull << b; hurt_box(w, b, i, p->ddmg); } }
 static float speed(const World *w, const Pl *p) {
-    const float *b = BR(p); float v = b[B_SPEED]; if (p->hypon > w->tick) v *= 1 + b[B_SPB] / 100; if (p->spdu > w->tick) v = v * (1 + p->spdp / 100) + p->spda; if ((p->gears & GR_BUSH) && (cell(w, p->x, p->y) & 4)) v *= 1.15f; if (p->act >= 0) v += 150; if (p->slowu > w->tick) v = (v - p->slowa) * (1 - p->slowp / 100); if (p->frz > w->tick) v *= 1 - .25f * p->frzv; return fmaxf(v, 60) / 19.2f; }
+    const float *b = BR(p); float v = b[B_SPEED] * x1(p->spdx); if (p->hypon > w->tick) v *= 1 + b[B_SPB] / 100; if (p->spdu > w->tick) v = v * (1 + p->spdp / 100) + p->spda; if ((p->gears & GR_BUSH) && (cell(w, p->x, p->y) & 4)) v *= 1.15f; if (p->act >= 0) v += 150; if (p->slowu > w->tick) v = (v - p->slowa) * (1 - p->slowp / 100); if (p->frz > w->tick) v *= 1 - .25f * p->frzv; return fmaxf(v, 60) / 19.2f; }
 static void player_tick(World *w, int i) {
     Pl *p = w->p + i; if (!p->alive) { p->vx = p->vy = 0; return; } const Map *m = M + w->map; float ox = p->x, oy = p->y; int st = p->stun > w->tick;
     if (p->dash > 0) { float x = p->x + p->dvx, y = p->y + p->dvy, xm = m->W * TL - 150, ym = m->H * TL - 150; x = clampf(x, 150, xm); y = clampf(y, 150, ym); int ty = p->dashsk >= 0 ? (int)ROW(TB_SK, p->dashsk)[S_CHTYPE] : 0;
@@ -316,7 +317,8 @@ static void player_tick(World *w, int i) {
     else if (!st) { float v = speed(w, p), dx = 0, dy = 0; if (p->ctrluntil > w->tick && p->ctrlby >= 0) { Pl *q = w->p + p->ctrlby; dx = q->x - p->x; dy = q->y - p->y; float d = hyp2(dx, dy) + 1; if (p->ctrl == 2) d = -d; dx /= d; dy /= d; } else if (p->mv > 0) { dx = DX[p->mv - 1]; dy = DY[p->mv - 1]; }
         if (p->wave > 0 && ROW(TB_SK, p->sk)[S_MOVE] < .5f) dx = dy = 0; if (dx != 0 || dy != 0) slide(w, &p->x, &p->y, dx * v, dy * v); }
     if (blocked(w, p->x, p->y) && !p->air && p->dash <= 0) unstick(w, &p->x, &p->y); p->vx = p->x - ox; p->vy = p->y - oy; if (p->cd > 0) p->cd--;
-    const float *s = ROW(TB_SK, BR(p)[B_WPN]); if (p->ammo < s[S_AMMO]) p->ammo = fminf(s[S_AMMO], p->ammo + ((p->gears & GR_RELOAD) ? 1.15f : 1) / s[S_RELOAD]);
+    if (p->gears & GR_SHIELD) { if (p->hp < p->mhp) p->shfull = 0; else if (p->gearsh < 900 && ++p->shfull >= 200) { p->gearsh = 900; p->shfull = 0; } }      /* 10 s at full HP bring the shield back (engine gear.c) */
+    const float *s = ROW(TB_SK, BR(p)[B_WPN]); if (p->ammo < s[S_AMMO]) p->ammo = fminf(s[S_AMMO], p->ammo + ((p->gears & GR_RELOAD) ? 1.15f : 1) * x1(p->relx) / s[S_RELOAD]);
     if (p->wave > 0 && !st && --p->gap < 0) { int sk = p->sk; wave(w, i); if (p->wave > 0) p->wave--; p->gap = (int)ROW(TB_SK, sk)[S_WGAP] - 1; if (p->wave == 0 && !p->bsup) p->reveal = w->tick + 20; }
     if (p->act >= 0) { const float *z = ROW(TB_SK, p->act); if (w->tick >= p->actuntil) p->act = -1; else if (w->tick >= p->actnext) { p->actnext = w->tick + (int)fmaxf(z[S_WGAP], 4); p->reveal = w->tick + 10; float d = z[S_DMG] * power(w, p), R = z[S_RANGE] * .85f; for (int j = 0; j < NP; j++) if (j != i && w->p[j].alive && hyp2(w->p[j].x - p->x, w->p[j].y - p->y) < R + 100) hurt(w, j, i, d, BR(p)[B_SCHU]); for (int b = 0; b < w->nbox; b++) if (w->bhp[b] > 0 && hyp2(w->bx[b] - p->x, w->by[b] - p->y) < R + 150) hurt_box(w, b, i, d); } }
     if (!p->air) for (int c = 0; c < MCUBE; c++) if (w->con[c] && fabsf(w->cx[c] - p->x) < 260 && hyp2(w->cx[c] - p->x, w->cy[c] - p->y) < 260) { w->con[c] = 0; p->cubes++; p->mhp += CUBEHP; p->hp += CUBEHP; p->acc[4] += 1; }
@@ -329,7 +331,7 @@ static void unit_tick(World *w, int k) {
     if (age == 1 && r[U_AURA] >= 0) area(w, (int)r[U_AURA], u->own, 1 + k, u->x, u->y, 0, 0, 1, 1); if (kind == 0 && r[U_PET] >= 0 && r[U_LIFE] <= 0 && age % (int)fmaxf(r[U_PDELAY], 60) == 10) put_unit(w, (int)r[U_PET], u->own, u->x + 200, u->y, 3); if (u->cd > 0) u->cd--;
     if (kind == 3) return; int e = -1; float ed = kind == 0 ? r[U_RANGE] : 3600; if ((w->tick + k) % 3 == 0 || kind == 0) { for (int j = 0; j < NP; j++) { Pl *q = w->p + j; if (j == u->own || !q->alive || q->air || (q->invu > w->tick)) continue; if ((cell(w, q->x, q->y) & 4) && w->tick >= q->reveal && hyp2(q->x - u->x, q->y - u->y) > 900) continue; float d = hyp2(q->x - u->x, q->y - u->y); if (d < ed) { ed = d; e = j; } }
         if (e >= 0) { u->tx = w->p[e].x; u->ty = w->p[e].y; } else { u->tx = o->x; u->ty = o->y; }
-        if (e >= 0 && u->cd <= 0 && u->hp > 0) { Pl *q = w->p + e; float a = atan2f(q->y - u->y, q->x - u->x), dmg = r[U_ADMG] * (1 + CUBEDMG * o->cubes), sch = BR(o)[B_SCHU];
+        if (e >= 0 && u->cd <= 0 && u->hp > 0) { Pl *q = w->p + e; float a = atan2f(q->y - u->y, q->x - u->x), dmg = r[U_ADMG] * (1 + CUBEDMG * o->cubes) * x1(o->dmgx), sch = BR(o)[B_SCHU];
             if (r[U_PJ] >= 0 && ed < r[U_RANGE] && (ROW(TB_PJ, r[U_PJ])[P_LOB] > .5f || los(w, u->x, u->y, q->x, q->y))) { int n = (int)r[U_NBS], vol = ++w->vol; for (int j = 0; j < n; j++) emit(w, (int)r[U_PJ], u->own, 1 + k, u->x, u->y, a + (n > 1 ? r[U_SPREAD] * PI / 180 * ((float)j / (n - 1) - .5f) : 0), r[U_RANGE], ed, dmg, sch, 1, vol); u->cd = (int)r[U_ASPD]; }
             else if (r[U_PJ] < 0 && ed < fmaxf(r[U_RANGE], 250) && dmg > 0) { u->cd = (int)r[U_ASPD]; if (r[U_DEATH] >= 0) { hurt_unit(w, k, u->own, 1e9f, 0); return; } hurt(w, e, u->own, dmg, sch); } } }
     if (r[U_SPD] > 0) { float dx = u->tx - u->x, dy = u->ty - u->y, d = hyp2(dx, dy); if (d > (kind == 2 ? r[U_RANGE] * .6f : 200)) { dx /= d; dy /= d; if (!slide(w, &u->x, &u->y, dx * r[U_SPD], dy * r[U_SPD])) { float s = (k & 1) ? 1 : -1; slide(w, &u->x, &u->y, -dy * s * r[U_SPD], dx * s * r[U_SPD]); } } }
@@ -382,7 +384,7 @@ static void meet(float dx, float dy, float vx, float vy, float s, float wait, fl
 typedef struct { float x, y, vx, vy, rad, dmg, lob; } Seen;       /* a shot as the player sees it */
 static inline int blocked(const World *w, float x, float y);
 static void ahead(const World *w, int i, float *x, float *y) {   /* where she is when an order given now arrives: the orders on their way are walked first */
-    const Pl *p = w->p + i; float v = BR(p)[B_SPEED] / 19.2f; int L = (int)(p->nz.lat + .5f); *x = p->x; *y = p->y;
+    const Pl *p = w->p + i; float v = BR(p)[B_SPEED] * x1(p->spdx) / 19.2f; int L = (int)(p->nz.lat + .5f); *x = p->x; *y = p->y;
     for (int t = 1; t <= L; t++) { int ago = L - t, mv = ago < DT ? p->lastmv : ago < 2 * DT ? p->omv[0] : p->omv[1]; if (mv <= 0) continue; float nx = *x + DX[mv - 1] * v, ny = *y + DY[mv - 1] * v; if (!blocked(w, nx, ny)) { *x = nx; *y = ny; } } }
 static void truth(const World *w, int i, float *o) {   /* everyone as they really are, nearest first: only the value function reads it, in training */
     const Pl *p = w->p + i; int id[NP], n = 0; float key[NP]; for (int j = 0; j < NP; j++) if (j != i && w->p[j].alive) KEEP(n, 9, key, id, hyp2(w->p[j].x - p->x, w->p[j].y - p->y), j);
@@ -431,7 +433,7 @@ void fs_obs1(World *w, int i, float *o) {
     for (int q = 0; q < 2; q++) { int mv = p->omv[q]; o[k++] = mv > 0 ? DX[mv - 1] : 0; o[k++] = mv > 0 ? DY[mv - 1] : 0; o[k++] = p->of[q] / 4.0f; } o[k++] = (hx - p->x) / 300; o[k++] = (hy2 - p->y) / 300;
     { int foe = -1; float fd = 1e9f; for (int j = 0; j < NP; j++) if (j != i && w->tick - w->mem[i][j].t <= DT) { float d = hyp2(w->mem[i][j].x - p->x, w->mem[i][j].y - p->y); if (d < fd) { fd = d; foe = j; } }
       int on[KP]; for (int a = 0; a < ns; a++) on[a] = los(w, p->x, p->y, sh[a].x, sh[a].y);
-      for (int m_ = 0; m_ < NMV; m_++, k += FM) { float x = hx, y = hy2, step = b[B_SPEED] / 19.2f * 2, t = wait, near = 1, when = 1; int free = 0;
+      for (int m_ = 0; m_ < NMV; m_++, k += FM) { float x = hx, y = hy2, step = b[B_SPEED] * x1(p->spdx) / 19.2f * 2, t = wait, near = 1, when = 1; int free = 0;
         for (int q = 0; q < 8; q++) { if (m_ > 0) { float nx = x + DX[m_ - 1] * step, ny = y + DY[m_ - 1] * step; if (free == q && !blocked(w, nx, ny)) { x = nx; y = ny; free++; } } t += 2;
             for (int a = 0; a < ns; a++) if (on[a]) { float d = (hyp2(sh[a].x + sh[a].vx * t - x, sh[a].y + sh[a].vy * t - y) - sh[a].rad - 120) / 300; if (d < near) { near = d; when = t / 20; } } }
         float f[FM] = {1 - fmaxf(near, 0), near < 1 ? 1 - fminf(when, 1) : 0, free / 8.0f, (cell(w, x, y) >> 2) & 1, gasm(w, x, y) < .5f, foe >= 0 ? hyp2(w->mem[i][foe].x - x, w->mem[i][foe].y - y) / R : 1}; memcpy(o + k, f, sizeof f); } }
@@ -443,7 +445,7 @@ void fs_aim(const World *w, int i, const int *a, float *ang, float *dist) {
 /* ---------------------------------------------------------------- scripted opponents: from clumsy to led, strafing, dodging, kit-using */
 static int dodge(const World *w, int i, int mv) {   /* the move whose next 12 ticks keep farthest from the shots about to pass */
     const Pl *p = w->p + i; const Pj *q[6]; int n = 0; for (int j = 0; j < w->hipj && n < 6; j++) { const Pj *s = w->pj + j; if (!s->on || s->own == i) continue; float dx = p->x - s->x, dy = p->y - s->y; if (dx * dx + dy * dy < 1800.0f * 1800.0f && dx * s->vx + dy * s->vy > 0) q[n++] = s; }
-    if (!n) return mv; float v = BR(p)[B_SPEED] / 19.2f, best = -1; int bm = mv; for (int k = 0; k < 9; k++) { int m = k ? (k - 1) * 2 + 1 : mv; float x = p->x, y = p->y, near = 300; for (int t = 2; t <= 12; t += 2) { if (m > 0 && !blocked(w, x + DX[m - 1] * v * 2, y + DY[m - 1] * v * 2)) { x += DX[m - 1] * v * 2; y += DY[m - 1] * v * 2; }
+    if (!n) return mv; float v = BR(p)[B_SPEED] * x1(p->spdx) / 19.2f, best = -1; int bm = mv; for (int k = 0; k < 9; k++) { int m = k ? (k - 1) * 2 + 1 : mv; float x = p->x, y = p->y, near = 300; for (int t = 2; t <= 12; t += 2) { if (m > 0 && !blocked(w, x + DX[m - 1] * v * 2, y + DY[m - 1] * v * 2)) { x += DX[m - 1] * v * 2; y += DY[m - 1] * v * 2; }
         for (int a = 0; a < n; a++) { float d = hyp2(q[a]->x + q[a]->vx * t - x, q[a]->y + q[a]->vy * t - y) - ROW(TB_PJ, q[a]->row)[P_RAD] - 120; if (d < near) near = d; } } if (near > best + (k ? 20 : 0)) { best = near; bm = m; } } return bm; }
 static void bot(World *w, int i, int *mv, int *f, float *ang, float *dist) {
     Pl *p = w->p + i; const Map *m = M + w->map; const float *b = BR(p), *s = ROW(TB_SK, b[B_WPN]), *u = ROW(TB_SK, b[B_ULT]); int e = -1, wr = (int)s[S_PJ]; float ed = 1e9, rng = b[B_D0] * 3000, spd = wr >= 0 ? ROW(TB_PJ, wr)[P_SPD] : 400; int thr = wr >= 0 && ROW(TB_PJ, wr)[P_LOB] > .5f; *f = 0; *ang = 0; *dist = 0;
@@ -464,12 +466,12 @@ static void bot(World *w, int i, int *mv, int *f, float *ang, float *dist) {
         p->bdir = d + 1; p->bhold = (fight && p->bstrafe > .3f ? 0 : 1) + rnd(w) % (go ? 3 : 12); *mv = p->bdir; } if (p->bdodge > 0 && uf(w) < p->bdodge) *mv = dodge(w, i, *mv); }
 
 /* ---------------------------------------------------------------- battles */
-/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place */
+/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place | walking speed and reload multipliers (0 = 1) */
 void fs_reset(World *w, int map, const int *br, const float *seat, uint32_t seed) {
     memset(w, 0, sizeof *w); w->rng = seed * 2654435761u + 12345u; if (!w->rng) w->rng = 1; for (int i = 0; i < 4; i++) rnd(w);
     w->map = map; Map *m = M + map; memcpy(w->c, m->c, m->W * m->H); w->nalive = NP; int o[16]; for (int i = 0; i < m->nspawn; i++) o[i] = i;
     for (int i = m->nspawn - 1; i > 0; i--) { int j = rnd(w) % (i + 1), t = o[i]; o[i] = o[j]; o[j] = t; }
-    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * (s[13] > 0 ? s[13] : 1); p->bdodge = s[11]; p->dmgx = s[12]; p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
+    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * x1(s[13]); p->bdodge = s[11]; p->dmgx = s[12]; p->spdx = s[18]; p->relx = s[19]; p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
         p->x = m->sx[o[i]]; p->y = m->sy[o[i]]; p->bot = s[0] > .5f; p->bskill = s[1]; p->bnoise = s[2]; p->bagg = s[3]; p->bstrafe = s[4]; p->bkit = s[5]; if (s[6] > .5f) p->gad = (int)b[s[6] < 1.5f ? B_GD1 : B_GD2]; p->sp = (int)s[7]; p->gears = (int)s[8]; if (p->gears & GR_SHIELD) p->gearsh = 900; p->hyp = 0; if (s[9] < .5f) p->hyp = -1e9f;
         p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) if (uf(w) < s[14]) p->nz.kno |= 1 << j; }
     w->nbox = m->nbox; for (int b = 0; b < m->nbox; b++) { w->bx[b] = m->bx[b]; w->by[b] = m->by[b]; w->bhp[b] = BOXHP; }

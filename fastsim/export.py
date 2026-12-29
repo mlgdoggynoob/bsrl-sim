@@ -14,8 +14,7 @@ import fastsim as F
 from fastsim.kits import COLS
 from fastsim.net import Net, load
 
-LOADOUT = dict(ambush=0, snappy=1, damage=1, bush=0, shield=1)      # what host.py gives her: Snappy Sniping, damage + shield gears, Auto Aimer
-SEAT = dict(gadget=1, stars=2, gears=4 | 8, hyper=1)
+SEAT = F.PIPER; LOADOUT = dict(ambush=SEAT["stars"] & 1, snappy=SEAT["stars"] >> 1 & 1, hyper=SEAT["hyper"], **{g: int(SEAT["gears"] & F.GEARS[g] > 0) for g in ("damage", "bush", "shield")})
 
 
 def brawler_rows(T):
@@ -28,7 +27,7 @@ def brawler_rows(T):
 
 
 def spec(T, maps, hero, ticks, wait):
-    c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD1")]); gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
+    c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD%d" % SEAT["gadget"])]) if SEAT["gadget"] else -1; gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
     return dict(kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
                 gadget_reach=float(gd[c("B")]) if gd[c("KIND")] == 5 and gd[c("C")] > .5 else 0.0, maps=[dict(name=m[0], W=int(m[1]), H=int(m[2]), bits=base64.b64encode(np.asarray(m[3], np.uint8).tobytes()).decode()) for m in maps])
 
@@ -60,7 +59,7 @@ def replay(L, T, maps, hero=0, battles=6, steps=12, seed=0, wait=3):
         u = g.uniform(-2000, 2000, (3, 2)) + at[0]; seat = F.seats(10, loc=1, known=knows, latency=wait); seat[0] = F.seats(1, loc=1, known=knows, latency=wait, **SEAT)[0]; calls = []; rev = np.full(10, -1); pu = np.zeros((24, 2))
         for t in range(steps):
             tick += dt; at = np.clip(at + vel * dt, 100, [W * 300 - 100, H * 300 - 100]); hit = g.random(10) < .2; hp = np.clip(hp - hit * 700, 200, mhp); shot = (g.random(10) < .25) & (ammo >= 1); ammo = np.minimum(3, ammo + .1) - shot; ring = max(0, tick - 240) // 100; alive = np.ones(10, bool)
-            rd = g.random(3) < .5; pl = np.zeros((10, 16), np.float32); pl[:, :11] = np.c_[br, alive, at, vel, hp, mhp, ammo, np.full(10, .4 if g.random() < .5 else 1), cub]; pl[0, 12:15] = rd
+            rd = g.random(3) < .5; pl = np.zeros((10, 16), np.float32); pl[:, :11] = np.c_[br, alive, at, vel, hp, mhp, ammo, np.full(10, .4 if g.random() < .5 else 1), cub]; pl[0, 12:15] = rd; pl[0, 13] *= SEAT["hyper"]      # the button may be lit, a policy without one ignores it
             pj = [(g.integers(0, 10), *(at[0] + g.uniform(-1800, 1800, 2)), *g.uniform(-200, 200, 2), g.integers(npj), 900, 5 + 3 * k, 0) for k in range(6)]; u = u + g.uniform(-50, 50, u.shape); un = [(1 + k, k % nun, *u[k], 2000, 4000) for k in range(3)] if nun else []
             ar = [(g.integers(0, 10), g.integers(nar), *(at[0] + g.uniform(-1500, 1500, 2))) for _ in range(3)]; it = [(3, g.integers(nit), *(at[0] + g.uniform(-1500, 1500, 2)))] if nit else []; bx = [(*(at[0] + g.uniform(-2500, 2500, 2)), 4250) for _ in range(3)]; cu = [tuple(at[0] + g.uniform(-2500, 2500, 2)) for _ in range(2)]
             L.fs_fill(P, mi, tick, ring, tiles, seat.reshape(-1), pl.reshape(-1), len(pj), f(pj, 9), len(un), f(un, 6) if un else np.zeros(6, np.float32), len(ar), f(ar, 4), len(it), f(it, 4) if it else np.zeros(4, np.float32), len(bx), f(bx, 3), len(cu), f(cu, 2)); o = np.zeros(L.NOBS, np.float32); L.fs_obs1(P, 0, o)
