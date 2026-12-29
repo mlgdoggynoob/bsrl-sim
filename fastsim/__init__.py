@@ -17,8 +17,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 NP, MAXBOX = 10, 48
 TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
-SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "nz", "jitter", "miss", "shot_miss", "known", "latency", "lat_jitter", "loc")   # fs_reset's seat row
-SIZES = ("NOBS", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc")   # fs_reset's seat row
+SIZES = ("NPUB", "NOBS", "NORD", "NMV", "FM", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
 TABLES = ("br", "sk", "pj", "ar", "st", "un", "it", "gd")
 f32p, i32p, u8p = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.int32, np.uint8))
 
@@ -54,10 +54,10 @@ def lib(game=True):
     if not os.path.exists(so): build(src, so)
     L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
     for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i],
-                     fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i],
+                     fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i], fs_pend=[v, i, i, i, f32p], fs_try=[v, i, i, i32p, i, i, i, i, f32p, f32p, i],
                      fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p],
                      fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
-    s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.sizes = L.S; L.NOBS, L.WORLD, L.NTGT, L.NTERM = (L.S[k] for k in SIZES[:4])
+    s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.sizes = L.S; [setattr(L, k, L.S[k]) for k in SIZES[:8]]
     assert list(s[len(SIZES):len(SIZES) + len(TABLES)]) == [len(COLS[k]) for k in TABLES], "kits.COLS and the C enums differ"
     assert L.S["NSEAT"] == len(SEAT)
     if game: load(L, {k: t[1] for k, t in kit_tables().items()}, maps())
@@ -124,7 +124,7 @@ def seats(n=NP, **kw):
 
 def bots(k, rng, level=1.0):
     """k scripted opponents, from clumsy to led, strafing, kit-using; level 0-1 scales how good the best are"""
-    u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), **loadout(k, rng))
+    u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), dodge=np.clip(u(-.5, 1) * level, 0, 1), **loadout(k, rng))
 
 
 PAIRS = np.array([1 << i | 1 << j for i in range(6) for j in range(i)])      # two different gears of six; rng.choice per seat took a third of a reset
@@ -135,6 +135,7 @@ def loadout(k, rng, full=.7):
     g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=PAIRS[rng.integers(0, 15, k)] * g(), hyper=g())
 
 
-def vision(k, rng, scale=1.0):
-    """the bot's eyes, drawn per battle: detector error around what was measured on its models (obs_v5.NOISE), 1-5 ticks from frame to action"""
-    u = lambda a, b: rng.uniform(a, b, k); return dict(nz=1, jitter=u(0, 110) * scale, miss=u(.03, .12) * scale, shot_miss=u(.1, .5) * scale, known=1 - u(0, .5) * scale, latency=u(1, 5) * scale, lat_jitter=u(0, 1) * scale)
+def vision(k, rng, delay=1.0, eyes=0.0):
+    """what stands between the game and the player, drawn per battle: 1-5 ticks from frame to action, half the brawlers unknown at worst;
+    eyes = 1: BrawlNet's recorded errors too (ERR in fastsim.c), 0: it misses nothing"""
+    u = lambda a, b: rng.uniform(a, b, k); return dict(eyes=eyes, known=1 - u(0, .5), latency=u(1, 5) * delay, lat_jitter=u(0, 1) * delay)

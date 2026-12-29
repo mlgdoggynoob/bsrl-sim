@@ -8,7 +8,9 @@ The host's state fills a fastsim World, so the same C code finds what the camera
 computes the observation and the aim. --mode sets what stands between the game and the policy, --also plays the first battles
 again with another mode on the same hosts:
   clean   exact positions, no delay, everyone's brawler known, her place on the map known
-  bot     the live bot's eyes and hands: detector misses and jitter, 1-5 ticks of delay, brawlers known 3 times in 4, place known
+  bot     the live bot's hands: 1-5 ticks of delay, brawlers known 3 times in 4, place known; nothing is misread
+  eyes    bot, and BrawlNet's recorded errors (ERR in fastsim.c)
+  *_try   any of them, and she tries her actions out before she takes one (fastsim.tryout)
   noloc   bot, and her place on the map is not known
   delay2 / delay4 / ...   clean with that many ticks of delay
   link    the live bot's own code plays the exported file (--onnx, --bot; fastsim.botview says what it gets to see)
@@ -56,10 +58,11 @@ def ids():
 def modes(name, rng):
     """the seat columns of a mode for one battle"""
     import fastsim as F
+    name = name.removesuffix("_try")
     if name.startswith("delay"): return dict(loc=1, known=1, latency=int(name[5:]))
     if name == "clean": return dict(loc=1, known=1)
     if name.startswith(("link", "pixels")): name = "bot"
-    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng).items()}; return dict(v, loc=float(name != "noloc"))
+    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng, eyes=float(name == "eyes")).items()}; return dict(v, loc=float(name != "noloc"))
 
 
 class State:
@@ -67,7 +70,7 @@ class State:
     def __init__(self, L, cfg, mode, k, ticks):
         import fastsim as F
         self.F, self.L, self.dt, self.k = F, L, ticks, k; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
-        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
+        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng); self.think = mode.endswith("_try"); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
         for c, x in m.items(): self.seat[0, F.SEAT.index(c)] = x
         for c, x in cfg["tag"].get("kit", {}).items(): self.seat[0, F.SEAT.index(c)] = x
 
@@ -122,7 +125,8 @@ def play(a, ks, conn, w):
         from fastsim.net import load, act
         from fastsim.botview import BotSide, PixelSide
         from nbpc.maenv import MAEnv
-        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
+        from fastsim.tryout import Tryout
+        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); think = Tryout(L, threads=2); dice = np.random.default_rng(w); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
         def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain, a.drawn or v.startswith("pixels")); c["tag"]["v"] = v; return c
         class Env(MAEnv):
             def _restart(self, i, why):
@@ -166,7 +170,11 @@ def play(a, ks, conn, w):
                         bot = cur_bot = BotSide(a.onnx, a.bot, S, now, names=s.cfg["tag"]["v"] == "link", signals=a.signals)
                     bot.pol.clock = now; x = bot.act(n); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif n % dt == 0:
-                    S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32); L.fs_aim(S.p, 0, x, an, di); L.fs_last(S.p, 0, int(x[0]), int(x[1]))
+                    S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32)
+                    if S.think:
+                        with torch.no_grad(): lg = [l.numpy()[0] for l in net(torch.as_tensor(o[None]))[0]]
+                        L.fs_pend(S.p, 0, mv, len(q), np.array([(z[0] - n, z[1], z[2], np.radians(z[3]), (z[4] + .5) / 8 * 2600) for z in q] or [(0,) * 5], np.float32).reshape(-1)); x = think.pick(S.p, 0, lg, dice)
+                    L.fs_aim(S.p, 0, x, an, di); L.fs_last(S.p, 0, int(x[0]), int(x[1]))
                     d = float(min(di[0], 2600)); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), int(x[0]), int(x[1]), int(round(np.degrees(an[0]))) % 360, int(np.clip(d / 2600 * 8 - .5, 0, 7))))
                 f = (0, 0, 0)
                 if q and q[0][0] <= n: _, mv, *f = q.pop(0)

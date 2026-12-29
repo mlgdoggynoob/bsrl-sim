@@ -38,8 +38,13 @@ def check():
     e = fill(-400, [(9150, 8400), (9150, 9600)]); assert e[1] == 1 and e[13] == 0                                                    # the wall between
     b = c.reshape(-1).copy(); b[30 * W + 28:30 * W + 33] = 0; assert fill(404, [(9150, 8400), (9150, 9600)], b)[13] == 1               # ... until it breaks
     assert fill(-700, [(9150, 11700), (9150, 10350)])[0] == 0 and fill(704, [(9150, 11100), (9150, 10350)])[1] == 1                  # in the bush: hidden past 900 units, seen closer
-    n = [fill(20 * i if i > 1 else -20, [(3000, 6000), (4500, 6000)], nz=1, jitter=60, miss=.3, known=0) for i in range(1, 301)]; h = np.array([x[1] for x in n]); x = np.array([x[3] for x in n if x[1]]) * 3000
-    assert .6 < h.mean() < .8 and 45 < x.std() < 75 and not any(y[22] or y[23:].any() for y in n)                                    # the bot's eyes: misses, jitter, brawler unknown
+    n = [fill(20 * i if i > 1 else -20, [(3000, 6000), (4500, 6000)], eyes=3, known=0) for i in range(1, 301)]; h = np.array([x[1] for x in n]); x = np.array([x[3] for x in n if x[1]]) * 3000
+    assert .84 < h.mean() < .95 and 50 < x.std() < 76 and not any(y[22] or y[23:].any() for y in n)                                    # BrawlNet's recorded errors, three times over: misses, places off, brawler unknown
+    fill(-10, [(3000, 6000), (4500, 6000)], latency=5); L.fs_last(P, 0, 1, 0); fill(14, [(3000, 6000), (4500, 6000)], latency=5); q = S["NPUB"] - S["NMV"] * S["FM"] - S["NORD"]
+    assert abs(o[q + 6] * 300 - 4 * 720 / 19.2) < .1 and o[q + 7] == 0                                                              # one order on its way: four ticks of it are walked before a new one arrives
+    m = lambda k: o[S["NPUB"] - (S["NMV"] - k) * S["FM"]:][:S["FM"]]; assert m(1)[5] < m(0)[5] < m(9)[5] and m(1)[2] == 1               # a step right leads to the enemy, the way is free
+    pj = np.array([[1, 4500, 6000, -200, 0, 0, 3600, 10, 0]], np.float32); pl = np.zeros((10, 16), np.float32); pl[:2, :9] = [(0, 1, 3000, 6000, 0, 0, 5600, 5600, 3), (0, 1, 4500, 6000, 0, 0, 5600, 5600, 3)]
+    w[:] = 0; L.fs_fill(P, 0, 10, 0, c.reshape(-1), F.seats(10, known=1).reshape(-1), pl.reshape(-1), 1, pj.reshape(-1), 0, z, 0, z, 0, z, 0, z, 0, z); L.fs_obs1(P, 0, o); assert m(0)[0] == 1 and m(1)[0] == 1 and m(5)[0] < .95       # a shot comes straight at her: standing still is hit, a step aside is not
     # rules, on the made-up kit
     g = lambda i: (lambda q: (L.fs_get(P, i, q), q)[1])(np.zeros(16, np.float32)); new = lambda: (L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, gadget=1).reshape(-1), 3), [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)])
     def shot(dist, y=6000): new(); L.fs_put(P, 0, 3000, y, 5600, 3, 0, 0); L.fs_put(P, 1, 3000 + dist, y, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 1, 0, 1e9); L.fs_run(P, 20); return 9e5 - g(1)[2]
