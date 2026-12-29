@@ -45,8 +45,8 @@ flowchart LR
     P -->|"export"| B["The BSRL bot"]
 ```
 
-- **Builds**: practice deals no star powers, gears or gadgets. The others get random damage, HP, speed and reload instead; Piper always has Snappy
-  Sniping, two gears and no gadget (`fastsim.PIPER`), and so has the exported policy: carry the same in the game. The exam gives the others full builds.
+- **Builds**: practice deals no star powers, gears, gadgets or hypercharges. The others get random damage, HP, speed and reload instead; Piper always has Snappy
+  Sniping, the damage and healing gears, no gadget and no hypercharge (`fastsim.PIPER`), and so has the exported policy: carry the same in the game. The exam gives the others full builds.
 - **Kits** come from the game's own tables (`fastsim/kits.py`): the numbers of every attack, super and gadget are read, not typed in.
 - **The observation** is built by `fs_obs1` in `fastsim/fastsim.c` from what the camera and the bush rule show. The same
   function runs on a practice battle and on the real host's state, and the bot has a copy in numpy (`bsrl/brain/fast_obs.py`).

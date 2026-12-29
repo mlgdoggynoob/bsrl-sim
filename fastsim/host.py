@@ -19,8 +19,8 @@ again with another mode on the same hosts:
   pixels  the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes BrawlNet's file). Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 The other nine carry a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: nobody does, the first tables). Practice deals
-them none of that (fastsim.train), so these battles show whether she copes with real builds. She carries fastsim.PIPER; --build old gives her
-the gadget and shield gear of the tables before that, bush / shield another second gear. Each build's rows are in a folder of their own.
+them none of that (fastsim.train), so these battles show whether she copes with real builds. She carries fastsim.PIPER; --build regen adds her
+hypercharge, bush / shield change her second gear too, old is the gadget, hypercharge and shield gear of the tables before that. Each build's rows are in a folder of their own.
 The drawn game crashes on gadgets with a countdown over the head and on two star powers, so pixels* plays the brawler's other card in their
 place (drawable(); 40 of battles 0-99 have one, the rest are the same battles as undrawn). --drawn 1 gives the other modes those kits too.
 --want N in place of --episodes: battles 0, 1, 2, ... until every mode has N of them, the same ones. One whose host dies three times goes
@@ -113,16 +113,16 @@ def drawable(div, chrs):
 
 
 GEAR = dict(bush=("ForestSpeed", 1), regen=("HealthRegen", 2), damage=("LowHealthDamage", 4), shield=("ConsumableShield", 8))      # name in the game's table, bit of the seat's gears
-BUILDS = {"regen": (0, "damage", "regen"), "bush": (0, "damage", "bush"), "shield": (0, "damage", "shield"), "old": (1, "damage", "shield")}      # Piper's gadget (0: none) and gears; Snappy Sniping and a hypercharge with each
+BUILDS = {"piper": (0, 0, "damage", "regen"), "regen": (0, 1, "damage", "regen"), "bush": (0, 1, "damage", "bush"), "shield": (0, 1, "damage", "shield"), "old": (1, 1, "damage", "shield")}      # her gadget (0: none), hypercharge and gears, Snappy Sniping with each; "piper" = fastsim.PIPER
 
 
-def kit(cfg, k, plain, drawn=False, build="regen"):
+def kit(cfg, k, plain, drawn=False, build="piper"):
     """every player with a gadget, a star power, two gears and a hypercharge; Piper's own = build"""
     if plain: return cfg
     import env_v5 as E
     rng = np.random.default_rng([99, k]); cfg = E.with_hyper(E.with_gears(E.with_star_powers(E.with_gadgets(cfg, rng), rng), rng)); d = cfg["div"]; ge = {g["name"]: g["id"] for g in E.gear_rows()}
-    ga, *gs = BUILDS[build]; d["gadget"][0] = E.gadget_cards()["Sniper"][0] if ga else 0; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge[GEAR[g][0]] for g in gs]
-    return {**cfg, "div": drawable(d, cfg["tag"]["chr"]) if drawn else d, "tag": {**cfg["tag"], "kit": dict(gadget=ga, stars=2, gears=sum(GEAR[g][1] for g in gs), hyper=1)}}
+    ga, hy, *gs = BUILDS[build]; d["gadget"][0] = E.gadget_cards()["Sniper"][0] if ga else 0; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge[GEAR[g][0]] for g in gs]; d["hyper"] = d["hyper"][not hy:]
+    return {**cfg, "div": drawable(d, cfg["tag"]["chr"]) if drawn else d, "tag": {**cfg["tag"], "kit": dict(gadget=ga, stars=2, gears=sum(GEAR[g][1] for g in gs), hyper=hy)}}
 
 
 def play(a, ks, conn, w):
@@ -248,7 +248,7 @@ def exam(a, var, path, out, nm):
 
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="regen", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
+    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
     A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
     import env_v5 as E, ladder as LA

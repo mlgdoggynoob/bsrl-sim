@@ -25,7 +25,7 @@ def play(net, dev, me, n, seed=0, chunk=2048):
     for c in range(0, n, chunk):
         m = min(chunk, n - c)
         def s(rng, e):
-            g = np.random.default_rng([seed, c + e]); br = g.integers(0, nb, 10); br[0] = me; b = F.bots(10, g); ga, st, pr = int(g.integers(0, 3)), int(g.integers(0, 3)), int(F.PAIRS[g.integers(0, len(F.PAIRS))]); b[0] = F.seats(1, loc=1, stars=st, gadget=ga, gears=pr, hyper=1, **F.vision(1, g))[0]; mp = (c + e) % nm
+            g = np.random.default_rng([seed, c + e]); br = g.integers(0, nb, 10); br[0] = me; b = F.bots(10, g); ga, st, pr = int(g.integers(0, 3)), int(g.integers(0, 3)), int(F.PAIRS[g.integers(0, len(F.PAIRS))]); b[0] = F.seats(1, loc=1, stars=st, gadget=ga, gears=pr, hyper=F.PIPER["hyper"], **F.vision(1, g))[0]; mp = (c + e) % nm
             for k, v in (("gadget", ga), ("star power", st), ("gears", pr), ("map", mp)): X[k].append(v)
             return mp, br, b
         v = F.Vec(m, s, seed=seed); live = np.ones(m, bool); a = np.zeros((m * 10, 4), np.int32); rk = np.zeros(m)

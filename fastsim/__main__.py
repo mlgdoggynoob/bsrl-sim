@@ -45,7 +45,7 @@ def check():
     m = lambda k: o[S["NPUB"] - (S["NMV"] - k) * S["FM"]:][:S["FM"]]; assert m(1)[5] < m(0)[5] < m(9)[5] and m(1)[2] == 1               # a step right leads to the enemy, the way is free
     pj = np.array([[1, 4500, 6000, -200, 0, 0, 3600, 10, 0]], np.float32); pl = np.zeros((10, 16), np.float32); pl[:2, :9] = [(0, 1, 3000, 6000, 0, 0, 5600, 5600, 3), (0, 1, 4500, 6000, 0, 0, 5600, 5600, 3)]
     w[:] = 0; L.fs_fill(P, 0, 10, 0, c.reshape(-1), F.seats(10, known=1).reshape(-1), pl.reshape(-1), 1, pj.reshape(-1), 0, z, 0, z, 0, z, 0, z, 0, z); L.fs_obs1(P, 0, o); assert m(0)[0] == 1 and m(1)[0] == 1 and m(5)[0] < .95       # a shot comes straight at her: standing still is hit, a step aside is not
-    x = np.concatenate([F.bots(10, np.random.default_rng(i)) for i in range(200)]); c = lambda k: x[:, F.SEAT.index(k)]; assert not any(c(k).any() for k in ("gadget", "stars", "gears")) and .6 < c("hyper").mean() < .8      # opponents have no builds ...
+    x = np.concatenate([F.bots(10, np.random.default_rng(i)) for i in range(200)]); c = lambda k: x[:, F.SEAT.index(k)]; assert not any(c(k).any() for k in ("gadget", "stars", "gears", "hyper"))      # opponents have no builds ...
     assert all(abs(c(k).mean() - 1) < .02 and m * .9 < np.abs(c(k) - 1).max() <= m + 1e-6 for k, m in F.STRENGTH.items())                                     # ... but are a little stronger or weaker
     # rules, on the made-up kit
     g = lambda i: (lambda q: (L.fs_get(P, i, q), q)[1])(np.zeros(16, np.float32)); new = lambda: (L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, gadget=1).reshape(-1), 3), [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)])
