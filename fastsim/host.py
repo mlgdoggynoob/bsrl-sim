@@ -174,7 +174,7 @@ def play(a, ks, conn, w):
                     S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32)
                     if S.think:
                         with torch.no_grad(): lg = [l.numpy()[0] for l in net(torch.as_tensor(o[None]))[0]]
-                        L.fs_pend(S.p, 0, mv, len(q), np.array([(z[0] - n, z[1], z[2], np.radians(z[3]), (z[4] + .5) / 8 * 2600) for z in q] or [(0,) * 5], np.float32).reshape(-1)); x = think.pick(S.p, 0, lg, dice)
+                        L.fs_pend(S.p, 0, mv, len(q), np.array([(z[0] - n + 1, z[1], z[2], np.radians(z[3]), (z[4] + .5) / 8 * 2600) for z in q] or [(0,) * 5], np.float32).reshape(-1)); x = think.pick(S.p, 0, lg, dice)
                     L.fs_aim(S.p, 0, x, an, di); L.fs_last(S.p, 0, int(x[0]), int(x[1]))
                     d = float(min(di[0], 2600)); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), int(x[0]), int(x[1]), int(round(np.degrees(an[0]))) % 360, int(np.clip(d / 2600 * 8 - .5, 0, 7))))
                 f = (0, 0, 0)

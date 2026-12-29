@@ -119,6 +119,6 @@ class PixelSide:
             if b.was: b._look(frame)
             return None
         P = self.S.raw[0]; b.hud.left = int(P[:, 1].sum())
-        if self.fresh: b._new_battle(self.hero, self.name, self.clock()); b.match, b.bat_t = {}, self.clock(); b.live.t0, self.fresh = self.clock(), False       # the exam has no countdown
+        if self.fresh: b._new_battle(self.hero, self.name, self.clock()); b.match, b.bat_t = dict(battle_s=0.0, ms=[], hud=None, gadget=0), self.clock(); b.live.t0, self.fresh = self.clock(), False       # the exam has no countdown
         bat, _, _ = b._decide(frame, self.hero, self.name, self.clock()); self.blind += not bat
         w = self.pol.world; self.where.append(2 if w.k is None else int(w.k == self.S.map and np.hypot(*(w.xy - P[0, 2:4])) < 150)); return b.act if bat else np.zeros(4, int)
