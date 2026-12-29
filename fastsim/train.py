@@ -7,6 +7,8 @@ Outputs $SIM_WORK/fast/RUN/: log.jsonl, last.pt (every --save-min), snapshots (t
 Seats: --p-bots of the battles hold 1-3 learners and scripted opponents, the rest ten policies, --p-old of whose seats an older
 snapshot plays. Learners' orders arrive 1-5 ticks late in --p-delay of the seats (some brawlers are unknown there too), and in
 --p-noloc they do not know their place on the map. Nothing is misread unless --eyes 1 adds BrawlNet's recorded errors.
+Builds: Piper always carries fastsim.PIPER. Nobody else has a star power, a gear or a gadget; their damage, HP, speed and reload are off by up to
+fastsim.STRENGTH instead (--strength), so she cannot lean on exact numbers. The exam gives everyone a real build and is the judge.
 Five things make practice count more, all off by default (python -m fastsim.race tries them against each other): --mirror flips the maps, --weak-maps deals the maps
 she wins least on more often, --p-late of the battles start from a saved endgame (four players left at
 most) in place of the countdown, --hard gives the scripted opponents more damage and HP until she wins --hard-win of her battles
@@ -35,10 +37,15 @@ def setup_fn(a, main, n):
     def f(rng, e):
         """env e of n: the first --p-bots share holds scripted opponents (1-3 learners), the rest ten policies"""
         br = rng.integers(0, nb, 10); k = int(rng.integers(1, 4)) if e < n * a.p_bots else 10; s = F.seats(10); m = rng.random(k) < a.main_share; m[0] = True; br[:k][m] = main
-        c = {**F.loadout(k, rng, a.p_kit), **F.vision(k, rng, a.delay, a.eyes)}; see = rng.random(k) < a.p_delay
-        for q, v in c.items(): v = np.broadcast_to(v, k); s[:k, F.SEAT.index(q)] = v if q in ("gadget", "gears", "hyper") else np.where(see, v, float(q == "known"))
-        s[:k, F.SEAT.index("stars")] = rng.integers(0, 3, k); s[:k, F.SEAT.index("loc")] = rng.random(k) >= a.p_noloc
-        if k < 10: s[k:] = F.bots(10 - k, rng, a.bot_level); s[k:, F.SEAT.index("dmgx")] = 1 + a.now_hard * rng.random(10 - k); s[k:, F.SEAT.index("hpx")] = 1 + a.now_hard * rng.random(10 - k)
+        c = F.vision(k, rng, a.delay, a.eyes); see = rng.random(k) < a.p_delay
+        for q, v in c.items(): v = np.broadcast_to(v, k); s[:k, F.SEAT.index(q)] = np.where(see, v, float(q == "known"))
+        me = br[:k] == main      # her own build is always the same; everyone else is a little stronger or weaker than the tables say
+        for q, v in F.strength(k, rng, a.strength, a.p_kit).items(): s[:k, F.SEAT.index(q)] = np.where(me, F.PIPER.get(q, 1), v)
+        for q in ("gadget", "stars", "gears"): s[:k, F.SEAT.index(q)] = me * F.PIPER[q]
+        s[:k, F.SEAT.index("loc")] = rng.random(k) >= a.p_noloc
+        if k < 10:
+            s[k:] = F.bots(10 - k, rng, a.bot_level)
+            for q, v in F.strength(10 - k, rng, a.strength, a.p_kit).items(): s[k:, F.SEAT.index(q)] = v * (1 + a.now_hard * rng.random(10 - k)) if q in ("dmgx", "hpx") else v
         return int(rng.choice(nm, p=a.now_maps)) + nm * (int(rng.integers(1, 4)) if rng.random() < a.mirror else 0), br, s
     return f
 
@@ -47,7 +54,7 @@ def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, l
     """main vs 9 scripted opponents, fixed battles -> mean rank, win share, kills"""
     nm, nb = len(F.maps()), len(F.rows()[0])
     def s(rng, e):
-        g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g); b[0] = F.seats(1, loc=loc, stars=2, gadget=1, gears=12, hyper=1, **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]; return e % nm, br, b
+        g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g); b[0] = F.seats(1, loc=loc, **F.PIPER, **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]; return e % nm, br, b
     v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None; keep, net.floor = net.floor, 0.0
     while live.any():
         (x, _, _), h = act(net, torch.as_tensor(v.obs[::10], device=dev), h, greedy); a[::10] = x.cpu().numpy(); t, d, _ = v.step(a); T += t[::10] * live[:, None]; live &= ~d[::10].astype(bool); v.over[:] = 0
@@ -104,7 +111,7 @@ def args(argv=None):
     A("--run", required=True); A("--minutes", type=float, default=30); A("--envs", type=int, default=512); A("--steps", type=int, default=24); A("--epochs", type=int, default=2); A("--mb", type=int, default=2048); A("--threads", type=int, default=0)
     A("--lr", type=float, default=1.2e-3); A("--lr-end", type=float, default=2e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.008); A("--ent-end", type=float, default=.002); A("--super-floor", type=float, default=.01, help="least chance per decision of the super when it is ready, in training only"); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.7); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
-    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--mirror", type=float, default=0.0, help="share of battles on a map flipped left to right, top to bottom or both"); A("--weak-maps", type=float, default=0.0, help="0-1: how much more often she practices on the maps she wins least on"); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
+    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--mirror", type=float, default=0.0, help="share of battles on a map flipped left to right, top to bottom or both"); A("--weak-maps", type=float, default=0.0, help="0-1: how much more often she practices on the maps she wins least on"); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7, help="share of the others with a hypercharge"); A("--strength", type=float, default=1.0, help="scale of the others' random damage, HP, speed and reload (fastsim.STRENGTH), which stands for their builds")
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
     A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--graph", type=int, default=0, help="1: CUDA graphs (fastest on a card; no --gru)"); A("--auto", type=int, default=0)
     A("--decisions", type=float, default=0, help="million decisions in place of --minutes: runs compare fairly whatever else the PC does"); A("--final", type=int, default=1, help="0: no battles at the end (race.py plays its own)"); A("--updates", type=int, default=0, help="stop after this many updates"); A("--secs", type=float, default=0, help="stop this long after the first update (tune.py)"); a = ap.parse_args(argv); a.now_hard, a.now_maps = 0.0, None

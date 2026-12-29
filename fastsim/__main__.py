@@ -45,6 +45,8 @@ def check():
     m = lambda k: o[S["NPUB"] - (S["NMV"] - k) * S["FM"]:][:S["FM"]]; assert m(1)[5] < m(0)[5] < m(9)[5] and m(1)[2] == 1               # a step right leads to the enemy, the way is free
     pj = np.array([[1, 4500, 6000, -200, 0, 0, 3600, 10, 0]], np.float32); pl = np.zeros((10, 16), np.float32); pl[:2, :9] = [(0, 1, 3000, 6000, 0, 0, 5600, 5600, 3), (0, 1, 4500, 6000, 0, 0, 5600, 5600, 3)]
     w[:] = 0; L.fs_fill(P, 0, 10, 0, c.reshape(-1), F.seats(10, known=1).reshape(-1), pl.reshape(-1), 1, pj.reshape(-1), 0, z, 0, z, 0, z, 0, z, 0, z); L.fs_obs1(P, 0, o); assert m(0)[0] == 1 and m(1)[0] == 1 and m(5)[0] < .95       # a shot comes straight at her: standing still is hit, a step aside is not
+    x = np.concatenate([F.bots(10, np.random.default_rng(i)) for i in range(200)]); c = lambda k: x[:, F.SEAT.index(k)]; assert not any(c(k).any() for k in ("gadget", "stars", "gears")) and .6 < c("hyper").mean() < .8      # opponents have no builds ...
+    assert all(abs(c(k).mean() - 1) < .02 and m * .9 < np.abs(c(k) - 1).max() <= m + 1e-6 for k, m in F.STRENGTH.items())                                     # ... but are a little stronger or weaker
     # rules, on the made-up kit
     g = lambda i: (lambda q: (L.fs_get(P, i, q), q)[1])(np.zeros(16, np.float32)); new = lambda: (L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, gadget=1).reshape(-1), 3), [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)])
     def shot(dist, y=6000): new(); L.fs_put(P, 0, 3000, y, 5600, 3, 0, 0); L.fs_put(P, 1, 3000 + dist, y, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 1, 0, 1e9); L.fs_run(P, 20); return 9e5 - g(1)[2]
@@ -53,6 +55,11 @@ def check():
     L.fs_run(P, 14); assert 9e5 - g(1)[2] == 3600; L.fs_run(P, 14); assert np.hypot(g(1)[0] - 9250, g(1)[1] - 8600) > 200 and g(0)[12] == 0 and g(0)[1] > 11300   # two bombs hurt and push, she landed across the wall
     L.fs_put(P, 0, 9150, 8700, 5600, 3, 0, 0); L.fs_put(P, 1, 9150, 9700, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 1, np.pi / 2, 1e9); L.fs_run(P, 12); assert g(1)[2] < 9e5                                          # the wall they broke lets a shot through
     new(); L.fs_put(P, 0, 3000, 6000, 5600, 3, 0, 0); L.fs_put(P, 1, 3300, 6000, 9e5, 0, 0, 0); L.fs_do(P, 0, 0, 3, 0, 0); L.fs_do(P, 1, 5, 0, 0, 0); L.fs_run(P, 2); y0 = g(1)[1]; L.fs_run(P, 10); assert abs((g(1)[1] - y0) / 10 - 720 / 19.2 / 2) < .5 and g(1)[7] == 1   # the slowing puddle: half speed
+    def odd(**s): L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, **s).reshape(-1), 3); [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)]; L.fs_put(P, 0, 3000, 6000, 5600, 0, 0, 0); L.fs_put(P, 1, 5000, 6000, 9e5, 0, 0, 0)
+    def pace(**s): odd(**s); L.fs_do(P, 1, 5, 0, 0, 0); L.fs_run(P, 10); y0 = g(1)[1]; L.fs_run(P, 10); return abs(g(1)[1] - y0), g(0)[3]
+    v0, r0 = pace(); v1, r1 = pace(spdx=1.1, relx=1.2); assert abs(v1 / v0 - 1.1) < .01 and abs(r1 / r0 - 1.2) < .02                  # a seat's own speed and reload
+    def hit(n): h = g(1)[2]; L.fs_put(P, 0, 3000, 6000, 5600, 3, 0, 0); L.fs_do(P, 0, 0, 1, 0, 1e9); L.fs_run(P, 20); return h - g(1)[2]
+    odd(gears=F.GEARS["shield"]); L.fs_put(P, 1, 5000, 6000, 1e4, 0, 0, 0); d = hit(0); z = hit(0); full = lambda t: (L.fs_put(P, 1, 5000, 6000, 1e9, 0, 0, 0), L.fs_run(P, t)); full(150); x = hit(0); full(230); y = hit(0); assert abs(z - d - 900) < 60 and abs(x - z) < 60 and abs(y - d) < 60, (d, z, x, y)      # the shield takes 900, and is back after 10 s at full HP
     # whole battles
     F.maps = lambda: [("m",)]; F.rows = lambda: (("x",), toy()["br"]); lib0, F.lib = F.lib, lambda: L; v = F.Vec(8, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=2); T = np.zeros((80, 8)); act = np.zeros((80, 4), np.int32); live = np.ones(8, bool); n = 0
     while live.any() and n < 1100: t, _, _ = v.step(act); T += t * np.repeat(live, 10)[:, None]; live &= v.over == 0; n += 1

@@ -3,7 +3,7 @@
     python -m fastsim.race --init $SIM_WORK/fast/piper_fast/last.pt --minutes 10 [--only plain,late,teach] [--seeds 2] [--auto 1]
 A way is a set of fastsim.train flags (WAYS). Its score is the place and the share of wins over --battles battles with the bot's delay, once with
 nothing misread and once with BrawlNet's recorded errors. The error bars are for the battles alone; how much two runs of the same way differ shows
-with --seeds 2 or more. The runs are $SIM_WORK/fast/race_<way>_<seed>/ and a finished one is not trained again. Writes $SIM_WORK/fast/race.md."""
+with --seeds 2 or more. The runs are $SIM_WORK/fast/race_<way>_<seed>/ and one finished under the same rules of practice (fastsim.RULES) is not trained again. Writes $SIM_WORK/fast/race.md."""
 import argparse, json, os
 import torch
 from fastsim import train as T
@@ -43,8 +43,10 @@ def main():
     for s in range(a.seeds):
         for w in ways:
             run = "race_%s_%d" % (w, s); p = T.work(run, "last.pt")
-            if not os.path.exists(T.work(run, "done")):
-                T.train(T.args(["--run", run, "--init", a.init, "--seed", str(s), "--auto", str(a.auto), "--minutes", str(a.minutes), "--decisions", str(a.decisions), "--lr", "4e-4", "--eval-min", "1e9", "--final", "0", *WAYS[w], *more])); open(T.work(run, "done"), "w").close()
+            done = T.work(run, "done")
+            if not (os.path.exists(done) and open(done).read() == str(F.RULES)):
+                T.train(T.args(["--run", run, "--init", a.init, "--seed", str(s), "--auto", str(a.auto), "--minutes", str(a.minutes), "--decisions", str(a.decisions), "--lr", "4e-4", "--eval-min", "1e9", "--final", "0", *WAYS[w], *more]))
+                with open(done, "w") as f: f.write(str(F.RULES))
                 if torch.cuda.is_available(): torch.cuda.empty_cache()
             rows.append((w, s, rate(p), a.battles)); print(w, s, json.dumps(rows[-1][2]), flush=True)
             with open(T.work("race.md"), "w") as f: f.write(table(rows) + "\n")

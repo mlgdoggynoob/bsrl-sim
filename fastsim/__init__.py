@@ -17,10 +17,14 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 NP, MAXBOX = 10, 48
 TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
-SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc")   # fs_reset's seat row
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx")   # fs_reset's seat row
 SIZES = ("NPUB", "NOBS", "NORD", "NMV", "FM", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
 # BrawlNet's errors on 6 drawn battles (notes/brawlnet.md), a row per kind (enemy, summon, shot, area, box, cube): share never seen, share missed a look, place (units, sd per axis), speed (units a tick, sd per axis); GHOST = shots that are not there per real one
 ERR, GHOST = ((.005, .034, 21, 3.4), (.05, .07, 23, 3), (.058, .27, 55, 19), (.15, .12, 34, 0), (.01, .018, 17, 0), (.05, .06, 21, 0)), .23
+GEARS = dict(bush=1, regen=2, damage=4, shield=8, reload=16, gadget=32, super=64)      # bits of the seat's gears (GR_* in fastsim.c). In the game only four brawlers may carry reload
+PIPER = dict(gadget=0, stars=2, gears=GEARS["damage"] | GEARS["regen"], hyper=1)      # what she plays with, here, in the exam and live: no gadget, Snappy Sniping, damage and healing gears
+STRENGTH = dict(dmgx=.2, hpx=.2, spdx=.1, relx=.2)                   # in place of everyone else's build: each number off by up to this much either way, drawn per battle. Walking gets half: the one speed gear gives 15 %, in bushes only
+RULES = 2                                                            # goes up when practice changes: race.py then trains its ways again
 TABLES = ("br", "sk", "pj", "ar", "st", "un", "it", "gd")
 f32p, i32p, u8p = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.int32, np.uint8))
 
@@ -138,15 +142,20 @@ def seats(n=NP, **kw):
 
 
 def bots(k, rng, level=1.0):
-    """k scripted opponents, from clumsy to led, strafing, kit-using; level 0-1 scales how good the best are"""
-    u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), dodge=np.clip(u(-.5, 1) * level, 0, 1), **loadout(k, rng))
+    """k scripted opponents, from clumsy to led, strafing, using their super; level 0-1 scales how good the best are. No star powers, gears or gadgets: strength()"""
+    u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), dodge=np.clip(u(-.5, 1) * level, 0, 1), **strength(k, rng))
+
+
+def strength(k, rng, much=1.0, hyper=.7):
+    """what stands for a build: random damage, HP, speed and reload (STRENGTH x much), and a hypercharge in this share of the seats"""
+    return dict({c: 1 + much * x * rng.uniform(-1, 1, k) for c, x in STRENGTH.items()}, hyper=rng.random(k) < hyper)
 
 
 PAIRS = np.array([1 << i | 1 << j for i in range(6) for j in range(i)])      # two different gears of six; rng.choice per seat took a third of a reset
 
 
 def loadout(k, rng, full=.7):
-    """what live players carry: a gadget, gears, a hypercharge (each kept with chance `full`)"""
+    """a gadget, two gears, a hypercharge (each kept with chance `full`), to try every rule in the self-check; practice deals strength()"""
     g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=PAIRS[rng.integers(0, 15, k)] * g(), hyper=g())
 
 

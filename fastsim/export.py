@@ -14,8 +14,7 @@ import fastsim as F
 from fastsim.kits import COLS
 from fastsim.net import Net, load
 
-LOADOUT = dict(ambush=0, snappy=1, damage=1, bush=0, shield=1)      # what host.py gives her: Snappy Sniping, damage + shield gears, Auto Aimer
-SEAT = dict(gadget=1, stars=2, gears=4 | 8, hyper=1)
+SEAT = F.PIPER; LOADOUT = dict(ambush=SEAT["stars"] & 1, snappy=SEAT["stars"] >> 1 & 1, **{g: int(SEAT["gears"] & F.GEARS[g] > 0) for g in ("damage", "bush", "shield")})
 
 
 def brawler_rows(T):
@@ -28,7 +27,7 @@ def brawler_rows(T):
 
 
 def spec(T, maps, hero, ticks, wait):
-    c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD1")]); gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
+    c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD%d" % SEAT["gadget"])]) if SEAT["gadget"] else -1; gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
     return dict(kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
                 gadget_reach=float(gd[c("B")]) if gd[c("KIND")] == 5 and gd[c("C")] > .5 else 0.0, maps=[dict(name=m[0], W=int(m[1]), H=int(m[2]), bits=base64.b64encode(np.asarray(m[3], np.uint8).tobytes()).decode()) for m in maps])
 

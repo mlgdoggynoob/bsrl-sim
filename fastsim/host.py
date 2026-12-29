@@ -18,7 +18,9 @@ again with another mode on the same hosts:
   link_eyes   link with BrawlNet's recorded errors
   pixels  the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes BrawlNet's file). Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
-Every player carries a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: none, the first tables).
+The other nine carry a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: nobody does, the first tables). Practice deals
+them none of that (fastsim.train), so these battles show whether she copes with real builds. She carries fastsim.PIPER; --build old gives her
+the gadget and shield gear of the tables before that, bush / shield another second gear. Each build's rows are in a folder of their own.
 The drawn game crashes on gadgets with a countdown over the head and on two star powers, so pixels* plays the brawler's other card in their
 place (drawable(); 40 of battles 0-99 have one, the rest are the same battles as undrawn). --drawn 1 gives the other modes those kits too.
 --want N in place of --episodes: battles 0, 1, 2, ... until every mode has N of them, the same ones. One whose host dies three times goes
@@ -110,13 +112,17 @@ def drawable(div, chrs):
     return {**div, "gadget": [swap(c, b, gadget_cards()) for c, b in zip(div["gadget"], chrs)], "star": [swap(c, b, star) for c, b in zip(div["star"], chrs)]}
 
 
-def kit(cfg, k, plain, drawn=False):
-    """every player with a gadget, a star power, two gears and a hypercharge; Piper's own as most live Pipers: Auto Aimer, Snappy Sniping, damage + shield gears"""
+GEAR = dict(bush=("ForestSpeed", 1), regen=("HealthRegen", 2), damage=("LowHealthDamage", 4), shield=("ConsumableShield", 8))      # name in the game's table, bit of the seat's gears
+BUILDS = {"regen": (0, "damage", "regen"), "bush": (0, "damage", "bush"), "shield": (0, "damage", "shield"), "old": (1, "damage", "shield")}      # Piper's gadget (0: none) and gears; Snappy Sniping and a hypercharge with each
+
+
+def kit(cfg, k, plain, drawn=False, build="regen"):
+    """every player with a gadget, a star power, two gears and a hypercharge; Piper's own = build"""
     if plain: return cfg
     import env_v5 as E
     rng = np.random.default_rng([99, k]); cfg = E.with_hyper(E.with_gears(E.with_star_powers(E.with_gadgets(cfg, rng), rng), rng)); d = cfg["div"]; ge = {g["name"]: g["id"] for g in E.gear_rows()}
-    d["gadget"][0] = E.gadget_cards()["Sniper"][0]; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge["LowHealthDamage"], ge["ConsumableShield"]]
-    return {**cfg, "div": drawable(d, cfg["tag"]["chr"]) if drawn else d, "tag": {**cfg["tag"], "kit": dict(gadget=1, stars=2, gears=4 | 8, hyper=1)}}
+    ga, *gs = BUILDS[build]; d["gadget"][0] = E.gadget_cards()["Sniper"][0] if ga else 0; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge[GEAR[g][0]] for g in gs]
+    return {**cfg, "div": drawable(d, cfg["tag"]["chr"]) if drawn else d, "tag": {**cfg["tag"], "kit": dict(gadget=ga, stars=2, gears=sum(GEAR[g][1] for g in gs), hyper=1)}}
 
 
 def play(a, ks, conn, w):
@@ -127,7 +133,7 @@ def play(a, ks, conn, w):
         from nbpc.maenv import MAEnv
         from fastsim.tryout import Tryout
         torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); think = Tryout(L, threads=2); dice = np.random.default_rng(w); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
-        def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain, a.drawn or v.startswith("pixels")); c["tag"]["v"] = v; return c
+        def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain, a.drawn or v.startswith("pixels"), a.build); c["tag"]["v"] = v; return c
         class Env(MAEnv):
             def _restart(self, i, why):
                 """the host died in a battle: no rank, play it again. Here and not from env.episodes: one that dies before its first tick has no row there, and the queue must be filled before the next reset"""
@@ -242,11 +248,11 @@ def exam(a, var, path, out, nm):
 
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
+    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="regen", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
     A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
     import env_v5 as E, ladder as LA
-    out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
+    out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits" if a.build == "old" else "_" + a.build)); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
     var = {a.mode: a.want or a.episodes, **{x.split(":")[0]: a.want or int(x.split(":")[1]) for x in a.also.split(",") if x}}; pix = [v.startswith("pixels") for v in var]; eyes = lambda v: v.startswith(("link", "pixels"))
     if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link*, pixels* and native play without, and need --onnx)")
     a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
@@ -281,7 +287,7 @@ def compare(ckpt, dump, n=50, maps=25, eyes=1):
     import glob, torch, fastsim as F
     from fastsim.net import load, act
     net, ck = load(ckpt); L = F.lib(); L.fs_ticks(ck["ticks"]); X = np.concatenate([np.load(p) for p in glob.glob(dump + ".*.npy")]); Y = []; nb = len(F.rows()[0]); pip = F.rows()[0].index("Sniper")
-    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, stars=2, gadget=1, gears=12, hyper=1, **(F.vision(1, g) if eyes else dict(known=1)))[0]; return e % maps, br, b
+    def s(g, e): br = g.integers(0, nb, 10); br[0] = pip; b = F.bots(10, g); b[0] = F.seats(1, loc=1, **F.PIPER, **(F.vision(1, g) if eyes else dict(known=1)))[0]; return e % maps, br, b
     v = F.Vec(n, s, seed=3); live = np.ones(n, bool); a = np.zeros((n * 10, 4), np.int32)
     while live.any(): o = v.obs[::10].copy(); Y.append(o[live]); (x, _, _), _ = act(net, torch.as_tensor(o)); a[::10] = x.numpy(); _, d, _ = v.step(a); live &= ~d[::10].astype(bool); v.over[:] = 0
     Y = np.concatenate(Y); S = L.S; names = ["self%d" % i for i in range(S["FS"])] + ["ray%d.%s" % (i // 4, "wmbg"[i % 4]) for i in range(S["NME"] - S["FS"] - 242)] + ["tile%d" % i for i in range(242)]
