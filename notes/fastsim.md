@@ -1,5 +1,8 @@
 # Fast practice version (`fastsim/`): why, what it copies, what it proved
 
+What the policy sees, the exam's modes and the ways of practicing changed on Dec 29 (`brawlnet.md`): `pixels_today`, `pixels_looks`, `pixels_state` are one mode `pixels` now, `linkid0` is
+`link_id0`, `--signals` is gone. The numbers below were measured before that.
+
 Branch `claude/pro-agent-plan-6zvi86`, 2026-12-26. Asked by the owner: rethink the RL setup from the ground up.
 
 ## Why

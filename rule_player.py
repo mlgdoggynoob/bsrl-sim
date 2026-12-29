@@ -6,11 +6,11 @@ in research/tuning-plan PLAN.md 4.2 needs it before any run). Numpy only, determ
     python -m rule_player --battles 4 --n 1 --brawler BullDude [--params arm.json] [--out DIR]
                                                   # player 0 on the rules, the rest native AI; one row per battle (placement,
                                                   # rule census) in DIR/rule_battles.jsonl
-    scenarios: python -m scenarios --rules 1 [--params arm.json]   # the hard scenarios with the rule player as player 0
+    python -m ladder --players native,rules       # the same fixed battles for it and the native AI, with intervals
 
     rp = RulePlayer(params=judgment.params.Params())   # knobs at their starts = the rules as written
     a, info = rp.act(self8, ent, grid, cond, sub, key=player)   # one agent's obs rows -> action [move, fire, aim, dist], info
-    A = rp.act_batch(o, s, ids, meta)              # a poll: o = ObsV5.build(...), s = policy_s rows -> (B, 4) actions
+    A = rp.act_batch(o, s, ids, meta)              # a poll: o = ObsV5.build(...), s = env_v5.policy_s rows -> (B, 4) actions
     rp.census                                      # Counter {(rule id, channel): decisions it set that channel; channel
                                                    # "held" = it fired but the channels it set were taken by earlier rules}
 
@@ -267,7 +267,6 @@ def coverage_table():
 def run_battles(a):
     """player 0 = the rule player, the rest native AI, a.battles battles on a.n instances; one row per battle"""
     import env_v5 as E
-    from train_ppo import policy_s
     P = Params.load(a.params) if a.params else Params()
     rp = RulePlayer(P)
     out = a.out or os.path.join(E.WORK, "rule_battles"); os.makedirs(out, exist_ok=True)
@@ -298,7 +297,7 @@ def run_battles(a):
             n_ep = len(env.episodes)
             if all(s.state == "idle" for s in env.I): break
             if not len(ids): continue
-            o = ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who); s = policy_s(env, ids, o)
+            o = ob.build(obs["vec"], obs["grid"], env.last_meta, ids, who=env.last_who); s = E.policy_s(env, ids, o)
             env.send(ids, rp.act_batch(o, s, ids, env.last_meta))
     finally:
         env.close()
@@ -405,7 +404,7 @@ def _check():
                 assert 0 <= a[0] <= 16 and 0 <= a[1] <= 4 and 0 <= a[2] < 360 and 0 <= a[3] <= 7, (name, a)
                 n += 1
     assert not strict.errors, "rule errors: %s" % dict(strict.errors)
-    # act_batch on stacked rows (the env / scenarios path): same actions as act() one by one
+    # act_batch on stacked rows (the env path): same actions as act() one by one
     rows = [syn(foes=[((5, 1), 0.6, "Sniper")], me="Sniper"), syn(foes=[((3, -2), 1.0, "BullDude")], me="ShotgunGirl", sup=True)]
     o = {"self": np.stack([r[0] for r in rows]), "ent": np.stack([r[1] for r in rows]), "grid": np.stack([r[2] for r in rows])}
     sv = np.zeros((2, O.N_S), np.float32); sv[:, :O.N_SELF] = o["self"]; sv[:, O.N_SELF:O.N_SELF + O.N_COND] = [r[3] for r in rows]

@@ -2,7 +2,9 @@
 
 Working notes from the sessions that built each host change: libg offsets, what was measured, guesses and dead ends.
 They are dated by the branch and base commit named at the top of each file (the last column is the PR that merged them); "branch", "state" and "next" lines describe
-that session, not the current `main`. The current state of each area is in the issue (and #32's table); the code's
+that session, not the current `main`. Notes that use `train_ppo`, `train_fast`, `scenarios`, `curriculum`, `imitation` or `viz.html`
+(`behaviour_design.md`, `curriculum.md`, `cloud_runs.md`, `issue49.md`, `piper_plan.md`, `intents_v2.md`) are about the old trainer, last
+in the tree at `ce4ec20`; practice runs in `fastsim/` now (`fastsim.md`). The current state of each area is in the issue (and #32's table); the code's
 docstrings and comments are the spec.
 
 | File | Issue | Merged in |
@@ -31,6 +33,7 @@ docstrings and comments are the spec.
 | `behaviour_design.md` | sliders, intents, planner, scenarios, enemy identity: the approved design + as-built notes (steps C, S, D, BI, E, the #9 port) | #10, #11 (this note: #76) |
 | `curriculum.md` | Piper curriculum (empty arena 1v1 -> full Showdown): steps, gates, the duel scenarios, measured baselines | - |
 | `cloud_runs.md` | #48 runs r48-r51 on a 4-core CPU container: settings, what broke, keeping a run alive | #76 |
+| `brawlnet.md` | what the policy sees since BrawlNet, BrawlNet's recorded errors, ideas tried for the policy with their numbers, ideas not tried yet | this note's PR |
 | `fastsim.md` | the fast practice version of Showdown (`fastsim/`): why, what it copies, its first Piper in the real game, what is missing | this note's PR |
 | `piper_plan.md` | why the Piper runs stalled, baselines on the ladder, the staged training plan and its commands | this note's PR |
 | `findings.md` | loose measurements and owner decisions with no issue of their own; BrawlAPI | #76 |

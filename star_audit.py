@@ -42,7 +42,7 @@ LIVE = frozenset({
 # a wall in her zone, no +600): starfx.c re-implements it now (star_check.LIVE)
 
 def equipped():
-    """the card names env_v5.with_star_powers hands out (trainer --star-powers 1): LIVE (libg's own readers still run) plus
+    """the card names env_v5.with_star_powers hands out: LIVE (libg's own readers still run) plus
     the cards the host re-implements (starfx.c, issue #47) that star_check confirmed live"""
     import star_check
     return LIVE | star_check.LIVE

@@ -8,7 +8,7 @@ readable reason; "none" (free play) when no rule fits. Numpy only, deterministic
     c = pl.plan(env, s, p, b, w, o, cond)         # env_v5.Env hook: the pick with a world target (intent.new candidate +
                                                   # rule / reason); kind "none" = free play (also when a target is not matched)
     preempts(old_rule, old_xy, new_rule, new_xy)  # may a planner tick replace a held planner intent (hysteresis)?
-    path(walk, a, b)                              # 8-neighbour A* tile path (overlay.path's rules); steps(pas, a): BFS steps
+    path(walk, a, b)                              # 8-neighbour A* tile path; steps(pas, a): BFS steps
 
 Input = exactly the policy's rows of one agent: self8 (obs_v5 "self"), ent (N_ENT, F_ENT), grid (25 x 25 seg classes, my
 tile at [12, 12]), cond (N_COND: own stats, sliders, team size, HUD) + sub = my position inside my tile (0-1, x / y; the
@@ -73,7 +73,7 @@ Rules, first match wins (PRI = order; thresholds from the slider weights in cond
   17 none          free play                                           "no plan fits: free play"
 Rules 5 / 6 need the enemy's brawler (ID_KNOWN = 1) and skip unknown enemies; the rest fall back to the unknown readings.
 View.pets = my team's summon rows (teammate_summon: turret, bear, ...; no owner column, so in teams a mate's counts too).
-Role rules (#91 / #92; RulePlanner(roles=True), trainer --plan-roles 1; off: they never fire and the rules above are as
+Role rules (#91 / #92; RulePlanner(roles=True), off: they never fire and the rules above are as
 listed). They read my profile (roles.profile of my brawler, found from my cond stats: roles, ambush, trigger, lurk) and
 sit in RULES as: gas, rotate, super_escape, (brawler rules), lurk, low_hp, ambush, super_engage, super, ... A diver = a KNOWN enemy that
 is melee, short range (<= 5.5 tiles) or has a dash / jump super (ent ID0 + 10); its dive reach = max(range, super range
@@ -378,11 +378,11 @@ for a dash super), cap 12.
   diver's distance against its dive reach + 2 (Edgar's 6.67-tile jump), not its range + 2.
 Wall-aware targets: View.steps = BFS steps from my tile over the passable tiles of the grid (walkable, poison and
 UNKNOWN pass; a wall / water / map-edge tile blocks only next to another one (4-neighbour, as _solid: seg noise); 8
-neighbours without corner cutting, overlay.path's rule). Every move_to / hold / hide tile is picked among the tiles
+neighbours without corner cutting). Every move_to / hold / hide tile is picked among the tiles
 reachable that way (gas / rotate / endgame by steps, not straight distance); with none reachable the rule falls back to
 the straight-line pick. avoid keeps the threat as its target; its reason names the straight-away direction while that
 way is open (a walkable tile ~3 tiles off within 5 steps), else that of the reachable tile <= 4 tiles off farthest from it.
-Noisy obs (RulePlanner(noisy=True), trainer --noise 1, live): a row counts only when confirmed: velocity != 0 (tracked
+Noisy obs (RulePlanner(noisy=True), live): a row counts only when confirmed: velocity != 0 (tracked
 for >= 2 decisions; a new detection, e.g. a false one, has velocity 0: obs_v5 noisy path, live alike) or, for players,
 its identity known. Clean obs (noisy=False): every row counts (static boxes / cubes have velocity 0 there).
 "Away from" = avoid(that point, R 8) when it is closer than R - 1 = 7 tiles (avoid is achieved at R: farther would pay its
@@ -395,14 +395,6 @@ seen). Not matched -> kind "none" with the reason + " (target not matched)".
 Preemption (design 4.4, Env.intents at a planner tick while a planner intent is held; random intents are never
 preempted): a higher-priority rule replaces it if it is the gas rule or its target is > HYST tiles from the held one;
 the same rule re-targets when its target moved > HYST tiles; lower rules and none never replace it.
-
-Fine-tuning a checkpoint on these intents (intents_v2 2.6 / 3.3 step 2; the 4-core settings of notes/cloud_runs.md,
-CK = the checkpoint, e.g. the best r51 one; OMP_NUM_THREADS=2 as there; --bc-updates as in r51: the resumed count skips BC):
-    python -m train_fast --run ft_plan --resume CK --hours 6 --n 4 --rollout 8192 --chunks 128 --bc-updates 20 \\
-      --eval-min 120 --eval-episodes 8 --evalb-episodes 8 --league-every 10 --overlap-update 0 \\
-      --gadgets 0 --hyper 1 --star-powers 1 --gears 1 \\
-      --intent-scale 0.25 --p-plan 0.5 --p-rand-intent 0.3 --vlive 1 --eval-plan 1
-    python scorecard.py ft_plan     # evalp_plan vs eval (same seeds): rank, follow rate per kind, rule census
 """
 import functools, heapq, sys
 import numpy as np
@@ -667,7 +659,7 @@ def duel(me, foe, hp_me, hp_foe, c_me, c_foe, d, ammo):
 
 def steps(pas, a):
     """(H, W) BFS steps from tile a = (x, y) over pas (H, W) bool, 8 neighbours, a diagonal only when both side tiles
-    pass (no corner cutting; overlay.path's moves at cost 1 each); inf where unreachable. a itself always counts"""
+    pass (no corner cutting), each move at cost 1; inf where unreachable. a itself always counts"""
     H, W = pas.shape; pas = pas.copy(); pas[a[1], a[0]] = True
     pp = np.zeros((H + 2, W + 2), bool); pp[1:-1, 1:-1] = pas
     sh = lambda m, dx, dy: m[1 - dy:1 - dy + H, 1 - dx:1 - dx + W]   # out[y, x] = m[y - dy, x - dx]
@@ -695,7 +687,7 @@ def _shift_idx(H, W):
 
 def path(walk, a, b):
     """8-neighbour A* on walk (H, W) bool from tile a = (tx, ty) to b; diagonals only when both side tiles are walkable;
-    [] when b cannot be reached (the same search as overlay.path, so a drawn path and a planner target agree)"""
+    [] when b cannot be reached"""
     Hh, Ww = walk.shape; a = (int(a[0]), int(a[1])); b = (int(b[0]), int(b[1]))
     ok = lambda t: 0 <= t[0] < Ww and 0 <= t[1] < Hh and bool(walk[t[1], t[0]])
     if not ok(b): return []
@@ -863,7 +855,7 @@ def pick(rule, kind, dx=0.0, dy=0.0, slot=-1, obj=None, reason="", **mode):
 
 class RulePlanner:
     """decide(): the rules on one agent's observation rows; plan(): the env_v5.Env hook (world target, anchors).
-    noisy = the observation has detector noise (trainer --noise 1, live): rows count once confirmed (module doc)"""
+    noisy = the observation has detector noise (live): rows count once confirmed (module doc)"""
 
     def __init__(self, noisy=True, roles=False):
         self.noisy, self.roles = bool(noisy), bool(roles)

@@ -16,6 +16,6 @@ labels: help wanted
 <!-- A live check that fires the ability and asserts its effect (damage, displacement, spawned object, status, charge consumed). -->
 
 ## Contract changes
-<!-- Does the fix change the action or observation? Then bump obs_v5.OBS_VERSION and keep old checkpoints loading (AGENTS.md). -->
+<!-- Does the fix change the action or observation? The policy's observation is a contract with the bot: see AGENTS.md "Rules". Does fastsim/ need the same fix? -->
 
 Changes under `engine/` are nirkt's code: keep them small and record every one in `engine/patches/*.patch` and SETUP.md (AGENTS.md).

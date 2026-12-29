@@ -50,7 +50,7 @@ SPEED_TOL = 0.06      # relative: the walked distance quantises to the tick ends
 AMMO_TOL = 0.08       # relative
 HITS_MAX = 14         # Piper bullets spent walking a victim down
 
-# the cards this check confirmed in the live battle (2026-11-25, notes/issue47.md): what --star-powers 1 hands out besides
+# the cards this check confirmed in the live battle (2026-11-25, notes/issue47.md): what env_v5.with_star_powers hands out besides
 # star_audit.LIVE (the 8 host effects of starfx.c, Trickshot's speed there too, and the 2 trait cards libg runs itself)
 LIVE = frozenset({
     "Driller_unique_2", "BullDude_unique_2", "DoorMan_unique", "Crow_unique_2", "BullDude_unique", "AssaultShotgun_unique_2",

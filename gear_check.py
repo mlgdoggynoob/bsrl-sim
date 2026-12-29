@@ -11,12 +11,12 @@ Survival642 where each gear in LIVE has a carrier and a control of the same braw
   6. ReloadSpeed (host): after both emptied their ammo, the carrier (Surge) reloads (1 + 15 %) x the control's ammo;
   7. SuperChargeRate (libg, 0xb4f928): El Primo's punch charges the carrier's super (1 + 10 %) x the control's;
   8. GadgetCooldown (libg, 0xc401e0 -> gadget.c): Maisie's dash, the carrier's gadget cooldown after a use is (1 - 15 %) x the control's.
-LIVE (the gears env_v5.with_gears hands out, trainer --gears 1) is the list this check confirmed (2026-11-25, notes/issue51.md).
+LIVE (the gears env_v5.with_gears hands out) is the list this check confirmed (2026-11-25, notes/issue51.md).
 python -m gear_check            python -m gear_check --check   (no game: the judging rules, the layout helpers)"""
 import argparse, sys, time, numpy as np
 P = None   # nbpc.proto, imported in main (the self-check needs no host)
 
-# gear_boosts.csv names whose effect this check confirmed in the live battle (2026-11-25): what --gears 1 hands out
+# gear_boosts.csv names whose effect this check confirmed in the live battle (2026-11-25): what env_v5.with_gears hands out
 LIVE = frozenset({"ForestSpeed", "HealthRegen", "LowHealthDamage", "ConsumableShield", "ReloadSpeed", "SuperChargeRate",
                   "GadgetCooldown"})
 

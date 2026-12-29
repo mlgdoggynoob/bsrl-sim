@@ -1,5 +1,5 @@
 """Super roles and bush play per brawler (#91 / #92): what the rule planner's role rules read (planner.RulePlanner(roles=
-True), trainer --plan-roles 1). Every playable brawler gets a profile: its class default (the game's ClassArchetype and
+True)). Every playable brawler gets a profile: its class default (the game's ClassArchetype and
 the super's BehaviorType), overridden field by field for the brawlers researched in notes/super_research/.
 
     python -m roles               # self-check (needs the game files: characters.csv / skills.csv)

@@ -5,7 +5,7 @@ shared by sim and live, the intent-following reward and the random-valid sampler
 
     blk = encode(kind, dx, dy, radius, left)     # (B, N_INT) intent block; kind 0 (none) = all zeros
     it = new(cand, d0, range_t)                   # an intent episode from a sampler / planner candidate
-    rew, end = step_reward(it, ev)                # one env step: reward before --intent-scale, end None | achieved | timeout | invalid
+    rew, end = step_reward(it, ev)                # one env step: reward before Env.intent_scale, end None | achieved | timeout | invalid
     cand = sample(scene, rng)                     # a random kind among those with a valid target, a random valid target (or None)
 
 Kinds (obs_v5.INTENTS; distances in tiles, true positions in the sim):
@@ -52,7 +52,7 @@ Reward per step (signed progress on a potential phi(d), so it telescopes: no dit
   super    phi = min(max(d - 0.8 super range, 0), 5)                 + 0.05
   check_bush phi = min(max(d - 0.8 range, 0), 6)                     + 0.03, + 0.05 more when a hidden enemy is hit
 Every intent's total is capped at CAP = 0.15 (min(total + r, CAP) - total: telescoping kept, nothing past the cap), x
---intent-scale (start 0.25): <= 0.04 per intent, < 1/10 of a rank step (0.56). The step an intent goes invalid pays 0.
+Env.intent_scale (start 0.25): <= 0.04 per intent, < 1/10 of a rank step (0.56). The step an intent goes invalid pays 0.
 """
 import sys
 import numpy as np
@@ -153,7 +153,7 @@ def left(it):
 
 
 def step_reward(it, ev):
-    """one env step of intent `it` (updated in place) -> (reward before --intent-scale, end or None). ev: d (tiles, true
+    """one env step of intent `it` (updated in place) -> (reward before Env.intent_scale, end or None). ev: d (tiles, true
     distance to the target after the step), out (I am knocked out / eliminated), lost (the target is lost: down, unseen
     for SEEN_S, in the gas, gone without me, not a bush any more), got (engage: down after my damage; farm: box broken
     by me / cube picked; super: landed; check_bush: the hidden enemy hit), dk (own damage dealt / 1000), box (own box

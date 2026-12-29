@@ -52,13 +52,13 @@ relative to the observer: an enemy (or neutral bomb) area harms / slows me, an a
 Gadget (v5.7, issue #3): self 3 = the gadget can be used now (a use left, no cooldown), passed in as `gadget` (B,) from
 the host's gadget state (env_v5.Env.gadget; 0 = no gadget, a host that publishes none, or a gadget kind the host cannot
 activate yet). The fire head has the classes FIRE; a class with a FIRE_READY column is only allowed while that self column
-is set (model.mask_fire), so with self 3 = 0 a policy acts exactly as before the gadget class existed.
+is set.
 Hypercharge (v5.8, issue #4): the fire class "hypercharge" (NbeAction.fire 4, no aim) is allowed while self 4 is set.
 Self 4 = the hypercharge can be activated now, passed in as `hyper` (B,) from the host's hypercharge state
 (env_v5.Env.hyper: the card equipped, the charge full, not active, in play); None = 0. Before v5.8 self 4 was "the
 hypercharge fraction (state2 self 18) is full", which libg's charging reaches with or without a card (measured: 600 of
 4000 per Shelly hit either way) while nothing could be activated; it would now open the class for an action that does
-nothing, so it is retired: a v5.7 checkpoint sees self 4 = 0, as with an empty hypercharge bar.
+nothing, so it is retired.
 shortcut: faded_bush / power_box tiles are render states the tile map does not have; add them to snap2 / encode.c when
 the policy needs them.
 shortcut: an area effect's radius is its table Radius (no ExpandOnDistance growth), and DontShowToEnemy areas stay visible.
@@ -83,33 +83,29 @@ SLIDERS = ("bush_camp", "collect", "protect", "retreat", "kite", "peek", "focus"
 # gated by self 4 = the host's "can activate now", no longer the state2 fraction being full; no input shape change);
 # v5.9: invisible enemies are left out beyond their reveal distance (host encode.c; no shape change);
 # v5.10: + 2 power-cube columns (CUB) at the end of each entity row, + intent kinds super / check_bush (the block's one-hot
-# grows by 2 before dx, dy: model.pad_param inserts their zero columns into a v5.9 checkpoint's vec.0)
-# v5.11: + the brawler class one-hot (CLASSES, 7) at the end of each entity row (CLS, zero input columns before the lead
-# columns, as v5.6's) and at the end of cond (COND_CLS, before the intent block: model.pad_param inserts their zero
-# columns into a v5.5-v5.10 checkpoint's vec.0 at the old S_INT); and an enemy brawler attacking from a bush is visible
+# grows by 2 before dx, dy)
+# v5.11: + the brawler class one-hot (CLASSES, 7) at the end of each entity row (CLS) and at the end of cond (COND_CLS,
+# before the intent block); and an enemy brawler attacking from a bush is visible
 # while its main attack runs (weapon ActiveTime, the client's reveal: host env.c g_attack / encode.c, issue #92)
-# v5.12: no input change. Vision noise mode NOISE_2M (train_fast --noise 2) for BSRL's two-model vision (brain/vision2.py):
+# v5.12: no input change. Vision noise mode NOISE_2M (ladder --noise 2) for BSRL's two-model vision (brain/vision2.py):
 # projectiles are only seen inside the crop set (crop_seen), velocity = learned per-box motion (on first sight, noise "vel"),
-# matching back-shifts each row by that velocity and is one-to-one. NOISE (--noise 1, default) is unchanged.
+# matching back-shifts each row by that velocity and is one-to-one. NOISE (default) is unchanged.
 # v5.13: no shape change. brawler_stats reads a weapon's `;` Projectiles list by its first row (skill_projectile): Chester,
 # Bea, Griff, Eve, Finx, Sirius, Starr Nova read as melee with projectile speed 0 before (cond stats, identity columns =
-# id_lut); now projectile speed > 0, not melee, Sirius thrown. model.load_state_dict moves their hero_stats rows (stats_v512).
+# id_lut); now projectile speed > 0, not melee, Sirius thrown.
 OBS_VERSION = "v5.13"
 FIRE = ("none", "attack", "super", "gadget", "hypercharge")   # fire head classes = NbeAction.fire codes 0-4 (host env.c apply_actions)
-FIRE_READY = (None, None, 2, 3, 4)               # self column that must be >= 0.5 for the class to be allowed (model.mask_fire)
+FIRE_READY = (None, None, 2, 3, 4)               # self column that must be >= 0.5 for the class to be allowed
 FIRE_AIM = (False, True, True, True, False)      # the aim head counts for the class (the host takes the gadget's aim as its
                                                  # direction; the hypercharge has none)
 # per-second goals (intent.py, behaviour design 4): block = one-hot of kinds 1..9 (none = all zeros) | dx, dy (10-tile
-# units, clip +-2.5) | radius / 10 tiles | time left 1 -> 0. s = cat[self, cond, intent]: at the tail, so an older
-# checkpoint's vec.0 zero-pads those columns and free play (none) is exactly its input; v5.6: + identity (14) and line of
-# sight (2) columns at the end of each entity row (model inserts their zero input weights before the lead columns)
+# units, clip +-2.5) | radius / 10 tiles | time left 1 -> 0. s = cat[self, cond, intent]: at the tail;
+# v5.6: + identity (14) and line of sight (2) columns at the end of each entity row
 INTENTS = ("none", "move_to", "avoid", "hold", "engage", "farm", "regroup", "hide", "super", "check_bush")
-N_INT_V59 = 7 + 4                        # intent block width v5.5 .. v5.9 (7 kinds; model.pad_param widens it)
 N_INT = len(INTENTS) - 1 + 4
 I_XY, I_RAD, I_LEFT = len(INTENTS) - 1, len(INTENTS) + 1, len(INTENTS) + 2   # block columns after the one-hot
 N_SELF, N_ENT, G = 8, F.EN_K + F.PJ_K + F.BX_K + F.IT_K, 25
 XY, VEL, HP, RAD = 1 + len(ENT), 3 + len(ENT), 5 + len(ENT), 6 + len(ENT)   # RAD, RAD + 1..3 = radius, harms / helps / slows me
-F_ENT_V52 = 1 + len(ENT) + 5             # entity row width up to v5.2 (model.load_state_dict pads old checkpoints)
 F_ENT_V55 = 1 + len(ENT) + 9             # entity row width v5.3 .. v5.5
 N_ID = 13 + 1                            # identity block: brawler_stats (13) + known
 ID0, ID_KNOWN, LOS = F_ENT_V55, F_ENT_V55 + 13, F_ENT_V55 + N_ID   # LOS = wall_between, LOS + 1 = water_between
@@ -124,8 +120,7 @@ N_COND_V510 = 13 + len(SLIDERS) + 3 + 2  # + own cubes, teams / players left (Sh
 N_COND = N_COND_V510 + len(CLASSES)      # + own class one-hot (v5.11)
 COND_CLS = np.arange(N_COND_V510, N_COND)
 N_COND_V53 = 28                          # cond width up to v5.3 (10 sliders); the 2 newer sliders sit at the end
-# cond index of each slider (order SLIDERS): the first 10 after the 13 stats, the ones added later at the end, so an older
-# checkpoint's input weights zero-pad at the end (model.load_state_dict) and act the same
+# cond index of each slider (order SLIDERS): the first 10 after the 13 stats, the ones added later at the end
 COND_SLIDERS = np.r_[13:23, N_COND_V53:N_COND_V510]
 N_S = N_SELF + N_COND + N_INT            # policy vector input s = cat[self, cond, intent]; S_INT = the intent block's offset
 S_INT = N_SELF + N_COND
@@ -525,7 +520,7 @@ class ObsV5:
         return e
 
     def build(self, vec, grid, meta, ids, cmd=None, who=None, gadget=None, hyper=None):
-        """cmd (B, 2) tiles / tick (sim_plan A2, train_fast --cmd-vel): own velocity = the commanded move, as the agent gets
+        """cmd (B, 2) tiles / tick (sim_plan A2, Env.cmd_vel, ladder --cmd-vel 1): own velocity = the commanded move, as the agent gets
         it live (BSRL brain / play_live: move direction x brawler speed); entity velocities then carry the same error
         (live: matched position difference + commanded own velocity). Noisy path only. who (B, N_ENT, 4): the rows'
         owners (env_v5.Env.last_who; module doc), None = every identity unknown. gadget (B,): from_state2's (self 3; like
@@ -661,19 +656,6 @@ def brawler_stats(name):
                   num(c, "Hitpoints") / 10000, ub == "Attack", ub == "Charge", ub not in ("Attack", "Charge"),
                   num(u, "CastingRange") / 30], np.float32)
     return np.minimum(v, 2.0)    # a few rows are far out (a 29000-speed projectile, 120-tile supers)
-
-
-@functools.lru_cache(None)
-def stats_v512():
-    """{name: (v5.12 brawler_stats, current)} of the identity brawlers (hero_names) whose row v5.13 changed: a weapon
-    whose `;` Projectiles list v5.12 looked up whole read projectile speed 0, not thrown, melee. model.Policy.load_state_dict
-    moves an older checkpoint's hero_stats rows (its per-brawler embedding) to the current rows."""
-    sk, pj = _tables(); t = D.table("characters.csv", live=False); out = {}
-    for n in hero_names():
-        pr = sk.get(t[n][1].get("WeaponSkill"), {}).get("Projectiles") or ""
-        if pr and pr not in pj and skill_projectile({"Projectiles": pr}):
-            old = brawler_stats(n).copy(); old[[3, 6, 7]] = (0, 0, 1); out[n] = (old, brawler_stats(n))
-    return out
 
 
 @functools.lru_cache(None)
@@ -869,7 +851,7 @@ def _check():
     assert pv.shape == (len(PRESETS), len(SLIDERS)) and pv.min() >= 0 and pv.max() <= 2 and (preset_vec("balanced") == 1).all()
     assert preset_vec("bush_camper")[SLIDERS.index("bush_camp")] == 2 and len({tuple(r) for r in pv}) == len(PRESETS)
     assert N_INT == 13 and len(INTENTS) == 10 and INTENTS[0] == "none" and N_S == N_SELF + N_COND + N_INT == 58 and S_INT == 45
-    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.13" and N_INT_V59 == 11 and INTENTS[8:] == ("super", "check_bush")
+    assert (I_XY, I_RAD, I_LEFT) == (9, 11, 12) and OBS_VERSION == "v5.13" and INTENTS[8:] == ("super", "check_bush")
     assert (F_ENT_V55, ID0, ID_KNOWN, LOS, F_ENT_V59, CUB, F_ENT_V510, CLS, F_ENT) == (20, 20, 33, 34, 36, 36, 38, 38, 45)
     _check_id(vec, grid, meta)
     _check_cubes(vec, grid, meta)
@@ -890,15 +872,11 @@ def _check_projectiles(hs, st):
     for h in seven:   # Chester, Bea, Griff, Eve, Finx, Sirius, Starr Nova
         v = brawler_stats(h); assert v[7] == 0 and v[3] > 0 and v[6] == (h == "Shadowdemon"), (h, v)
     assert np.isclose(brawler_stats("BeeSniper")[3], 3255 / 4000) and brawler_stats("MagicalGirl")[3] == 2.0   # 15000: clipped
-    import v70_port   # the v70 brawlers (once ported): newer than every v5.12 checkpoint, and not in the counts below
+    import v70_port   # the v70 brawlers (once ported): not in the counts below
     ported = set(v70_port.PORTED_HEROES)
-    mv = {h: v for h, v in stats_v512().items() if h not in ported}
-    assert set(mv) == set(seven), sorted(mv)   # Morningstar's list is its super's: no stats column reads it
-    for h, (old, new) in mv.items():
-        assert np.array_equal(new, brawler_stats(h)) and old[7] == 1 and old[3] == 0 and np.array_equal(np.delete(old, [3, 6, 7]), np.delete(new, [3, 6, 7]))
     for h in ("Undertaker", "Leaper", "Baseball", "Samurai"):   # Mortis, Mico, Bibi, Kenji: melee, no projectile
         v = brawler_stats(h); assert v[7] == 1 and v[3] == 0 and v[6] == 0, (h, v)
-    assert brawler_stats("Enrager")[7] == 0 and "Enrager" not in mv   # Edgar's punch is a 2-tile projectile (EnragerProjectile)
+    assert brawler_stats("Enrager")[7] == 0   # Edgar's punch is a 2-tile projectile (EnragerProjectile)
     for h in ("BullDude", "ShotgunGirl", "Sniper", "Barkeep"):  # Bull's shotgun is ranged; Barley lobs
         assert brawler_stats(h)[7] == 0 and brawler_stats(h)[3] > 0, h
     k68 = np.array([h not in ported for h in hs], bool)

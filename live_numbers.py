@@ -4,8 +4,7 @@ The host runs build 68.278.1's libg and tables (about early Aug 2026). The rows 
 notes published after that build confirm (4 Aug, 1 Sep, 16 Sep and 11 Nov 2026), each with its build value and its live
 value. With the switch off (the default) nothing changes anywhere: the host and every Python reader see the build tables.
 
-Switch: `NB_LIVE_NUMBERS=1` in the environment. The trainers set it with `--live-numbers 1` (default 0,
-trainer_common.native_flags); a host boot inherits it.
+Switch: `NB_LIVE_NUMBERS=1` in the environment; a host boot inherits it.
 - the host (engine/native/loader/android_shim.c, where libg opens its csv_logic tables): each table that has rows here is
   served with those cells changed. The rows reach C through `live_numbers_gen.h`, written by `python -m live_numbers --gen`;
 - `CODE` rows: a number the host keeps in its own code (starfx.c), read through the same header and switch;
