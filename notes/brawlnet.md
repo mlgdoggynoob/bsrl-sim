@@ -40,3 +40,33 @@ and 0.23 shots that are not there per real one. What they cost policy k4 (300 ba
 
 Delay costs more than the misses. A policy that never saw a miss may cope worse: `python -m fastsim.race --only plain,eyes` measures that.
 
+## Ideas for the policy (Dec 29)
+
+High risk, high reward was the brief. Numbers are policy k4 (22.8 M decisions, cloud) unless said otherwise.
+
+| idea | how | state |
+|---|---|---|
+| Try moves out first | `tryout.py`, exam mode `*_try`, the bot's `brain_tryout`: 24 proposed actions x 16 copies x 10 decisions, half a millisecond | measured, see below |
+| Lessons from trying out | `--teach`: the same with the true state in practice, the policy is pulled to what went well | built; no gain seen in 3 M cloud decisions, too few to tell |
+| She sees her orders on their way | observation, both repos | in |
+| Every move scored by what it leads to | 6 numbers per move, one shared small network scores it | in |
+| A value function that sees everything | `NPRIV`, training only | in |
+| Practice endings | `--p-late`: battles restart from saved endgames of four players or fewer | built, for the race |
+| A handicap that grows | `--hard`: opponents get damage and HP until she wins 30 % | built, for the race |
+| Opponents that dodge | `bots()`, seat column `dodge` | in |
+| Flipped maps | `--mirror`: 100 maps from 25 | built, for the race |
+| Practice where she loses | `--weak-maps`: her wins run from 7 % on `Survival602` and `606` to 30 % on `681` (about 655 battles each) | built, for the race |
+| What to carry | `loadout.py`, 16,384 battles: shield gear 3.88 against 4.06 without, Snappy Sniping 3.92, Ambush 4.02, neither 4.06; the two gadgets and other gears are within .1 | measured in the copy only |
+| Ten decisions a second | `--ticks 2` | built, for the race |
+| The bot measures its own delay | the bot's `brain/delay.py` | in, made-up traces only |
+| Several policies vote | the last snapshots each propose actions to the try-out | not built |
+| A spoiler | a policy that is paid only for beating her, added to the league | not built |
+| A risk switch | reward weights as an input: safe for places, bold for wins, chosen by players left | not built |
+| Learn from her own matches | `brain_record_raw` recordings: fit the opponents' dodging, lead and range to the people she met | not built |
+| Rewards that evolve | several runs with other weights, the ones that place best in the exam go on | not built |
+
+Not wanted (owner): learning from pro players on Brawl TV.
+
+`python -m fastsim.race` trains the built ones from the same policy for the same time and plays the same battles. On the cloud's cores a run is seconds of a graphics
+card's work, so nothing was concluded there.
+
