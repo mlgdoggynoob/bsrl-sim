@@ -25,6 +25,7 @@ flags() { case $1 in
   D) echo "--labels new --fine 1 --crowd 2";;
   E) echo "--labels new --fine 1 --motion 1";;
   F) echo "--labels new --fine 1 --motion 1 --me 4";;
+  G) echo "--labels new --crowd 2";;
   *) echo "launch_vision: no run $1" >&2; exit 2;; esac; }
 
 step() {   # MARKER COMMAND...: once
