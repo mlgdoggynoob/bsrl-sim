@@ -52,7 +52,7 @@ CustomObject projectile / area / item rows it uses.
             area row's ShieldPercent for ShieldTicks, Tick; gadget_self.c SHIELD, Hank and Lou) whose text shows another
             percent, or another number of seconds (beyond SHIELD_TOL_S). The shield's numbers are the row's host_numbers.
   Star powers: a "live" one runs the game's own reader (nothing of ours to compare) and an "off" one is not handed out: neither
-  is flagged. A "host" / "trait" one (star_check.LIVE, what --star-powers 1 hands out besides star_audit.LIVE) is compared
+  is flagged. A "host" / "trait" one (star_check.LIVE, what env_v5.with_star_powers hands out besides star_audit.LIVE) is compared
   with the host's model of it (star_host: STAR_FX by the card's Type for starfx.c's effects, STAR_TRAIT for the trait cards;
   host effects, and the numbers the host uses with their units, from the card's Values and starfx.c's #defines):
     effect  the text's effects (STAR_WORDS: heal, shield, speed, reload, stun, slow, damage_dealt, damage_taken, super) differ

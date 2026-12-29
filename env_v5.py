@@ -12,53 +12,49 @@ Solo and duo are still Solo Showdown underneath (teams only change who can hurt 
 team-based end and cube drops are the host's. MAEnv's rank / place reward is per player ((n - rank) / (n - 1)); `Env`
 holds a grouped agent's final transition until its team's rank is known and swaps in the team's place / win
 (`team_ranks`). Solo players: unchanged.
-Hard scenarios (scenarios.py, cfg "scenario"): Env runs the scripted set-up before MAEnv's trackers start
-(_start_battle), sends the scenario's forced storm ring and events every step, ends the battle at its horizon, keeps a
-trace and puts the scores / pass into the agent's episode row ("scn").
-Aux-head labels (trainer --aux-w, model.Policy.aux), from the sim's true state: `Env.aux_now(ids)` at poll time (AUX
-row: true positions, alive enemies, own index, gas margin, hidden enemies in bushes by sector), and the enemy damage
-taken per step `te` in every transition's terms.
-Intents (intent.py, behaviour design 4; on iff Env.intent_scale > 0 = trainer --intent-scale): `Env.intents(ids, o,
-cond)` after the observation build gives the (B, N_INT) block of s (all zeros when off). Per agent and battle: free
-(always none) or steered (p_steer); a steered agent's planner tick (every INTENT_EVERY decisions, staggered by player
+Labels from the sim's true state: `Env.aux_now(ids)` at poll time (AUX row: true positions, alive enemies, own index, gas
+margin, hidden enemies in bushes by sector), and the enemy damage taken per step `te` in every transition's terms.
+The policy's vector input s = cat[self, cond, intent] of a poll: `policy_s(env, ids, o)` (rule_player, ladder).
+Intents (intent.py, behaviour design 4; on iff Env.intent_scale > 0): `Env.intents(ids, o, cond)` after the observation
+build gives the (B, N_INT) block of s (all zeros when off). Per agent and battle: free (always none) or steered (p_steer); a steered agent's planner tick (every INTENT_EVERY decisions, staggered by player
 index, and the decision right after an achieved end) with no active intent takes the rule planner's pick with p_plan
-(Env.planner = planner.RulePlanner, trainer --p-plan; its "none" = free play), a random valid intent with p_rand_intent,
+(Env.planner = planner.RulePlanner; its "none" = free play), a random valid intent with p_rand_intent,
 else none; at a tick with a held planner intent the planner may preempt it (planner.preempts; random intents never).
-Battles tagged "intent": "plan" (evalp_plan) ask the planner at every tick; any other "intent" tag (evals, scenarios:
-"none") and native-AI battles (BC) stay none. The world target is kept per agent; reward and ends are computed in
+Battles tagged "intent": "plan" ask the planner at every tick; any other "intent" tag ("none": ladder, rule_player) and
+native-AI battles stay none. The world target is kept per agent; reward and ends are computed in
 _finish_step on the true positions: reward += intent_scale x intent.step_reward, transition term "i_rew" (the scaled
-part; the trainers' rew_int), episode rows "intents" {kind: [started, achieved, timeout, invalid]} (a preempted intent
+part), episode rows "intents" {kind: [started, achieved, timeout, invalid]} (a preempted intent
 has no end), "plan_rules" {rule: [picked, started, preempted]} (planner agents), "intent_mode" free | steered and terms
-"i_rew". Two optional end / pay rules (trainer flags, default off): int_gas (--int-gas 1) ends an intent as invalid when I
-stand in the gas or its point / tile target is in the gas (the gas wins over any goal); int_quiet (--int-quiet 1) pays no
+"i_rew". Two optional end / pay rules (Env attributes, default 0 = off): int_gas ends an intent as invalid when I
+stand in the gas or its point / tile target is in the gas (the gas wins over any goal); int_quiet pays no
 intent reward (the potential still moves, so nothing is caught up later) for move_to / hold / farm / regroup / plain hide
 while an enemy I see is within my main attack range, so the intent stream never pays for walking away from a fight
-(engage, super, check_bush, avoid, hide quiet keep their pay). `Env.last_why` = per row of the last intents() call the reason of the active intent ("random" or the planner's)
-or of the planner's none (replay frames). The planner's role rules' modes (intent.py "Modes": super escape, hide quiet)
+(engage, super, check_bush, avoid, hide quiet keep their pay). `Env.last_why` = per row of the last intents() call the reason of the
+active intent ("random" or the planner's) or of the planner's none. The planner's role rules' modes (intent.py "Modes": super escape, hide quiet)
 are scored in _intent_step from the true state: the threat's distance / my sight of it, a main attack fired (acts fire 1
 and an ammo bar spent).
 Identity (obs v5.6): every poll sets `Env.last_who` = who(ids, vec), the owner player / brawler / side of each fair
 observation row, read from the host's snap2 dump of that response (F_STATE; no host change) and matched to the rows by
 position; obs_v5.ObsV5.build(..., who=env.last_who) turns it into the identity columns (with the identity noise).
-Gadgets (obs v5.7, issue #3, off by default): make_battle_fn(gadgets=True) / with_gadgets (trainer --gadgets 1) give
+Gadgets (obs v5.7, issue #3, off by default): make_battle_fn(gadgets=True) / with_gadgets give
 every player one of its brawler's gadget cards; Env.gadget(ids) = whether the agent's gadget can be used now, from the
 host's gadget state (NbeResp gad_*), for obs_v5's self 3 (ObsV5.build(..., gadget=)). The native AI's gadget use is not
-in the BC labels (the controller records have no gadget calls).
-Hypercharge (obs v5.8, issue #4, off by default): make_battle_fn(hyper=True) / with_hyper (trainer --hyper 1) equip every
+in its action labels (Env.record; the controller records have no gadget calls).
+Hypercharge (obs v5.8, issue #4, off by default): make_battle_fn(hyper=True) / with_hyper equip every
 player's hypercharge card (a brawler without one gets none); Env.hyper(ids) = whether the agent can activate it now, from
 the host's hypercharge state (NbeResp hyp_*, native/loader/hyper.c), for obs_v5's self 4 (ObsV5.build(..., hyper=)).
-Star powers (issue #20, off by default, no observation change): make_battle_fn(star_powers=True) / with_star_powers (trainer
---star-powers 1) give every player one of its brawler's star power cards (div "star", offline.c my_player_ctor), drawn
+Star powers (issue #20, off by default, no observation change): make_battle_fn(star_powers=True) / with_star_powers
+give every player one of its brawler's star power cards (div "star", offline.c my_player_ctor), drawn
 from the cards the star power probe found read by this build plus the ones the host re-implements and star_check confirmed
 (star_audit.equipped); a brawler with none gets none. The
 policy does not see which card it carries.
-Shot reveal (issue #92, off by default, no observation change): with Env.shot_reveal (trainer --shot-reveal 1) the
+Shot reveal (issue #92, off by default, no observation change): with Env.shot_reveal = 1 the
 Python visibility rules on true positions (fair_vis: the intents' hide / quiet tests and scenes, slider_terms: bush_camp /
 bush_control / the visible-enemy counters, aux_now: the hidden-in-a-bush labels) reveal a brawler on a bush tile while
 its main attack runs, as the host's observation already does (bush_attack_reveal.patch: env.c g_attack, encode.c):
 an attack = an ammo drop between two responses, assumed to start halfway between them, running for its weapon
 ActiveTime (attack_ticks; shot_reveal()). Off: a brawler in a bush stays hidden while it shoots (the shortcut before).
-Gears (issue #51, off by default, no observation change): make_battle_fn(gears=True) / with_gears (trainer --gears 1) give
+Gears (issue #51, off by default, no observation change): make_battle_fn(gears=True) / with_gears give
 every player two gears of different kinds (div "gear", offline.c my_player_ctor -> gear.c), drawn from the gears its
 brawler may carry (gear_boosts.csv: Rare gears all, the others the listed heroes that are not HeroDeprecated; libg's
 0xae2aa4) whose effect gear_check confirmed (gear_check.LIVE); a brawler with fewer gets fewer. The policy does not see them.
@@ -74,11 +70,6 @@ SKIP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skip.json"
 
 def _skip():
     return json.load(open(SKIP_FILE)) if os.path.exists(SKIP_FILE) else {}
-
-
-def SC():
-    import scenarios                                     # lazy: only scenario battles (cfg "scenario") use it
-    return scenarios
 
 
 def _off(r):
@@ -205,11 +196,11 @@ NATIVE_PROFILES = ("none", "human", "hard", "brutal")   # the host's NB_BOT_PROF
 
 
 def native_profiles(spec):
-    """--native-profile "none,human,hard" -> ["none", "human", "hard"] (instance i plays profile [i % len]); "" -> None"""
+    """profile list "none,human,hard" -> ["none", "human", "hard"] (instance i plays profile [i % len]); "" -> None"""
     if not spec: return None
     ps = [p.strip() for p in spec.split(",") if p.strip()]
     bad = [p for p in ps if p not in NATIVE_PROFILES]
-    if bad: raise SystemExit("--native-profile: unknown %s (one of %s)" % (bad, ", ".join(NATIVE_PROFILES)))
+    if bad: raise SystemExit("native profile: unknown %s (one of %s)" % (bad, ", ".join(NATIVE_PROFILES)))
     return ps
 
 
@@ -348,14 +339,14 @@ _PLC = {k: getattr(P.Player, k).offset // 4 for k, _ in P.Player._fields_}   # f
 _PL_FAST = _PLW * 4 == C.sizeof(P.Player) and all(t is C.c_int32 or (getattr(t, "_type_", None) is C.c_int32 and k == "reserved")
                                                    for k, t in P.Player._fields_)
 _PL_COLS = [_PLC[k] for k in _PL] + [_PLC["reserved"] + 2] if _PL_FAST else None   # slider_terms' columns: _PL + team
-# behaviour counters per player and battle (row["beh"]; scorecard's per-preset / slider-slope metrics), steps unless noted:
+# behaviour counters per player and battle (row["beh"]), steps unless noted:
 # alive, on a bush tile, hidden by a bush from an enemy whose screen it is on, enemy in range with >= 40 % hp, in gas,
 # a living mate, mate 1.5-4 tiles, mate < 1 tile, mate distance (tiles, summed), visible enemy <= 12 tiles, its distance /
 # own range (summed), damage dealt / 1000, box damage / 1000, then cubes held: max, at the end; then near the gas (gas_safe)
 BEH = ("alive", "bush", "hidden", "engaged", "gas", "mate", "mate_band", "clump", "mate_tiles", "near", "range_ratio",
        "dealt", "box", "cubes_max", "cubes_end", "gas_near")
 # per-slider factors on the terms so each is worth ~0.5 per battle at weight 1 (0.5 / mean per-battle sum of |term| per
-# player, norm_from; against the 8 of place + win). Measured 2026-11-24 on the native AI (the BC target), on main after
+# player, norm_from; against the 8 of place + win). Measured 2026-11-24 on the native AI, on main after
 # #34-#38 plus Trio's no respawn shield in the gas: `env_v5 --n 3 --minutes 15 --native 1` = 822 battles / 8199 player
 # rows, random maps / brawlers, half in teams, then `--norm`. Re-measure when the terms or the host's rules change, or the
 # policy is far from the native AI.
@@ -365,14 +356,14 @@ NORM_MEASURED = {"bush_camp": 0.2449, "collect": 0.0747, "protect": 0.3754, "ret
 
 
 def slider_norm(spec):
-    """--slider-norm: '' = all 1.0 (terms as computed), 'measured' = NORM_MEASURED, else a JSON file {slider: factor}"""
+    """Env.slider_norm: '' = all 1.0 (terms as computed), 'measured' = NORM_MEASURED, else a JSON file {slider: factor}"""
     d = {} if not spec else NORM_MEASURED if spec == "measured" else json.load(open(spec))
     return np.array([float(d.get(k, 1.0)) for k in SL])
 
 
 def sample_sliders(rng, n, mode="uniform"):
-    """(n, len(SL)) per-battle slider weights 0-2. uniform: U(0, 2) each (the original sampler, same draws). mix (train
-    --slider-sample mix): per player 40 % uniform, 40 % a preset + N(0, 0.3) (density where people steer), 10 % an exact
+    """(n, len(SL)) per-battle slider weights 0-2. uniform: U(0, 2) each (the original sampler, same draws). mix
+    (Env.slider_sample "mix"): per player 40 % uniform, 40 % a preset + N(0, 0.3) (density where people steer), 10 % an exact
     preset, 10 % sparse (all 0.5, one or two sliders at 2: single-style coverage)"""
     if mode == "uniform": return rng.uniform(0, 2, (n, len(SL)))
     names = list(O.PRESETS); w = np.zeros((n, len(SL)))
@@ -606,13 +597,42 @@ def _new_bushes(sl, ap, tx, ty, n):
 # sector (0 = right, clockwise as the y-down screen; centred on k x 45 degrees) an enemy hidden from me (fair rule) in a
 # bush within 5 tiles (1500 units: the design's "hidden enemy near me", beyond the 900-unit bush reveal)
 AUX = {"tpos": (0, (MAXN, 2)), "talive": (2 * MAXN, (MAXN,)), "me": (3 * MAXN, ()), "gm": (3 * MAXN + 1, ()), "be": (3 * MAXN + 2, (8,))}
-AUX_W = 3 * MAXN + 10   # labels only (no checkpoint holds them): the layout may change freely
+AUX_W = 3 * MAXN + 10   # labels only: the layout may change freely
 BUSH_NEAR = 1500.0
 
 
 def aux_split(A):
     """(B, AUX_W) aux_now rows -> {name: (B, ...) array} (AUX layout)"""
     return {k: A[:, o:o + int(np.prod(sh, dtype=int))].reshape((len(A),) + sh) for k, (o, sh) in AUX.items()}
+
+
+def hero_table():
+    """{item name: {name, display, stats, speed}} for obs_v5.hero_names (id_lut order), what fastsim.export tells the bot of
+    every brawler; display = texts.csv EN (upper case on the countdown / brawler cards), speed = characters.csv Speed
+    (units / s) -> tiles per 50 ms tick"""
+    t, tx = D.table("characters.csv"), _texts()
+    names, lut = O.id_lut(); cls = O.cls_lut(); out = {}
+    for k, n in enumerate(names):
+        r = t[n][1]; item = (r.get("ItemName") or n).strip().lower()
+        out[item] = {"name": n, "display": tx.get(r.get("TID") or "", item.upper()), "row": k,
+                     "stats": [round(float(v), 6) for v in lut[k]], "speed": float(r.get("Speed") or 0) / 20 / 300,
+                     "cls": [float(v) for v in cls[k]]}   # the class one-hot (obs_v5.CLASSES)
+    return out
+
+
+def _texts():
+    """texts.csv TID -> EN (the game's localisation table, next to csv_logic in the APK assets)"""
+    import csv
+    p = os.path.join(D.ASSETS, "localization", "texts.csv")
+    if not os.path.exists(p): return {}
+    with open(p, encoding="utf-8", newline="") as f:
+        return {r[0]: r[1] for r in list(csv.reader(f))[2:] if len(r) > 1}
+
+
+def policy_s(env, ids, o):
+    """the policy's vector input s = cat[self, cond, intent] of a poll (+ o["intent"] = the block, o["i_why"] = its reasons)"""
+    c = env.cond(ids); o["intent"] = env.intents(ids, o, c); o["i_why"] = getattr(env, "last_why", None)
+    return np.concatenate([o["self"], c, o["intent"]], 1)
 
 
 def gadget_ready(r, p):
@@ -665,7 +685,7 @@ POWER_BOX = 16000120       # characters.csv data id of the Showdown power box (a
 @functools.lru_cache(4096)
 def _hero_rows(chrs):
     """(16,) int64 obs_v5.id_row of a battle's tag brawlers, -1 past them (Env.who; copy before changing it)"""
-    return np.array([O.id_row(c) for c in chrs] + [-1] * 16, np.int64)[:16]   # --int-quiet: no pay while an enemy is in my range
+    return np.array([O.id_row(c) for c in chrs] + [-1] * 16, np.int64)[:16]   # int_quiet: no pay while an enemy is in my range
 
 
 class Env(MAEnv):
@@ -677,12 +697,12 @@ class Env(MAEnv):
     Intents (module doc): intents(ids, o, cond) -> the block; reward += intent_scale x intent reward (term "i_rew")."""
     crashes = []
     slider_scale = 1.0
-    slider_sample = "uniform"     # train --slider-sample
-    slider_norm = np.ones(len(SL))   # train --slider-norm (env_v5.slider_norm)
+    slider_sample = "uniform"     # or "mix" (sample_sliders)
+    slider_norm = np.ones(len(SL))   # env_v5.slider_norm
     dead_aids = set()   # agents respawning right now (host: duo / trio knock-out with a living mate, 17 s): dead(ids)
     resp = {"out": 0, "back": 0, "wiped": 0}   # knock-outs into respawn, respawns, waits ended by the team's wipe
-    record = False    # True: battles with cfg "native_ctl" put the native AI's action into the transition terms ("_act": BC labels)
-    # sim_plan B3 (train_fast --cube-shaping K): the flat per-cube reward becomes potential shaping on the cubes held,
+    record = False    # True: battles with cfg "native_ctl" put the native AI's action into the transition terms ("_act")
+    # sim_plan B3 (cube_k = K > 0): the flat per-cube reward becomes potential shaping on the cubes held,
     # K x (gamma x held_after - held_before), held = NbePlayer.cubes_total (the host zeroes it at a team knock-out, as Duo
     # Showdown does) and 0 once eliminated, so losing the cubes gives their reward back.
     cube_k, cube_gamma = 0.0, 0.999
@@ -692,12 +712,12 @@ class Env(MAEnv):
     # changed (live_check: ~1.7 refreshes per battle)
     MAP_EVERY = 10
     # intents (module doc; intent.py): off at intent_scale 0 (block all zeros, no reward, no random draws)
-    intent_scale = 0.0             # train --intent-scale (start 0.25)
-    p_steer, p_rand_intent = 0.7, 0.3   # train --p-steer, --p-rand-intent (design 4.4)
-    p_plan, planner = 0.0, None    # train --p-plan: the rule planner's share at a tick; planner.RulePlanner (None = off)
-    int_gas, int_quiet = 0, 0      # train --int-gas / --int-quiet (module doc; r54: r53 followed intents into the gas and stopped shooting)
-    shot_reveal = 0                # train --shot-reveal 1: the Python visibility rules reveal a brawler attacking from a bush (module doc)
-    intent_jitter = O.NOISE["jitter"]   # per-episode sigma range of the target offset noise (10-tile units; trainer --noise 0: none)
+    intent_scale = 0.0             # start 0.25
+    p_steer, p_rand_intent = 0.7, 0.3   # design 4.4
+    p_plan, planner = 0.0, None    # the rule planner's share at a tick; planner.RulePlanner (None = off)
+    int_gas, int_quiet = 0, 0      # module doc (without them r53 followed intents into the gas and stopped shooting)
+    shot_reveal = 0                # 1: the Python visibility rules reveal a brawler attacking from a bush (module doc)
+    intent_jitter = O.NOISE["jitter"]   # per-episode sigma range of the target offset noise (10-tile units; clean observations: (0, 0))
     INTENT_EVERY = 10              # decisions between planner ticks (1 s at ticks 2)
 
     def __init__(self, *a, **kw):
@@ -777,14 +797,8 @@ class Env(MAEnv):
     def _send_step(self, i, acts):
         s = self.I[i]; s.wc = None; s.nstep = getattr(s, "nstep", 0) + 1; self._map_now = s.nstep % self.MAP_EVERY == 0
         try:
-            if getattr(s, "scn", None) is not None: SC().send_step(self, i, acts)   # scenario: its events + forced storm ring
-            else: super()._send_step(i, acts)
+            super()._send_step(i, acts)
         finally: self._map_now = False
-
-    def _battle_over(self, i, r):
-        s = self.I[i]; sc = getattr(s, "scn", None)
-        if sc is not None and r.tick - s.start_tick >= sc["horizon"]: return True   # a scenario ends at its horizon
-        return super()._battle_over(i, r)
 
     def _labels(self, s, r):
         """player -> [move, fire, aim, dist] the native AI did this step: the rules of nirkt's collect_demos4 (move = the
@@ -810,17 +824,8 @@ class Env(MAEnv):
         return super()._restart(i, why)
 
     def _start_battle(self, i, r):
-        s = self.I[i]; s.wc = None; scn = (s.cfg or {}).get("scenario")
-        if scn:                                          # hard scenario: scripted set-up first, r (= s.inst.resp) is its end state
-            from nbpc.instance import InstanceDead
-            try: SC().preroll(self, i)
-            except InstanceDead as e: s.scn = None; return self._restart(i, "scenario pre-roll: %s" % e)   # the item is lost
+        s = self.I[i]; s.wc = None
         super()._start_battle(i, r)
-        s.scn = SC().start(self, s) if scn else None     # its trace (scores at the episode's end)
-        if scn and 0 not in s.agents:                    # the agent did not survive the set-up: an invalid row, no battle
-            self.episodes.append({"seed": int(s.cfg["seed"]), "player": 0, "rank": None, "win": None, "ticks": 0, "steps": 0, "ret": 0.0,
-                                  "terms": {}, "storm_death": 0, "truncated": True, "restart": False, "tag": s.cfg.get("tag"), "ctl": s.ctl,
-                                  "invalid": "agent out after the scenario set-up", "scn": None})
         s.hold = {}                                      # player -> its final transition, held until the team's rank is known
         s.it = {}                                        # player -> intent state (Env.intents)
         tag = s.cfg.get("tag") or {}
@@ -850,7 +855,6 @@ class Env(MAEnv):
         T, extra = self._slider_step(s, r)
         n0, e0 = len(self._trans), len(self.episodes)
         lab = self._labels(s, r) if self.record and s.cfg.get("native_ctl") else {}
-        if getattr(s, "scn", None) is not None: SC().trace(s.scn, r, lab.get(0) if s.cfg.get("native_ctl") else s.acts.get(0))
         n = tag_n(s.cfg.get("tag")); pls = [r.pl[p] for p in range(n)]
         s.pos = {p: (q.x, q.y) for p, q in enumerate(pls)}; s.ptick = r.tick; s.pjump = {int(r.jumps[k][0]) for k in range(r.njumps)}
         g = np.array((s.cfg.get("tag") or {}).get("groups") or [0] * n)
@@ -902,7 +906,7 @@ class Env(MAEnv):
 
     def _rewrite_trans(self, s, n0, T, extra, lab, wait, respawned, shaped, irew, te):
         """MAEnv's transitions of this step (from n0): no hp gain for a respawn refill, cube shaping, the intent reward
-        (term i_rew), the slider reward + terms, the BC label (_act), dead, te"""
+        (term i_rew), the slider reward + terms, the native AI's action (_act), dead, te"""
         Tl = T.tolist()
         for k in range(n0, len(self._trans)):
             aid, rew, fin, t, rank = self._trans[k]; p = aid & 15
@@ -930,7 +934,7 @@ class Env(MAEnv):
 
     def _episode_rows(self, s, sl, e0):
         """the episode rows MAEnv wrote this step (from e0): slider sums / weights / behaviour counters, the intent
-        counts, the scenario's scores"""
+        counts"""
         for row in self.episodes[e0:]:
             p = row["player"]; row["ret"] += float(sl["ret"][p]); row["sliders"] = [round(float(v), 3) for v in sl["w"][p]]
             for keys, src in ((_SK, "sum"), (_SNK, "sumw"), (_SAK, "asum")):
@@ -941,8 +945,6 @@ class Env(MAEnv):
                 row["ret"] += st["sum"]; row["terms"]["i_rew"] = round(st["sum"], 4); row["intent_mode"] = "steered" if st["steer"] else "free"
                 row["intents"] = {k: list(v) for k, v in st["cnt"].items() if v[0]}
                 if st.get("rules"): row["plan_rules"] = {k: list(v) for k, v in st["rules"].items()}
-            if getattr(s, "scn", None) is not None and p == 0 and (row["tag"] or {}).get("scn"):   # the scenario's agent
-                row["scn"] = {"name": s.scn["name"], "item": s.scn["item"], "battle": s.scn["battle"], "pre": s.scn["pre"], **SC().score(s.scn)}
 
     # ------------------------------------------------------------------ intents (intent.py, design 4)
     def intents(self, ids, o=None, cond=None):
@@ -953,7 +955,7 @@ class Env(MAEnv):
         target > 2 tiles away; random intents never). The offset is the target's true world point (an anchored player:
         where it is now) minus the true own position, plus the episode's detector jitter. o / cond = this poll's
         observation / conditioning rows (what the planner reads). Sets last_why: per row the active intent's reason, or
-        the planner's reason for none at its last tick (None: no reason; replay frames)."""
+        the planner's reason for none at its last tick (None: no reason)."""
         ids = np.asarray(ids, np.int64); B = len(ids)
         if not self.intent_scale or not B: self.last_why = None; return np.zeros((B, O.N_INT), np.float32)
         by = {s.battle: s for s in self.I}; rg = self._ir(); ws = {}; why = [None] * B
@@ -984,9 +986,8 @@ class Env(MAEnv):
         return I.encode(kind, dx, dy, rad, lf)
 
     def _intent_agent(self, s, p):
-        """per agent and battle: free (always none) or steered (p_steer); tag "intent" "plan" (evalp_plan battles): steered
-        with every tick the planner's (needs Env.planner); any other tag "intent" (evals / scenarios: "none") or a
-        native-AI battle (BC): free"""
+        """per agent and battle: free (always none) or steered (p_steer); tag "intent" "plan": steered with every
+        tick the planner's (needs Env.planner); any other tag "intent" ("none") or a native-AI battle: free"""
         rg = self._ir(); mode = (s.cfg.get("tag") or {}).get("intent"); fixed = mode is not None or bool(s.cfg.get("native_ctl"))
         plan = mode == "plan" and self.planner is not None and not s.cfg.get("native_ctl")
         st = s.it[p] = {"steer": plan or ((not fixed) and rg.random() < self.p_steer), "n": 0, "act": None, "replan": False,
@@ -1220,14 +1221,14 @@ class Env(MAEnv):
 
     @staticmethod
     def _gas_ends(w, p, q, px, py):
-        """--int-gas: the gas ends the intent (me in the gas, or a point / tile target in it)"""
+        """int_gas: the gas ends the intent (me in the gas, or a point / tile target in it)"""
         tx_, ty_ = min(max(int(px // 300), 0), w["W"] - 1), min(max(int(py // 300), 0), w["H"] - 1)
         return I.gas_margin_t(int(w["tx"][p]), int(w["ty"][p]), w["ring"], w["W"], w["H"]) < 0 or \
             (q < 0 and I.gas_margin_t(tx_, ty_, w["ring"], w["W"], w["H"]) < 0)
 
     def aux_now(self, ids):
         """(B, AUX_W) aux-head labels of the agents of the last poll() from the true state of their battle's current
-        response (as train_ppo.priv): AUX layout. The fair visibility rule as nbpc.fair / slider_terms: camera x clamped
+        response: AUX layout. The fair visibility rule as nbpc.fair / slider_terms: camera x clamped
         to [3000, W x 300 - 3000], in view iff |dx| < 4500 and -3500 < dy < 2900, a brawler on a bush tile hidden beyond
         900 units (Env.shot_reveal: not while its main attack runs, sl["atk"]); bushes = the live slider mask sl["bush"]."""
         ids = np.asarray(ids, np.int64); B = len(ids); out = np.zeros((B, AUX_W), np.float32)
@@ -1500,6 +1501,10 @@ def _check_roster():
     assert all(O.id_row(f) >= 0 for f in fs)                                    # forms keep their identity rows
     cfg = make_battle_fn(10, seed0=7)(np.random.default_rng(1), 0)
     assert set(cfg["tag"]["chr"]) <= set(hs), cfg["tag"]["chr"]
+    table = hero_table()
+    assert len(table) == len(O.hero_names()) and all(len(v["stats"]) == 13 for v in table.values())
+    assert table["shelly"]["name"] == "ShotgunGirl" and table["shelly"]["display"] == "SHELLY" and abs(table["shelly"]["speed"] - 770 / 6000) < 1e-9
+    assert table["piper"]["name"] == "Sniper" and np.allclose(table["piper"]["stats"], O.brawler_stats("Sniper"), atol=1e-6)
     gc = gadget_cards()                                                         # Disabled TRUE (Driller_Proto, Baseball_Proto): out
     assert len(gc["Driller"]) == 2 and len(gc["Baseball"]) == 2, (gc.get("Driller"), gc.get("Baseball"))
 
@@ -1760,7 +1765,7 @@ def _check_intents(players, tiles, NS):
     env.I = [battle()]; ids = np.array([16, 19])
     assert not env.intents(ids).any() and env.I[0].it == {} and "i_rew" not in step(mk())[0][1]   # off: zeros, no state, no term
     env.intent_scale, env.p_steer, env.p_rand_intent, env.intent_jitter = 0.25, 1.0, 1.0, (0.0, 0.0)
-    for tag, cfg in (({"intent": "none"}, {}), ({}, {"native_ctl": True})):       # eval / scenario tag, BC: always none
+    for tag, cfg in (({"intent": "none"}, {}), ({}, {"native_ctl": True})):       # tag "none", native AI: always none
         env.I = [battle(tag, **cfg)]
         assert not any(env.intents(ids).any() for _ in range(12)) and not env.I[0].it[0]["steer"]
     env.I = [battle()]; first = {}
@@ -1843,7 +1848,7 @@ def _check_intents(players, tiles, NS):
     step(mk(p0_ammo=1000)); assert st["act"] is None and st["cnt"]["hide"][3] == n_inv + 1
     s.sl["bush"][5, 5] = False
     s.acts = {}
-    # --int-gas: me in the gas (ring 6 covers p0's tile 5) or a point target in it -> invalid, no pay; off: kept
+    # int_gas: me in the gas (ring 6 covers p0's tile 5) or a point target in it -> invalid, no pay; off: kept
     gas = lambda: NS(**{**vars(mk(p0_x=2250)), "reserved": [6] + [0] * 7})
     st["act"] = mv(); step(gas()); assert st["act"] is not None                                          # off: still on
     env.int_gas = 1; st["act"] = mv(); n_inv = st["cnt"]["move_to"][3]; tr = step(gas())
@@ -1851,7 +1856,7 @@ def _check_intents(players, tiles, NS):
     st["act"] = I.new(dict(kind="move_to", q=-1, pt=(1650.0 + 900, 1650.0 + 9000)), 9.0)                   # target tile (8, 35): in the gas at ring 6
     tr = step(NS(**{**vars(mk(p0_x=1650 + 2400, p0_y=1650 + 2400)), "reserved": [6] + [0] * 7})); assert st["act"] is None and tr[0][0] == 0
     env.int_gas = 0
-    # --int-quiet: a move_to step toward its target pays 0 while an enemy I see is within my range (p1 3 tiles away), the
+    # int_quiet: a move_to step toward its target pays 0 while an enemy I see is within my range (p1 3 tiles away), the
     # potential still moves (no catch-up later); off / an engage intent / the enemy out of range: paid
     far = lambda: I.new(dict(kind="move_to", q=-1, pt=(1650.0 + 2700, 1650.0)), 9.0)
     st["act"] = far(); assert step(mk(p0_x=2250, p1_x=2550, p1_y=1650))[0][0] > 0                                # off: paid
@@ -1863,7 +1868,7 @@ def _check_intents(players, tiles, NS):
     tr = step(mk(p0_eliminated=1)); assert tr[0][0] == 0 and st["cnt"]["move_to"][3] >= 1                  # knocked out: invalid
     row = env.episodes[-1]; got = sum(t.get("i_rew", 0.0) for a, _, _, t, _ in env._trans if a == 16)
     assert np.isclose(row["terms"]["i_rew"], round(got, 4)) and np.isclose(row["ret"], got) and row["intent_mode"] == "steered"
-    assert row["intents"] == {k: v for k, v in st["cnt"].items() if v[0]} and row["intents"]["move_to"][3] == 3, row   # 1 knocked out + 2 --int-gas ends
+    assert row["intents"] == {k: v for k, v in st["cnt"].items() if v[0]} and row["intents"]["move_to"][3] == 3, row   # 1 knocked out + 2 int_gas ends
 
 
 def _check_planner(players, tiles, NS):

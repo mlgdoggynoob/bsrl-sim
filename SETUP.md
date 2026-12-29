@@ -9,9 +9,9 @@ project's changes already applied (README "Credits"). `setup.sh` builds it.
 git clone https://github.com/mlgdoggynoob/bsrl-sim && cd bsrl-sim
 ./setup.sh                                                         # ~10 min the first time
 source env.sh
-python -m obs_v5 && python -m model && python -m env_v5 --check   # self-checks: no battle, need the game files
+python -m fastsim && python -m obs_v5 && python -m env_v5 --check   # self-checks: no battle, need the game files
 python -m live_check --n 2 --minutes 8                             # boots the host: teams, respawn, maps, HUD mask
-python -m train_ppo --run t --smoke                                # 3-update plumbing check of the trainer
+python -m fastsim.train --run t --minutes 2                        # two minutes of practice in fastsim (README "Train a policy")
 ```
 
 The game build is not stored in this repository. `setup.sh` downloads it (1.2 GB) once into `work/` from `APK_URL`, by default
@@ -262,7 +262,7 @@ result with `engine/`:
 - `facing_sync.patch` (a diff on top of `bolt_overdrive.patch`, from nirkt's nb_gpu_compositing 116e3c4): brawlers turn to
   their aim / walking direction in rendered frames (`env.c` `facing_sync` copies the simulation's facing +0x324 and walking
   direction +0x320 into the client's characters, which the offline snapshot never sends). Rendering only; off unless
-  `NBHOST_FACING=1`, which `policy_video.py` sets (docs/RECORDING.md).
+  `NBHOST_FACING=1`.
 - `repeat_masked.patch` (issue #63, a diff on top of `facing_sync.patch`): the four REPEAT gadgets that stayed in
   `g_masked` work and are unmasked. Darryl's spin recharges his super by CustomValue6 / 4000 of it per enemy hit
   (`gadget.c` `gadget_root_post`); Bea's bees and Amber's flames (TravelType 8 projectiles) get the circling angle (+0x454)
@@ -605,7 +605,8 @@ downloaded game build, default `work/`), `SIM_VENV`.
 ## An NVIDIA RTX PC (WSL2)
 
 Written for an RTX 5070 Ti with a Ryzen 7 7800X3D (8 cores, 16 threads) and 32 GB of RAM; the same steps fit other
-RTX cards. Measure with `python -m bench_hw` rather than trusting the numbers here: they were not measured on that PC.
+RTX cards. Practice (`fastsim`) uses the card and the CPU cores and boots no game host; the exam and the live checks boot
+hosts, which run on the CPU.
 
 1. **Driver.** WSL2 uses the Windows NVIDIA driver; install no Linux driver inside WSL. `nvidia-smi` in WSL shows the
    driver's CUDA Version, which must be at least the torch build's (`python -c "import torch; print(torch.version.cuda)"`).
@@ -614,8 +615,8 @@ RTX cards. Measure with `python -m bench_hw` rather than trusting the numbers he
    is one today; to pick one: `TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 ./setup.sh` (delete `.venv`'s
    torch first: setup.sh skips the install when torch imports).
 3. **WSL2 memory.** WSL2 gets half of the PC's RAM by default (16 GB of 32). One instance (qemu + the host, a
-   10-player battle) used about 1.6 GB in a cloud test (bench_hw, system qemu), so 16 GB holds about 7 instances with
-   4 GB left for the trainer, and 26 GB about 13. In
+   10-player battle) used about 1.6 GB in a cloud test (system qemu), so 16 GB holds about 7 instances with
+   4 GB to spare, and 26 GB about 13 (`N=` of `launch_fast.sh exam`; no measure for practice). In
    `%UserProfile%\.wslconfig`:
    ```ini
    [wsl2]
@@ -624,16 +625,13 @@ RTX cards. Measure with `python -m bench_hw` rather than trusting the numbers he
    swap=8GB
    ```
    then `wsl --shutdown` and open WSL again. Leave the rest to Windows (MuMu, the browser).
-4. **Measure.** `python -m bench_hw --json work/bench_hw.json` (about 10 minutes: one boot per instance count) prints
-   the GPU math settings that are faster here and a `train_fast` command line with `--n`, `--workers` and
-   `--update-threads` for this PC. `--hosts 0` skips the host sweep.
-5. **Train.** The GPU flags are all off by default: `--tf32 1` (TF32 matmuls), `--cudnn-bench 1` (cuDNN autotune),
-   `--amp 1` (bf16 autocast in the update; the actor stays float32). They change the update's math slightly (bench_hw
-   prints by how much), so compare a short run's kl_bc / clipfrac with an fp32 run before a long one. The hosts
-   (CPU) are usually the limit, not the GPU: progress.jsonl's `t_poll_build_act_rest` and `update_s` show which.
+4. **Measure.** `bash launch_fast.sh measure` (about 5 minutes) finds the fastest `fastsim.train` settings for this PC and saves
+   them; `--auto 1`, which `launch_fast.sh practice` sets, uses them. Measured on such a PC under Windows: 498,000 decisions a second
+   with learning (`notes/fastsim.md`).
+5. **Train.** `bash launch_fast.sh practice HOURS`, then `exam` and `export` (README "Train a policy").
 
-Notes: `nbpc.maenv`'s VRAM guard (`NBENV_MAX_VRAM_MB`) reads AMD's sysfs file and reads 0 on NVIDIA (training mode
-does not use the GPU in the hosts; only client-mode rendering does). The patched qemu (`engine/native/qemu/build.sh`)
+Notes: `nbpc.maenv`'s VRAM guard (`NBENV_MAX_VRAM_MB`) reads AMD's sysfs file and reads 0 on NVIDIA (the hosts
+use the GPU only to render). The patched qemu (`engine/native/qemu/build.sh`)
 is about 2x faster than the system `qemu-aarch64`: if `setup.sh` printed "qemu build failed", fix that first.
 
 ## fastsim on Windows without WSL
@@ -651,11 +649,11 @@ and `zig` on PATH (it compiles `fastsim.c`; the OpenMP runtime is PyTorch's). `e
 - **Variables come out empty.** `env.sh` must have LF line endings (CRLF breaks every variable). From Windows, pass
   scripts to `wsl.exe ... bash -s` on stdin.
 - **Slow start.** One boot takes 60-90 s. Batch your checks into one run.
-- **The fire head never uses some gadgets.** The game build compiles gadget activation out, and the
+- **A gadget does nothing.** The game build compiles gadget activation out, and the
   host activates only the kinds `native/loader/gadget.c` implements (117 of the 213 gadgets, README "Notes"; the rows in
-  `g_masked` stay off), so for every other gadget the class stays masked. Training also needs `--gadgets 1`.
+  `g_masked` stay off), so `env_v5.gadget_ready` stays false for every other gadget.
   `python -m gadget_check` shows which kinds the built host publishes.
-- **The fire head never uses hypercharge.** It needs `--hyper 1` (players get their card) and a host built with
+- **Hypercharge never activates.** It needs the card (`env_v5.with_hyper`) and a host built with
   `native/loader/hyper.c`. `python -m hyper_check` checks the built host.
 - **Every boot crashes at "loading 45%".** A game file is a Git LFS pointer, not the file (seen with `assets/sc/ui.sc`
   from a git clone of the game files): run `git lfs pull` in that clone.

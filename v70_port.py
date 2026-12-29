@@ -25,7 +25,7 @@ game's own tables count as confirmed):
 - a reference to a row that neither build 68 nor this port has is dropped (`unresolved`);
 - `VALUE_FIX` changes a few values for the host's code (each with its reason), `COLUMN_MAP` maps a v70 column to 68's;
 - skins: build 68 has no models for them, so each gets a skin row that reuses a stand-in brawler's model (`STAND_IN`).
-  Only the rendered look (policy_video) changes; the battle logic does not read the model. A projectile's skin row is a
+  Only the rendered look changes; the battle logic does not read the model. A projectile's skin row is a
   stand-in's look, but the logic build 68 keeps there (`SKIN_LOGIC_COLS`: the area it spawns, its statuses) comes from the
   v70 logic row, never from the stand-in.
 """
@@ -77,7 +77,7 @@ PORT = {
                   "Tracker_unlock", "Tracker_hp", "Tracker_abi", "Tracker_ulti",
                   "CardDealer_unlock", "CardDealer_hp", "CardDealer_abi", "CardDealer_ulti"] + KIT_CARDS,
 }
-# localization/texts.csv: the display names (export_policy, the bot's name reader)
+# localization/texts.csv: the display names (env_v5.hero_table, the bot's name reader)
 TEXTS = ["TID_ATTRACTOR", "TID_STACKER", "TID_FROG_WIZARD", "TID_TRACKER", "TID_CARD_DEALER"]
 # skins: v70 skin -> build 68 skin whose model / animations it reuses (copied row, Name / Character changed)
 STAND_IN = {"AttractorDefault": ("MechanicDefault", "Attractor"),     # Jessie's model for Cosmo
