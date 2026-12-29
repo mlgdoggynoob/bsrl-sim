@@ -93,6 +93,13 @@ def fixture():
     return dict(spec=dict(spec(T, m, 0, 4, 3), heroes={"made up": dict(name="Made", display="MADE UP", row=0, speed=.125)}, trained=["made up"], ckpt="fixture"), battles=replay(L, T, m))
 
 
+def tryout_files(out, T, maps, target="here"):
+    """OUT.tryout.npz (kit tables, maps, sizes) + OUT.tryout.dll / .so: the bot plays its actions out with them before it takes one"""
+    from fastsim.tryout import WEIGHTS
+    stem = out[:-5] + ".tryout"; L = F.lib(False); s = np.zeros(40, np.int32); L.fs_sizes(s); so = stem + (".dll" if "windows" in target or (target == "here" and os.name == "nt") else ".so"); F.build_tryout(so, "" if target == "here" else target)
+    np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, **SEAT)[0], latency=F.SEAT.index("latency"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); return so
+
+
 def check():
     fx = fixture(); assert len(fx["battles"]) == 6 and all(len(c["obs"]) == fx["spec"]["n_obs"] for b in fx["battles"] for c in b["calls"])
     with tempfile.TemporaryDirectory() as d: net = Net(F.lib(False).S, 64, 32); export(net, os.path.join(d, "t.onnx"), fx["spec"])
@@ -100,7 +107,7 @@ def check():
 
 
 def main():
-    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=3); A("--fixture", default=""); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=3); A("--fixture", default=""); A("--tryout", default="", help="also write what the bot's brain/tryout.py needs beside OUT.onnx: here = for this machine, or a zig target such as x86_64-windows-gnu"); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
     if a.check: return check()
     if a.fixture:
         with gzip.GzipFile(a.fixture, "wb", mtime=0) as f: f.write(json.dumps(fixture(), separators=(",", ":")).encode())
@@ -110,6 +117,7 @@ def main():
     net, ck = load(a.ckpt); L = F.lib(); K = F.kit_tables(); T = {k: v[1] for k, v in K.items()}; names = K["br"][0]; main_ = ck["args"]["brawler"] if "args" in ck else "Sniper"; h = hero_table(); ix = {n: i for i, n in enumerate(names)}
     heroes = {k: dict(name=v["name"], display=v["display"], row=ix[v["name"]], speed=v["speed"]) for k, v in h.items() if v["name"] in ix}
     sp = dict(spec(T, F.maps(), ix[main_], ck["ticks"], a.wait), heroes=heroes, trained=[k for k, v in heroes.items() if v["name"] == main_], ckpt=a.name or "%s/u%s" % (os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))), ck.get("upd", 0))); export(net, a.out, sp)
+    if a.tryout: print("wrote", tryout_files(a.out, T, F.maps(), a.tryout))
     if a.ref:
         with gzip.GzipFile(a.ref, "wb", mtime=0) as f: f.write(json.dumps(dict(spec=sp, battles=replay(L, T, F.maps(), ix[main_], battles=25)), separators=(",", ":")).encode())
     print("wrote %s (%.1f MB): %s, plays %s, %d brawlers, %d maps" % (a.out, os.path.getsize(a.out) / 1e6, sp["ckpt"], ", ".join(sp["trained"]), len(heroes), len(sp["maps"])))

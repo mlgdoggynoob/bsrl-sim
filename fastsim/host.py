@@ -2,7 +2,7 @@
 brawlers played by the game's own AI, the player under test on Piper), scored as ladder.py scores them.
 
     python -m fastsim.host --ckpt $SIM_WORK/fast/f1/last.pt --episodes 300 --n 4 [--also bot:150,clean:100]
-    python -m fastsim.host --mode pixels_state --also pixels_today,link --want 60 --onnx P.onnx --eyes STATE,DET,SEG --bot ../bsrl    # the drawn exam
+    python -m fastsim.host --mode pixels --also pixels_try,link --want 60 --onnx P.onnx --eyes BrawlNet.onnx --bot ../bsrl    # the drawn exam
     python -m fastsim.host --check                                                                                                 # self-check, no game
 The host's state fills a fastsim World, so the same C code finds what the camera and the bush rule show, makes the tracks and
 computes the observation and the aim. --mode sets what stands between the game and the policy, --also plays the first battles
@@ -13,13 +13,13 @@ again with another mode on the same hosts:
   *_try   any of them, and she tries her actions out before she takes one (fastsim.tryout)
   noloc   bot, and her place on the map is not known
   delay2 / delay4 / ...   clean with that many ticks of delay
-  link    the live bot's own code plays the exported file (--onnx, --bot; fastsim.botview says what it gets to see)
-  linkid0 link with nobody's brawler known (the bot's brain_name_tags setting off, its default)
-  pixels_state / pixels_looks / pixels_today   the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes STATE,DET,SEG files;
-          fastsim.botview.PixelSide): the state network / det + seg on every tick / det + seg once a decision. Needs the renderer
+  link    the live bot's own code plays the exported file (--onnx, --bot) from the state written down as BrawlNet's output (fastsim.botview)
+  link_id0    link with nobody's brawler known (the bot's brain_name_tags setting off, its default)
+  link_eyes   link with BrawlNet's recorded errors
+  pixels  the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes BrawlNet's file). Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 Every player carries a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: none, the first tables).
-The drawn game crashes on gadgets with a countdown over the head and on two star powers, so pixels_* plays the brawler's other card in their
+The drawn game crashes on gadgets with a countdown over the head and on two star powers, so pixels* plays the brawler's other card in their
 place (drawable(); 40 of battles 0-99 have one, the rest are the same battles as undrawn). --drawn 1 gives the other modes those kits too.
 --want N in place of --episodes: battles 0, 1, 2, ... until every mode has N of them, the same ones. One whose host dies three times goes
 into crashed.json (by host build) and is left out for every mode, now and in later runs; --vs adds rows of earlier runs to the table."""
@@ -74,12 +74,12 @@ class State:
         for c, x in m.items(): self.seat[0, F.SEAT.index(c)] = x
         for c, x in cfg["tag"].get("kit", {}).items(): self.seat[0, F.SEAT.index(c)] = x
 
-    def fill(self, r, st, start, grid=None):
+    def fill(self, r, st, start, grid=None, step=0):
         from env_v5 import gadget_ready, hyper_ready
         c, j, it = split(st); pji, uni, ari, iti, tb = ids(); P = np.zeros((10, 16), np.float32); W = self.F.maps()[self.map][1]; H = len(self.tiles) // W
         for i in range(10):
             p = r.pl[i]; q = self.prev.get(i, (p.x, p.y)); far = abs(p.x - q[0]) + abs(p.y - q[1]) > 1200
-            P[i] = (self.br[i], p.alive and p.hp > 0 and not p.eliminated, p.x, p.y, 0 if far else (p.x - q[0]) / self.dt, 0 if far else (p.y - q[1]) / self.dt, p.hp, p.max_hp, p.ammo / 1000, min(1, p.super_charge / p.super_max) if p.super_max > 0 else 0, p.cubes_total, 0, gadget_ready(r, i), hyper_ready(r, i), getattr(r, "hyp_left")[i] > 0, 0); self.prev[i] = (p.x, p.y)
+            P[i] = (self.br[i], p.alive and p.hp > 0 and not p.eliminated, p.x, p.y, 0 if far else (p.x - q[0]) / (step or self.dt), 0 if far else (p.y - q[1]) / (step or self.dt), p.hp, p.max_hp, p.ammo / 1000, min(1, p.super_charge / p.super_max) if p.super_max > 0 else 0, p.cubes_total, 0, gadget_ready(r, i), hyper_ready(r, i), getattr(r, "hyp_left")[i] > 0, 0); self.prev[i] = (p.x, p.y)
         thr = self.F.kit_tables()["pj"][1]; wpn = self.F.kit_tables()["br"][1]; sk = self.F.kit_tables()["sk"][1]; J = []; JD = []
         for q in j:
             vx, vy = int(q[3]) - int(q[6]), int(q[4]) - int(q[7])
@@ -91,7 +91,7 @@ class State:
         I = np.array([(q[2] if 0 <= q[2] < 10 else -1, iti[int(q[1]) % 1000000], q[3], q[4]) for q in it if q[1] // 1000000 == 18 and iti.get(int(q[1]) % 1000000, -1) >= 0], np.float32).reshape(-1, 4)
         if grid is not None:   # the live tiles around her: broken walls and bushes
             x0, y0 = int(P[0, 2] // 300) - 12, int(P[0, 3] // 300) - 12; g = tb[grid[0].astype(int)]; ys, xs = np.mgrid[0:25, 0:25]; ok = (xs + x0 >= 0) & (xs + x0 < W) & (ys + y0 >= 0) & (ys + y0 < H) & (grid[0] > 0); self.tiles[((ys + y0) * W + xs + x0)[ok]] = g[ok]
-        self.src = r, JD, BD[:, 7], UD, AD, [q for q in it if q[1] // 1000000 == 18]      # the dump's own rows behind raw (botview's signals)
+        self.src = r, JD, BD[:, 7], UD, AD, [q for q in it if q[1] // 1000000 == 18]      # the dump's own rows behind raw (their numbers, for botview)
         self.raw, self.ring = (P, pj, bx, cu, U, A, I), max(0, (r.tick - 440) // 100); f = np.ascontiguousarray; self.L.fs_fill(self.p, self.map, r.tick - start + 1, max(0, (r.tick - 440) // 100), self.tiles, f(self.seat.reshape(-1)), P.reshape(-1), len(pj), f(pj).reshape(-1), len(U), f(U).reshape(-1), len(A), f(A).reshape(-1), len(I), f(I).reshape(-1), len(bx), f(bx).reshape(-1), len(cu), f(cu).reshape(-1))
 
 
@@ -123,7 +123,7 @@ def play(a, ks, conn, w):
     try:
         import torch, env_v5 as E, fastsim as F, ladder as LA
         from fastsim.net import load, act
-        from fastsim.botview import BotSide, PixelSide
+        from fastsim.botview import LOOK, BotSide, PixelSide
         from nbpc.maenv import MAEnv
         from fastsim.tryout import Tryout
         torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); think = Tryout(L, threads=2); dice = np.random.default_rng(w); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
@@ -160,15 +160,16 @@ def play(a, ks, conn, w):
                     if n % dt == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0])
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = PixelSide(s.cfg["tag"]["v"], a.onnx, a.eyes, a.bot, S, lambda: n * .05, a.signals)
+                        bot = cur_bot = PixelSide(a.onnx, a.eyes, a.bot, S, lambda: n * .05, S.think)
                     x = bot.see(np.ascontiguousarray(s.stack[:, 160:1440]), n % dt == 0)
                     if x is not None: q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
-                elif n % dt == 0 and s.cfg["tag"]["v"].startswith("link"):
-                    S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); now = lambda: n * .05
+                elif s.cfg["tag"]["v"].startswith("link"):
+                    if n % LOOK == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0], LOOK)
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = BotSide(a.onnx, a.bot, S, now, names=s.cfg["tag"]["v"] == "link", signals=a.signals)
-                    bot.pol.clock = now; x = bot.act(n); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
+                        bot = cur_bot = BotSide(a.onnx, a.bot, S, names="id0" not in s.cfg["tag"]["v"], eyes="eyes" in s.cfg["tag"]["v"], think=S.think); bot.pol.view.wait = float(max(1, round(S.lat)))      # what the bot's delay meter finds
+                    if n % LOOK == 0: bot.look(n)
+                    if n % dt == 0: x = bot.act(n); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif n % dt == 0:
                     S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0]); L.fs_obs1(S.p, 0, o); seen.append(o.copy()) if a.dump else None; (x, _, _), h = act(net, torch.as_tensor(o[None]), h, a.greedy); x = x.numpy()[0].astype(np.int32)
                     if S.think:
@@ -241,14 +242,14 @@ def exam(a, var, path, out, nm):
 
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", default="", help="the checkpoint; link, pixels_* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels_*: STATE,DET,SEG model files"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
-    A("--signals", type=int, default=0, help="link, pixels_*: 1 = the policy uses o['sig'] (rows saved as *_sig)"); A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
+    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
+    A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite, "" if a.plain else "_kits")); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
     var = {a.mode: a.want or a.episodes, **{x.split(":")[0]: a.want or int(x.split(":")[1]) for x in a.also.split(",") if x}}; pix = [v.startswith("pixels") for v in var]; eyes = lambda v: v.startswith(("link", "pixels"))
-    if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link, linkid0, pixels_* and native play without, and need --onnx)")
-    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v) + "_sig" * (a.signals and eyes(v)) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
+    if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link*, pixels* and native play without, and need --onnx)")
+    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
     if a.want: return exam(a, var, path, out, nm)
     run(a, sorted(((v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])), key=lambda x: x[1]), path, nm)
     LA.report(out, [n for n in ("native", "rules") if n not in var and not a.drawn and os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])

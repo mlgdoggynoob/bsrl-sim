@@ -64,6 +64,19 @@ def logp_ent(lg, a):
     return lp, h(mv) + h(fi) + (pf * h(tg)).sum(1) + pf.sum(1) * h(of)
 
 
+def logp_many(lg, a):
+    """log-prob of several actions of every row: a (B, K, 4) -> (B, K)"""
+    mv, fi, tg, of = (F.log_softmax(l.float(), -1) for l in lg); B, K = a.shape[:2]; k = (a[..., 1] - 1).clamp(0, NAIM - 1); f = ((a[..., 1] > 0) & (a[..., 1] <= NAIM)).float(); t = tg[torch.arange(B, device=a.device)[:, None], k].gather(2, a[..., 2:3])[..., 0]
+    return mv.gather(1, a[..., 0]) + fi.gather(1, a[..., 1]) + f * (t + of.gather(1, a[..., 3]))
+
+
+@torch.no_grad()
+def draw(lg, K):
+    """K actions of every row drawn from the logits -> (B, K, 4)"""
+    mv, fi, tg, of = (l.float() for l in lg); B = len(mv); g = lambda l: (l - torch.log(-torch.log(torch.rand_like(l).clamp(1e-9, 1 - 1e-7)))).argmax(-1); many = lambda l: g(l[:, None].expand(-1, K, -1)); f = many(fi); t = g(tg[torch.arange(B, device=mv.device)[:, None], (f - 1).clamp(0, NAIM - 1)])
+    return torch.stack([many(mv), f, t, many(of)], 2)
+
+
 @torch.no_grad()
 def act(net, o, h=None, greedy=False):
     """-> (actions (B, 4), their log-prob, value), next h"""

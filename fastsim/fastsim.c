@@ -366,8 +366,8 @@ static int visible(const World *w, int i, int j) {   /* + the bush rule and invi
     if (b->invu > w->tick && (b->inv >= 2 || d > 1200)) return 0; if ((cell(w, b->x, b->y) & 4) && d > 900 && w->tick >= b->reveal) return 0; return 1; }
 /* BrawlNet's errors as recorded on drawn battles (bsrl-sim notes/brawlnet.md): share never seen, share missed per look, place (units, sd per axis), speed (units a tick, sd per axis) */
 enum { E_FOE, E_UNIT, E_SHOT, E_AREA, E_BOX, E_CUBE };
-static const float ERR[6][4] = {{.005f, .034f, 21, 3.4f}, {.05f, .07f, 23, 3}, {.058f, .27f, 55, 19}, {.15f, .12f, 34, 0}, {.01f, .018f, 17, 0}, {.05f, .06f, 21, 0}};
-#define GHOST .23f        /* made-up shots per real one */
+static float ERR[6][4], GHOST;      /* fastsim.ERR, .GHOST */
+void fs_errors(const float *e, float ghost) { memcpy(ERR, e, sizeof ERR); GHOST = ghost; }
 static inline float hashf(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return (x >> 8) * (1.0f / 16777216.0f); }
 static inline int missed(World *w, const Nz *z, int k, uint32_t id) { return z->on > 0 && (hashf(id * 2654435761u ^ z->salt ^ (uint32_t)k * 97u) < ERR[k][0] * z->on || uf(w) < ERR[k][1] * z->on); }
 #define OFF(k) (z->on > 0 ? nf(w) * ERR[k][2] * z->on : 0)
@@ -499,17 +499,28 @@ static void imagine(World *w, int i, int honest) {   /* a copy of the battle as 
     for (int j = 0; j < NP; j++) { Pl *q = w->p + j; Mem *c = &w->mem[i][j]; int me = j == i; q->bot = 1; q->bskill = me ? 1 : .8f; q->bnoise = me ? .03f : .08f; q->bagg = me ? .5f : .6f; q->bstrafe = .5f; q->bkit = me ? 0 : .2f; q->bdodge = me ? .8f : .3f; q->bhold = 0; if (!q->bside) q->bside = 1; if (me || !honest) continue; q->nq = 0;
         int age = w->tick - c->t; if (!q->alive) continue; if (age > 100) { q->alive = 0; continue; } if (age <= 0) { q->x = c->x; q->y = c->y; } else { float e = fminf(age, 10); q->x = c->x + c->vx * e; q->y = c->y + c->vy * e; if (blocked(w, q->x, q->y)) { q->x = c->x; q->y = c->y; } } q->hp = fmaxf(c->hp, 1); q->ammo = c->ammo; q->sup = fminf(q->sup, .7f); }
     if (!honest) return; for (int k = 0; k < w->hipj; k++) if (w->pj[k].on && w->pj[k].own != i && !inview(w, i, w->pj[k].x, w->pj[k].y)) w->pj[k].on = 0; for (int k = 0; k < NU; k++) if (w->u[k].on && w->u[k].own != i && !inview(w, i, w->u[k].x, w->u[k].y)) w->u[k].on = 0; }
+/* players left, when only some of them were filled in */
+void fs_left(World *w, int n) { w->nalive = n; }
 /* player i's move now and the n <= 4 orders on their way to the game: (due tick, move, fire, angle, distance) each */
 void fs_pend(World *w, int i, int mv, int n, const float *q) { Pl *p = w->p + i; p->mv = mv; p->nq = n > 4 ? 4 : n; for (int k = 0; k < p->nq; k++, q += 5) { p->qdue[k] = w->tick + (int)q[0]; p->qmv[k] = (int)q[1]; p->qf[k] = (int)q[2]; p->qa[k] = q[3]; p->qd[k] = q[4]; } }
 static World *spare(int n) { static _Thread_local World *b = NULL; static _Thread_local int m = 0; if (n > m) { free(b); b = malloc(n * sizeof(World)); m = n; } return b; }
 /* K actions (move, fire, target, offset) of player i, each tried `reps` times for `steps` decisions with everyone scripted afterwards -> their mean reward (weights wt of the NTERM terms; still alive counts as the middle of the places left). own_: how many decisions she goes on with the tried move */
+static float try1(const World *w0, int i, int mv0, int f0, float a, float d, int rep, int steps, int own_, int honest, const float *wt) {
+    World *w = spare(1); memcpy(w, w0, sizeof *w); w->rng = (uint32_t)(rep + 1) * 2654435761u ^ (uint32_t)w0->tick * 40503u; if (!w->rng) w->rng = 1; int left = w->nalive; imagine(w, i, honest); for (int j = 0; j < NP; j++) memset(w->p[j].acc, 0, sizeof w->p[j].acc);
+        for (int s = 0; s < steps && w->p[i].alive; s++) { see(w); for (int j = 0; j < NP; j++) { Pl *p = w->p + j; if (!p->alive) continue; if (j == i && s == 0) { order(w, i, mv0, f0, a, d); continue; } float aa, dd; int f, mv; bot(w, j, &mv, &f, &aa, &dd); if (j == i) { if (s < own_) { mv = mv0; f = 0; } order(w, i, mv, f, aa, dd); } else { p->mv = mv; if (f) fire(w, j, f, aa, dd); } } for (int t = 0; t < DT; t++) tick(w); }
+        const Pl *p = w->p + i; float r = 0; for (int t = 0; t < 6; t++) r += wt[t] * p->acc[t] / (t < 4 ? 1000 : 1); r += p->alive ? wt[6] * (NP - (1 + left) * .5f) / 9 + (left == 1 ? wt[7] : 0) : wt[6] * (NP - left) / 9.0f; return r; }
 void fs_try(const World *w0, int i, int K, const int *act, int reps, int steps, int own_, int honest, const float *wt, float *score, int threads) {
     #pragma omp parallel for num_threads(threads) schedule(dynamic, 1)
-    for (int k = 0; k < K * reps; k++) { World *w = spare(1); memcpy(w, w0, sizeof *w); int c = k / reps; w->rng = (uint32_t)(k % reps + 1) * 2654435761u ^ (uint32_t)w0->tick * 40503u; if (!w->rng) w->rng = 1; int left = w->nalive; imagine(w, i, honest); float a, d; fs_aim(w0, i, act + c * 4, &a, &d); for (int j = 0; j < NP; j++) memset(w->p[j].acc, 0, sizeof w->p[j].acc);
-        for (int s = 0; s < steps && w->p[i].alive; s++) { see(w); for (int j = 0; j < NP; j++) { Pl *p = w->p + j; if (!p->alive) continue; if (j == i && s == 0) { order(w, i, act[c * 4], act[c * 4 + 1], a, d); continue; } float aa, dd; int f, mv; bot(w, j, &mv, &f, &aa, &dd); if (j == i) { if (s < own_) { mv = act[c * 4]; f = 0; } order(w, i, mv, f, aa, dd); } else { p->mv = mv; if (f) fire(w, j, f, aa, dd); } } for (int t = 0; t < DT; t++) tick(w); }
-        const Pl *p = w->p + i; float r = 0; for (int t = 0; t < 6; t++) r += wt[t] * p->acc[t] / (t < 4 ? 1000 : 1); r += p->alive ? wt[6] * (NP - (1 + left) * .5f) / 9 + (left == 1 ? wt[7] : 0) : wt[6] * (NP - left) / 9.0f;
+    for (int k = 0; k < K * reps; k++) { const int *x = act + k / reps * 4; float a, d; fs_aim(w0, i, x, &a, &d); float r = try1(w0, i, x[0], x[1], a, d, k % reps, steps, own_, honest, wt);
         #pragma omp atomic
-        score[c] += r / reps; } }
+        score[k / reps] += r / reps; } }
+/* the same without OpenMP and with the aim given: act (K, 4) = move, fire, angle, distance. The bot's own threads share the K between them (its brain/tryout.py) */
+void fs_try_aimed(const World *w0, int i, int K, const float *act, int reps, int steps, int own_, int honest, const float *wt, float *score) {
+    for (int k = 0; k < K; k++, act += 4) { float r = 0; for (int q = 0; q < reps; q++) r += try1(w0, i, (int)act[0], (int)act[1], act[2], act[3], q, steps, own_, honest, wt); score[k] = r / reps; } }
+/* the same for n players at once: seat[k] = battle * 10 + player, act (n, K, 4), score (n, K) */
+void fs_lessons(const char *w0, int n, const int *seat, int K, const int *act, int reps, int steps, int own_, int honest, const float *wt, float *score, int threads) {
+    #pragma omp parallel for num_threads(threads) schedule(dynamic, 1)
+    for (int k = 0; k < n * K; k++) { const World *w = (const World *)(w0 + (size_t)(seat[k / K] / NP) * sizeof(World)); const int *x = act + k * 4; float r = 0, a, d; fs_aim(w, seat[k / K] % NP, x, &a, &d); for (int q = 0; q < reps; q++) r += try1(w, seat[k / K] % NP, x[0], x[1], a, d, q, steps, own_, honest, wt); score[k] = r / reps; } }
 
 /* ---------------------------------------------------------------- scenes for the checks (parity.py): set, order, run, read */
 void fs_put(World *w, int i, float x, float y, float hp, float ammo, float sup, float hyp) { Pl *p = w->p + i; p->x = x; p->y = y; p->alive = hp > 0; if (hp > 0) p->hp = p->mhp = hp; p->ammo = ammo; p->sup = sup; p->hyp = hyp; p->cd = 0; p->tdmg = p->tatk = -1000; }
@@ -532,4 +543,5 @@ void fs_fill(World *w, int map, int tick, int ring, const uint8_t *tiles, const 
     w->hiit = ni < NIT ? ni : NIT; for (int k = 0; k < NIT; k++) { w->it[k].on = k < ni; if (k < ni) { const float *r = it + k * 4; w->it[k].own = (int16_t)r[0]; w->it[k].row = (int16_t)r[1]; w->it[k].x = r[2]; w->it[k].y = r[3]; } }
     w->nbox = nb < MBOX ? nb : MBOX; for (int b = 0; b < w->nbox; b++) { w->bx[b] = bx[b * 3]; w->by[b] = bx[b * 3 + 1]; w->bhp[b] = bx[b * 3 + 2]; }
     for (int c = 0; c < MCUBE; c++) { w->con[c] = c < nc; if (c < nc) { w->cx[c] = cx[c * 2]; w->cy[c] = cx[c * 2 + 1]; } } see(w); }
+void fs_sees(const World *w, int i, int *o) { for (int j = 0; j < NP; j++) o[j] = j != i && w->p[j].alive && visible(w, i, j); }
 void fs_last(World *w, int i, int mv, int f) { remember(w->p + i, mv, f); if (f == 3 && w->p[i].gad >= 0) { const float *g = ROW(TB_GD, w->p[i].gad); if (g[G_KIND] == 6 && g[G_PJ] >= 0) w->p[i].nextpj = (int)g[G_PJ]; } if (f == 1) w->p[i].nextpj = -1; }

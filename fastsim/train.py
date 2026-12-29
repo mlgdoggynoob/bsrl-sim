@@ -10,6 +10,9 @@ snapshot plays. Learners' orders arrive 1-5 ticks late in --p-delay of the seats
 Three things make practice count more, all off by default: --p-late of the battles start from a saved endgame (four players left at
 most) in place of the countdown, --hard gives the scripted opponents more damage and HP until she wins --hard-win of her battles
 with them, and the value function always sees the truth about everyone (net.py).
+--teach adds lessons: in that share of the decisions --teach-k actions of the policy are each played out in copies of the battle
+(fastsim.tryout, with the true state), and the policy is pulled to the ones that went well: what trying out finds at play time
+becomes what she does without it.
 Speed: two groups of battles take turns (one is stepped by the CPU threads while the policy runs the other), observations go
 through pinned memory, the rollout stays on the GPU as half floats, the update runs in bf16 (--amp), fused Adam, --compile. --graph 1
 records the policy step, the advantages and the gradient step as CUDA graphs, each then started by one call: this small network
@@ -17,7 +20,7 @@ otherwise waits on Python to start its operations one by one. Not with --gru."""
 import argparse, collections, concurrent.futures as cf, json, os, time
 import numpy as np, torch
 import fastsim as F
-from fastsim.net import Net, act, logp_ent, save, load, upgrade
+from fastsim.net import Net, act, draw, logp_ent, logp_many, save, load, upgrade
 
 W = dict(dealt=.12, taken=-.12, healed=.12, box=.01, cubes=.15, kills=.6, place=3., win=3.)   # symmetric trade: an even one is worth 0
 SPEED = ("envs", "steps", "mb", "epochs", "threads", "amp", "compile", "graph", "d", "e")               # what tune.py may set
@@ -55,13 +58,15 @@ class Group:
     """half of the battles: stepped by the CPU while the policy runs the other half"""
     def __init__(self, a, main, n, seed, dev):
         self.a, self.n, self.S = a, n, n * 10; pin = dev.type == "cuda"; N = F.lib().NOBS; self.pin = torch.zeros((self.S, N), dtype=torch.float32, pin_memory=pin); self.v = F.Vec(n, setup_fn(a, main, n), seed=seed, threads=a.threads, obs=self.pin.numpy()); self.rng = np.random.default_rng(seed + 7)
-        self.bot = np.stack([c[2][:, 0] for c in self.v.cfg]).reshape(-1) > .5; self.old = np.stack([self.draw(e) for e in range(n)]).reshape(-1) & ~self.bot; self.up = ~self.bot; self.full = np.zeros((self.S, 4), np.int32); self.hist = []; self.fut = None; self.start = np.ones(self.S, bool)
+        self.bot = np.stack([c[2][:, 0] for c in self.v.cfg]).reshape(-1) > .5; self.old = np.stack([self.draw(e) for e in range(n)]).reshape(-1) & ~self.bot; self.up = ~self.bot; self.full = np.zeros((self.S, 4), np.int32); self.hist = []; self.ask = None; self.lessons = []; self.wt = np.array([W[k] for k in F.TERMS], np.float32); self.fut = None; self.start = np.ones(self.S, bool)
         self.nb = int(np.ceil(n * a.p_bots)) if a.p_late else 0; self.bank = [[], []]; self.fresh = np.ones(n, bool); self.many = np.ones(n, bool)      # saved endgames of battles with scripted opponents / of ten policies; the battle began at the countdown; more than LATE players were left
 
     def draw(self, e): return (self.rng.random(10) < self.a.p_old) & (e >= self.n * self.a.p_bots) & (np.arange(10) > 0)
 
     def step(self):
         """advance every battle one decision, deal new battles -> per seat reward terms and done"""
+        if self.ask is not None:      # lessons: (seats, their observations, K actions each) scored before the battles move on
+            s, o, x = self.ask; self.ask = None; z = np.zeros(x.shape[:2], np.float32); a = self.a; self.v.L.fs_lessons(self.v.w.ctypes.data, len(s), s, x.shape[1], np.ascontiguousarray(x), a.teach_reps, a.teach_steps, 2, 0, self.wt, z, self.v.th); self.lessons.append((o, x, z))
         term, done, _ = self.v.step(self.full); term = term.copy(); dn = done.astype(bool); self.up &= ~dn; nb = int(self.n * self.a.p_bots); self.start = np.zeros(self.S, bool)
         for s in np.flatnonzero(dn[::10][:nb] & self.fresh[:nb]): self.hist.append((10 - term[s * 10, 6] * 9, term[s * 10, 7]))
         live = (self.up & ~self.old).reshape(-1, 10).any(1)
@@ -98,7 +103,7 @@ def args(argv=None):
     A("--run", required=True); A("--minutes", type=float, default=30); A("--envs", type=int, default=512); A("--steps", type=int, default=24); A("--epochs", type=int, default=2); A("--mb", type=int, default=2048); A("--threads", type=int, default=0)
     A("--lr", type=float, default=1.2e-3); A("--lr-end", type=float, default=2e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.008); A("--ent-end", type=float, default=.002); A("--super-floor", type=float, default=.01, help="least chance per decision of the super when it is ready, in training only"); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.7); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
-    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
+    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--p-noloc", type=float, default=.15); A("--p-kit", type=float, default=.7)
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
     A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--graph", type=int, default=0, help="1: CUDA graphs (fastest on a card; no --gru)"); A("--auto", type=int, default=0)
     A("--decisions", type=float, default=0, help="million decisions in place of --minutes: runs compare fairly whatever else the PC does"); A("--updates", type=int, default=0, help="stop after this many updates"); A("--secs", type=float, default=0, help="stop this long after the first update (tune.py)"); a = ap.parse_args(argv); a.now_hard = 0.0
@@ -170,6 +175,12 @@ def train(a, quiet=False):
     def infer(g, q, t):
         """the policy (and the league seat's older self) picks group g's actions for step t; its battles then step on the CPU"""
         m = q.up & ~q.old; b = B[g]
+        if a.teach:
+            v_ = q.v.obs; s = np.flatnonzero(m); k = min(len(s), int(np.ceil(a.teach * len(s)))); s = s[(v_[s, S0["NME"] + 1] > .5) | (v_[s, SHOT] > .5)]; s = rng.choice(s, min(len(s), k), replace=False)      # where an enemy or a shot is in sight: elsewhere the actions hardly differ
+            if len(s):
+                o = q.pin[torch.from_numpy(s)].to(dev)
+                with torch.no_grad(), ac(): lg = net(o)[0]
+                q.ask = (s.astype(np.int32), o.to(ob).cpu(), draw(lg, a.teach_k).cpu().numpy().astype(np.int32))
         if graph:
             x, lp, val = step_pi(q, m); b["O"][t].copy_(go[:S]); b["A"][t].copy_(x); b["LP"][t].copy_(lp); b["V"][t].copy_(val); b["OK"][t] = up(m); q.full = x.cpu().numpy(); return
         o = b["O"][t]; o.copy_(q.pin.to(dev, non_blocking=True)); ix = up(np.flatnonzero(m)); io = np.flatnonzero(q.up & q.old)      # act on the rounded numbers the update will read: rounding can open or shut "an enemy is in reach", and the action then has another chance
@@ -184,7 +195,7 @@ def train(a, quiet=False):
         b["OK"][t] = up(m); full = torch.zeros((S, 4), dtype=torch.long, device=dev); full.index_copy_(0, ix, x)
         if len(io): full.index_copy_(0, jo, y)
         q.full = full.to("cpu").numpy().astype(np.int32)
-    lrk = ck.get("lrk", 1.0) if ck else 1.0
+    lrk = ck.get("lrk", 1.0) if ck else 1.0; S0 = L.S; SHOT = S0["NME"] + S0["KE"] * S0["FE"] + S0["KU"] * S0["FU"]
     while True:
         el = t_prev + time.time() - t0; fr = min(1, dec / 1e6 / a.decisions if a.decisions else el / 60 / a.minutes)
         if fr >= 1 or (a.updates and u - u0 >= a.updates) or (a.secs and u - u0 > 2 and time.time() - t0 > a.secs): break
@@ -224,6 +235,14 @@ def train(a, quiet=False):
                 elif graph: jb.copy_(j); run_mb(); st.append(out_mb.clone())
                 else: st.append(learn(j))
             kl = float(torch.stack(st)[i0:, 2].mean()); stop = kl > a.kl_stop
+        if a.teach:
+            L_ = [x for q in G for x in q.lessons]; O, x, z = torch.cat([l[0] for l in L_]).to(dev), up(np.concatenate([l[1] for l in L_])).long(), up(np.concatenate([l[2] for l in L_])); tl_ = []
+            for q in G: q.lessons = []
+            for j in torch.randperm(len(O), device=dev).split(a.teach_mb):
+                if len(j) < a.teach_mb // 2 and len(tl_): continue
+                with ac(): lg, _, _ = net(O[j])
+                loss = a.teach_w * -(torch.softmax(z[j] / a.teach_temp, 1) * logp_many(lg, x[j])).sum(1).mean(); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); tl_.append(loss.detach())
+            gain = float((torch.softmax(z / a.teach_temp, 1) * z).sum(1).mean() - z.mean())      # reward a lesson's pick has over the policy's average action
         if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 2))
         u += 1; now = time.time(); el = t_prev + now - t0
         for q in G: hist.extend(q.hist); q.hist = []
@@ -233,7 +252,7 @@ def train(a, quiet=False):
         if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(upgrade(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"], old))
         if now - tsave > a.save_min * 60: tsave = now; save(net, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
         if not quiet and (now - tl > a.eval_min * 60 or u == u0 + 1):
-            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(**({"hard": round(a.now_hard, 2)} if a.hard else {}), min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(lr, 6), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
+            tl = now; h = np.array(hist) if hist else np.zeros((1, 2)); s = torch.stack(st).mean(0).tolist(); row = dict(**({"hard": round(a.now_hard, 2)} if a.hard else {}), min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(lr, 6), **({"gain": round(gain, 3)} if a.teach else {}), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
             print(json.dumps(row), flush=True); log.write(json.dumps(row) + "\n"); log.flush()
     sp = (dec - dec0) / (time.time() - t0); pool.shutdown()
     if quiet: return sp
