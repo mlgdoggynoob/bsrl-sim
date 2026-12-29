@@ -40,6 +40,18 @@ and 0.23 shots that are not there per real one. What they cost policy k4 (300 ba
 
 Delay costs more than the misses. A policy that never saw a miss may cope worse: `python -m fastsim.race --only plain,eyes` measures that.
 
+## In the real game's code (300 battles each, policy k4, the bot's delay, nothing misread)
+
+| | rank | wins |
+|---|---|---|
+| old inputs | 3.96 | 16 % |
+| new inputs (`bot`) | 3.77 ± .27 | 21 % ± 5 |
+| new inputs, moves tried out first (`bot_try`) | 3.53 ± .28 | 28 % ± 5 |
+
+Battle by battle: try-out against without +7 points [0, +13], rank -.23 [-.59, +.11]; both changes against the old inputs +11 points [+5, +18], rank -.42 [-.79, -.07].
+Through the bot's own code with the try-out (`link_try`, 100 battles): 28 % ± 9, 3.46 ± .48; her place on the map right in 35,472 of 36,033 decisions, wrong in 61. The drawn game:
+the whole chain ran on 48 recorded frames, no battle was finished on the cloud's CPU.
+
 ## Ideas for the policy (Dec 29)
 
 High risk, high reward was the brief. Numbers are policy k4 (22.8 M decisions, cloud) unless said otherwise.
