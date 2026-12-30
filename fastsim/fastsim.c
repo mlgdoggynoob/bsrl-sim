@@ -85,7 +85,7 @@ typedef struct {
     int kt, stun, silence, ctrl, ctrlby, ctrluntil, hypon, slowu, spdu, shu, dmbu, recvu, invu, csu; float kx, ky, slowa, slowp, spda, spdp, shield, dmb, recv, cs; uint8_t inv;
     Dot dot[NDOT]; int gad, gadcd, nextpj, sp, gears; float gearsh; int shfull, vol, frz; float frzv, held; int imm;
     float acc[NTERM]; int bot; float bskill, bnoise, bagg, bstrafe, bkit; int bdir, bhold, bside; int gast, gasdead;
-    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2]; float bdodge, dmgx, spdx, relx; int slag, ns, sf[NLATE], sdue[NLATE]; float sa[NLATE], sd[NLATE]; Nz nz;       /* omv, of: the orders before the last one; slag: ticks a shot leaves after the move of its order, s*: those shots */
+    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2], ot[3]; float bdodge, dmgx, spdx, relx; int slag, ns, sf[NLATE], sdue[NLATE]; float sa[NLATE], sd[NLATE]; Nz nz;       /* omv, of: the orders before the last one; ot: when the last three were given; slag: ticks a shot leaves after the move of its order, s*: those shots */
 } Pl;
 typedef struct { float x, y, vx, vy, hp, ammo; int cubes, t, tshot; } Mem;         /* a track of an enemy as he was when last seen: place, speed, share of his HP, cubes; shots counted */
 typedef struct {
@@ -390,7 +390,7 @@ typedef struct { float x, y, vx, vy, rad, dmg, lob; } Seen;       /* a shot as t
 static inline int blocked(const World *w, float x, float y);
 static void ahead(const World *w, int i, float *x, float *y) {   /* where she is when an order given now arrives: the orders on their way are walked first */
     const Pl *p = w->p + i; float v = BR(p)[B_SPEED] * x1(p->spdx) / 19.2f; int L = (int)(p->nz.lat + .5f); *x = p->x; *y = p->y;
-    for (int t = 1; t <= L; t++) { int ago = L - t, mv = ago < DT ? p->lastmv : ago < 2 * DT ? p->omv[0] : p->omv[1]; if (mv <= 0) continue; float nx = *x + DX[mv - 1] * v, ny = *y + DY[mv - 1] * v; if (!blocked(w, nx, ny)) { *x = nx; *y = ny; } } }
+    for (int t = 1; t <= L; t++) { int at = w->tick - (L - t), mv = p->ot[0] < at ? p->lastmv : p->ot[1] < at ? p->omv[0] : p->omv[1]; if (mv <= 0) continue; float nx = *x + DX[mv - 1] * v, ny = *y + DY[mv - 1] * v; if (!blocked(w, nx, ny)) { *x = nx; *y = ny; } } }
 static void truth(const World *w, int i, float *o) {   /* everyone as they really are, nearest first: only the value function reads it, in training */
     const Pl *p = w->p + i; int id[NP], n = 0; float key[NP]; for (int j = 0; j < NP; j++) if (j != i && w->p[j].alive) KEEP(n, 9, key, id, hyp2(w->p[j].x - p->x, w->p[j].y - p->y), j);
     for (int a = 0; a < n; a++) { const Pl *q = w->p + id[a]; float dx = q->x - p->x, dy = q->y - p->y; float f[FV] = {1, clampf(dx / 3000, -4, 4), clampf(dy / 3000, -4, 4), q->vx / 40, q->vy / 40, q->hp / 10000, q->hp / q->mhp, q->ammo / 3, q->sup, q->hyp >= 1, q->cubes / 10.0f, visible(w, i, id[a]), BR(q)[B_D0]}; memcpy(o + a * FV, f, sizeof f); }
@@ -483,9 +483,9 @@ void fs_reset(World *w, int map, const int *br, const float *seat, uint32_t seed
     for (int k = 17 + rnd(w) % 4, n = w->nbox; n > k; n--) { int b = rnd(w) % n; w->nbox = n - 1; w->bx[b] = w->bx[n - 1]; w->by[b] = w->by[n - 1]; w->bhp[n - 1] = 0; }
     for (int i = 0; i < NP; i++) for (int j = 0; j < NP; j++) { w->mem[i][j].t = -100000; w->mem[i][j].tshot = -1000; } }
 static void see(World *w) { for (int i = 0; i < NP; i++) if (w->p[i].alive) { if (w->p[i].bot) { for (int j = 0; j < NP; j++) if (j != i && w->p[j].alive && visible(w, i, j)) w->mem[i][j].t = w->tick; } else perceive(w, i); } }
-static void remember(Pl *p, int mv, int f) { p->omv[1] = p->omv[0]; p->of[1] = p->of[0]; p->omv[0] = p->lastmv; p->of[0] = p->lastf; p->lastmv = mv; p->lastf = f; }
+static void remember(Pl *p, int mv, int f, int now) { p->ot[2] = p->ot[1]; p->ot[1] = p->ot[0]; p->ot[0] = now; p->omv[1] = p->omv[0]; p->of[1] = p->of[0]; p->omv[0] = p->lastmv; p->of[0] = p->lastf; p->lastmv = mv; p->lastf = f; }
 static void order(World *w, int i, int mv, int f, float a, float d) {   /* a decision reaches the game `lat` ticks later */
-    Pl *p = w->p + i; remember(p, mv, f); if (p->nz.lat <= 0 && p->nq == 0) { p->mv = mv; if (f) shoot(w, i, f, a, d, w->tick + 1); return; }
+    Pl *p = w->p + i; remember(p, mv, f, w->tick); if (p->nz.lat <= 0 && p->nq == 0) { p->mv = mv; if (f) shoot(w, i, f, a, d, w->tick + 1); return; }
     int due = w->tick + 1 + (int)(p->nz.lat + (uf(w) - .5f) * 2 * p->nz.latn + .5f); if (p->nq > 0 && due <= p->qdue[p->nq - 1]) due = p->qdue[p->nq - 1] + 1; if (p->nq == 4) p->nq = 3; int k = p->nq++; p->qmv[k] = mv; p->qf[k] = f; p->qa[k] = a; p->qd[k] = d; p->qdue[k] = due; }
 /* one decision of a battle; act[seat * 4] (move < 0: no new order, she goes on as she was); term[seat * NTERM], done[seat] = 1 on a player's last step. Units: damage and heal / 1000 */
 void fs_step1(World *w, const int *act, float *term, uint8_t *done) {
@@ -509,6 +509,7 @@ static void imagine(World *w, int i, int honest) {   /* a copy of the battle as 
     if (!honest) return; for (int k = 0; k < w->hipj; k++) if (w->pj[k].on && w->pj[k].own != i && !inview(w, i, w->pj[k].x, w->pj[k].y)) w->pj[k].on = 0; for (int k = 0; k < NU; k++) if (w->u[k].on && w->u[k].own != i && !inview(w, i, w->u[k].x, w->u[k].y)) w->u[k].on = 0; }
 /* players left, when only some of them were filled in */
 void fs_left(World *w, int n) { w->nalive = n; }
+int fs_alive(const World *w) { return w->nalive; }
 /* the ticks at which player i was last hurt and last attacked: both stop healing */
 void fs_since(World *w, int i, int hurt_, int shot) { w->p[i].tdmg = hurt_; w->p[i].tatk = shot; }
 /* player i's move now and the orders on their way to the game, 4 at most: (due tick, move, fire, angle, distance) each; move < 0: a shot whose move has arrived already */
@@ -529,6 +530,14 @@ void fs_try(const World *w0, int i, int K, const int *act, int reps, int steps, 
 /* the same without OpenMP and with the aim given: act (K, 4) = move, fire, angle, distance. The bot's own threads share the K between them (its brain/tryout.py) */
 void fs_try_aimed(const World *w0, int i, int K, const float *act, int reps, int steps, int own_, int honest, const float *wt, float *score) {
     for (int k = 0; k < K; k++, act += 4) { float r = 0; for (int q = 0; q < reps; q++) r += try1(w0, i, (int)act[0], (int)act[1], act[2], act[3], q, steps, own_, honest, wt); score[k] = r / reps; } }
+/* K x reps copies of the battle as player i can know it, her action given in each, for a network that plays them on (fastsim.tryout.NetTryout): out = K * reps Worlds,
+ * obs = what everyone sees in them now, (K * reps * 10, NOBS).
+ * everyone: the others in the copy are seats for the network too (they see at once, know everyone and their place), else scripted; honest -1: a plain copy with other dice, what the battle itself does next */
+void fs_copies(const World *w0, int i, int K, const int *act, int reps, int honest, int everyone, char *out, float *obs, int threads) {
+    #pragma omp parallel for num_threads(threads) schedule(static)
+    for (int k = 0; k < K * reps; k++) { World *w = (World *)(out + (size_t)k * sizeof(World)); memcpy(w, w0, sizeof *w); w->rng = (uint32_t)(k % reps + 1) * 2654435761u ^ (uint32_t)w0->tick * 40503u; if (!w->rng) w->rng = 1; Nz mine = w0->p[i].nz; const int *x = act + k / reps * 4; float a, d; fs_aim(w0, i, x, &a, &d);
+        if (honest >= 0) { imagine(w, i, honest); w->p[i].bot = 0; w->p[i].nz = mine; if (everyone) for (int j = 0; j < NP; j++) if (j != i) { Pl *q = w->p + j; q->bot = 0; q->nz = (Nz){0, 1, 0, 1, 0, (1 << NP) - 1, 1}; for (int h = 0; h < NP; h++) { w->mem[j][h].t = -100000; w->mem[j][h].tshot = -1000; } } }
+        see(w); order(w, i, x[0], x[1], a, d); for (int j = 0; j < NP; j++) if (j != i && !w->p[j].bot) fs_obs1(w, j, obs + ((size_t)k * NP + j) * NOBS); } }
 /* the same for n players at once: seat[k] = battle * 10 + player, act (n, K, 4), score (n, K) */
 void fs_lessons(const char *w0, int n, const int *seat, int K, const int *act, int reps, int steps, int own_, int honest, const float *wt, float *score, int threads) {
     #pragma omp parallel for num_threads(threads) schedule(dynamic, 1)
@@ -558,4 +567,4 @@ void fs_fill(World *w, int map, int tick, int ring, const uint8_t *tiles, const 
     w->nbox = nb < MBOX ? nb : MBOX; for (int b = 0; b < w->nbox; b++) { w->bx[b] = bx[b * 3]; w->by[b] = bx[b * 3 + 1]; w->bhp[b] = bx[b * 3 + 2]; }
     for (int c = 0; c < MCUBE; c++) { w->con[c] = c < nc; if (c < nc) { w->cx[c] = cx[c * 2]; w->cy[c] = cx[c * 2 + 1]; } } see(w); }
 void fs_sees(const World *w, int i, int *o) { for (int j = 0; j < NP; j++) o[j] = j != i && w->p[j].alive && visible(w, i, j); }
-void fs_last(World *w, int i, int mv, int f) { remember(w->p + i, mv, f); if (f == 3 && w->p[i].gad >= 0) { const float *g = ROW(TB_GD, w->p[i].gad); if (g[G_KIND] == 6 && g[G_PJ] >= 0) w->p[i].nextpj = (int)g[G_PJ]; } if (f == 1) w->p[i].nextpj = -1; }
+void fs_last(World *w, int i, int mv, int f) { remember(w->p + i, mv, f, w->tick); if (f == 3 && w->p[i].gad >= 0) { const float *g = ROW(TB_GD, w->p[i].gad); if (g[G_KIND] == 6 && g[G_PJ] >= 0) w->p[i].nextpj = (int)g[G_PJ]; } if (f == 1) w->p[i].nextpj = -1; }
