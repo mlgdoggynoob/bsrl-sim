@@ -1,0 +1,75 @@
+# The fast copy of Showdown and the bot's try-out library on Windows, where the bot plays: they are C, compiled by zig there and by gcc elsewhere.
+# A runner has no game files and no graphics card, so this runs the self-checks that need neither (the list was tried on a fresh clone). The ones that boot
+# the game's host or read its tables stay on a PC: README "Self-checks". This repository is public: its standard runners cost nothing.
+name: windows
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:                                  # what env.sh sets on Linux (SETUP.md "fastsim on Windows without WSL")
+      SIM_WORK: ${{ github.workspace }}\work
+      PYTHONPATH: ${{ github.workspace }};${{ github.workspace }}\engine\py;${{ github.workspace }}\engine\train
+      PYTHONUTF8: "1"                     # the sources and tables are UTF-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: .github/workflows/windows.yml
+      - name: packages (torch from PyPI is the CPU build on Windows)
+        run: python -m pip install torch numpy onnx onnxruntime opencv-python-headless ziglang
+      - name: zig on PATH (fastsim calls `zig`, the package only brings `python -m ziglang`)
+        shell: python
+        run: |
+          import os, ziglang
+          with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as f: f.write(os.path.dirname(ziglang.__file__) + "\n")
+      - name: the bot's try-out library builds, loads and has the sizes of the one with threads
+        shell: python
+        run: |
+          import ctypes, os, numpy as np, fastsim as F
+          from fastsim.export import toy_maps, tryout_files
+          from fastsim.__main__ import toy
+          os.makedirs(os.environ["SIM_WORK"], exist_ok=True)
+          so = tryout_files(os.path.join(os.environ["SIM_WORK"], "toy.onnx"), toy(), toy_maps())
+          a, b = np.zeros(40, np.int32), np.zeros(40, np.int32)
+          p = np.ctypeslib.ndpointer(np.int32, flags="C")
+          L = ctypes.CDLL(os.path.abspath(so)); L.fs_sizes.argtypes = [p]; L.fs_sizes(a); F.lib(False).fs_sizes(b)
+          assert (a == b).all() and a[0] > 0 and os.path.exists(so.rsplit(".", 1)[0] + ".npz"), (a, b)
+          print(so, os.path.getsize(so), "bytes, sizes", a[:8])
+      - name: self-checks
+        shell: python
+        run: |
+          import subprocess, sys, time
+          checks = """
+          fastsim
+          fastsim.export --check
+          fastsim.locate
+          fastsim.race --check
+          fastsim.judge --check
+          fastsim.numbers --check
+          fastsim.loadout --check
+          ladder --check
+          intent
+          judgment.params
+          live_numbers
+          state_vision.looks
+          state_vision.pack
+          state_vision.tune
+          state_vision.tells
+          state_vision.train --check
+          """
+          bad = []
+          for c in filter(None, map(str.strip, checks.splitlines())):
+              t = time.time(); r = subprocess.run([sys.executable, "-m", *c.split()], capture_output=True, text=True); out = (r.stdout + r.stderr).strip()
+              print("ok  " if r.returncode == 0 else "FAIL", f"{time.time() - t:5.0f} s  {c}: {(out.splitlines() or [''])[-1][:160]}", flush=True)
+              if r.returncode: bad.append(c); print(out[-3000:], flush=True)
+          sys.exit(f"{len(bad)} failed: {', '.join(bad)}" if bad else 0)

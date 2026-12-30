@@ -1,6 +1,7 @@
 """A fastsim checkpoint -> the file the BSRL bot plays (its brain/fast_policy.py), and the rows its test replays.
 
     python -m fastsim.export CKPT OUT.onnx [--name run/uN] [--wait 3] [--shot-lag 1]     # drop OUT.onnx into the bot's models/policy/
+    python -m fastsim.export --bench A.onnx B.onnx                        # ms a decision costs this PC's processor, by threads, with and without trying moves out first
     python -m fastsim.export --check                                      # made-up kit: the graph = torch, and FIXTURE rows
     python -m fastsim.export --fixture tests/assets/fast_obs.json.gz      # rewrite the bot's made-up observation rows
 OUT.onnx: input o (1, 941: what the policy sees, without the truth that the value function read in training), outputs move, fire, target (attack / super / gadget x 29), offset logits. Its metadata `spec` (JSON) holds what the
@@ -99,15 +100,52 @@ def tryout_files(out, T, maps, target="here", lag=0):
     np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, shotlag=lag, **SEAT)[0], latency=F.SEAT.index("latency"), shot_lag=F.SEAT.index("shotlag"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); return so
 
 
+def bench(paths, n=1500, asks=150):
+    """ms of a file's own run on one row, and of trying moves out first on 4 threads (fastsim.tryout; the game's tables needed), which costs the same for every
+    size of the network. The bot has 10 ms for a decision and adds about 2 of its own for the inputs"""
+    import time, onnxruntime as ort
+    r = np.random.default_rng(0); q = lambda t: "%.2f / %.2f" % tuple(np.percentile(t, (50, 95))); rows = []
+    for p in paths:
+        m = onnx_size(p); o = (r.random((64, m[1])) * 1.4 - .2).astype(np.float32).round(1); row = []
+        for th in (1, 2, 4):
+            so = ort.SessionOptions(); so.intra_op_num_threads = th; s = ort.InferenceSession(p, so, providers=["CPUExecutionProvider"]); t = []
+            for k in range(n + 100): a = time.perf_counter(); s.run(None, {"o": o[k % 64][None]}); t.append(1000 * (time.perf_counter() - a))
+            row.append(q(t[100:]))
+        rows.append((os.path.basename(p), "%.2f M" % (m[0] / 1e6), *row))
+    print("| file | parameters | " + " | ".join("1 thread|2 threads|4 threads".split("|")) + " |\n|" + "---|" * 5); [print("| " + " | ".join(x) + " |") for x in rows]; print("ms, median / 95 %")
+    try: L = F.lib(); T = F.kit_tables()
+    except (OSError, ImportError) as e: return print("trying out skipped: no game tables (%s)" % type(e).__name__)
+    from fastsim.tryout import Tryout
+    s = ort.InferenceSession(paths[0], providers=["CPUExecutionProvider"]); L.fs_ticks(4); me = T["br"][0].index("Sniper"); nb, nm = len(T["br"][0]), len(F.maps()); t = Tryout(L); ms = []; see = [L.S["NME"], L.S["NME"] + L.S["KE"] * L.S["FE"] + L.S["KU"] * L.S["FU"]]
+    v = F.Vec(16, lambda g, e: (int(g.integers(nm)), np.r_[me, g.integers(0, nb, 9)], np.concatenate([F.seats(1, loc=1, **F.PIPER, **F.vision(1, g)), F.bots(9, g)]))); act = np.zeros((160, 4), np.int32)
+    for _ in range(4000):
+        lg = [s.run(None, {"o": v.obs[k:k + 1, :L.NPUB]}) for k in range(0, 160, 10)]; act[::10, 0] = [x[0].argmax() for x in lg]; _, d, _ = v.step(act)
+        for e in range(16):
+            if d[e * 10] or v.over[e]: v.reset(e)
+            elif v.obs[e * 10, see].max() > .5 and r.random() < .2: a = time.perf_counter(); t.pick(v.ptr(e), 0, lg[e], r); ms.append(1000 * (time.perf_counter() - a))
+        if len(ms) >= asks: break
+    print("trying moves out first adds %s ms (4 threads, %d moments with an enemy or a shot in sight)" % (q(ms), len(ms)))
+
+
+def onnx_size(p):
+    """(parameters, inputs) of an exported file"""
+    import onnx
+    g = onnx.load(p).graph; return sum(int(np.prod(t.dims)) for t in g.initializer), g.input[0].type.tensor_type.shape.dim[1].dim_value
+
+
 def check():
     fx = fixture(); assert len(fx["battles"]) == 8 and all(len(c["obs"]) == fx["spec"]["n_obs"] for b in fx["battles"] for c in b["calls"])
-    with tempfile.TemporaryDirectory() as d: net = Net(F.lib(False).S, 64, 32); export(net, os.path.join(d, "t.onnx"), fx["spec"])
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "t.onnx"); n = []
+        for deep in (0, 1): net = Net(F.lib(False).S, 64, 32, deep=deep); export(net, p, fx["spec"]); n.append(onnx_size(p)); assert n[-1][1] == fx["spec"]["n_obs"]
+        assert n[1][0] > n[0][0]
     print("export ok: the graph answers like torch; %d made-up observation rows" % sum(len(b["calls"]) for b in fx["battles"]))
 
 
 def main():
-    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=None, help="ticks from frame to action that the bot plans for until it has measured them (default: the middle of the --lat the checkpoint practiced with, 3)"); A("--shot-lag", type=int, default=-1, help="ticks a shot leaves after the move of its order in the live bot, planned for in the aim (default: what the checkpoint practiced with)"); A("--fixture", default=""); A("--tryout", default="", help="also write what the bot's brain/tryout.py needs beside OUT.onnx: here = for this machine, or a zig target such as x86_64-windows-gnu"); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=None, help="ticks from frame to action that the bot plans for until it has measured them (default: the middle of the --lat the checkpoint practiced with, 3)"); A("--shot-lag", type=int, default=-1, help="ticks a shot leaves after the move of its order in the live bot, planned for in the aim (default: what the checkpoint practiced with)"); A("--fixture", default=""); A("--tryout", default="", help="also write what the bot's brain/tryout.py needs beside OUT.onnx: here = for this machine, or a zig target such as x86_64-windows-gnu"); A("--bench", nargs="+", metavar="ONNX", help="time these files on the processor"); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
     if a.check: return check()
+    if a.bench: return bench(a.bench)
     if a.fixture:
         with gzip.GzipFile(a.fixture, "wb", mtime=0) as f: f.write(json.dumps(fixture(), separators=(",", ":")).encode())
         return print("wrote", a.fixture, os.path.getsize(a.fixture), "bytes")
