@@ -59,18 +59,20 @@ def setup_fn(a, main, n):
 
 def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, loc=1, field="usual", ref=None, ref_ticks=4, shot_lag=0):
     """main vs nine others, fixed battles -> mean rank, win share, kills, cubes held 30 s in. field: usual = scripted opponents from clumsy to good, as
-    practice deals them; best = the scripted ones at their best (F.tough); self = nine random brawlers played by the policy ref with the bot's delay"""
+    practice deals them; best = the scripted ones at their best (F.tough); self = nine random brawlers played by the policy ref with the bot's delay;
+    copy = the same with ref a network of fastsim.copyai: like the game's own AI it sees without delay and knows everyone"""
     nm, nb = len(F.maps()), len(F.rows()[0]); L = F.lib(); dt = L.fs_every()
     def s(rng, e):
         g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g)
         if field == "best": b = F.seats(10, **F.tough(10, g))
         b[0] = F.seats(1, loc=loc, shotlag=shot_lag, **F.PIPER, **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]
         if field == "self": b[1:] = F.seats(9, loc=1, shotlag=shot_lag, **F.vision(9, g), **F.strength(9, g))
+        if field == "copy": b[1:] = F.seats(9, loc=1, known=1, **F.strength(9, g))
         return e % nm, br, b
     v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None; keep, net.floor = net.floor, 0.0; k = 0; early = None; foes = np.arange(n * 10) % 10 > 0
     while live.any():
         (x, _, _), h = act(net, torch.as_tensor(v.obs[::10], device=dev), h, greedy); a[::10] = x.cpu().numpy()
-        if field == "self":      # the others decide at their own pace: in between they go on as they were
+        if field in ("self", "copy"):      # the others decide at their own pace: in between they go on as they were
             a[foes, 0] = -1
             if k % max(1, ref_ticks // dt) == 0: ix = np.flatnonzero(foes & np.repeat(live, 10)); a[ix] = np.concatenate([act(ref, torch.as_tensor(v.obs[j], device=dev))[0][0].cpu().numpy() for j in np.array_split(ix, len(ix) // 16384 + 1)])
         t, d, _ = v.step(a); T += t[::10] * live[:, None]; live &= ~d[::10].astype(bool); v.over[:] = 0; k += 1

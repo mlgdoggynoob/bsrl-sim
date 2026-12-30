@@ -550,6 +550,12 @@ void fs_run(World *w, int n) { for (int t = 0; t < n; t++) tick(w); }
 void fs_get(const World *w, int i, float *o) { const Pl *p = w->p + i; int nu = 0, na = 0, np = 0; for (int k = 0; k < NU; k++) nu += w->u[k].on && w->u[k].own == i; for (int k = 0; k < NAR; k++) na += w->ar[k].on && w->ar[k].own == i; for (int k = 0; k < MPJ; k++) np += w->pj[k].on && w->pj[k].own == i;
     float r[16] = {p->x, p->y, p->hp, p->ammo, p->sup, p->hyp, p->stun > w->tick, p->slowu > w->tick, nu, na, np, p->alive, p->air, p->shu > w->tick || (p->csu > w->tick && p->cs > 0), p->invu > w->tick, p->acc[0]}; memcpy(o, r, sizeof r); }
 
+/* for drift.py: what fs_fill does not set, because the observation does not read it: ticks of stun left, walking speed in % and for how long, damage taken off in % and for how long, silence, shield HP, ticks in the gas */
+void fs_hold(World *w, int i, const float *s) { Pl *p = w->p + i; int now = w->tick; if (s[0] > 0) p->stun = now + (int)s[0]; if (s[1] < 100) { p->slowa = 0; p->slowp = 100 - s[1]; p->slowu = now + (int)s[2]; } else if (s[1] > 100) { p->spda = 0; p->spdp = s[1] - 100; p->spdu = now + (int)s[2]; }
+    if (s[3] > 0) { p->shield = s[3]; p->shu = now + (int)s[4]; } if (s[5] > 0) p->silence = now + (int)s[5]; p->gearsh = s[6]; p->gast = (int)s[7]; }
+/* player i now: x, y, hp, alive, ammo, super, cubes, damage dealt, taken, healed, dealt to boxes, moved by something else than walking, traps of his own */
+void fs_tell(const World *w, int i, float *o) { const Pl *p = w->p + i; int n = 0; for (int k = 0; k < NIT; k++) n += w->it[k].on && w->it[k].own == i; float r[13] = {p->x, p->y, p->hp, p->alive, p->ammo, p->sup, p->cubes, p->acc[0], p->acc[1], p->acc[2], p->acc[3], p->dash > 0 || p->kt > 0 || p->air, n}; memcpy(o, r, sizeof r); }
+
 /* ---------------------------------------------------------------- the real host's state -> World (what the observation reads) */
 /* pl[seat * 16]: brawler, alive, x, y, vx, vy, hp, max hp, ammo (0-3 bars), super fraction, cubes, attack running, gadget ready, hyper ready, hyper on, hidden
  * pj[k * 9]: owner, x, y, vx, vy, row, damage, ticks left, -; un[k * 6]: owner, row, x, y, hp, max; ar[k * 4]: owner, row, x, y; it[k * 4]: owner, row, x, y */

@@ -56,3 +56,58 @@ its build. k4 plays the same with them: 3.96 and 15.1 % (2,048).
 
 `--ema .99` (what is saved, shown and joins the league is the average of the last weights), `--top-adv .25` (only the decisions that went most differently than
 expected are learned from; an update takes a quarter of the time), `--ent .03 --ent-end .01` (more random tries).
+
+## Exam against fastsim, second by second (`fastsim.drift`)
+
+`python -m fastsim.drift --ckpt CKPT --battles 30` records exam battles (`fastsim.host --tape DIR`, `fastsim/tape.py`: every tick as the host gave it), copies the host's state into
+fastsim once a second, lets both go on with the same steps and shots, and ranks the differences by brawler. Without `--ckpt` it compares the tapes that are there. Table on the console and in
+`$SIM_WORK/fast/drift_<name>.json`. 100 battles of k4 (numbers 1000 to 1099; 34,458 player seconds, 11,648 single attacks followed for 1.5 s):
+
+| everyone | game | fastsim |
+|---|---|---|
+| damage to brawlers in the 1.5 s from an attack | 912 | 921 |
+| damage to boxes, the same | 1,285 | 1,414 |
+| damage to brawlers in the 1.5 s from a super | 1,674 | 1,586 |
+| units walked in a second | 647 | 660 |
+| distance apart after a second | | 18 |
+
+So the rules as a whole are close, and the gap between exam (4.39) and practice (4.0) does not come from the damage everyone deals. Single brawlers are far off (1.5 s from an attack, n attacks):
+
+| brawler | what | n | game | fastsim | cause (guess) |
+|---|---|---|---|---|---|
+| Hank | brawlers | 133 | 745 | 2,284 | the AI lets go of the bubble at once, fastsim counts the time since the last attack as holding |
+| Angelo | boxes | 121 | 455 | 2,435 | the same with his arrow |
+| Kaze | boxes | 245 | 81 | 1,843 | a dash at something he already touches hurts it here, not in the game |
+| Mortis | brawlers | 125 | 317 | 914 | the same |
+| Mico | brawlers | 80 | 242 | 1,294 | the same, with his jump |
+| Bibi | brawlers | 134 | 1,307 | 1,943 | her swing hits later in the game |
+| Colette | brawlers | 96 | 2,252 | 1,203 | her share of the target's HP is computed another way |
+| Ash | brawlers | 141 | 1,870 | 1,296 | his rage is not in fastsim |
+| Willow, Tick | boxes | 125, 85 | 1,221, 716 | 0, 0 | what their shots leave behind does not hurt boxes here |
+| Lumi | ammo a second | 276 | 0 | .71 | hers comes back when she picks it up; fastsim guesses a time |
+| who walks a whole second, Speed 720 | units a second | 8,590 | 729 | 750 | measured, no guess: the game walks Speed to 1.01 x Speed units a second at every Speed, fastsim 1.04 x |
+
+Everyone 4 % slower in fastsim changes nothing for k4: 4.01 and 4.02 (1,024 battles each). Read `air` (shots in flight when the second began) as a limit of the comparison, not a difference.
+A by-find about the exam, not about fastsim: a shot that has ended stays in the host's list for 7 ticks, and `fastsim.host` shows it to her as a shot that flies. Half of the shots she sees in the exam are
+such (.43 a decision, .22 without them); 11 % of her observations change, and in those her likeliest move in 58 %. Leaving them out did not change her place: 4.25 against 4.04, difference +.21 [-.22, +.65], 200 battles each. Left as it is.
+
+## The game's own AI as an opponent (`fastsim.copyai`)
+
+`python -m fastsim.copyai --ckpt CKPT --battles 100` records exam battles and trains a network on what the nine AI players did (4 minutes on one CPU core) -> `$SIM_WORK/fast/copy.pt`. Practice: `fastsim.train --foes copy.pt --p-foes .5`. Judge: `--fields usual,copy --copy copy.pt`.
+
+**It falls short of the mark.** k4's Piper should place against nine copies as in the exam:
+
+| nine opponents | battles | place | wins | kills | dealt |
+|---|---|---|---|---|---|
+| the game's AI, in the exam | 200 | 4.04 +- .34 | 16 % | 1.08 | 18.5 |
+| the same, 300 battles of December 29 | 300 | 4.39 | 16 % | | |
+| copies | 1,024 | 3.44 +- .16 | 27 % | 1.03 | 17.7 |
+| copies that see late like the bot (as most seats of practice do) | 1,024 | 2.86 | 46 % | 1.66 | 24.4 |
+| scripted, usual | 1,024 | 4.01 +- .16 | 16 % | .83 | 12.2 |
+
+How she fights against them is nearer to the exam than against the scripted ones, how often she wins is not. The copies shoot at her about half as often as the AI does (.06 a second against .11): 27 % of the AI's shots at her go
+where fastsim's policy may not fire (`net.py`: nobody in reach). On 20 held-out battles (118,080 decisions, 6,524 attacks) the copy names the move in 41.5 % (55 % within one direction); going on as before 74 %, always the commonest 24 %.
+Its surprise at when he attacks is .307, .425 for a flat guess; the target is right in 82 %, the nearest enemy in 31 %.
+
+What was tried: knowing its own walk (moves right in 71 %, but k4 then places 2.5, 256 battles); learning his aim (3.0 against 3.8 with fastsim's lead, 48 battles); 40 battles in place of 100 (loss 2.31 against 2.03, on 8 and 20 held-out battles). Practicing the copy against k4 for 8 minutes (`--spoil`) brings k4 to
+4.7 and 20 %, but it is no longer the AI: moves right in 17 %, attacks four times as often, and the nine hardly fight each other. The tapes end when she dies, so late fights are rare on them. Whether practice against copies helps her in the exam has not been tried.

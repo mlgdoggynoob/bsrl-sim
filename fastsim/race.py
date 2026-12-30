@@ -36,7 +36,7 @@ MORE = dict(
     current=["--numbers", "current"],                             # the newest game's numbers (python -m fastsim.numbers FILE first)
     tough=["--p-bots", ".3", "--p-old", ".3", "--p-best", ".5", "--p-open", ".3", "--ema", ".99", "--shot-lag", "2"],
 )
-COLUMNS = dict(delay="", eyes=", misreading", best=", best scripted", self=", nine of herself")
+COLUMNS = dict(delay="", eyes=", misreading", best=", best scripted", self=", nine of herself", copy=", copies of the game's AI")
 
 
 def cell(z, n): return "%.2f ± %.2f | %.1f %% ± %.1f" % (z["rank"], 1.96 * 2.6 / n ** .5, 100 * z["win"], 196 * (z["win"] * (1 - z["win"]) / n) ** .5)
