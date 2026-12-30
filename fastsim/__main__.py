@@ -60,6 +60,13 @@ def check():
     v0, r0 = pace(); v1, r1 = pace(spdx=1.1, relx=1.2); assert abs(v1 / v0 - 1.1) < .01 and abs(r1 / r0 - 1.2) < .02                  # a seat's own speed and reload
     def hit(n): h = g(1)[2]; L.fs_put(P, 0, 3000, 6000, 5600, 3, 0, 0); L.fs_do(P, 0, 0, 1, 0, 1e9); L.fs_run(P, 20); return h - g(1)[2]
     odd(gears=F.GEARS["shield"]); L.fs_put(P, 1, 5000, 6000, 1e4, 0, 0, 0); d = hit(0); z = hit(0); full = lambda t: (L.fs_put(P, 1, 5000, 6000, 1e9, 0, 0, 0), L.fs_run(P, t)); full(150); x = hit(0); full(230); y = hit(0); assert abs(z - d - 900) < 60 and abs(x - z) < 60 and abs(y - d) < 60, (d, z, x, y)      # the shield takes 900, and is back after 10 s at full HP
+    def late(lag, lat=0, act=(3, 1, S["KE"] + S["KU"] + S["KB"], 4)):      # ticks until her shot is in the air, with a finger that is `lag` ticks behind
+        L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, shotlag=lag, latency=lat).reshape(-1), 3); [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)]; L.fs_put(P, 0, 3000, 6000, 5600, 3, 0, 0); L.fs_ticks(1); t = np.zeros((10, L.NTERM), np.float32); dn = np.zeros(10, np.uint8); a_ = np.zeros((10, 4), np.int32); a_[0] = act; ov = np.zeros(1, np.uint8); ob = np.zeros((10, L.NOBS), np.float32); y = None
+        for k in range(12):
+            L.fs_step(P, 1, a_, t, dn, ov, ob, 1); a_[0] = -1; q = g(0); y = k if y is None and q[1] != 6000 else y
+            if q[3] < 2.99: L.fs_ticks(4); return k - y, q[1] - 6000
+    assert [late(n)[0] for n in (0, 1, 2)] == [0, 1, 2] and [late(n, 3)[0] for n in (0, 1, 2)] == [0, 1, 2], [late(n) for n in (0, 1, 2)]      # the move comes first, the shot `lag` ticks after it; with no new order (move -1) she walks on
+    assert late(2)[1] > 3 * 720 / 19.2 * .3 and F.seats(3, **F.tough(3, np.random.default_rng(0)))[:, F.SEAT.index("lead")].min() == 1
     # whole battles
     F.maps = lambda: [("m",)]; F.rows = lambda: (("x",), toy()["br"]); lib0, F.lib = F.lib, lambda: L; v = F.Vec(8, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=2); T = np.zeros((80, 8)); act = np.zeros((80, 4), np.int32); live = np.ones(8, bool); n = 0
     while live.any() and n < 1100: t, _, _ = v.step(act); T += t * np.repeat(live, 10)[:, None]; live &= v.over == 0; n += 1
@@ -68,8 +75,20 @@ def check():
     assert abs(T[:, 6].mean() - .5) < .03 and T[:, 0].sum() <= T[:, 1].sum() + 1e-3                                                  # places average out; what is dealt is taken (the gas adds to it)
     v = F.Vec(4, lambda r, e: (0, np.zeros(10, int), F.seats(10, **F.loadout(10, r), **F.vision(10, r), loc=1)), threads=1); r = np.random.default_rng(1)
     for _ in range(300): v.step(np.stack([r.integers(0, 17, 40), r.integers(0, 5, 40), r.integers(0, L.NTGT, 40), r.integers(0, 9, 40)], 1))
-    assert np.isfinite(v.obs).all() and np.abs(v.obs).max() < 40; F.lib = lib0
-    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, battles to the last player")
+    assert np.isfinite(v.obs).all() and np.abs(v.obs).max() < 40
+    # practice: openings that stop early, and opponents paid for beating her
+    from fastsim import train as T_
+    def group(*flags): a = T_.args(["--run", "x", "--threads", "1", "--brawler", "x", *flags]); q = T_.Group(a, 0, 16, 1, __import__("torch").device("cpu")); q.full[:] = (0, 0, 0, 4); return q
+    q = group("--p-open", "1", "--open-secs", "3"); n = 0
+    for _ in range(40):
+        q.step()
+        if q.left: s, o = q.left; n += len({int(x) // 10 for x in s}); assert o.shape == (len(s), L.NOBS) and o[:, 0].min() > 0 and q.start[s].all()
+    assert n >= 16 and not q.hist                                                                                                      # all of them stopped after 3 s, still alive, and none counts as a result
+    q = group("--spoil", "x", "--p-bots", "1"); seen = 0
+    for _ in range(600):
+        term, dn = q.step(); end = term[::10, 6] < .99; seen += float(q.extra.max() > 1); assert (q.old.reshape(-1, 10)[:, 0] | ~q.up.reshape(-1, 10)[:, 0]).all() and not q.old.reshape(-1, 10)[:, 1:].any()
+    assert seen > 0 and q.hist; F.lib = lib0
+    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, opponents paid for beating her")
 
 
 def speed(s=3.0):

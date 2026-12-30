@@ -9,10 +9,13 @@ snapshot plays. Learners' orders arrive 1-5 ticks late in --p-delay of the seats
 --p-noloc they do not know their place on the map. Nothing is misread unless --eyes 1 adds BrawlNet's recorded errors.
 Builds: Piper always carries fastsim.PIPER. Nobody else has a star power, a gear, a gadget or a hypercharge; their damage, HP, speed and reload are off by up to
 fastsim.STRENGTH instead (--strength), so she cannot lean on exact numbers. The exam gives everyone a real build and is the judge.
-Five things make practice count more, all off by default (python -m fastsim.race tries them against each other): --mirror flips the maps, --weak-maps deals the maps
+Five things may make practice count more, all off by default (python -m fastsim.race tries them against each other): --mirror flips the maps, --weak-maps deals the maps
 she wins least on more often, --p-late of the battles start from a saved endgame (four players left at
 most) in place of the countdown, --hard gives the scripted opponents more damage and HP until she wins --hard-win of her battles
 with them, and the value function always sees the truth about everyone (net.py).
+A second list (race --set more; notes/ideas.md says what each did): --p-best and --spoil / --foes make the opponents harder, --p-open stops battles after the opening so
+that it is practiced more often, --shot-lag lets shots leave as late as the live bot's, --numbers takes the newest game's numbers, --ema saves the average of the
+weights, --top-adv learns from the most surprising decisions only.
 --teach adds lessons: in that share of the decisions --teach-k actions of the policy are each played out in copies of the battle
 (fastsim.tryout, with the true state), and the policy is pulled to the ones that went well: what trying out finds at play time
 becomes what she does without it.
@@ -36,30 +39,44 @@ def setup_fn(a, main, n):
     nm, nb = len(F.maps()), len(F.rows()[0])
     def f(rng, e):
         """env e of n: the first --p-bots share holds scripted opponents (1-3 learners), the rest ten policies"""
-        br = rng.integers(0, nb, 10); k = int(rng.integers(1, 4)) if e < n * a.p_bots else 10; s = F.seats(10); m = rng.random(k) < a.main_share; m[0] = True; br[:k][m] = main
+        br = rng.integers(0, nb, 10); k = int(rng.integers(1, 4)) if e < n * a.p_bots else 10
+        if a.spoil: k += 1      # seat 0 is Piper as the checkpoint plays her, the learners sit behind her
+        s = F.seats(10); m = rng.random(k) < a.main_share * (not a.spoil); m[0] = True; br[:k][m] = main
         c = F.vision(k, rng, a.delay, a.eyes); see = rng.random(k) < a.p_delay
         for q, v in c.items(): v = np.broadcast_to(v, k); s[:k, F.SEAT.index(q)] = np.where(see, v, float(q == "known"))
         me = br[:k] == main      # her own build is always the same; everyone else is a little stronger or weaker than the tables say
         for q, v in F.strength(k, rng, a.strength).items(): s[:k, F.SEAT.index(q)] = np.where(me, 1, v)
         for q in ("gadget", "stars", "gears", "hyper"): s[:k, F.SEAT.index(q)] = me * F.PIPER[q]
         s[:k, F.SEAT.index("loc")] = rng.random(k) >= a.p_noloc
+        if a.shot_lag: s[:k, F.SEAT.index("shotlag")] = np.where(see, a.shot_lag, 0)
         if k < 10:
             s[k:] = F.bots(10 - k, rng, a.bot_level)
+            if a.p_best: b = rng.random(10 - k) < a.p_best; s[k:][b] = F.seats(int(b.sum()), **F.tough(int(b.sum()), rng))
             for q, v in F.strength(10 - k, rng, a.strength).items(): s[k:, F.SEAT.index(q)] = v * (1 + a.now_hard * rng.random(10 - k)) if q in ("dmgx", "hpx") else v
         return int(rng.choice(nm, p=a.now_maps)) + nm * (int(rng.integers(1, 4)) if rng.random() < a.mirror else 0), br, s
     return f
 
 
-def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, loc=1):
-    """main vs 9 scripted opponents, fixed battles -> mean rank, win share, kills"""
-    nm, nb = len(F.maps()), len(F.rows()[0])
+def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, loc=1, field="usual", ref=None, ref_ticks=4, shot_lag=0):
+    """main vs nine others, fixed battles -> mean rank, win share, kills, cubes held 30 s in. field: usual = scripted opponents from clumsy to good, as
+    practice deals them; best = the scripted ones at their best (F.tough); self = nine random brawlers played by the policy ref with the bot's delay"""
+    nm, nb = len(F.maps()), len(F.rows()[0]); L = F.lib(); dt = L.fs_every()
     def s(rng, e):
-        g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g); b[0] = F.seats(1, loc=loc, **F.PIPER, **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]; return e % nm, br, b
-    v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None; keep, net.floor = net.floor, 0.0
+        g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g)
+        if field == "best": b = F.seats(10, **F.tough(10, g))
+        b[0] = F.seats(1, loc=loc, shotlag=shot_lag, **F.PIPER, **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]
+        if field == "self": b[1:] = F.seats(9, loc=1, shotlag=shot_lag, **F.vision(9, g), **F.strength(9, g))
+        return e % nm, br, b
+    v = F.Vec(n, s, seed=seed); live = np.ones(n, bool); T = np.zeros((n, 8)); a = np.zeros((n * 10, 4), np.int32); h = None; keep, net.floor = net.floor, 0.0; k = 0; early = None; foes = np.arange(n * 10) % 10 > 0
     while live.any():
-        (x, _, _), h = act(net, torch.as_tensor(v.obs[::10], device=dev), h, greedy); a[::10] = x.cpu().numpy(); t, d, _ = v.step(a); T += t[::10] * live[:, None]; live &= ~d[::10].astype(bool); v.over[:] = 0
-    net.floor = keep
-    r = 10 - T[:, 6] * 9; gas = np.mean([v.info(e)[0, 7] >> 1 for e in range(n)]); return dict(gas=round(float(gas), 3), rank=round(float(r.mean()), 2), win=round(float((r < 1.5).mean()), 3), kills=round(float(T[:, 5].mean()), 2), dealt=round(float(T[:, 0].mean()), 1))
+        (x, _, _), h = act(net, torch.as_tensor(v.obs[::10], device=dev), h, greedy); a[::10] = x.cpu().numpy()
+        if field == "self":      # the others decide at their own pace: in between they go on as they were
+            a[foes, 0] = -1
+            if k % max(1, ref_ticks // dt) == 0: ix = np.flatnonzero(foes & np.repeat(live, 10)); a[ix] = np.concatenate([act(ref, torch.as_tensor(v.obs[j], device=dev))[0][0].cpu().numpy() for j in np.array_split(ix, len(ix) // 16384 + 1)])
+        t, d, _ = v.step(a); T += t[::10] * live[:, None]; live &= ~d[::10].astype(bool); v.over[:] = 0; k += 1
+        if k * dt == 600: early = T[:, 4].copy()
+    net.floor = keep; early = T[:, 4] if early is None else early
+    r = 10 - T[:, 6] * 9; gas = np.mean([v.info(e)[0, 7] >> 1 for e in range(n)]); return dict(gas=round(float(gas), 3), rank=round(float(r.mean()), 2), win=round(float((r < 1.5).mean()), 3), kills=round(float(T[:, 5].mean()), 2), dealt=round(float(T[:, 0].mean()), 1), cubes30=round(float(early.mean()), 2))
 
 
 class Group:
@@ -67,20 +84,27 @@ class Group:
     def __init__(self, a, main, n, seed, dev):
         self.a, self.n, self.S = a, n, n * 10; pin = dev.type == "cuda"; N = F.lib().NOBS; self.pin = torch.zeros((self.S, N), dtype=torch.float32, pin_memory=pin); self.v = F.Vec(n, setup_fn(a, main, n), seed=seed, threads=a.threads, obs=self.pin.numpy()); self.rng = np.random.default_rng(seed + 7)
         self.bot = np.stack([c[2][:, 0] for c in self.v.cfg]).reshape(-1) > .5; self.old = np.stack([self.draw(e) for e in range(n)]).reshape(-1) & ~self.bot; self.up = ~self.bot; self.full = np.zeros((self.S, 4), np.int32); self.hist = []; self.ask = None; self.lessons = []; self.wt = np.array([W[k] for k in F.TERMS], np.float32); self.fut = None; self.start = np.ones(self.S, bool)
-        self.nb = int(np.ceil(n * a.p_bots)) if a.p_late else 0; self.bank = [[], []]; self.fresh = np.ones(n, bool); self.many = np.ones(n, bool)      # saved endgames of battles with scripted opponents / of ten policies; the battle began at the countdown; more than LATE players were left
+        self.nb = int(np.ceil(n * a.p_bots)) if a.p_late else 0; self.bank = [[], []]; self.fresh = np.ones(n, bool); self.many = np.ones(n, bool); self.short = self.rng.random(n) < a.p_open if a.p_open else np.zeros(n, bool); self.left = None      # saved endgames of battles with scripted opponents / of ten policies; the battle began at the countdown; more than LATE players were left; the battle ends after its opening; what the learners saw when it did
 
-    def draw(self, e): return (self.rng.random(10) < self.a.p_old) & (e >= self.n * self.a.p_bots) & (np.arange(10) > 0)
+    def draw(self, e):
+        if self.a.spoil: return np.arange(10) == 0
+        return (self.rng.random(10) < self.a.p_old) & (e >= self.n * self.a.p_bots) & (np.arange(10) > 0)
 
     def step(self):
         """advance every battle one decision, deal new battles -> per seat reward terms and done"""
         if self.ask is not None:      # lessons: (seats, their observations, K actions each) scored before the battles move on
             s, o, x = self.ask; self.ask = None; z = np.zeros(x.shape[:2], np.float32); a = self.a; self.v.L.fs_lessons(self.v.w.ctypes.data, len(s), s, x.shape[1], np.ascontiguousarray(x), a.teach_reps, a.teach_steps, 2, 0, self.wt, z, self.v.th); self.lessons.append((o, x, z))
         term, done, _ = self.v.step(self.full); term = term.copy(); dn = done.astype(bool); self.up &= ~dn; nb = int(self.n * self.a.p_bots); self.start = np.zeros(self.S, bool)
-        for s in np.flatnonzero(dn[::10][:nb] & self.fresh[:nb]): self.hist.append((10 - term[s * 10, 6] * 9, term[s * 10, 7], self.v.cfg[s][0] % len(F.maps())))
-        live = (self.up & ~self.old).reshape(-1, 10).any(1)
+        for s in np.flatnonzero(dn[::10][:nb] & self.fresh[:nb] & ~self.short[:nb]): self.hist.append((10 - term[s * 10, 6] * 9, term[s * 10, 7], self.v.cfg[s][0] % len(F.maps())))
+        live = (self.up & ~self.old).reshape(-1, 10).any(1); self.left = None
+        if self.a.spoil:      # paid for what she loses; the battle is over when she is
+            h = term[::10]; end = dn[::10]; self.extra = np.repeat(W["dealt"] * h[:, 1] + end * W["place"] * (1 - h[:, 6]), 10).astype(np.float32); live &= ~end
+        if self.a.p_open:
+            cut = self.short & self.fresh & live & (self.v.over == 0) & (self.v.w[:, 4:8].copy().view(np.int32)[:, 0] >= self.a.open_secs * 20)      # World.tick
+            if cut.any(): s = np.flatnonzero(np.repeat(cut, 10) & self.up & ~self.old); self.left = s, self.v.obs[s].copy(); live &= ~cut      # not the end of the battle: the value function says what was still to come
         if self.a.p_late: self.keep(live)
         for e in np.flatnonzero(~live | (self.v.over > 0)):
-            sl = slice(e * 10, e * 10 + 10); self.start[sl] = True; dn[sl] = True; self.fresh[e] = self.many[e] = True
+            sl = slice(e * 10, e * 10 + 10); self.start[sl] = True; dn[sl] = True; self.fresh[e] = self.many[e] = True; self.short[e] = bool(self.a.p_open) and self.rng.random() < self.a.p_open
             if self.a.p_late and self.rng.random() < self.a.p_late and self.late(e, sl): continue
             self.v.reset(int(e)); self.bot[sl] = self.v.cfg[e][2][:, 0] > .5; self.old[sl] = self.draw(e) & ~self.bot[sl]; self.up[sl] = ~self.bot[sl]
         return term, dn
@@ -111,7 +135,8 @@ def args(argv=None):
     A("--run", required=True); A("--minutes", type=float, default=30); A("--envs", type=int, default=512); A("--steps", type=int, default=24); A("--epochs", type=int, default=2); A("--mb", type=int, default=2048); A("--threads", type=int, default=0)
     A("--lr", type=float, default=1.2e-3); A("--lr-end", type=float, default=2e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.008); A("--ent-end", type=float, default=.002); A("--super-floor", type=float, default=.01, help="least chance per decision of the super when it is ready, in training only"); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.7); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
-    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--mirror", type=float, default=0.0, help="share of battles on a map flipped left to right, top to bottom or both"); A("--weak-maps", type=float, default=0.0, help="0-1: how much more often she practices on the maps she wins least on"); A("--p-noloc", type=float, default=.15); A("--strength", type=float, default=1.0, help="scale of the others' random damage, HP, speed and reload (fastsim.STRENGTH), which stands for their builds")
+    A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--mirror", type=float, default=0.0, help="share of battles on a map flipped left to right, top to bottom or both"); A("--weak-maps", type=float, default=0.0, help="0-1: how much more often she practices on the maps she wins least on"); A("--p-noloc", type=float, default=.15); A("--p-best", type=float, default=0.0, help="share of the scripted opponents that play at their best (fastsim.tough)"); A("--foes", default="", help="checkpoints, comma separated, that play some of the older selves' seats (--p-foes): a spoiler of --spoil"); A("--p-foes", type=float, default=.5); A("--spoil", default="", help="train opponents of this checkpoint: it plays Piper, the learners are paid for beating her"); A("--spoil-own", type=float, default=.3, help="--spoil: how much their own reward counts beside it"); A("--shot-lag", type=int, default=0, help="ticks a shot leaves after the move of the same order, in the seats with delay (the live bot: 2, with brain_hold_aim 1)"); A("--p-open", type=float, default=0.0, help="share of battles that stop after --open-secs, so that openings are practiced more often"); A("--open-secs", type=float, default=30); A("--ema", type=float, default=0.0, help="save the average of the weights over updates in place of the last ones (.99 = about the last 100 updates)"); A("--top-adv", type=float, default=1.0, help="learn from this share of the decisions only: the ones that went most differently than expected"); A("--numbers", default="build", choices=["build", "current"], help="whose numbers the brawlers have (fastsim.numbers)")
+    A("--strength", type=float, default=1.0, help="scale of the others' random damage, HP, speed and reload (fastsim.STRENGTH), which stands for their builds")
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
     A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--graph", type=int, default=0, help="1: CUDA graphs (fastest on a card; no --gru)"); A("--auto", type=int, default=0)
     A("--decisions", type=float, default=0, help="million decisions in place of --minutes: runs compare fairly whatever else the PC does"); A("--final", type=int, default=1, help="0: no battles at the end (race.py plays its own)"); A("--updates", type=int, default=0, help="stop after this many updates"); A("--secs", type=float, default=0, help="stop this long after the first update (tune.py)"); a = ap.parse_args(argv); a.now_hard, a.now_maps = 0.0, None
@@ -133,17 +158,24 @@ def graphed(f):
 def train(a, quiet=False):
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); cuda = dev.type == "cuda"; amp = cuda if a.amp < 0 else bool(a.amp); torch.manual_seed(a.seed); torch.set_float32_matmul_precision("high")
     if cuda: torch.backends.cudnn.benchmark = True
-    L = F.lib(); L.fs_ticks(a.ticks); mainb = F.rows()[0].index(a.brawler); out = work(a.run); os.makedirs(out, exist_ok=True); N = L.NOBS; last = os.path.join(out, "last.pt"); T = a.steps
+    F.use_numbers(a.numbers); L = F.lib(); L.fs_ticks(a.ticks); mainb = F.rows()[0].index(a.brawler); out = work(a.run); os.makedirs(out, exist_ok=True); N = L.NOBS; last = os.path.join(out, "last.pt"); T = a.steps
     net = Net(L.S, a.d, a.e, a.gru).to(dev); t_prev = dec = u = 0; snaps = []; ck = None
-    if a.resume and os.path.exists(last): ck = torch.load(last, map_location=dev, weights_only=False); net.load_state_dict(upgrade(ck["net"], net)); t_prev, dec, u = ck.get("secs", 0), ck["dec"], ck.get("upd", 0); snaps = [os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("s")]
+    if a.resume and os.path.exists(last): ck = torch.load(last, map_location=dev, weights_only=False); net.load_state_dict(upgrade(ck.get("raw") or ck["net"], net)); t_prev, dec, u = ck.get("secs", 0), ck["dec"], ck.get("upd", 0); snaps = [os.path.join(out, f) for f in sorted(os.listdir(out)) if f.startswith("s")]
     elif a.init: net.load_state_dict(upgrade(torch.load(a.init, map_location=dev, weights_only=False)["net"], net)); snaps.append(a.init)
+    avg = Net(L.S, a.d, a.e, a.gru).to(dev) if a.ema else None      # --ema: what is saved, shown and joins the league
+    if avg: avg.load_state_dict(upgrade(ck["net"], avg) if ck else net.state_dict()); [p.requires_grad_(False) for p in avg.parameters()]
+    best = avg or net; foes = [f for f in a.foes.split(",") if f]
+    if a.spoil: a.p_bots = 1.0; assert not (a.teach or a.p_late or a.foes), "--spoil runs without --teach, --p-late and --foes"
+    assert not (a.gru and a.top_adv < 1), "--top-adv does not run with --gru"
     graph = bool(a.graph) and cuda; assert not (a.gru and (graph or a.teach)), "--graph 1 and --teach do not run with --gru"
     opt = torch.optim.Adam(net.parameters(), a.lr, eps=1e-5, fused=cuda)
     net.floor = a.super_floor
     if ck: a.now_hard = min(ck["args"].get("now_hard", 0.0), a.hard)
     if ck and "opt" in ck and all(torch.equal(torch.tensor(v.shape), torch.tensor(net.state_dict()[k].shape)) for k, v in ck["net"].items() if k in net.state_dict()) and len(ck["net"]) == len(net.state_dict()): opt.load_state_dict(ck["opt"])      # a run from before a change of the inputs starts with fresh steps
     for q in opt.param_groups: q["lr"] = torch.tensor(a.lr, device=dev) if graph else a.lr; q["capturable"] = graph
-    old = Net(L.S, a.d, a.e, a.gru).to(dev); old.load_state_dict(net.state_dict()); json.dump({k: v for k, v in vars(a).items() if k != "now_maps"}, open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
+    old = Net(L.S, a.d, a.e, a.gru).to(dev); old.load_state_dict(net.state_dict())
+    if a.spoil: old.load_state_dict(upgrade(torch.load(a.spoil, map_location=dev, weights_only=False)["net"], old))
+    json.dump({k: v for k, v in vars(a).items() if k != "now_maps"}, open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
     n = a.envs // 2; G = [Group(a, mainb, n, a.seed + 1 + 100 * u + g, dev) for g in range(2)]; S = n * 10; pool = cf.ThreadPoolExecutor(1); w = np.array([W[k] for k in F.TERMS], np.float32); ob = torch.float16 if cuda else torch.float32
     zeros = lambda t, *s, ty=torch.float32: torch.zeros((2, t, S) + s, dtype=ty, device=dev)      # group, step, seat
     X = dict(O=zeros(T, N, ty=ob), A=zeros(T, 4, ty=torch.long), LP=zeros(T), V=zeros(T + 1), R=zeros(T), D=zeros(T), ADV=zeros(T), RET=zeros(T), OK=zeros(T, ty=torch.bool), ST=zeros(T, ty=torch.bool)); B = [{k: x[g] for k, x in X.items()} for g in range(2)]
@@ -162,7 +194,7 @@ def train(a, quiet=False):
         with ac(): lg, vv, _ = fwd(O)
         return grad(lg, vv, *z)
     if graph:
-        nb = int(np.ceil(n * a.p_bots)); M, Mo = 3 * nb + 10 * (n - nb), 9 * (n - nb) if a.p_old > 0 else 0      # the most learners and older selves a group can hold: a graph's sizes are fixed, spare places read and write row S
+        nb = int(np.ceil(n * a.p_bots)); M, Mo = 3 * nb + 10 * (n - nb), n if a.spoil else 9 * (n - nb) if a.p_old > 0 else 0      # the most learners and older selves a group can hold: a graph's sizes are fixed, spare places read and write row S
         go, gi, gj, jb = torch.zeros((S + 1, N), dtype=ob, device=dev), torch.full((M,), S, device=dev), torch.full((Mo,), S, device=dev), torch.zeros(a.mb, dtype=torch.long, device=dev)
         def policy():
             row = lambda z, ix: torch.zeros((S + 1,) + z.shape[1:], dtype=z.dtype, device=dev).index_copy_(0, ix, z)[:S]
@@ -205,6 +237,7 @@ def train(a, quiet=False):
         if len(io): full.index_copy_(0, jo, y)
         q.full = full.to("cpu").numpy().astype(np.int32)
     lrk = ck.get("lrk", 1.0) if ck else 1.0; S0 = L.S; gain = 0.0; SHOT = S0["NME"] + S0["KE"] * S0["FE"] + S0["KU"] * S0["FU"]
+    state = lambda: dict(**({"raw": {k: v.clone() for k, v in net.state_dict().items()}} if avg else {}), lrk=lrk, ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
     while True:
         el = t_prev + time.time() - t0; fr = min(1, dec / 1e6 / a.decisions if a.decisions else el / 60 / a.minutes)
         if fr >= 1 or (a.updates and u - u0 >= a.updates) or (a.secs and u - u0 > 2 and time.time() - t0 > a.secs): break
@@ -212,7 +245,12 @@ def train(a, quiet=False):
         if a.gru: H0 = [H[g][0].clone() for g in range(2)]
         for b in B: b["R"].zero_(); b["D"].zero_()
         def done_step(g, t):
-            term, dn = G[g].fut.result(); G[g].fut = None; B[g]["R"][t] = up(term @ w); B[g]["D"][t] = up(dn.astype(np.float32))
+            term, dn = G[g].fut.result(); G[g].fut = None; r = term @ w
+            if a.spoil: r = a.spoil_own * r + G[g].extra
+            B[g]["R"][t] = up(r); B[g]["D"][t] = up(dn.astype(np.float32))
+            if G[g].left:      # an opening that stopped there: what the value function still expected
+                s, o = G[g].left
+                with torch.no_grad(), ac(): B[g]["R"][t].index_add_(0, up(s), a.gamma * net(up(o))[1].float())
         for t in range(T):
             for g, q in enumerate(G):
                 if q.fut is not None: done_step(g, t - 1)
@@ -228,7 +266,9 @@ def train(a, quiet=False):
         for q in opt.param_groups:
             if graph: q["lr"].fill_(lr)
             else: q["lr"] = lr
-        st = []; stop = False; g2 = X["ADV"].flatten()[ok]; hp.copy_(torch.stack([g2.mean(), g2.std() + 1e-6, torch.tensor(ent, device=dev)]))
+        st = []; stop = False; g2 = X["ADV"].flatten()[ok]
+        if a.top_adv < 1: far = (X["ADV"].flatten() - g2.mean()).abs(); ok = ok & (far >= torch.quantile(far[ok][torch.randperm(nk, device=dev)[:1 << 20]], 1 - a.top_adv)); nk = int(ok.sum()); g2 = X["ADV"].flatten()[ok]      # quantile takes 16 M numbers at most
+        hp.copy_(torch.stack([g2.mean(), g2.std() + 1e-6, torch.tensor(ent, device=dev)]))
         if a.gru: bl, bg, br, mk = c("LP"), c("ADV"), c("RET"), c("OK")
         for ep in range(a.epochs):
             if stop: break
@@ -253,22 +293,22 @@ def train(a, quiet=False):
                 loss = a.teach_w * -(torch.softmax(z[j] / a.teach_temp, 1) * logp_many(lg, x[j])).sum(1).mean(); opt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(), .5); opt.step(); tl_.append(loss.detach())
             gain = float((torch.softmax(z / a.teach_temp, 1) * z).sum(1).mean() - z.mean())      # reward a lesson's pick has over the policy's average action
         if a.kl_target: lrk = float(np.clip(lrk * (1.15 if kl < a.kl_target / 1.5 else 1 / 1.3 if kl > a.kl_target * 1.5 else 1), .1, 2))
+        if avg: k_ = min(a.ema, (1 + u - u0) / (10 + u - u0)) if not ck else a.ema; torch._foreach_lerp_(list(avg.parameters()), list(net.parameters()), 1 - k_)
         u += 1; now = time.time(); el = t_prev + now - t0
         for q in G: hist.extend(q.hist); q.hist = []
         if a.hard and len(hist) >= 300: r_ = list(hist)[-1000:]; a.now_hard = float(np.clip(a.now_hard + (.004 if np.mean([x[0] < 1.5 for x in r_]) > a.hard_win else -.004), 0, a.hard))
         if a.weak_maps and len(hist) >= 3000 and u % 10 == 0:
             z = np.array(hist); n_ = np.bincount(z[:, 2].astype(int), minlength=len(F.maps())); win = (np.bincount(z[:, 2].astype(int), z[:, 0] < 1.5, len(n_)) + 20 * (z[:, 0] < 1.5).mean()) / (n_ + 20); p_ = (1 - win) ** 4; a.now_maps = (1 - a.weak_maps) / len(p_) + a.weak_maps * p_ / p_.sum()      # a map's own share of wins, pulled to the mean of all by 20 battles
-        state = lambda: dict(lrk=lrk, ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
-        if now - tsnap > a.snap_min * 60: tsnap = now; p = os.path.join(out, "s%07d.pt" % u); save(net, p, ticks=a.ticks, dec=dec); snaps.append(p)
-        if snaps and u % 10 == 0: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(upgrade(torch.load(snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"], old))
-        if now - tsave > a.save_min * 60: tsave = now; save(net, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
+        if now - tsnap > a.snap_min * 60: tsnap = now; p = os.path.join(out, "s%07d.pt" % u); save(best, p, ticks=a.ticks, dec=dec); snaps.append(p)
+        if (snaps or foes) and u % 10 == 0 and not a.spoil: k = len(snaps); lo = max(0, k - 12) if rng.random() < .7 else 0; old.load_state_dict(upgrade(torch.load(foes[int(rng.integers(len(foes)))] if foes and (not snaps or rng.random() < a.p_foes) else snaps[int(rng.integers(lo, k))], map_location=dev, weights_only=False)["net"], old))
+        if now - tsave > a.save_min * 60: tsave = now; save(best, last + ".tmp", opt=opt.state_dict(), **state()); os.replace(last + ".tmp", last)
         if not quiet and (now - tl > a.eval_min * 60 or u == u0 + 1):
-            tl = now; h = np.array(hist)[-3000:] if hist else np.zeros((1, 3)); s = torch.stack(st).mean(0).tolist(); row = dict(**({"hard": round(a.now_hard, 2)} if a.hard else {}), min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(lr, 6), **({"gain": round(gain, 3)} if a.teach else {}), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **{"ev_" + k: z for k, z in evaluate(net, dev, mainb, 256).items()})
+            tl = now; h = np.array(hist)[-3000:] if hist else np.zeros((1, 3)); s = torch.stack(st).mean(0).tolist(); row = dict(**({"hard": round(a.now_hard, 2)} if a.hard else {}), min=round(el / 60, 1), upd=u, dec=dec, dps=int((dec - dec0) / (now - t0)), train_rank=round(float(h[:, 0].mean()), 2), train_win=round(float((h[:, 0] < 1.5).mean()), 3), lr=round(lr, 6), **({"gain": round(gain, 3)} if a.teach else {}), vl=round(s[0], 3), ent=round(s[1], 2), kl=round(s[2], 4), **({} if a.spoil else {"ev_" + k: z for k, z in evaluate(best, dev, mainb, 256).items()}))
             print(json.dumps(row), flush=True); log.write(json.dumps(row) + "\n"); log.flush()
     sp = (dec - dec0) / (time.time() - t0); pool.shutdown()
     if quiet: return sp
-    save(net, last, opt=opt.state_dict(), ticks=a.ticks, dec=dec, upd=u, secs=t_prev + time.time() - t0, args=vars(a))
-    if a.final: print("done", dec, json.dumps(evaluate(net, dev, mainb, 1024)), "eyes", json.dumps(evaluate(net, dev, mainb, 1024, eyes=1.0)), "clean", json.dumps(evaluate(net, dev, mainb, 1024, delay=0)), "noloc", json.dumps(evaluate(net, dev, mainb, 512, loc=0)))
+    save(best, last, opt=opt.state_dict(), **{k: v for k, v in state().items() if k != "lrk"}); net = best
+    if a.final and not a.spoil: print("done", dec, json.dumps(evaluate(net, dev, mainb, 1024)), "eyes", json.dumps(evaluate(net, dev, mainb, 1024, eyes=1.0)), "clean", json.dumps(evaluate(net, dev, mainb, 1024, delay=0)), "noloc", json.dumps(evaluate(net, dev, mainb, 512, loc=0)))
     return sp
 
 

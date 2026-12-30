@@ -17,7 +17,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 NP, MAXBOX = 10, 48
 TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
-SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx")   # fs_reset's seat row
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx", "shotlag")   # fs_reset's seat row
 SIZES = ("NPUB", "NOBS", "NORD", "NMV", "FM", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
 # BrawlNet's errors on 6 drawn battles (notes/brawlnet.md), a row per kind (enemy, summon, shot, area, box, cube): share never seen, share missed a look, place (units, sd per axis), speed (units a tick, sd per axis); GHOST = shots that are not there per real one
 ERR, GHOST = ((.005, .034, 21, 3.4), (.05, .07, 23, 3), (.058, .27, 55, 19), (.15, .12, 34, 0), (.01, .018, 17, 0), (.05, .06, 21, 0)), .23
@@ -65,7 +65,7 @@ def lib(game=True):
     if sys.platform == "win32": import torch      # loads libiomp5md.dll, which the library needs
     if not os.path.exists(so): build(src, so)
     L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
-    for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i],
+    for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i], fs_every=[],
                      fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i], fs_lessons=[v, i, i32p, i, i32p, i, i, i, i, f32p, f32p, i], fs_errors=[f32p, f], fs_sees=[v, i, i32p], fs_try_aimed=[v, i, i, f32p, i, i, i, i, f32p, f32p], fs_left=[v, i], fs_since=[v, i, i, i], fs_pend=[v, i, i, i, f32p], fs_try=[v, i, i, i32p, i, i, i, i, f32p, f32p, i],
                      fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p],
                      fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
@@ -79,6 +79,16 @@ def lib(game=True):
 def kit_tables():
     from fastsim.kits import tables
     return tables()
+
+
+def use_numbers(which="build"):
+    """whose numbers the kits have from now on: "build" = the game build in engine/game (as the exam's host), "current" = the newest game's
+    (python -m fastsim.numbers FILE wrote them down). Brawlers of the build keep their rows, newer ones come behind them"""
+    from fastsim import kits
+    if which == kits.NUMBERS: return
+    assert which in ("build", "current"), which
+    kits.NUMBERS = which; kits.raw.cache_clear(); kits.tables.cache_clear()
+    if lib.cache_info().currsize: [lib().fs_table(k, np.ascontiguousarray(t, np.float32).reshape(-1), len(t)) for k, t in enumerate(kit_tables()[n][1] for n in TABLES)]
 
 
 def rows():
@@ -144,6 +154,11 @@ def seats(n=NP, **kw):
 def bots(k, rng, level=1.0):
     """k scripted opponents, from clumsy to led, strafing, using their super; level 0-1 scales how good the best are. No star powers, gears, gadgets or hypercharges: strength()"""
     u = lambda a, b: rng.uniform(a, b, k); return seats(k, bot=1, lead=u(0, .3 + .7 * level), noise=u(.02, .25), aggr=u(.3, 1), strafe=u(0, .8 * level + .01), kit=u(0, .1 + .5 * level), dodge=np.clip(u(-.5, 1) * level, 0, 1), **strength(k, rng))
+
+
+def tough(k, rng):
+    """k scripted opponents at their best: full lead, hardly any noise, strafing, dodging, their super used well (notes/ideas.md)"""
+    return {**dict(zip(("bot", "lead", "noise", "strafe", "dodge", "aggr", "kit"), (1, 1, .03, .8, .9, .7, .6))), **strength(k, rng)}
 
 
 def strength(k, rng, much=1.0):
