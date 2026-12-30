@@ -6,6 +6,7 @@ fixed directions, scored separately for the attack, the super and the gadget (Pi
 the offset (9 steps of 4 degrees) shifts the shot off the computed lead."""
 import math
 import torch, torch.nn as nn, torch.nn.functional as F
+import fastsim as F_
 
 NMOVE, NFIRE, NOFF = 17, 5, 9
 NAIM = 3                   # fire 1-3 (attack, super, gadget) pick a target
@@ -103,10 +104,14 @@ def upgrade(sd, net):
     return out
 
 
+def unstyled(ck):
+    """a checkpoint's weights; one that never practiced styles has never seen their columns move, and its weights there are what chance gave them: 0, so that a style changes nothing"""
+    if ck.get("styles"): return ck["net"]
+    w = ck["net"]["me.0.weight"].clone(); w[:, F_.STYLE] = 0; return {**ck["net"], "me.0.weight": w}
+
+
 def load(path, dev="cpu", S=None):
     """a checkpoint -> (net, dict); S: the sizes of this build's observation, for a checkpoint older than them"""
     ck = torch.load(path, map_location=dev, weights_only=False)
-    if "NPUB" not in ck["S"]:
-        import fastsim as F_
-        S = S or F_.lib().S
-    net = Net(S or ck["S"], **ck["cfg"]).to(dev); net.load_state_dict(upgrade(ck["net"], net)); return net, ck
+    if "NPUB" not in ck["S"]: S = S or F_.lib().S
+    net = Net(S or ck["S"], **ck["cfg"]).to(dev); net.load_state_dict(upgrade(unstyled(ck), net)); return net, ck

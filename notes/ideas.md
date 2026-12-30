@@ -56,3 +56,33 @@ its build. k4 plays the same with them: 3.96 and 15.1 % (2,048).
 
 `--ema .99` (what is saved, shown and joins the league is the average of the last weights), `--top-adv .25` (only the decisions that went most differently than
 expected are learned from; an update takes a quarter of the time), `--ent .03 --ent-end .01` (more random tries).
+
+## Opponents with a style (idea 15)
+
+`--styles SHARE`: that share of the learners who are not Piper practice with reward weights of their own, drawn per battle: five numbers from -1 to 1 for damage dealt, damage
+taken (with healing), cubes (with boxes), kills and place (with the win), each multiplying its weight by 3 to the power of the number. The network reads them in five self columns
+that were always zero (`fastsim.STYLE`, 34 to 38), so one network plays the careful and the reckless. Piper gets a style a quarter as often and the normal weights otherwise. Zeros are the
+normal weights: the bot sends zeros there already and needs no change, and an older checkpoint plays the same with every style (its chance weights on those columns are set to 0).
+Practice never deals one corner, about an eighth of the styles (`fastsim.held`: cubes above all, damage taken for nothing); `judge --fields self,styles,held --ref RUN` plays against the others and that corner.
+
+At play time it is a risk switch: `--style careful | reckless | greedy | five numbers` in `fastsim.judge`, `fastsim.host` and `fastsim.export` (written into the graph; for the exam's `link*` and `pixels*`
+modes export with it). Trying moves out keeps the normal weights. With `--teach` only players with the normal weights get lessons. `race --set more` runs it as `styles`.
+
+Measured, from k4. Half of the ten seats careful, half reckless, all run by the same policy; the nine who are not Piper, careful minus reckless, ± over battles:
+
+| practice with `--styles` | battles | place | seconds alive | damage taken | damage dealt | kills |
+|---|---|---|---|---|---|---|
+| 2.5 M decisions | 1,024 | -.20 ± .13 | +2.6 ± 1.6 | +.15 ± .28 of 11 | +.48 ± .47 | +.07 ± .06 |
+| 1.3 M more, smaller updates | 1,536 | -.40 ± .10 | +5.2 ± 1.3 | -.14 ± .22 of 11 | +.07 ± .38 | -.04 ± .04 |
+
+So the input works and its effect grows with practice, mostly through the weight of the place: the careful live longer, and take about 8 % (± 4) less damage a second. Over a whole battle they do
+**not** take measurably less. For Piper alone nothing is certain yet (place -.08 ± .25; she practices styles least).
+
+Against styles she never practiced she does as well as against the others, but so does a run without `--styles` (2.5 M, else the same), and the styles are still too alike to be a hard test (512 battles each, ± .22):
+
+| Piper's place against nine played by the styles run | normal | styles from practice | the corner left out |
+|---|---|---|---|
+| practiced with styles (3.8 M) | 7.03 | 7.04 | 7.09 |
+| without (2.5 M) | 6.96 | 6.93 | 6.96 |
+
+The short run cost her a little against the usual opponents: 4.24 with, 4.07 without, 4.04 before (2,048 battles, ± .11). It needs hours of practice before it can be judged.

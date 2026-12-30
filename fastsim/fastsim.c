@@ -52,7 +52,8 @@
 #define NDIR 16
 #define NTGT (KE + KU + KB + NDIR)
 #define NTERM 8           /* dealt taken healed box cubes kills place win */
-#define NSEAT 21          /* floats per seat in fs_reset (kits: Seat) */
+#define NSEAT 26          /* floats per seat in fs_reset (kits: Seat) */
+#define NST 5             /* what a style changes: how much damage dealt, damage taken, cubes, kills, place count for that player */
 #define PI 3.14159265f
 
 enum { B_SPEED, B_HP, B_CRAD, B_SCH, B_SCHU, B_OCH, B_WPN, B_ULT, B_OWPN, B_OULT, B_GD1, B_GD2, B_UP, B_SPB, B_DMB, B_SHB, B_LOWSP, B_D0, NBR = B_D0 + 20 };
@@ -85,7 +86,7 @@ typedef struct {
     int kt, stun, silence, ctrl, ctrlby, ctrluntil, hypon, slowu, spdu, shu, dmbu, recvu, invu, csu; float kx, ky, slowa, slowp, spda, spdp, shield, dmb, recv, cs; uint8_t inv;
     Dot dot[NDOT]; int gad, gadcd, nextpj, sp, gears; float gearsh; int shfull, vol, frz; float frzv, held; int imm;
     float acc[NTERM]; int bot; float bskill, bnoise, bagg, bstrafe, bkit; int bdir, bhold, bside; int gast, gasdead;
-    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2], ot[3]; float bdodge, dmgx, spdx, relx; int slag, ns, sf[NLATE], sdue[NLATE]; float sa[NLATE], sd[NLATE]; Nz nz;       /* omv, of: the orders before the last one; ot: when the last three were given; slag: ticks a shot leaves after the move of its order, s*: those shots */
+    int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2], ot[3]; float bdodge, dmgx, spdx, relx; int slag, ns, sf[NLATE], sdue[NLATE]; float sa[NLATE], sd[NLATE], style[NST]; Nz nz;       /* omv, of: the orders before the last one; ot: when the last three were given; slag: ticks a shot leaves after the move of its order, s*: those shots */
 } Pl;
 typedef struct { float x, y, vx, vy, hp, ammo; int cubes, t, tshot; } Mem;         /* a track of an enemy as he was when last seen: place, speed, share of his HP, cubes; shots counted */
 typedef struct {
@@ -402,7 +403,7 @@ void fs_obs1(World *w, int i, float *o) {
     ahead(w, i, &hx, &hy2);
     float v[] = {p->hp / p->mhp, p->hp / 10000, p->ammo / s[S_AMMO], p->ammo >= 1, p->ammo - floorf(p->ammo), p->sup >= 1, p->sup, gadget_useful(w, i), p->hyp >= 1 && !hy, (p->gears & GR_SHIELD) > 0, hy, (cell(w, p->x, p->y) >> 2) & 1, p->vx / 40, p->vy / 40, p->cubes / 10.0f, w->nalive / 10.0f, w->tick / 3000.0f, w->gasring / 30.0f,
         ((w->tick < GAS0 ? GAS0 - w->tick : GASN - (w->tick - GAS0) % GASN)) / 240.0f, gm < 0, loc, loc * clampf(gm, -5, 10) / 10, loc * (p->x - W / 2) / (W / 2), loc * (p->y - H / 2) / (H / 2), loc * fminf(p->x / TL - w->gasring, 10) / 10, loc * fminf((W - p->x) / TL - w->gasring, 10) / 10, loc * fminf(p->y / TL - w->gasring, 10) / 10, loc * fminf((H - p->y) / TL - w->gasring, 10) / 10,
-        fminf(w->tick - p->tdmg, 100) / 100.0f, fminf(w->tick - p->tatk, 100) / 100.0f, p->cd / 10.0f, 0, 0, (w->tick - p->tdmg > REGEN_T && w->tick - p->tatk > REGEN_T), 0, 0, 0, 0, 0, wait / 8, 0,      /* the zeros: air, dash, stun, slow, fast, silence, shield, loaded shot; the screen does not say them reliably */
+        fminf(w->tick - p->tdmg, 100) / 100.0f, fminf(w->tick - p->tatk, 100) / 100.0f, p->cd / 10.0f, 0, 0, (w->tick - p->tdmg > REGEN_T && w->tick - p->tatk > REGEN_T), p->style[0], p->style[1], p->style[2], p->style[3], p->style[4], wait / 8, 0,      /* the zeros: air, dash, loaded shot; the screen does not say them reliably. The style (fastsim.STYLE; 0 = the normal weights) stands where stun, slow, fast, silence, shield were */
         p->lastmv > 0 ? DX[p->lastmv - 1] : 0, p->lastmv > 0 ? DY[p->lastmv - 1] : 0, p->lastf / 4.0f, p->gad >= 0 ? ROW(TB_GD, p->gad)[G_KIND] / 9 : 0, (p->sp & SP_AMBUSH) > 0, (p->sp & SP_SNAPPY) > 0, (p->gears & GR_DMG) > 0, (p->gears & GR_BUSH) > 0, (p->gears & GR_SHIELD) > 0, dmg / 6000, pr && pr[P_DE] > 0 ? pr[P_DS] / 100 : 1, 1};
     _Static_assert(sizeof v / 4 + 20 <= FS, "self"); memcpy(o, v, sizeof v); k = sizeof v / 4; memcpy(o + k, b + B_D0, 20 * sizeof(float)); k = FS;
     int tx = (int)(p->x / TL), ty = (int)(p->y / TL); float cam = clampf(p->x, 3000, W - 3000);
@@ -471,12 +472,12 @@ static void bot(World *w, int i, int *mv, int *f, float *ang, float *dist) {
         p->bdir = d + 1; p->bhold = (fight && p->bstrafe > .3f ? 0 : 1) + rnd(w) % (go ? 3 : 12); *mv = p->bdir; } if (p->bdodge > 0 && uf(w) < p->bdodge) *mv = dodge(w, i, *mv); }
 
 /* ---------------------------------------------------------------- battles */
-/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place | walking speed and reload multipliers (0 = 1) | ticks a shot leaves after the move of its order */
+/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place | walking speed and reload multipliers (0 = 1) | ticks a shot leaves after the move of its order | the style (NST) */
 void fs_reset(World *w, int map, const int *br, const float *seat, uint32_t seed) {
     memset(w, 0, sizeof *w); w->rng = seed * 2654435761u + 12345u; if (!w->rng) w->rng = 1; for (int i = 0; i < 4; i++) rnd(w);
     w->map = map; Map *m = M + map; memcpy(w->c, m->c, m->W * m->H); w->nalive = NP; int o[16]; for (int i = 0; i < m->nspawn; i++) o[i] = i;
     for (int i = m->nspawn - 1; i > 0; i--) { int j = rnd(w) % (i + 1), t = o[i]; o[i] = o[j]; o[j] = t; }
-    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * x1(s[13]); p->bdodge = s[11]; p->dmgx = s[12]; p->spdx = s[18]; p->relx = s[19]; p->slag = (int)s[20]; p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
+    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * x1(s[13]); p->bdodge = s[11]; p->dmgx = s[12]; p->spdx = s[18]; p->relx = s[19]; p->slag = (int)s[20]; memcpy(p->style, s + 21, sizeof p->style); p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
         p->x = m->sx[o[i]]; p->y = m->sy[o[i]]; p->bot = s[0] > .5f; p->bskill = s[1]; p->bnoise = s[2]; p->bagg = s[3]; p->bstrafe = s[4]; p->bkit = s[5]; if (s[6] > .5f) p->gad = (int)b[s[6] < 1.5f ? B_GD1 : B_GD2]; p->sp = (int)s[7]; p->gears = (int)s[8]; if (p->gears & GR_SHIELD) p->gearsh = 900; p->hyp = 0; if (s[9] < .5f) p->hyp = -1e9f;
         p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) if (uf(w) < s[14]) p->nz.kno |= 1 << j; }
     w->nbox = m->nbox; for (int b = 0; b < m->nbox; b++) { w->bx[b] = m->bx[b]; w->by[b] = m->by[b]; w->bhp[b] = BOXHP; }
@@ -554,7 +555,7 @@ void fs_get(const World *w, int i, float *o) { const Pl *p = w->p + i; int nu = 
 /* pl[seat * 16]: brawler, alive, x, y, vx, vy, hp, max hp, ammo (0-3 bars), super fraction, cubes, attack running, gadget ready, hyper ready, hyper on, hidden
  * pj[k * 9]: owner, x, y, vx, vy, row, damage, ticks left, -; un[k * 6]: owner, row, x, y, hp, max; ar[k * 4]: owner, row, x, y; it[k * 4]: owner, row, x, y */
 void fs_fill(World *w, int map, int tick, int ring, const uint8_t *tiles, const float *seat, const float *pl, int npj, const float *pj, int nu, const float *un, int na, const float *ar, int ni, const float *it, int nb, const float *bx, int nc, const float *cx) {
-    int fresh = w->tick == 0 || tick < w->tick; if (fresh) { if (!w->rng) w->rng = 2463534242u; for (int i = 0; i < NP; i++) { Pl *p = w->p + i; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->vol = -1; p->br = (int)pl[i * 16]; const float *s = seat + i * NSEAT; p->gad = s[6] > .5f ? (int)BR(p)[s[6] < 1.5f ? B_GD1 : B_GD2] : -1; p->sp = (int)s[7]; p->gears = (int)s[8]; p->slag = (int)s[20]; p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) { w->mem[i][j].t = -100000; w->mem[i][j].tshot = -1000; if (uf(w) < s[14]) p->nz.kno |= 1 << j; } } }
+    int fresh = w->tick == 0 || tick < w->tick; if (fresh) { if (!w->rng) w->rng = 2463534242u; for (int i = 0; i < NP; i++) { Pl *p = w->p + i; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->vol = -1; p->br = (int)pl[i * 16]; const float *s = seat + i * NSEAT; p->gad = s[6] > .5f ? (int)BR(p)[s[6] < 1.5f ? B_GD1 : B_GD2] : -1; p->sp = (int)s[7]; p->gears = (int)s[8]; p->slag = (int)s[20]; memcpy(p->style, s + 21, sizeof p->style); p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) { w->mem[i][j].t = -100000; w->mem[i][j].tshot = -1000; if (uf(w) < s[14]) p->nz.kno |= 1 << j; } } }
     const Map *m = M + map; w->map = map; w->gasring = ring; w->nalive = 0; memcpy(w->c, tiles, m->W * m->H);
     for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *r = pl + i * 16; float ohp = p->hp, oam = p->ammo; p->br = (int)r[0]; p->alive = r[1] > .5f; p->x = r[2]; p->y = r[3]; p->vx = r[4]; p->vy = r[5]; p->hp = r[6]; p->mhp = fmaxf(r[7], 1); p->ammo = r[8]; p->sup = r[9]; p->cubes = (int)r[10]; w->nalive += p->alive;
         if (!fresh && p->hp < ohp - 1) p->tdmg = tick; if (!fresh && p->ammo < oam - .5f) { p->tatk = tick; p->reveal = tick + 20; p->cd = (int)ROW(TB_SK, BR(p)[B_WPN])[S_CD]; } else p->cd = p->cd > DT ? p->cd - DT : 0; if (r[11] > .5f) p->reveal = tick + 2; p->gadcd = r[12] > .5f ? 0 : 1 << 29; p->hyp = r[13] > .5f ? 1 : 0; p->hypon = r[14] > .5f ? tick + 2 : 0; if (r[15] > .5f) { p->inv = 1; p->invu = tick + 1; } else p->invu = 0; }

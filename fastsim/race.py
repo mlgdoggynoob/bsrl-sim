@@ -34,6 +34,7 @@ MORE = dict(
     explore=["--ent", ".03", "--ent-end", ".01"],                 # more random tries
     lag=["--shot-lag", "2"],                                      # shots leave as late as the live bot's
     current=["--numbers", "current"],                             # the newest game's numbers (python -m fastsim.numbers FILE first)
+    styles=["--p-bots", ".3", "--p-old", ".2", "--styles", ".7"], # against herself, where most opponents have a style of their own, from careful to reckless
     tough=["--p-bots", ".3", "--p-old", ".3", "--p-best", ".5", "--p-open", ".3", "--ema", ".99", "--shot-lag", "2"],
 )
 COLUMNS = dict(delay="", eyes=", misreading", best=", best scripted", self=", nine of herself")

@@ -67,6 +67,10 @@ def check():
             if q[3] < 2.99: L.fs_ticks(4); return k - y, q[1] - 6000
     assert [late(n)[0] for n in (0, 1, 2)] == [0, 1, 2] and [late(n, 3)[0] for n in (0, 1, 2)] == [0, 1, 2], [late(n) for n in (0, 1, 2)]      # the move comes first, the shot `lag` ticks after it; with no new order (move -1) she walks on
     assert late(2)[1] > 3 * 720 / 19.2 * .3 and F.seats(3, **F.tough(3, np.random.default_rng(0)))[:, F.SEAT.index("lead")].min() == 1
+    # styles: what the seat row says stands in the player's own row of the observation, the normal style leaves zeros there; the corner that practice leaves out
+    y = F.style("reckless"); L.fs_reset_obs(P, 0, np.zeros(10, np.int32), F.seats(10, **y).reshape(-1), 3, X := np.zeros((10, L.NOBS), np.float32)); Z = X.copy(); L.fs_reset_obs(P, 0, np.zeros(10, np.int32), F.seats(10).reshape(-1), 3, Z)
+    assert (X[:, F.STYLE] == F.STYLES["reckless"]).all() and not Z[:, F.STYLE].any() and (np.delete(X, np.r_[F.STYLE], 1) == np.delete(Z, np.r_[F.STYLE], 1)).all() and list(F.style("1,0,0,0,-.5").values()) == [1, 0, 0, 0, -.5]
+    r = np.random.default_rng(2); a_, b_ = F.styles(500, r), F.styles(500, r, True); assert not F.held(a_).any() and F.held(b_).all() and F.held(np.array(F.STYLES["greedy"])) and (F.style_pay(np.zeros(5)) == 1).all() and np.allclose(F.style_pay(np.array(F.STYLES["careful"])), (1 / 3, 3, 3, 1, 1, 1 / 3, 3, 3))
     # whole battles
     F.maps = lambda: [("m",)]; F.rows = lambda: (("x",), toy()["br"]); lib0, F.lib = F.lib, lambda: L; v = F.Vec(8, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=2); T = np.zeros((80, 8)); act = np.zeros((80, 4), np.int32); live = np.ones(8, bool); n = 0
     while live.any() and n < 1100: t, _, _ = v.step(act); T += t * np.repeat(live, 10)[:, None]; live &= v.over == 0; n += 1
@@ -84,11 +88,15 @@ def check():
         q.step()
         if q.left: s, o = q.left; n += len({int(x) // 10 for x in s}); assert o.shape == (len(s), L.NOBS) and o[:, 0].min() > 0 and q.start[s].all()
     assert n >= 16 and not q.hist                                                                                                      # all of them stopped after 3 s, still alive, and none counts as a result
+    q = group("--styles", "1", "--p-late", ".5"); st = np.zeros(0)
+    for _ in range(400):
+        term, dn = q.step(); i = np.flatnonzero(~dn)[0]; c = np.stack([x[2][:, 21:26] for x in q.v.cfg]).reshape(-1, 5); assert np.allclose(q.pays, q.wt * F.style_pay(c)) and np.allclose(q.pay[i], (term[i] * q.pays[i]).sum(), atol=1e-4); st = np.r_[st, c[~q.bot].any(1)]
+    assert .15 < st.mean() < .35 and not F.held(c).any()      # everyone is "Piper" here: a quarter of them
     q = group("--spoil", "x", "--p-bots", "1"); seen = 0
     for _ in range(600):
         term, dn = q.step(); end = term[::10, 6] < .99; seen += float(q.extra.max() > 1); assert (q.old.reshape(-1, 10)[:, 0] | ~q.up.reshape(-1, 10)[:, 0]).all() and not q.old.reshape(-1, 10)[:, 1:].any()
     assert seen > 0 and q.hist; F.lib = lib0
-    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, opponents paid for beating her")
+    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, styles, opponents paid for beating her")
 
 
 def speed(s=3.0):
