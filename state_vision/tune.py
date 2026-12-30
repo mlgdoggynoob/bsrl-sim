@@ -125,11 +125,11 @@ def check():
     r = _score((bases, d + "/pred", thr)); assert np.allclose([*numbers(r)["enemy_shot"].values()], [80, 0, 0, .2, 0, 0, 0]), numbers(r)   # 4 of 6 frames of each clip
     e = lambda missed, false, place=.1, n=900: dict(n=n, missed=missed, false=false, place=place, vel=2, hp=0, rad=0)
     held = lambda *a, box=e(5, 5): dict(val=["x", "y"], thr=[], classes=dict(enemy_shot=e(*a), box=box), shots=[[1000, 1000 - 10 * a[0], 100], [500, 500 - 5 * a[0], 50]])
-    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), a=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10))
+    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), I=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10))
     for k, v in runs.items():
         os.makedirs(f"{d}/{k}"); json.dump(v, open(f"{d}/{k}/held.json", "w")); json.dump({"p50": 9.0 if k == "H" else 6.0, "provider": "CUDAExecutionProvider"}, open(f"{d}/{k}/net.onnx.json", "w"))
     best = lambda s: compare([f"{d}/{k}" for k in s], d + "/keep.txt")[-1]
-    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "aG", "AH")] == ["B", "B", "B", "A", "A", "G", "A"] and open(d + "/keep.txt").read() == "A\n"
+    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "IG", "AH")] == ["B", "B", "B", "A", "A", "G", "A"] and open(d + "/keep.txt").read() == "A\n"
     assert np.allclose(chance(runs["A"], runs["B"], 0), -3) and (chance(runs["A"], runs["A"], 1) == 0).all()
     print("tune OK")
 

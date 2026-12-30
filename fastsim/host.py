@@ -16,6 +16,7 @@ again with another mode on the same hosts:
   link    the live bot's own code plays the exported file (--onnx, --bot) from the state written down as BrawlNet's output (fastsim.botview)
   link_id0    link with nobody's brawler known (the bot's brain_name_tags setting off, its default)
   link_eyes   link with BrawlNet's recorded errors
+              every link and pixels row carries "card", the bot's own report card of the battle (brain.card), to lay beside live matches
   pixels  the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes BrawlNet's file). Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 The other nine carry a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: nobody does, the first tables). Practice deals
@@ -27,6 +28,10 @@ place (drawable(); 40 of battles 0-99 have one, the rest are the same battles as
 finishing the weak, shots that lead; hard adds 15 % damage and HP and a faster plan; brutal 40 %). Its rows are in a folder of their own.
 --shot-lag N: a shot leaves N ticks after the move of the same order, and her aim plans for it (the live bot: 2, with brain_hold_aim 1). 0 = as the exam always
 was: one tick, not planned for.
+--tape DIR writes every tick of the battles down (fastsim.tape), --first K plays battles K, K + 1, ... in place of 0, 1, ...
+--lat LO,HI: every mode with the bot's delay draws it between these two in place of 1 to 5 ticks; the rows get names of their own (_latLO-HI).
+--surprise 1: link* rows also say where the game's own battles went another way than the fast copy (the bot's brain/surprise.py): a list of what the copy gets wrong.
+--ease X: her aim leads by 1 - X of an enemy's walk. --style careful / reckless / five numbers: the style she plays with (fastsim.style), for a policy that practiced with --styles (link* and pixels* play --onnx: export that with --style).
 --want N in place of --episodes: battles 0, 1, 2, ... until every mode has N of them, the same ones. One whose host dies three times goes
 into crashed.json (by host build) and is left out for every mode, now and in later runs; --vs adds rows of earlier runs to the table."""
 import argparse, functools, hashlib, itertools, json, multiprocessing as mp, os, time
@@ -61,37 +66,41 @@ def ids():
     return pj, un, ar, it, tb
 
 
-def modes(name, rng):
-    """the seat columns of a mode for one battle"""
+def modes(name, rng, lat=None):
+    """the seat columns of a mode for one battle; lat: least and most ticks of the bot's delay (None: practice's 1-5)"""
     import fastsim as F
     name = name.removesuffix("_try")
     if name.startswith("delay"): return dict(loc=1, known=1, latency=int(name[5:]))
     if name == "clean": return dict(loc=1, known=1)
     if name.startswith(("link", "pixels")): name = "bot"
-    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng, eyes=float(name == "eyes")).items()}; return dict(v, loc=float(name != "noloc"))
+    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng, eyes=float(name == "eyes"), lat=lat or F.LAT).items()}; return dict(v, loc=float(name != "noloc"))
 
 
 class State:
     """one battle: host responses -> the World of the player under test"""
-    def __init__(self, L, cfg, mode, k, ticks, lag=0):
+    def __init__(self, L, cfg, mode, k, ticks, lag=0, lat=None, style=None, ease=0.0):
         import fastsim as F
-        self.F, self.L, self.dt, self.k = F, L, ticks, k; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
-        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng); self.think = mode.endswith("_try"); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
+        self.F, self.L, self.dt, self.k, self.key, self.look = F, L, ticks, k, (mode, k), 2; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
+        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng, lat); self.think = mode.endswith("_try"); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
         for c, x in m.items(): self.seat[0, F.SEAT.index(c)] = x
-        self.seat[0, F.SEAT.index("shotlag")] = lag
+        self.seat[0, F.SEAT.index("shotlag")] = lag; self.seat[0, F.SEAT.index("ease")] = ease
+        for c, x in (style or {}).items(): self.seat[0, F.SEAT.index(c)] = x
         for c, x in cfg["tag"].get("kit", {}).items(): self.seat[0, F.SEAT.index(c)] = x
+
+    def ids(self): return ids()
+    def left(self, q): return 10      # ticks a shot has to go, as far as she can know (0: leave it out)
 
     def fill(self, r, st, start, grid=None, step=0):
         from env_v5 import gadget_ready, hyper_ready
-        c, j, it = split(st); pji, uni, ari, iti, tb = ids(); P = np.zeros((10, 16), np.float32); W = self.F.maps()[self.map][1]; H = len(self.tiles) // W
+        c, j, it = split(st); pji, uni, ari, iti, tb = self.ids(); P = np.zeros((10, 16), np.float32); W = self.F.maps()[self.map][1]; H = len(self.tiles) // W
         for i in range(10):
             p = r.pl[i]; q = self.prev.get(i, (p.x, p.y)); far = abs(p.x - q[0]) + abs(p.y - q[1]) > 1200
             P[i] = (self.br[i], p.alive and p.hp > 0 and not p.eliminated, p.x, p.y, 0 if far else (p.x - q[0]) / (step or self.dt), 0 if far else (p.y - q[1]) / (step or self.dt), p.hp, p.max_hp, p.ammo / 1000, min(1, p.super_charge / p.super_max) if p.super_max > 0 else 0, p.cubes_total, 0, gadget_ready(r, i), hyper_ready(r, i), getattr(r, "hyp_left")[i] > 0, 0); self.prev[i] = (p.x, p.y)
         thr = self.F.kit_tables()["pj"][1]; wpn = self.F.kit_tables()["br"][1]; sk = self.F.kit_tables()["sk"][1]; J = []; JD = []
         for q in j:
             vx, vy = int(q[3]) - int(q[6]), int(q[4]) - int(q[7])
-            if not 0 <= q[2] < 10 or not 0 < abs(vx) + abs(vy) < 2000: continue
-            row = pji.get(int(q[1]) % 1000000, -1); row = row if row >= 0 else max(0, int(sk[int(wpn[self.br[q[2]]][6])][13])); J.append((q[2], q[3], q[4], vx, vy, row, q[9], 10, 0)); JD.append(q)
+            if not 0 <= q[2] < 10 or not 0 < abs(vx) + abs(vy) < 2000 or not self.left(q): continue
+            row = pji.get(int(q[1]) % 1000000, -1); row = row if row >= 0 else max(0, int(sk[int(wpn[self.br[q[2]]][6])][13])); J.append((q[2], q[3], q[4], vx, vy, row, q[9], self.left(q), 0)); JD.append(q)
         pj = np.array(J, np.float32).reshape(-1, 9); BD = c[(c[:, 1] == 16000120) & (c[:, 6] > 0)]; bx = BD[:, [3, 4, 6]].astype(np.float32); cu = it[it[:, 1] == 18000009][:, 3:5].astype(np.float32)
         UD = [q for q in c if q[1] // 1000000 == 16 and int(q[1]) % 1000000 in uni and q[6] > 0 and 0 <= q[2] < 10]; U = np.array([(q[2], uni[int(q[1]) % 1000000], q[3], q[4], q[6], max(q[7], 1)) for q in UD], np.float32).reshape(-1, 6)
         AD = [q for q in it if q[1] // 1000000 == 17 and ari.get(int(q[1]) % 1000000, -1) >= 0]; A = np.array([(q[2] if 0 <= q[2] < 10 else -1, ari[int(q[1]) % 1000000], q[3], q[4]) for q in AD], np.float32).reshape(-1, 4)
@@ -136,8 +145,9 @@ def play(a, ks, conn, w):
         from fastsim.net import load, act
         from fastsim.botview import LOOK, BotSide, PixelSide
         from nbpc.maenv import MAEnv
+        from nbpc import proto as P
         from fastsim.tryout import Tryout
-        torch.set_num_threads(1); torch.manual_seed(100 + w); L = F.lib(); think = Tryout(L, threads=2); dice = np.random.default_rng(w); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
+        torch.set_num_threads(1); torch.manual_seed(100 + w); dice = np.random.default_rng(w); locs = E.locations(); net, ck = load(a.ckpt) if a.ckpt else (None, onnx_spec(a.onnx)); L = F.lib(); think = Tryout(L, threads=2); dt = ck["ticks"]; L.fs_ticks(dt); roster = E.heroes(); queue = list(ks); tries = {}
         def cfg(v, k): c = kit(LA.battle_cfg(a.suite, k, "Sniper", locs, roster, native=v == "native"), k, a.plain, a.drawn or v.startswith("pixels"), a.build); c["tag"]["v"] = v; return c
         class Env(MAEnv):
             def _restart(self, i, why):
@@ -147,9 +157,10 @@ def play(a, ks, conn, w):
                     if tries[v, k] < 3: queue.append((v, k))
                     else: print("battle %d of %s crashed 3 times: left out" % (k, v), flush=True); conn.send(dict(crash=(v, k)))
                 return super()._restart(i, why)
+            def _flags(self): return super()._flags() | (P.F_REC | P.F_MAP if a.tape else 0)
         # the host steps 1 tick when a delay has to be placed inside a decision, else a whole decision
         env = Env(1, lambda r, i: cfg(*queue.pop(0)) if queue else None, ticks=1, fair=True, max_ticks=4000, seed=w, tag="fh%d_%d" % (os.getpid(), w), want_state=True, inst_env=E.profile_env(E.native_profiles(a.profile if a.suite == "hard" else "")), **(dict(pixels=True, frame_stack=1, obs_size=(1600, 720)) if any(v.startswith("pixels") for v, _ in ks) else {}))
-        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; late = []; mv = 0; h = None; seen = []; bot = cur_bot = None; stuck = 0
+        cur = None; S = None; o = np.zeros(L.NOBS, np.float32); n_ep = 0; tape = __import__("fastsim.tape", fromlist=["Writer"]).Writer(a.tape) if a.tape else None; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); q = []; late = []; mv = 0; h = None; seen = []; bot = cur_bot = None; stuck = 0
         try:
             while True:
                 try: obs, idn, _ = env.poll(min_ready=1, max_wait=.003); stuck = 0
@@ -158,27 +169,30 @@ def play(a, ks, conn, w):
                     if "no instance progressed" not in str(e) or stuck > 4: raise
                     continue
                 for r in env.episodes[n_ep:]:
-                    if not r["restart"]: conn.send(r)
+                    if r["restart"]: continue
+                    if cur_bot and not r["player"] and (r["tag"]["v"], r["tag"]["k"]) == cur_bot.key: r["card"] = {**(cur_bot.row(r["rank"]) or {}), "lat": round(float(cur_bot.S.lat), 2)}      # lat: the delay it really had
+                    conn.send(r)
                 n_ep = len(env.episodes); s = env.I[0]
                 if s.state == "idle":
                     if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
                     break
                 if not len(idn): continue
                 r = s.inst.resp
+                if tape: tape.add(s)
                 if s.cfg["tag"]["v"] == "native": env.send(idn, np.zeros((len(idn), 4), np.int64)); continue
-                if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt, a.shot_lag); q = []; late = []; mv = 0; n = 0; h = None; bot = None
+                if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt, a.shot_lag, a.lat, F.style(a.style), a.ease); q = []; late = []; mv = 0; n = 0; h = None; bot = None
                 if s.cfg["tag"]["v"].startswith("pixels"):
                     if n % dt == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0])
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = PixelSide(a.onnx, a.eyes, a.bot, S, lambda: n * .05, S.think)
+                        bot = cur_bot = PixelSide(a.onnx, a.eyes, a.bot, S, lambda: n * .05, S.think); bot.key = S.key
                     x = bot.see(np.ascontiguousarray(s.stack[:, 160:1440]), n % dt == 0)
                     if x is not None: q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif s.cfg["tag"]["v"].startswith("link"):
                     if n % LOOK == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0], LOOK)
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = BotSide(a.onnx, a.bot, S, names="id0" not in s.cfg["tag"]["v"], eyes="eyes" in s.cfg["tag"]["v"], think=S.think); bot.pol.view.wait = float(max(1, round(S.lat))); bot.pol.view.shot_lag = a.shot_lag      # what the bot's delay meter finds
+                        bot = cur_bot = BotSide(a.onnx, a.bot, S, names="id0" not in s.cfg["tag"]["v"], eyes="eyes" in s.cfg["tag"]["v"], think=S.think, surprise=bool(a.surprise)); bot.pol.view.wait = float(max(1, round(S.lat))); bot.pol.view.shot_lag = a.shot_lag; bot.key = S.key      # what the bot's delay meter finds
                     if n % LOOK == 0: bot.look(n)
                     if n % dt == 0: x = bot.act(n); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif n % dt == 0:
@@ -193,6 +207,7 @@ def play(a, ks, conn, w):
                 if a.shot_lag > 1 and 0 < f[0] < 3: late.append((n + a.shot_lag - 1, f)); f = (0, 0, 0)      # the host itself takes one tick
                 if late and late[0][0] <= n and not f[0]: f = late.pop(0)[1]
                 n += 1; env.send(idn, np.array([(mv, *f)], np.int64))
+            if tape: tape.save()
         finally: env.close()
         if a.dump: np.save("%s.%d.npy" % (a.dump, w), np.stack(seen))
         conn.send(None)
@@ -253,18 +268,25 @@ def exam(a, var, path, out, nm):
     print("%d battles that all %d have; left out because the host crashed: %s\n%s" % (len(ks), len(names), sorted(bad) or "none", t), flush=True)
 
 
+def lat_arg(s):
+    from fastsim import lat_range
+    return lat_range(s) if s else None
+
+
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field", choices=["field", "hard"]); A("--profile", default="hard", choices=["none", "human", "hard", "brutal"], help="--suite hard: how good the game's AI is"); A("--shot-lag", type=int, default=0); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
+    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field", choices=["field", "hard"]); A("--profile", default="hard", choices=["none", "human", "hard", "brutal"], help="--suite hard: how good the game's AI is"); A("--shot-lag", type=int, default=0); A("--ease", type=float, default=-1, help="the share of an enemy's walk that her aim does not lead by, .5 = half the lead (default: what the checkpoint practiced with). link* and pixels* read it from --onnx"); A("--lat", type=lat_arg, default=None, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5; what live matches measured: the bot's dev/tools/match_card.py)"); A("--style", default="normal"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--tape", default="", help="write every tick of the battles into this folder (fastsim.tape)"); A("--first", type=int, default=0, help="the first battle of --episodes and --also"); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--surprise", type=int, default=0, help="link: 1 = the bot's surprise meter runs too: where the game does something else than the fast copy says (in the row's card; the bot's dev/tools/match_card.py --exam ROWS --surprise 20 reads it). Needs the .tryout files beside --onnx"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
     A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite if a.suite == "field" else "hard." + a.profile, "" if a.plain else "_kits" if a.build == "old" else "_" + a.build)); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
     var = {a.mode: a.want or a.episodes, **{x.split(":")[0]: a.want or int(x.split(":")[1]) for x in a.also.split(",") if x}}; pix = [v.startswith("pixels") for v in var]; eyes = lambda v: v.startswith(("link", "pixels"))
     if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link*, pixels* and native play without, and need --onnx)")
-    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v + "_lag%d" % a.shot_lag * (a.shot_lag > 0)) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
+    given = a.ease
+    if given < 0: import torch; a.ease = torch.load(a.ckpt, map_location="cpu", weights_only=False).get("args", {}).get("ease", 0) if a.ckpt else 0
+    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v + "_lag%d" % a.shot_lag * (a.shot_lag > 0) + ("_lat%g-%g" % a.lat if a.lat else "") + ("_" + a.style.replace(",", "_")) * (a.style != "normal") + "_ease%g" % given * (given >= 0)) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
     if a.want: return exam(a, var, path, out, nm)
-    run(a, sorted(((v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])), key=lambda x: x[1]), path, nm)
+    run(a, sorted(((v, k) for v, n in var.items() for k in range(a.first, a.first + n) if k not in LA.read(path[v])), key=lambda x: x[1]), path, nm)
     LA.report(out, [n for n in ("native", "rules") if n not in var and not a.drawn and os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])
 
 
