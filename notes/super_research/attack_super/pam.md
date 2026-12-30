@@ -90,6 +90,6 @@ super_role: **heal_team** + **summon** (a stationary heal zone that the team fig
 4. https://seemeta.com/en/brawl-stars/balance-changes - balance log (last updated 2026-12-07): 16 Sep 2026 turret 3040 -> 3300, healing 500 -> 600, HC turret 4200 -> 4500.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - official notes posted 1 Sep 2026, changes on 16 Sep: same Pam lines.
 6. Game tables of the sim build (bsrl-game assets): skills.csv, characters.csv, area_effects_logic.csv, cards.csv, localization/texts.csv.
-7. Repo: notes/issue22.md, notes/issue19-final.md, notes/hyper_supers.md, notes/issue47.md, engine/native/loader/superfix.c, hyper.c.
+7. Repo: notes/issue22.md, notes/issue19-final.md, notes/history/hyper_supers.md, notes/issue47.md, engine/native/loader/superfix.c, hyper.c.
 
 SUMMARY | Pam | MinigunDude | values confirmed=13 unconfirmed=5 | behaviours confirmed=7 single-source=3 no-source=1 | custom rules=4 (sim has=3 wrong=1 missing=0 unknown=0) | mismatches high=0 med=2 low=1 | top: turret heals 14 % (1400) in sim; live 12 % since Sep 2026

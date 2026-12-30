@@ -92,10 +92,10 @@ blast radius 2 tiles, 4 grenades, grenade fuse 0.3 s after landing. Landing poin
 
 ## 7. Conflicts and gaps
 - HP / damage at power 11: wiki (level 1) 2800 / 1800; snippet 5000 / 3400; June 2026 leak 5600 / 3600. Matches a x2 level factor;
-  the sim's values (repo notes/cloud_runs.md mentions 1800 x 5 as a gadget copy) may follow the pre-/post-patch table. [needs a skills.csv check]
+  the sim's values (repo notes/history/old_trainer/cloud_runs.md mentions 1800 x 5 as a gadget copy) may follow the pre-/post-patch table. [needs a skills.csv check]
 - Ambush bonus: wiki +35 % (1260 at max level), game8 +800, noff +595: older versions. Use the wiki / game table.
 - Auto Aimer damage: wiki 180 (25 % of min) vs Oct 2025 notes +35 % damage / -50 % cooldown: wiki may be stale.
-- Super grenades count: wiki 4; samurai-gamers says 3 (old); pick 4 (hyper 6). The sim's Poppin' needs a check (notes/cloud_runs.md
+- Super grenades count: wiki 4; samurai-gamers says 3 (old); pick 4 (hyper 6). The sim's Poppin' needs a check (notes/history/old_trainer/cloud_runs.md
   r48 says the hypercharged super was a dud: bomb object never spawned).
 - Not found: reveal duration after a bush attack; Piper-specific pro (esports) commentary; Fang / Leon / Edgar matchup details
   beyond the generic "assassins counter her"; Showdown-specific tier data. Reddit blocked (not tried). brawlify / noff: noff 403.

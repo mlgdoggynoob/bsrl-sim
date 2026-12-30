@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Intents v2: cube-aware planner, then OBS v5.10 (plan, 2026-11-27)
 
 Base: main bdd0e1c (OBS v5.9, `planner.py` 12 rules, `intent.py` 7 kinds). r51 (24 h Piper run) was trained without
@@ -12,7 +14,7 @@ this repo's game files or host measurements, not from guides.
 | Tactic | Evidence | Where it goes |
 |---|---|---|
 | Each cube gives **+400 HP and +10 % damage** | *data*: `items.csv` BattleRoyaleBuff Value 10, Value2 400 | strength model (2.1) |
-| A knocked-out player drops **min(cubes / 3 + 1, 5)** cubes (solo), not all of them | *data*: `issue21.md` (94 % of 1647 falls exact). Guides disagree (one cube / half / all) | strength model: a cube-rich kill pays less than its risk |
+| A knocked-out player drops **min(cubes / 3 + 1, 5)** cubes (solo), not all of them | *data*: `../issue21.md` (94 % of 1647 falls exact). Guides disagree (one cube / half / all) | strength model: a cube-rich kill pays less than its risk |
 | Don't take even fights; poke, or a short trade | 1v1 guides (one borrowed from LoL dueling) | engage needs a clear edge (2.1) |
 | Third-party only when someone is already low; don't get caught in the crossfire | showdown guides (several agree) | `fight` rule exists; target choice uses strength (2.1) |
 | Collect cubes safely early, stay on the edges, avoid the early centre scrum | showdown guides | farm weighting (2.2) |
@@ -129,7 +131,7 @@ The model already has aux heads (`model.py`, step C, trained only with `--aux-w`
 
 ## 4. Open questions to check (cheap, no training)
 - Ent HP fraction: is the cube HP in the denominator? (2.1)
-- Duo / Trio drop caps (2 / 3, from `issue21.md`): the strength model is the same; only the "finish" value changes.
+- Duo / Trio drop caps (2 / 3, from `../issue21.md`): the strength model is the same; only the "finish" value changes.
 - Is the enemy cube count visible to the live client at every zoom, and for players in a bush you see? (3.1)
 
 Sources (2026-11-27 searches; community guides): [pocketgamer showdown](https://www.pocketgamer.com/brawl-stars/brawl-stars-cheats-and-tips-everything-you-need-to-know-about-showdown-mode),

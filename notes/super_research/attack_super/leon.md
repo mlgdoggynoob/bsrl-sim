@@ -46,13 +46,13 @@ How it works
 | hypercharge (Limbo) | stays invisible while attacking, +20 % speed, +5 % dmg, +5 % shield | OverchargeSpeedPercent 20, Damage 5, Shield 5 | yes | [confirmed] fandom (speed) + table; 5/5 from the 28/10/25 all-hypercharge change |
 
 How it works
-- Leon turns invisible for 6 s; enemy brawlers see him only within 4 tiles. [confirmed] fandom + table. Sim: has it in the observation (encode.c drops an invisible enemy beyond 1200 u; notes/issue19.md).
+- Leon turns invisible for 6 s; enemy brawlers see him only within 4 tiles. [confirmed] fandom + table. Sim: has it in the observation (encode.c drops an invisible enemy beyond 1200 u; notes/history/issue19.md).
 - Attacking ends it until the super is over; a hypercharged super does not end on attack. [confirmed] fandom + env.c (hyper latch, verified trace in .task-notes/hyper-wave4/c4.md). Sim: has it.
 - Taking damage briefly reveals him. [wiki-only] fandom. Sim: missing (invis_reach looks only at the status and the attack).
 - Enemies hiding in bushes see him from 2 tiles. [wiki-only] fandom. Sim: missing (one distance). [v68 table: not in tables; no bush-reveal distance field found; only SeeInvisibilityDistance 1200]
 - Does not work against IKE turrets (since 18/09/19). [wiki-only] fandom. Sim: unknown (not relevant to showdown).
 - He can move and attack at once; super charge does not come from the super itself. [unconfirmed: tried fandom]. Sim: table.
-- Sim side gaps: env_v5.fair_vis (rewards, intents) and the native bots do not use the invisibility (notes/issue19.md); the normal-super audit lists Leon "unverified" (hyper-notes.md), status_check scenes ok.
+- Sim side gaps: env_v5.fair_vis (rewards, intents) and the native bots do not use the invisibility (notes/history/issue19.md); the normal-super audit lists Leon "unverified" (hyper-notes.md), status_check scenes ok.
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status + evidence | same as another rule? |
@@ -77,7 +77,7 @@ Rule sketches
 | damage at max range | 35 % (168 lvl 1) | 30 % (144 lvl 1) | fandom stored copy, 25/03/24 | low | unknown (wiki may be stale or rounded; no patch found) |
 | reveal when damaged | not modelled | brief reveal | fandom | med | host gap (obs only checks status + attack) |
 | bush reveal distance | 4 tiles for all | 2 tiles from bushes | fandom | low | host gap |
-| invisibility in rewards / native bots | not used (fair_vis, native AI see him) | hidden | notes/issue19.md | med | host gap |
+| invisibility in rewards / native bots | not used (fair_vis, native AI see him) | hidden | notes/history/issue19.md | med | host gap |
 | star powers Smoke Trails / Invisiheal | off | live | desc_audit | low (build choice) | host: card kinds not implemented |
 | Clone Projector clone damage 200, range 5 | table | 800, range 25, speed = Leon (1 Sep 2026) | release notes Aug 2026 | low (gadget) | patch after 68.278.1 |
 
@@ -99,6 +99,6 @@ super_role: stealth (primary), engage_dash-like use for dives, escape_dash-like 
 6. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - official, 1 Sep 2026: clone buffs.
 7. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-february-2026, .../release-notes-june-2026/, .../game-updates/release-notes-november-2026/, .../game-updates/release-notes-october-2025 - official: no Leon balance change (Lollipop fixes only).
 8. https://seemeta.com/en/brawl-stars/brawlers/leon - failed (Leon's card not in the fetched text).
-9. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, status_effects rows); bsrl-sim notes/issue19.md, notes/desc_audit.md, engine/native/loader/env.c (invis_reach), /mnt/project-files/hyper-notes.md, .task-notes/hyper-wave4/c4.md.
+9. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, status_effects rows); bsrl-sim notes/history/issue19.md, notes/desc_audit.md, engine/native/loader/env.c (invis_reach), /mnt/project-files/hyper-notes.md, .task-notes/hyper-wave4/c4.md.
 
 SUMMARY | Leon | Ninja | values confirmed=8 unconfirmed=12 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=7 (sim has=4 wrong=0 missing=3 unknown=0) | mismatches high=0 med=2 low=4 | top: damage taken does not reveal invisible Leon in the sim

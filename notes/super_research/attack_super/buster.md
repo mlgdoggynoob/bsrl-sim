@@ -44,7 +44,7 @@
 **How it works**
 - A barrier in front of him for 3 s that blocks enemy projectiles, piercing ones too, and sends back a counter-shot of
   fixed damage per blocked projectile [confirmed: S1 + S2 + S4]. Sim: shipped client code (+3372 flag, projectile
-  update 0xb70d94; notes/broken_supers.md); hyper reflects measured, normal reflect was an audit miss later fixed [?].
+  update 0xb70d94; notes/history/broken_supers.md); hyper reflects measured, normal reflect was an audit miss later fixed [?].
 - Does not block lobbed shots, Mortis's dash, or shots from enemies inside his trait radius; brawlers walk through it
   [single-source (wiki-only): S1]. Sim: unknown (not measured).
 - He moves slower while it is up; attacking, stuns, pulls or knockbacks cancel it [single-source (wiki-only): S1]. Sim: speed 620 from
@@ -60,7 +60,7 @@
 | reflect wall | blocks + reflects projectiles 3 s | shield (directional) | facing a ranged enemy 4-9 tiles who shoots straight shots; walking a team through a lane | has it (shipped code; normal reflect audit fixed) | own rule |
 | close falloff cone | 1380 up close, 690 at 5.3 tiles | aimed shot | enemy <= 2 tiles for full damage; 2+ enemies in the cone | has it | like point_blank (Shelly), for the main attack |
 | ally charge trait | super charges from allies within 3 tiles | passive area | stay within 3 tiles of a teammate | has it (rate unmeasured) | own rule |
-| Utility Belt heal | heal per ally in radius | gadget | team hp < 60 % and 1+ ally within 3 tiles | has it (heal area works, issue46.md) | heal_mate |
+| Utility Belt heal | heal per ally in radius | gadget | team hp < 60 % and 1+ ally within 3 tiles | has it (heal area works, history/issue46.md) | heal_mate |
 
 Rule sketches
 - reflect_wall: super ready and a non-lobbing enemy 4-9 tiles in front and shooting (or team pushing a lane) -> fire
@@ -95,6 +95,6 @@ Rule sketches
 5. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official (1 Sep 2026):
    Utility Belt 450 -> 600, Blockbuster 15 % -> 20 %.
 6. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - official: Brawl Arena only.
-7. Repo: notes/broken_supers.md, notes/issue46.md, notes/issue47.md, gadget.c, superfix_status.c, .task-notes/hyper-wave4/c1.md.
+7. Repo: notes/history/broken_supers.md, notes/history/issue46.md, notes/issue47.md, gadget.c, superfix_status.c, .task-notes/hyper-wave4/c1.md.
 
 SUMMARY | Buster | ShieldTank | values confirmed=11 unconfirmed=8 | behaviours confirmed=5 single-source=5 no-source=1 | custom rules=4 (sim has=4 wrong=0 missing=0 unknown=0) | mismatches high=0 med=0 low=4 | top: Slo-Mo Replay pull gadget consumed with no pull

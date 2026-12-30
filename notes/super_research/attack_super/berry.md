@@ -33,7 +33,7 @@ Jun / Aug, Aug / Sep, Nov 2026); the Dec 2026 stat site matches the table (HP 26
 - The splash leaves a puddle (chain PainterAreaEffect, HotAndDot, about 6 s) that does 660/s to enemies and heals
   allies 330/s inside [confirmed: sportskeeda + brawlplanet "over time" + table]; sim: likely missing: libg's area
   apply skips HotAndDot (type 35) and env.c only runs zones for a charge's own areas (env.c zone_add comment,
-  notes/issue5.md "Zones are env-side and only for the charge's own areas") -> needs a measurement.
+  notes/history/issue5.md "Zones are env-side and only for the charge's own areas") -> needs a measurement.
 - Floor Is Fine star power: +50 % reload on own ice cream [confirmed: gamewith + theriagames + card text]; sim:
   missing (notes/issue47.md Painter_unique).
 - Making a Mess star power: +20 % impact damage where there is no ice cream [confirmed: gamewith + card text]; sim:
@@ -53,9 +53,9 @@ Jun / Aug, Aug / Sep, Nov 2026); the Dec 2026 stat site matches the table (HP 26
   AlwaysCastAtMaxRange]; sim: has it (env.c native charge, type 21).
 - Enemies on the path take 1520 (3040 at lvl 11), teammates on the path are healed the same [confirmed: gamewith +
   theriagames + sportskeeda (launch value 3400)]; sim: has it (env.c charge contact, ally heal Damage x2, measured
-  4240 -> 7280 in notes/issue6-leftovers.md).
+  4240 -> 7280 in notes/history/issue6-leftovers.md).
 - The dash drops a trail of ice cream puddles, same values as the attack's puddle [confirmed: gamewith + sportskeeda +
-  table]; sim: has it (env.c zones, measured 1320 / 660 per s at power 11, notes/issue6-leftovers.md).
+  table]; sim: has it (env.c zones, measured 1320 / 660 per s at power 11, notes/history/issue6-leftovers.md).
 - Whether the dash passes over walls or water: unknown [unconfirmed: tried sportskeeda, gamewith, brawlplanet]; sim:
   native charge path (card facts: jump charge).
 - Hypercharge Double Scoops: the trail drops twice the scoops [confirmed: gamewith + theriagames + brawlplanet]; sim:
@@ -101,7 +101,7 @@ escape_dash (8.33-tile dash). Contact damage 1520 can finish low enemies on a li
 4. https://sportskeeda.com/esports/berry-brawl-stars-main-attack-super (Brawl Talk 22 Jun 2024, stored copy): puddle 1320 / 660 per s, dash 3400 damage and heal (launch), trait.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/, .../release-notes-august-2026/, .../release-notes-november-2026/, .../release-notes-february-2026: no Berry balance lines (2026).
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-june-2025/ (13 Aug 2025): Brawl Arena only.
-7. Repo: engine/native/loader/env.c (zones, charge heal, painter_scoops), notes/issue5.md, notes/issue6-leftovers.md, notes/issue47.md, hyper-notes.md, game tables (skills, area_effects, projectiles_skin).
+7. Repo: engine/native/loader/env.c (zones, charge heal, painter_scoops), notes/history/issue5.md, notes/history/issue6-leftovers.md, notes/issue47.md, hyper-notes.md, game tables (skills, area_effects, projectiles_skin).
 8. Failed: seemeta.com/en/.../berry (card not in the readable parts), metaforge (not tried after other failures).
 
 SUMMARY | Berry | Painter | values confirmed=9 unconfirmed=9 | behaviours confirmed=9 single-source=0 no-source=1 | custom rules=5 (sim has=3 wrong=0 missing=2 unknown=0) | mismatches high=1 med=0 low=1 | top: attack's lingering puddle likely inert in sim (HotAndDot zones only for dashes)

@@ -30,7 +30,7 @@
   Sim: unknown (the host lays the path from the skill's range and ChargeSpeed).
 - Walls: a dash stops at walls; the leap's landing hit needs line of sight [single-source (wiki-only): table RequireLineOfSight]. Sim: native mover stops at walls; landing area unknown.
 - No knockback / stun on hit [confirmed: S1 + table, no pushback column]. Sim: same.
-- Gadget Feed the Gators: next attack heals 100 % of damage [confirmed: S1 + texts.csv]. Sim: missing (notes/issue46.md:
+- Gadget Feed the Gators: next attack heals 100 % of damage [confirmed: S1 + texts.csv]. Sim: missing (notes/history/issue46.md:
   "her dash damage never reaches env.c's root; no heal").
 
 ## 3. Super: Stalker
@@ -71,7 +71,7 @@ Rule sketches:
 ## 5. Sim mismatches
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
-| Feed the Gators heal | no heal | next attack heals 100 % of damage | notes/issue46.md, S1, texts.csv | low (gadget) | host bug (dash damage bypasses the root's lifesteal) |
+| Feed the Gators heal | no heal | next attack heals 100 % of damage | notes/history/issue46.md, S1, texts.csv | low (gadget) | host bug (dash damage bypasses the root's lifesteal) |
 | bush / water leap | unknown whether it ever swaps to the leap | leaps from bush / water | texts.csv, S2 | med if missing | unknown |
 | HP | 3900 / 7800 | S1 7600, S2 8200, S3 7800 | S1-S3 | low (sources disagree) | unknown |
 None else found.
@@ -95,7 +95,7 @@ fresh enemy, not a low one). Attack dash also serves escape_dash.
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - official (posted 24 Nov 2025): HC heals 20 %, max-HP instead of current.
 7. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - (1 Sep 2026) no Alli balance line.
 8. Game tables: skills.csv, status_effects_logic.csv, area_effects_logic.csv, character_components_logic.csv, localization/texts.csv.
-9. Repo: engine/native/loader/env.c (stalk_boost, charge_contact_tick), superfix_status.c, hyper.c, notes/issue46.md, issue47.md; /mnt/project-files hyper-notes.md, .task-notes/hyper-wave4/c1.md (probe numbers).
+9. Repo: engine/native/loader/env.c (stalk_boost, charge_contact_tick), superfix_status.c, hyper.c, notes/history/issue46.md, issue47.md; /mnt/project-files hyper-notes.md, .task-notes/hyper-wave4/c1.md (probe numbers).
 10. https://mobilematters.gg/guides/brawl-stars/alli-best-build - (3 Jul 2025) range scales with speed, super reveals enemies (old SP / gadget numbers).
 
 SUMMARY | Alli | Stalker | values confirmed=10 unconfirmed=6 | behaviours confirmed=8 single-source=3 no-source=0 | custom rules=4 (sim has=2 wrong=0 missing=0 unknown=2) | mismatches high=0 med=1 low=2 | top: bush/water leap swap unverified in sim; gadget lifesteal never heals

@@ -72,7 +72,7 @@ High risk, high reward was the brief. Numbers are policy k4 (22.8 M decisions, c
 | Ten decisions a second | `--ticks 2` | built, for the race |
 | The bot measures its own delay | the bot's `brain/delay.py` | in, made-up traces only |
 | Several policies vote | the last snapshots each propose actions to the try-out | not built |
-| A spoiler | a policy that is paid only for beating her, added to the league | not built |
+| A spoiler | a policy that is paid for what she loses, met in practice: `fastsim.train --spoil CKPT`, `--foes` | built, see `ideas.md` |
 | A risk switch | reward weights as an input: safe for places, bold for wins, chosen by players left | not built |
 | Learn from her own matches | `brain_record_raw` recordings: fit the opponents' dodging, lead and range to the people she met | not built |
 | Rewards that evolve | several runs with other weights, the ones that place best in the exam go on | not built |

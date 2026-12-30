@@ -91,7 +91,7 @@ so prefer placing it near a mate over saving it to finish.
 4. https://seemeta.com/en/brawl-stars/balance-changes - (last updated 2026-12-07) Feb 2026 Field Promotion 30 -> 40, sandbags 35 -> 40 %; Jun 2026 HC rate 40 -> 35; 1 Sep 2026 super charge -20 %.
 5. https://stealthygaming.com/colonel-ruffs-super-attack-brawl-stars-explained - (stored copy, undated) +20 % damage / +700 HP, knockback, up to 3 bounces +1 tile each.
 6. Game tables of the sim build: skills.csv, projectiles_logic.csv, area_effects_logic.csv, items.csv, characters.csv, texts.csv.
-7. Repo: engine/native/loader/superfix_items.c, hyper.c (CT_RUFFS), notes/issue46_b34.md, notes/issue47.md, /mnt/project-files/.task-notes (Ruffs hyper probe 2625).
+7. Repo: engine/native/loader/superfix_items.c, hyper.c (CT_RUFFS), notes/history/issue46_b34.md, notes/issue47.md, /mnt/project-files/.task-notes (Ruffs hyper probe 2625).
 8. FAILED / not used: brawlstars.fandom.com Ruffs (no English page in search results).
 
 SUMMARY | Ruffs | Ruffs | values confirmed=13 unconfirmed=7 | behaviours confirmed=7 single-source=3 no-source=0 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=0 med=1 low=2 | top: power-up pick-up effect unverified in sim (+20 % dmg, +700 HP live)

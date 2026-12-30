@@ -85,7 +85,7 @@ super_role: finisher (burst at 7-9 tiles, piercing return); not point_blank.
   flag for other rows with ';' projectile lists.
 
 ## 8. Sources
-1. Repo: sim_cards/AssaultShotgun.md; obs_v5.py brawler_stats; notes/issue47.md, issue46.md, issue64.md, desc_audit.md,
+1. Repo: sim_cards/AssaultShotgun.md; obs_v5.py brawler_stats; notes/issue47.md, history/issue46.md, history/issue64.md, desc_audit.md,
    super_research/README.md; engine/native/loader/ret_codes.h, starfx.c (heal_continuous).
 2. https://gamewith.net/brawl-stars/48107 - gamewith (stored copy, Nov 2026): Epic, 9 x 280, 5 x 720, star powers, gadgets.
 3. https://clutchpoints.com/gaming/brawl-stars-griff-guide - clutchpoints (30 Jun 2026, mod. 23 Jul 2026): level table 3700 / 280 / 360-720, three waves, returning piercing notes.

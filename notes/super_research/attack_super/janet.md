@@ -87,6 +87,6 @@ Rule sketches
 4. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-february-2026 : projectile speed +4.2 %, Drop the Bass 20 -> 18 s (31 Mar 2026).
 5. https://seemeta.com/en/brawl-stars/balance-changes : damage 1000 -> 1100 (1 Sep 2026) and the Mar 2026 changes.
 6. https://timesaver.gg/blog/brawl-stars-september-2026-balance-changes : damage 1000 -> 1100 (1 Sep 2026).
-7. Repo: sim card JetpackGirl.md; notes/issue46.md, issue46_b34.md, issue47.md, desc_audit.md; superfix_status.c, superfix_moves.c; .task-notes/hyper-wave4/c3.md.
+7. Repo: sim card JetpackGirl.md; notes/history/issue46.md, history/issue46_b34.md, issue47.md, desc_audit.md; superfix_status.c, superfix_moves.c; .task-notes/hyper-wave4/c3.md.
 
 SUMMARY | Janet | JetpackGirl | values confirmed=4 unconfirmed=17 | behaviours confirmed=5 single-source=7 no-source=0 | custom rules=5 (sim has=2 wrong=0 missing=0 unknown=3) | mismatches high=0 med=1 low=3 | top: High Note damage 1000 vs 1100 live (1 Sep 2026)

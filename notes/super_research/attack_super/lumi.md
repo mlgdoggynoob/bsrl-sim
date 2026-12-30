@@ -34,7 +34,7 @@
 - No ammo without a recall: a thrown star must come back before it can be thrown again [single-source (wiki-only): sportskeeda].
 - Gadgets act on the grounded stars: Hit the Lights (fire area, 360 dps, 3.9 s) and Grim & Frostbitten (slippery,
   3 s, radius 600) [confirmed: mobilematters + desc_audit + official Aug 2026 notes]. Sim: fire has damage; ice area left
-  without damage (notes/broken_supers.md) -> has it.
+  without damage (notes/history/broken_supers.md) -> has it.
 - Star power Half-Time: recalled stars slow [confirmed: mobilematters + card text]. Sim: `return_projectile_status_effect`
   has no host hook (notes/issue47.md) -> missing.
 
@@ -99,7 +99,7 @@ super_role: finisher (1000 / 1200 / 1400 slams) + utility (root on the last slam
 6. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-june-2026/ - 3 Aug 2026: Ice gadget 3.9 s -> 3 s, 700 -> 600.
 7. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - unload ~9 % slower; Feb/Mar 2026 notes: HP 5800 -> 6200 lvl 11.
 8. https://sportskeeda.com/mobile-games/lumi-brawl-stars-main-attack-super-gadget-star-power - two stars, stay until recall, 3 slams, last stuns.
-9. Repo: notes/hyper_supers.md, broken_supers.md, issue47.md, desc_audit.md; engine/native/loader/hyper.c, superfix_status.c.
+9. Repo: notes/history/hyper_supers.md, history/broken_supers.md, issue47.md, desc_audit.md; engine/native/loader/hyper.c, superfix_status.c.
 10. Failed: noff.gg Lumi pages (client error).
 
 SUMMARY | Lumi | Morningstar | values confirmed=8 unconfirmed=9 | behaviours confirmed=8 single-source=3 no-source=0 | custom rules=4 (sim has=2 wrong=0 missing=0 unknown=2) | mismatches high=0 med=1 low=2 | top: recall damage 900 in sim, 800 live since Sep 2026

@@ -80,7 +80,7 @@ super_role: summon (primary), zone (Lawrie on an objective). Gadget Fall Back is
 1. https://brawlstars.fandom.com/wiki/Larry_%26_Lawrie (fandom (stored copy), history to 28/10/25): attack / super text, radii, 0.3 s, 8 hits, star powers, gadgets, hypercharge.
 2. https://seemeta.com/en/brawl-stars/balance-changes (Dec 2026): Jun 2026 Lawrie damage 150 -> 200, HP 3000 -> 3300; Feb 2026 hypercharge charge.
 3. https://seemeta.com/en/brawl-stars/brawlers/pearl (Dec 2026): HP 6000, attack 1400, Lawrie 400, speed 800, range 7.33, reload 2.2 s.
-4. Repo: notes/desc_audit.md (Twins cards), notes/issue47.md, notes/issue46_b34.md, notes/issue19-final.md, engine/native/loader/hyper.c, gadget.c.
+4. Repo: notes/desc_audit.md (Twins cards), notes/issue47.md, notes/history/issue46_b34.md, notes/issue19-final.md, engine/native/loader/hyper.c, gadget.c.
 5. Failed: WebSearch (budget used up).
 
 SUMMARY | Larry & Lawrie | Twins | values confirmed=8 unconfirmed=10 | behaviours confirmed=4 single-source=5 no-source=0 | custom rules=4 (sim has=1 wrong=1 missing=1 unknown=1) | mismatches high=0 med=2 low=2 | top: Fall Back heal and Protect / Assist star powers missing in sim

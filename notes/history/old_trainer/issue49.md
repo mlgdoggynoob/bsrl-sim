@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Issue #49: Brawl TV imitation rows, step 4 (trainer side)
 
 Steps 1-3 (recording Brawl TV on the owner's emulator, vision models on spectator frames, action labels) need the

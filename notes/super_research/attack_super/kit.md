@@ -31,7 +31,7 @@
 - Trait: his super charges by itself over time [confirmed: S4 + S5]. Sim: auto-charge path exists (Attacher 200;
   .task-notes "auto charge also recharges ... Kit").
 - Cardboard Box gadget: 3 s invisible, super charges 100 % faster while still [confirmed: S1 + S4 + desc_audit]; sim:
-  invisibility yes, faster charge no (notes/issue46.md "partial").
+  invisibility yes, faster charge no (notes/history/issue46.md "partial").
 - Cheeseburger gadget: heals Kit and the carried ally 30 % [confirmed: S2 + S4 + desc_audit]; sim: Kit only
   (gadget.c "the attached ally is not healed").
 
@@ -88,7 +88,7 @@ Rule sketches
 | hyper ally heal | 125 x 150 % [?] | 25 % max hp per s | S7 | med | superfix guess |
 | hyper stun time | 40 ticks (2 s) | 1.5 s (Feb 2026 stun) | S7 | low | superfix guess |
 | DoT tick times | 1 s and 2 s | 0.75 s and 1.5 s | S8 (Nov 2026) | low | patch after 68.278.1 |
-| Cheeseburger ally heal / box charge | not modelled | live | gadget.c, issue46.md | low | host: no model |
+| Cheeseburger ally heal / box charge | not modelled | live | gadget.c, history/issue46.md | low | host: no model |
 
 ## 6. Planner note
 - super_role: engage_dash (stun latch) + heal_team (ally ride) + escape_dash (jump onto a mate). Why: one button that
@@ -109,7 +109,7 @@ Rule sketches
 7. https://supercell.com/en/games/brawlstars/pt/blog/release-notes/notas-de-lancamento-fevereiro-de-2026/ - official (Feb 2026, Portuguese): stun 2 -> 1.5 s, ally heal duration 10 -> 8 s, heal 10 -> 15 %/s, hyper 20 -> 25 %/s, wider spread while linked.
 8. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ - official (Nov 2026): DoT at 0.75 / 1.5 s.
 9. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official: only a Kit bug fix.
-10. Repo: sim_cards/Attacher.md, notes/desc_audit.md, notes/issue46.md, notes/issue47.md, engine/patches/hyper_unmodelled.patch,
+10. Repo: sim_cards/Attacher.md, notes/desc_audit.md, notes/history/issue46.md, notes/issue47.md, engine/patches/hyper_unmodelled.patch,
     engine/native/loader/gadget.c, game table status_effects_logic.csv (AttacherUltiDot), cards.csv (Attacher_ulti 20 / 30).
 
 SUMMARY | Kit | Attacher | values confirmed=19 unconfirmed=6 | behaviours confirmed=10 single-source=2 no-source=0 | custom rules=5 (sim has=3 wrong=2 missing=0 unknown=0) | mismatches high=3 med=1 low=3 | top: normal super does not stun enemies; ally ride 20 s vs 8 s

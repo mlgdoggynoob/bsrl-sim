@@ -23,22 +23,18 @@ location (variation 38, `locations.csv` rows `SurvivalTrio*`) gives the real bat
   HUD numbers, ranks, intents' world, aux labels and the replay frames are sized by it.
 - `make_battle_fn`: a trio battle picks a random enabled `TrioShowdown` location whose map is one of the solo pool's maps
   (`trio_locations`; the generated layouts of `--gen` have no trio spawns and play duo instead), 12 brawlers, groups 4 x 3.
-  The rng draws of solo / duo battles are unchanged. `train_fast`'s `teams()` does the same on the battle's own map
-  (`trio_for`); `scenarios.py` plays `mate_under_fire` on the trio location of its map (`trio_of`), 8 extras instead of 6.
+  The rng draws of solo / duo battles are unchanged.
+  `trio_for` and `trio_of` give the trio location of a battle's own map.
 - `nbpc.maenv`: rank of an eliminated player with no rank = n, place = (n - rank) / (n - 1) (`s.nplayers` = the reset
   response's present players). `nbpc.diversity`: `players_of(location)`; `expected`, `check_battle`, `save_battle_map` read n players.
-  Both in `engine/patches/trio12_players.patch`. The PFSP league ranks are kept on the 10-player scale (`env_v5.rank10`).
-- Observation: no change, `OBS_VERSION` stays v5.11. cond's players-left is `left / 10` as before (4 teams at the start of a trio
+  Both in `engine/patches/trio12_players.patch`. `env_v5.rank10` puts a rank on the 10-player scale.
+- Observation: no change of `OBS_VERSION`. cond's players-left is `left / 10` as before (4 teams at the start of a trio
   battle, `obs_v5.LEFT0[3] = 4`, as live); `encode.c` `nalive / 10` is in the host's raw vector but `obs_v5` does not read it. The 39 entity
   slots (9 enemy / teammate / summon rows) are filled by distance; 11 other brawlers instead of 9 only means farther ones drop out.
-- Aux labels (`env_v5.AUX`): `tpos` / `talive` have `MAXN` = 12 rows, so `AUX_W` is 46 (was 40). They are training-only labels, no
-  checkpoint holds them, the aux heads (`fut` 9 slots, `hit`, `gas`, `bush`) keep their shapes. `train_ppo` buffer columns follow `E.MAXN`.
-- The critic's `priv` input is 48 wide (`model.PRIV` = 12 players x 4; 10-player battles leave rows 10, 11 at 0). priv is
-  critic-only and not exported, so no `OBS_VERSION` bump. `vp.0` takes priv as its tail columns, so a 40-wide checkpoint (r52) loads
-  zero-padded by `pad_param` (`Policy.load_state_dict`, league slots, Adam moments via `load_opt`) and acts / values the same.
+- Aux labels (`env_v5.AUX`): `tpos` / `talive` have `MAXN` = 12 rows, so `AUX_W` is 46 (was 40). They are labels only, no
+  observation holds them.
 
 ## Checks
 
-`python -m env_v5 --check` (`_check_trio`), `showdown_check` (`--check`; live: 12 players / 4 teams at the start, the end on the last team, respawns, cube drops capped at 2,
-storm; `--trio` plays only trio), `live_check` (team_place with n), `test_fast` (a third of the battles are trio: priv / observation
-bit-equality with 12 players), `scenarios --check`, `train_fast --smoke --p-team 1 --team-size 3 --aux-w 0.1`.
+`python -m realgame.env_v5 --check` (`_check_trio`), `python -m checks.showdown_check` (`--check` without a battle; live: 12 players / 4 teams at the start, the end on the last team, respawns, cube drops capped at 2,
+storm; `--trio` plays only trio), `python -m checks.live_check` (team_place with n).

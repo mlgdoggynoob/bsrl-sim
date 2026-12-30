@@ -28,7 +28,7 @@
   ElectroSniperSecondaryProjectile_001 (TravelType 10, homing) is in the table; sim: unknown whether it chains (no note).
 - Bounces deal half damage and charge the super at half rate [single-source (wiki-only): S1]. Sim: unknown.
 - Walls stop the bolt (only the Bounce gadget row has IsBouncing) [confirmed: S1 gadget text "next bolt bounces from
-  walls" + table]. Sim: notes/issue64.md "her shots stop at a wall" for the gadget row (partial).
+  walls" + table]. Sim: notes/history/issue64.md "her shots stop at a wall" for the gadget row (partial).
 - Positive Feedback star power: 20 % shield for 3 s after a hit [single-source (wiki-only): S1]. Sim: missing (issue47 ElectroSniper_unique).
 - Nest Egg gadget: hidden trap, blast + 3 s slow (-350 u/s) [confirmed: S1 + table ElectroSniperTrapExplosionSlow 60 ticks].
   Sim: has it (gadget.c ITEM, damage = main attack x 30 %; desc_audit card text 624).
@@ -51,7 +51,7 @@
   someone else [confirmed: S1 + table]. Sim: env.c's damage root reads DamageReceivedBoost from the status store
   (superfix_status.c 23), but no note shows the mark being added by her super hit (sim: unknown, needs a measurement).
 - Hypercharge: the super homes onto targets [single-source (wiki-only): table only]. Sim: has it (hyper.c steering of TravelType 4,
-  notes/hyper_supers.md "Belle ... works").
+  notes/history/hyper_supers.md "Belle ... works").
 - Grounded star power stops the marked target reloading [single-source (wiki-only): S1]. Sim: missing (issue47 ElectroSniper_unique_2).
 
 ## 4. Custom rules
@@ -72,7 +72,7 @@ Rule sketches
 |---|---|---|---|---|---|
 | main attack damage | 1040 lvl 1 | 1140 lvl 1 | S2 (16 Sep 2026) | med | patch after 68.278.1 |
 | Positive Feedback / Grounded | not applied | applied when equipped | issue47.md | low (off by default) | host: no hook |
-| Bounce gadget bolt | stops at a wall in the full run | bounces off walls | issue64.md | low (gadget) | host bug |
+| Bounce gadget bolt | stops at a wall in the full run | bounces off walls | history/issue64.md | low (gadget) | host bug |
 | 1st NanoPower bounce range 50 -> 120 % | table value unknown | 120 % | S3 (3-4 Aug 2026) | low | patch at the build edge (not checked) |
 
 ## 6. Planner note
@@ -98,6 +98,6 @@ Rule sketches
 6. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-april-2026/ - official, 12 May 2026: no Belle lines.
 7. FAILED (body "Loading..."): october-2025, june-2025, september-2025 notes.
 8. Game tables /home/user/bsrl-game/assets/csv_logic and the sim card; repo superfix_status.c, hyper.c, gadget.c,
-   notes/hyper_supers.md, issue47.md, issue64.md, desc_audit.md; /mnt/project-files/hyper-notes.md.
+   notes/history/hyper_supers.md, issue47.md, history/issue64.md, desc_audit.md; /mnt/project-files/hyper-notes.md.
 
 SUMMARY | Belle | ElectroSniper | values confirmed=9 unconfirmed=11 | behaviours confirmed=4 single-source=5 no-source=0 | custom rules=4 (sim has=1 wrong=0 missing=1 unknown=2) | mismatches high=0 med=1 low=3 | top: main attack damage 1040 -> 1140 (16 Sep 2026) not in table

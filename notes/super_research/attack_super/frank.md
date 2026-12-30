@@ -53,7 +53,7 @@
   [confirmed: S1 + S2 + sim]. Sim: shipped code.
 - Every enemy hit is stunned for 2 s [confirmed: S1 + S2 + sim]. Sim: has it, but by a host re-implementation:
   the client never reads StunLengthMS, and Frank's super hits do not reach the hit code, so env.c's damage root applies
-  the stun (notes/issue19.md, superfix_cc.c); status_check scene 4 checks the target cannot move or fire for 40 ticks.
+  the stun (notes/history/issue19.md, superfix_cc.c); status_check scene 4 checks the target cannot move or fire for 40 ticks.
 - Destroys walls and bushes it passes through [confirmed: S1 + sim PiercesEnvironmentLikeButter]. Sim: shipped code
   (sim: unknown whether every wall type breaks; not measured here).
 - A stun or knockback during the windup cancels the super [single-source (wiki-only): S1]. Sim: unknown.
@@ -100,7 +100,7 @@ Rule sketches
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - official, 3 Aug 2026 (Aug 4 maintenance): only a NanoPower and Arena line.
 6. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official, 1 Sep 2026: no Frank lines.
 7. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026 - official, 11 Nov 2026: no Frank lines.
-8. /home/user/bsrl-sim notes/issue19.md, issue47.md, issue64.md, superfix_cc.c, status_check.py; game tables
+8. /home/user/bsrl-sim notes/history/issue19.md, issue47.md, history/issue64.md, superfix_cc.c, status_check.py; game tables
    /home/user/bsrl-game/assets/csv_logic (skills.csv, projectiles_logic.csv); sim card HammerDude.md.
 
 SUMMARY | Frank | HammerDude | values confirmed=13 unconfirmed=8 | behaviours confirmed=8 single-source=4 no-source=0 | custom rules=5 (sim has=4 wrong=0 missing=0 unknown=1) | mismatches high=0 med=0 low=3 | top: main attack 1160 lvl 1 vs 1240 on 2023 wiki (likely stale)

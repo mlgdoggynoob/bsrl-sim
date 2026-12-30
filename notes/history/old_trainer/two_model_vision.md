@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Two-model vision noise (v5.12, 2026-12-06)
 
 BSRL is getting a second live vision chain (`brain/vision2.py`, setting `brain_two_model`, off by default):

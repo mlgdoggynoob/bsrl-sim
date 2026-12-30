@@ -2,6 +2,8 @@
 
 Made 2026-12-07/08 by research helpers following [BRIEF.md](BRIEF.md). One file per brawler in this folder. Each was checked against a card of the game-table rows the sim uses (bsrl-game build 68.278.1: character, attack and super skills and the projectiles, areas, summons and statuses they link to); the cards are game data, so they are not committed. Research only: no sim code was changed; mismatches are flagged, not fixed.
 
+This copy is the state of Dec 8, 2026 for game build 68.278 and is not updated here.
+
 ## Where things stand
 
 - Covered: 97 of 97 brawlers (106 playable, 9 were done before).

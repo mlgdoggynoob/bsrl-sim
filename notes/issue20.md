@@ -1,6 +1,6 @@
 # Issue #20: star powers, step 1 (probe)
 
-Measured on main fe49fe2 + this branch, 2026-11-24, with `python -m star_audit` (host built with `star.c`, system qemu).
+Measured on main fe49fe2 + this branch, 2026-11-24, with `python -m checks.star_audit` (host built with `star.c`, system qemu).
 Two runs: all 212 battle-pool cards x 3 native-AI battles of 3000 ticks (64 battles), then the 27 cards that were
 "asked" or had a battle-logic call site x 10 battles of 4000 ticks (27 battles). No card was rejected and the
 "cards off" byte (player+0x238) was 0 for every player.

@@ -1,4 +1,4 @@
-"""Live check of Ziggy's Fantastical Storm (Fury; engine/native/loader/superfix.c storm_tick, env.c's root: notes/broken_supers.md).
+"""Live check of Ziggy's Fantastical Storm (Fury; engine/native/loader/superfix.c storm_tick, env.c's root: notes/history/broken_supers.md).
 One boot, one battle on super_audit.MAP (storm off, every native AI off, teams of two: 0+5, 1+6, ...): Ziggy (player 0) and
 a Bull enemy (1, 10000 HP: it lives through the whole storm) D_T ahead on a lane clear of the PayloadTrack:
   1. damage: no hit when the storm starts (FuryUltiArea DelayFirstTick), then HIT every EVERY ticks while the Bull is inside

@@ -85,6 +85,6 @@ none other found.
 4. https://timesaver.gg/blog/brawl-stars-september-2026-balance-changes : projectile speed 3000 -> 3200 (1 Sep 2026).
 5. https://www.noff.gg/brawl-stars/brawler/maisie : no numbers (mixed-up texts), not used.
 6. https://seemeta.com/en/brawl-stars/brawlers/maisie : tier page only, no stats.
-7. Repo: sim card Maisie.md; notes/issue46_b34.md, issue47.md, desc_audit.md; engine/native/loader/superfix.c header.
+7. Repo: sim card Maisie.md; notes/history/issue46_b34.md, issue47.md, desc_audit.md; engine/native/loader/superfix.c header.
 
 SUMMARY | Maisie | Maisie | values confirmed=8 unconfirmed=12 | behaviours confirmed=6 single-source=6 no-source=0 | custom rules=5 (sim has=4 wrong=0 missing=0 unknown=1) | mismatches high=0 med=0 low=2 | top: none high; rocket speed 3000 vs 3200 live (1 Sep 2026)

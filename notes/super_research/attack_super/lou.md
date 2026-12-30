@@ -44,7 +44,7 @@ How it works
 | hypercharge | super instantly freezes enemies in the area | OC area CustomValue2 6 + invisible area CustomValue2 1000 | yes | [wiki-only] in-game text (quoted in superfix_cc.c) + table [v68 table: table only, area_effects_logic IceDudeOverchargedUltiAreaInvisible CustomValue2 = 1000] |
 
 How it works
-- A lobbed can (over walls) that leaves a 3.67-tile slippery syrup pool for 10 s; enemies on it slip and slide when they turn; Lou and allies are unaffected. [wiki-only] fandom + texts.csv ("icy, slippery area"). Sim: slide missing (broken_supers.md: "the slide (CustomValue 90) ... not done"). [v68 table: table only, area_effects_logic IceDudeUltiArea Radius = 1100 (3.67 tiles)]
+- A lobbed can (over walls) that leaves a 3.67-tile slippery syrup pool for 10 s; enemies on it slip and slide when they turn; Lou and allies are unaffected. [wiki-only] fandom + texts.csv ("icy, slippery area"). Sim: slide missing (history/broken_supers.md: "the slide (CustomValue 90) ... not done"). [v68 table: table only, area_effects_logic IceDudeUltiArea Radius = 1100 (3.67 tiles)]
 - Enemies standing in it build freeze (full in 7.1 s) and take small damage. [confirmed] official Feb 2026 + texts.csv + table. Sim: has it (superfix.c slippery_tick re-runs the area as a Damage area every 20 ticks [?]; superfix_cc.c adds CustomValue2 per tick).
 - Supercool star power: area freezes 8 % faster. [confirmed] texts.csv + table Value 8. Sim: missing (IceDude_unique off).
 - Hypercharge: instant freeze in the area (invisible 100 ms area, CustomValue2 1000). [wiki-only] in-game text. Sim: has it (hyper5/b.md: OC invisible area freezes). [v68 table: table only, area_effects_logic IceDudeOverchargedUltiAreaInvisible CustomValue2 = 1000]
@@ -67,7 +67,7 @@ Rule sketches
 ## 5. Sim mismatches
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
-| super slide (slippery movement) | not done | enemies slip when turning | broken_supers.md, fandom, texts.csv | med (zone control is the point of the super) | superfix gap (server logic missing) |
+| super slide (slippery movement) | not done | enemies slip when turning | history/broken_supers.md, fandom, texts.csv | med (zone control is the point of the super) | superfix gap (server logic missing) |
 | freeze decay | cleared after 3 s idle | decays 5 %/s after 2.5 s | official Feb 2026, fandom | low-med | superfix guess (FREEZE_KEEP [?]) |
 | freeze stun length | 1.5 s | 1 s per fandom 2020 copy; client text constant 1.5 s | fandom, superfix_cc.c | low (unconfirmed) | unknown: check live |
 | super damage interval | every 1 s | not given | superfix.c SLIP_EVERY [?] | low | superfix guess |
@@ -91,6 +91,6 @@ super_role: zone (primary), utility (crowd control: freeze build-up and slide). 
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - official (3 Aug 2026 page): projectile size 50 -> 60.
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ - official (11 Nov 2026): Avalanche 50 -> 40 % freeze, Ice Block 2 s rework, Cold Snap.
 7. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - official (1 Sep 2026): no Lou change.
-8. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, area_effects_logic, status_effects_logic, cards), localization/texts.csv; bsrl-sim notes/broken_supers.md, notes/issue46.md, notes/issue47.md, notes/desc_audit.md, engine/native/loader/superfix.c, superfix_cc.c; /mnt/project-files/.task-notes/hyper5/b.md, hyper-wave4/c4.md.
+8. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, area_effects_logic, status_effects_logic, cards), localization/texts.csv; bsrl-sim notes/history/broken_supers.md, notes/history/issue46.md, notes/issue47.md, notes/desc_audit.md, engine/native/loader/superfix.c, superfix_cc.c; /mnt/project-files/.task-notes/hyper5/b.md, hyper-wave4/c4.md.
 
 SUMMARY | Lou | IceDude | values confirmed=10 unconfirmed=11 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=5 (sim has=4 wrong=0 missing=1 unknown=0) | mismatches high=0 med=3 low=4 | top: super's slippery slide not implemented; freeze and damage work
