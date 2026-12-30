@@ -6,7 +6,8 @@
 OUT.onnx: input o (1, 941: what the policy sees, without the truth that the value function read in training), outputs move, fire, target (attack / super / gadget x 29), offset logits. Its metadata `spec` (JSON) holds what the
 bot needs of the game's numbers: kind "fastsim", ticks a decision, wait (the ticks from frame to action it plans for),
 brawlers (ROW columns each), heroes {item name: name, display, row, speed (tiles / tick)}, trained, loadout, gadget, maps (name, W, H, tile bits
-in base64). --style careful (fastsim.style) writes the style into the
+in base64). A policy that reads the enemies' habits (fastsim.habits) has KE x FH
+more inputs behind those and `habits` = FH in its spec: a bot that does not make them sees another n_obs and refuses the file. --style careful (fastsim.style) writes the style into the
 graph, for a policy that practiced with --styles: the bot keeps sending zeros there. It is made from the game's files: keep it out of git."""
 import argparse, base64, gzip, json, os, tempfile
 import numpy as np
@@ -29,7 +30,7 @@ def brawler_rows(T):
 
 def spec(T, maps, hero, ticks, wait, lag=0):
     c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD%d" % SEAT["gadget"])]) if SEAT["gadget"] else -1; gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
-    return dict(**({"shot_lag": lag} if lag else {}), kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
+    return dict(**({"shot_lag": lag} if lag else {}), **({"habits": F.lib(False).S["FH"]} if F.HABITS[0] else {}), kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
                 gadget_reach=float(gd[c("B")]) if gd[c("KIND")] == 5 and gd[c("C")] > .5 else 0.0, maps=[dict(name=m[0], W=int(m[1]), H=int(m[2]), bits=base64.b64encode(np.asarray(m[3], np.uint8).tobytes()).decode()) for m in maps])
 
 
@@ -105,8 +106,8 @@ def fixture():
 def tryout_files(out, T, maps, target="here", lag=0):
     """OUT.tryout.npz (kit tables, maps, sizes) + OUT.tryout.dll / .so: the bot plays its actions out with them before it takes one"""
     from fastsim.tryout import WEIGHTS
-    stem = out[:-5] + ".tryout"; L = F.lib(False); s = np.zeros(40, np.int32); L.fs_sizes(s); so = stem + (".dll" if "windows" in target or (target == "here" and os.name == "nt") else ".so"); F.build_tryout(so, "" if target == "here" else target)
-    np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, shotlag=lag, **SEAT)[0], latency=F.SEAT.index("latency"), shot_lag=F.SEAT.index("shotlag"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); return so
+    on = F.HABITS[0]; F.habits(0); stem = out[:-5] + ".tryout"; L = F.lib(False); s = np.zeros(40, np.int32); L.fs_sizes(s); so = stem + (".dll" if "windows" in target or (target == "here" and os.name == "nt") else ".so"); F.build_tryout(so, "" if target == "here" else target)
+    np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, shotlag=lag, **SEAT)[0], latency=F.SEAT.index("latency"), shot_lag=F.SEAT.index("shotlag"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); F.habits(on); return so
 
 
 def check():
@@ -114,6 +115,7 @@ def check():
     with tempfile.TemporaryDirectory() as d:
         net = Net(F.lib(False).S, 64, 32); export(net, os.path.join(d, "t.onnx"), fx["spec"])
         net.me[0].weight.data[:, F.STYLE] = 1; o = torch.rand(4, net.S["NPUB"]); o[:, F.STYLE] = 0; x = o.clone(); careful = F.STYLES["careful"]; x[:, F.STYLE] = torch.tensor(careful).float(); assert all(torch.equal(p, q) for p, q in zip(_Graph(net, careful)(o), _Graph(net)(x))) and not torch.equal(_Graph(net)(o)[0], _Graph(net)(x)[0]); export(net, os.path.join(d, "s.onnx"), fx["spec"], careful)      # a style in the graph = the style in the observation
+        F.habits(1); S = F.lib(False).S; sp = spec(*tables_(), 0, 4, 3); assert sp["habits"] == S["FH"] and sp["n_obs"] == fx["spec"]["n_obs"] + S["KE"] * S["FH"] and "habits" not in fx["spec"]; export(Net(S, 64, 32), os.path.join(d, "h.onnx"), sp); F.habits(0)      # with habits the file asks for more inputs: a bot without them refuses it
     print("export ok: the graph answers like torch; %d made-up observation rows" % sum(len(b["calls"]) for b in fx["battles"]))
 
 

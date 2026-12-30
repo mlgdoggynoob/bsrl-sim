@@ -71,6 +71,23 @@ def check():
     y = F.style("reckless"); L.fs_reset_obs(P, 0, np.zeros(10, np.int32), F.seats(10, **y).reshape(-1), 3, X := np.zeros((10, L.NOBS), np.float32)); Z = X.copy(); L.fs_reset_obs(P, 0, np.zeros(10, np.int32), F.seats(10).reshape(-1), 3, Z)
     assert (X[:, F.STYLE] == F.STYLES["reckless"]).all() and not Z[:, F.STYLE].any() and (np.delete(X, np.r_[F.STYLE], 1) == np.delete(Z, np.r_[F.STYLE], 1)).all() and list(F.style("1,0,0,0,-.5").values()) == [1, 0, 0, 0, -.5]
     r = np.random.default_rng(2); a_, b_ = F.styles(500, r), F.styles(500, r, True); assert not F.held(a_).any() and F.held(b_).all() and F.held(np.array(F.STYLES["greedy"])) and (F.style_pay(np.zeros(5)) == 1).all() and np.allclose(F.style_pay(np.array(F.STYLES["careful"])), (1 / 3, 3, 3, 1, 1, 1 / 3, 3, 3))
+    # habits: an enemy who steps aside to the same side whenever she shoots, then one who shoots at her as she walks; the rest of the observation is what it was without them
+    def duel(on, side=5, lead=None, n=72):
+        F.habits(on); w = np.zeros(L.WORLD, np.uint8); P = w.ctypes.data; o = np.zeros((10, L.NOBS), np.float32); t, dn, ov = np.zeros((10, L.NTERM), np.float32), np.zeros(10, np.uint8), np.zeros(1, np.uint8); L.fs_reset(P, 0, np.zeros(10, np.int32), F.seats(10, known=1).reshape(-1), 3); [L.fs_put(P, i, 600 + 900 * i, 17500, 9e5, 0, 0, 0) for i in range(10)]
+        L.fs_put(P, 0, 3000, 6000, 9e5, 3, 0, 0); L.fs_put(P, 1, 5400, 6000, 9e5, 3, 0, 0); q = np.zeros(16, np.float32); a_ = np.zeros((10, 4), np.int32); a_[:, 3] = 4; k0 = S["KE"] + S["KU"] + S["KB"]
+        for k in range(n):
+            c = k % 12; step = 0 if not side else side if c < 4 else (side + 7) % 16 + 1 if c < 8 else 0; a_[:2] = 0, 0, k0, 4
+            if lead is None: a_[0, 1] = c == 0; a_[1, 0] = step
+            else:
+                a_[0, 0] = step
+                if c == 2: L.fs_get(P, 0, q); L.fs_do(P, 1, 0, 1, float(np.arctan2(q[1] + lead * (1 if side < 9 else -1) * 13 * 37.5 - 6000, q[0] - 5400)), 1e9)
+            L.fs_step(P, 1, a_, t, dn, ov, o, 1)
+        x = o[0].copy(); m = S["NPUB"]; r = [int(z) for z in (lambda q: (L.fs_tally(P, 0, q), q)[1])(np.zeros(8, np.int32))]; F.habits(0); return (x[m:m + 12], np.delete(x, np.s_[m:m + S["KE"] * 12]), r) if on else (None, x, r)
+    (h, x, r), (_, x0, r0) = duel(1), duel(0); assert (x == x0).all() and r == r0 and sum(r[:4]) == 6, (r, r0)      # six shots, all meant for him; the same battle and observation without habits
+    assert .6 < h[0] <= .67 and h[1] > .25 and h[2] > .35 and abs(h[5]) < .1 and h[3] > .3 and h[9] == h[11] == 0 and duel(1, 13)[0][2] < -.35, h      # six shots seen, he steps aside, always to the same side, and keeps the course he took
+    h, g_, s_ = duel(1, 5, 1.0)[0], duel(1, 5, 0.0)[0], duel(1, 0, 0.0)[0]; assert h[11] > .15 > 0 > g_[11] and s_[10] < -.3 and s_[11] == 0 and all(.3 < x[9] < .45 and x[0] == 0 for x in (h, g_, s_)), (h, g_, s_)      # one who leads his shots, one who aims at where she is; shots that all come straight at her
+    import torch; from fastsim.net import Net, upgrade      # a policy from before goes on as it was when its rows grow
+    torch.manual_seed(0); n0 = Net(L.S, 64, 32); F.habits(1); n1 = Net(L.S, 64, 32); m = S["NPUB"]; o1 = torch.rand(6, L.NOBS); F.habits(0); n1.load_state_dict(upgrade(n0.state_dict(), n1)); o0 = torch.cat([o1[:, :m], o1[:, m + S["KE"] * 12:]], 1); (l0, v0, _), (l1, v1, _) = n0(o0), n1(o1); assert all(torch.allclose(p, q, atol=1e-5) for p, q in zip((*l0, v0), (*l1, v1)))
     # whole battles
     F.maps = lambda: [("m",)]; F.rows = lambda: (("x",), toy()["br"]); lib0, F.lib = F.lib, lambda: L; v = F.Vec(8, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=2); T = np.zeros((80, 8)); act = np.zeros((80, 4), np.int32); live = np.ones(8, bool); n = 0
     while live.any() and n < 1100: t, _, _ = v.step(act); T += t * np.repeat(live, 10)[:, None]; live &= v.over == 0; n += 1
@@ -96,7 +113,7 @@ def check():
     for _ in range(600):
         term, dn = q.step(); end = term[::10, 6] < .99; seen += float(q.extra.max() > 1); assert (q.old.reshape(-1, 10)[:, 0] | ~q.up.reshape(-1, 10)[:, 0]).all() and not q.old.reshape(-1, 10)[:, 1:].any()
     assert seen > 0 and q.hist; F.lib = lib0
-    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, styles, opponents paid for beating her")
+    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, styles, habits, opponents paid for beating her")
 
 
 def speed(s=3.0):

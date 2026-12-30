@@ -19,6 +19,8 @@ weights, --top-adv learns from the most surprising decisions only.
 --styles gives that share of the learners who are not Piper a style, drawn per battle (fastsim.STYLE): five numbers that say how much damage dealt, damage taken, cubes, kills and
 place count in its reward, and that it reads in its own row. One network so plays the careful and the reckless; Piper gets a style a quarter as often and the
 normal weights otherwise. One corner of the styles is never dealt (fastsim.held).
+--habits 1 lets her read what each enemy did so far in the battle (fastsim.habits; the network grows, the bot needs the same inputs), --p-fixed gives scripted opponents a habit
+worth reading: they strafe to one side only.
 --teach adds lessons: in that share of the decisions --teach-k actions of the policy are each played out in copies of the battle
 (fastsim.tryout, with the true state), and the policy is pulled to the ones that went well: what trying out finds at play time
 becomes what she does without it.
@@ -58,6 +60,7 @@ def setup_fn(a, main, n):
             s[k:] = F.bots(10 - k, rng, a.bot_level)
             if a.p_best: b = rng.random(10 - k) < a.p_best; s[k:][b] = F.seats(int(b.sum()), **F.tough(int(b.sum()), rng))
             for q, v in F.strength(10 - k, rng, a.strength).items(): s[k:, F.SEAT.index(q)] = v * (1 + a.now_hard * rng.random(10 - k)) if q in ("dmgx", "hpx") else v
+            if a.p_fixed: s[k:, F.SEAT.index("fixed")] = rng.random(10 - k) < a.p_fixed
         return int(rng.choice(nm, p=a.now_maps)) + nm * (int(rng.integers(1, 4)) if rng.random() < a.mirror else 0), br, s
     return f
 
@@ -65,12 +68,13 @@ def setup_fn(a, main, n):
 def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, loc=1, field="usual", ref=None, ref_ticks=4, shot_lag=0, style=None):
     """main vs nine others, fixed battles -> mean rank, win share, kills, cubes held 30 s in. field: usual = scripted opponents from clumsy to good, as
     practice deals them; best = the scripted ones at their best (F.tough); self = nine random brawlers played by the policy ref with the bot's delay;
-    styles / held = the same, each with a random style from what practice deals / from the corner it leaves out. style: hers (fastsim.style).
-    taken and secs: damage (thousands), seconds alive"""
+    styles / held = the same, each with a random style from what practice deals / from the corner it leaves out; fixed = usual, all of them strafing, each to one side only. style: hers (fastsim.style).
+    hit = the share of her attacks aimed at an enemy that hit one, over her 1st to 3rd, 4th to 6th, 7th to 12th and later attacks at the same enemy; shots = how many there were; taken and secs: damage (thousands), seconds alive"""
     nm, nb = len(F.maps()), len(F.rows()[0]); L = F.lib(); dt = L.fs_every()
     def s(rng, e):
         g = np.random.default_rng([seed, e]); br = g.integers(0, nb, 10); br[0] = main; b = F.bots(10, g)
         if field == "best": b = F.seats(10, **F.tough(10, g))
+        if field == "fixed": b[:, F.SEAT.index("strafe")] = g.uniform(.5, 1, 10); b[:, F.SEAT.index("fixed")] = 1
         b[0] = F.seats(1, loc=loc, shotlag=shot_lag, **F.PIPER, **(style or {}), **(F.vision(1, g, delay, eyes) if delay or eyes else dict(known=1)))[0]
         if field in ("self", "styles", "held"): b[1:] = F.seats(9, loc=1, shotlag=shot_lag, **F.vision(9, g), **F.strength(9, g), **(F.style_cols(F.styles(9, g, field == "held")) if field != "self" else {}))
         return e % nm, br, b
@@ -83,7 +87,8 @@ def evaluate(net, dev, main, n=512, seed=9, delay=1.0, eyes=0.0, greedy=False, l
         t, d, _ = v.step(a); T += t[::10] * live[:, None]; secs += live * dt / 20; live &= ~d[::10].astype(bool); v.over[:] = 0; k += 1
         if k * dt == 600: early = T[:, 4].copy()
     net.floor = keep; early = T[:, 4] if early is None else early
-    r = 10 - T[:, 6] * 9; gas = np.mean([v.info(e)[0, 7] >> 1 for e in range(n)]); return dict(gas=round(float(gas), 3), rank=round(float(r.mean()), 2), win=round(float((r < 1.5).mean()), 3), kills=round(float(T[:, 5].mean()), 2), dealt=round(float(T[:, 0].mean()), 1), cubes30=round(float(early.mean()), 2), taken=round(float(T[:, 1].mean()), 1), secs=round(float(secs.mean()), 1))
+    tl = np.zeros((n, 8), np.int32); [L.fs_tally(v.ptr(e), 0, tl[e:e + 1]) for e in range(n)]; shot, hit = tl.sum(0).reshape(2, 4)
+    r = 10 - T[:, 6] * 9; gas = np.mean([v.info(e)[0, 7] >> 1 for e in range(n)]); return dict(gas=round(float(gas), 3), rank=round(float(r.mean()), 2), win=round(float((r < 1.5).mean()), 3), kills=round(float(T[:, 5].mean()), 2), dealt=round(float(T[:, 0].mean()), 1), cubes30=round(float(early.mean()), 2), taken=round(float(T[:, 1].mean()), 1), secs=round(float(secs.mean()), 1), hit=[round(float(x), 3) for x in hit / np.maximum(shot, 1)], shots=[int(x) for x in shot])
 
 
 class Group:
@@ -150,7 +155,7 @@ def args(argv=None):
     A("--lr", type=float, default=1.2e-3); A("--lr-end", type=float, default=2e-4); A("--gamma", type=float, default=.997); A("--lam", type=float, default=.97); A("--clip", type=float, default=.2); A("--ent", type=float, default=.008); A("--ent-end", type=float, default=.002); A("--super-floor", type=float, default=.01, help="least chance per decision of the super when it is ready, in training only"); A("--kl-target", type=float, default=.01, help="scale the learning rate so an update moves the policy by about this much, whatever --envs and --mb (0: off)"); A("--kl-stop", type=float, default=.03, help="end the update's epochs early past this KL")
     A("--brawler", default="Sniper"); A("--main-share", type=float, default=.5); A("--p-bots", type=float, default=.7); A("--p-old", type=float, default=.3); A("--bot-level", type=float, default=1.0)
     A("--delay", type=float, default=1.0, help="scale of the 1-5 ticks from frame to action"); A("--p-delay", type=float, default=.8); A("--eyes", type=float, default=0.0, help="1: BrawlNet's recorded errors, 0: nothing is misread"); A("--teach", type=float, default=0.0, help="share of the decisions that become lessons"); A("--teach-k", type=int, default=16); A("--teach-reps", type=int, default=8); A("--teach-steps", type=int, default=10); A("--teach-temp", type=float, default=.02, help="how much better (in reward) an action must do to count e times as much"); A("--teach-w", type=float, default=.3); A("--teach-mb", type=int, default=512); A("--p-late", type=float, default=0.0, help="share of new battles that start from a saved endgame"); A("--hard", type=float, default=0.0, help="most extra damage and HP of the scripted opponents (.5 = up to 50 %%)"); A("--hard-win", type=float, default=.3, help="--hard: the share of wins it holds her at"); A("--mirror", type=float, default=0.0, help="share of battles on a map flipped left to right, top to bottom or both"); A("--weak-maps", type=float, default=0.0, help="0-1: how much more often she practices on the maps she wins least on"); A("--p-noloc", type=float, default=.15); A("--p-best", type=float, default=0.0, help="share of the scripted opponents that play at their best (fastsim.tough)"); A("--foes", default="", help="checkpoints, comma separated, that play some of the older selves' seats (--p-foes): a spoiler of --spoil"); A("--p-foes", type=float, default=.5); A("--spoil", default="", help="train opponents of this checkpoint: it plays Piper, the learners are paid for beating her"); A("--spoil-own", type=float, default=.3, help="--spoil: how much their own reward counts beside it"); A("--shot-lag", type=int, default=0, help="ticks a shot leaves after the move of the same order, in the seats with delay (the live bot: 2, with brain_hold_aim 1)"); A("--p-open", type=float, default=0.0, help="share of battles that stop after --open-secs, so that openings are practiced more often"); A("--open-secs", type=float, default=30); A("--ema", type=float, default=0.0, help="save the average of the weights over updates in place of the last ones (.99 = about the last 100 updates)"); A("--top-adv", type=float, default=1.0, help="learn from this share of the decisions only: the ones that went most differently than expected"); A("--numbers", default="build", choices=["build", "current"], help="whose numbers the brawlers have (fastsim.numbers)")
-    A("--styles", type=float, default=0.0, help="share of the learners other than Piper that get a random style: other reward weights, which the network reads (Piper: a quarter of it)")
+    A("--styles", type=float, default=0.0, help="share of the learners other than Piper that get a random style: other reward weights, which the network reads (Piper: a quarter of it)"); A("--habits", type=int, default=0, help="1: she reads what each enemy did so far in this battle. The network gets more inputs, which the bot must make too"); A("--p-fixed", type=float, default=0.0, help="share of the scripted opponents that strafe to one side only")
     A("--strength", type=float, default=1.0, help="scale of the others' random damage, HP, speed and reload (fastsim.STRENGTH), which stands for their builds")
     A("--snap-min", type=float, default=3); A("--save-min", type=float, default=2); A("--eval-min", type=float, default=2); A("--init", default="", help="start from this checkpoint's weights"); A("--resume", type=int, default=0)
     A("--d", type=int, default=256); A("--e", type=int, default=64); A("--gru", type=int, default=0); A("--seed", type=int, default=0); A("--ticks", type=int, default=4, help="game ticks per decision: 4 learns to move faster than 2"); A("--amp", type=int, default=-1); A("--compile", type=int, default=0); A("--graph", type=int, default=0, help="1: CUDA graphs (fastest on a card; no --gru)"); A("--auto", type=int, default=0)
@@ -173,7 +178,7 @@ def graphed(f):
 def train(a, quiet=False):
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); cuda = dev.type == "cuda"; amp = cuda if a.amp < 0 else bool(a.amp); torch.manual_seed(a.seed); torch.set_float32_matmul_precision("high")
     if cuda: torch.backends.cudnn.benchmark = True
-    F.use_numbers(a.numbers); L = F.lib(); L.fs_ticks(a.ticks); mainb = F.rows()[0].index(a.brawler); out = work(a.run); os.makedirs(out, exist_ok=True); N = L.NOBS; last = os.path.join(out, "last.pt"); T = a.steps
+    F.use_numbers(a.numbers); F.habits(a.habits); L = F.lib(); L.fs_ticks(a.ticks); mainb = F.rows()[0].index(a.brawler); out = work(a.run); os.makedirs(out, exist_ok=True); N = L.NOBS; last = os.path.join(out, "last.pt"); T = a.steps
     net = Net(L.S, a.d, a.e, a.gru).to(dev); t_prev = dec = u = 0; snaps = []; ck = None; styled = False
     def weights(p):
         """a checkpoint's weights for this run: with --styles, one that never practiced them plays the same whatever the style"""

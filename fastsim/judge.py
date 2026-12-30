@@ -8,10 +8,11 @@ Kinds of opponents (fastsim.train.evaluate; --fields, the first three by default
   self    nine random brawlers played by the policy --ref. An even match is place 5.5 and 10 % wins; Piper is a weak brawler here, so she starts behind
   styles  self, each of the nine with a random style of play (--ref: a policy that practiced with --styles; any other plays the same with every style)
   held    self, each with a style from the corner that practice never deals (fastsim.held)
+  fixed   scripted ones that all strafe, each to one side only: opponents with a habit
 The table is sorted by the place against self: the wins against the usual ones can rise while she gets no better at good players. cubes = power
 cubes she holds 30 s into a battle against the usual ones. --shot-lag 2 lets every shot leave as late as the live bot's; --style gives her a style (careful, reckless, ... or five
-numbers, fastsim.style) in place of the normal weights. --numbers current gives everyone the newest game's numbers. Below the table, for each policy and field: damage taken and
-seconds alive. Writes $SIM_WORK/fast/judge.md."""
+numbers, fastsim.style) in place of the normal weights. --numbers current gives everyone the newest game's numbers. Below the table, for each policy and field: damage taken, seconds alive and the share of her attacks that hit, early and
+late in her fights. Writes $SIM_WORK/fast/judge.md."""
 import argparse, json, os
 import torch
 
@@ -19,7 +20,7 @@ import torch
 def table(rows, n):
     """rows: (name, {field: evaluate()}) -> markdown, the best place against the hardest field first"""
     from fastsim.race import COLUMNS, cell
-    c = list(rows[0][1]); name = dict(COLUMNS, usual=", usual", styles=", styles", held=", styles never practiced")
+    c = list(rows[0][1]); name = dict(COLUMNS, usual=", usual", styles=", styles", held=", styles never practiced", fixed=", one-sided")
     return "\n".join(["| policy | " + " | ".join("place%s | wins%s" % (name[k], name[k]) for k in c) + " | cubes |", "|---" + "|---|---" * len(c) + "|---|"] + ["| %s | %s | %.2f |" % (w, " | ".join(cell(r[k], n) for k in c), r[c[0]]["cubes30"]) for w, r in sorted(rows, key=lambda q: q[1][c[-1]]["rank"])])
 
 
@@ -29,14 +30,14 @@ def main():
     if a.check or not a.ckpt: return check()
     import fastsim as F
     from fastsim import train as T
-    from fastsim.net import load
-    F.use_numbers(a.numbers); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); me = F.rows()[0].index("Sniper"); ref, rk = load(a.ref or a.ckpt[0]); ref.to(dev); rows = []
-    for p in a.ckpt:
-        net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); q = os.path.abspath(p); name = os.path.basename(os.path.dirname(q)) + ("" if q.endswith("last.pt") else "/" + os.path.basename(q)); r = {}
+    from fastsim.net import load_all
+    F.use_numbers(a.numbers); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); me = F.rows()[0].index("Sniper"); (ref, rk), *nets = load_all([a.ref or a.ckpt[0]] + a.ckpt, dev); rows = []
+    for p, (net, ck) in zip(a.ckpt, nets):
+        F.lib().fs_ticks(ck["ticks"]); q = os.path.abspath(p); name = os.path.basename(os.path.dirname(q)) + ("" if q.endswith("last.pt") else "/" + os.path.basename(q)); r = {}
         for f in a.fields.split(","): torch.manual_seed(0); r[f] = T.evaluate(net, dev, me, a.battles, seed=a.seed, field=f, ref=ref, ref_ticks=rk["ticks"], shot_lag=a.shot_lag, style=F.style(a.style))
         rows.append((name, r)); print(name, json.dumps(r), flush=True)
         with open(T.work("judge.md"), "w") as f: f.write(table(rows, a.battles) + "\n")
-    print(table(rows, a.battles)); print("\n".join("%s, %s: %.1f taken in %.0f s alive" % (w, f, z["taken"], z["secs"]) for w, r in rows for f, z in r.items()))
+    print(table(rows, a.battles)); print("\n".join("%s, %s: %.1f taken in %.0f s alive, hits %s of %s shots" % (w, f, z["taken"], z["secs"], " ".join("%.1f %%" % (100 * h) for h in z["hit"]), z["shots"]) for w, r in rows for f, z in r.items()))
 
 
 def check():

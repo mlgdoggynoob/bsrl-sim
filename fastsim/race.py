@@ -35,6 +35,7 @@ MORE = dict(
     lag=["--shot-lag", "2"],                                      # shots leave as late as the live bot's
     current=["--numbers", "current"],                             # the newest game's numbers (python -m fastsim.numbers FILE first)
     styles=["--p-bots", ".3", "--p-old", ".2", "--styles", ".7"], # against herself, where most opponents have a style of their own, from careful to reckless
+    habits=["--habits", "1", "--p-fixed", ".7"],                  # she reads what each enemy did so far; most scripted opponents have a side they strafe to
     tough=["--p-bots", ".3", "--p-old", ".3", "--p-best", ".5", "--p-open", ".3", "--ema", ".99", "--shot-lag", "2"],
 )
 COLUMNS = dict(delay="", eyes=", misreading", best=", best scripted", self=", nine of herself")
@@ -55,12 +56,11 @@ def main():
     if a.check: return check()
     if not a.init: ap.error("--init is needed")
     import fastsim as F
-    from fastsim.net import load
+    from fastsim.net import load_all
     every = {**WAYS, **MORE}; ways = [w for w in a.only.split(",") if w] or list(dict(first=WAYS, more=MORE, all=every)[a.set]); me = F.rows()[0].index("Sniper"); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); rows = []
-    ref = load(a.ref or a.init) if a.tough else None
     def rate(p):
-        F.use_numbers("build"); net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0))
-        if ref: r.update(best=T.evaluate(net, dev, me, a.battles, field="best"), self=T.evaluate(net, dev, me, a.battles, field="self", ref=ref[0].to(dev), ref_ticks=ref[1]["ticks"]))
+        F.use_numbers("build"); (net, ck), *ref = load_all([p] + [a.ref or a.init] * a.tough, dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0))
+        if ref: r.update(best=T.evaluate(net, dev, me, a.battles, field="best"), self=T.evaluate(net, dev, me, a.battles, field="self", ref=ref[0][0], ref_ticks=ref[0][1]["ticks"]))
         return r
     r = rate(a.init); rows.append(("(before)", 0, r, a.battles)); print("before", json.dumps(r), flush=True)
     for s in range(a.seeds):
