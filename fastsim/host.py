@@ -16,6 +16,7 @@ again with another mode on the same hosts:
   link    the live bot's own code plays the exported file (--onnx, --bot) from the state written down as BrawlNet's output (fastsim.botview)
   link_id0    link with nobody's brawler known (the bot's brain_name_tags setting off, its default)
   link_eyes   link with BrawlNet's recorded errors
+              every link and pixels row carries "card", the bot's own report card of the battle (brain.card), to lay beside live matches
   pixels  the game is drawn and the bot plays from the picture (--onnx, --bot, --eyes BrawlNet's file). Needs the renderer
   native  the game's own AI plays her: the row to beat (saved as native.jsonl)
 The other nine carry a gadget, a star power, two gears and a hypercharge as live players do (--plain 1: nobody does, the first tables). Practice deals
@@ -27,6 +28,8 @@ place (drawable(); 40 of battles 0-99 have one, the rest are the same battles as
 finishing the weak, shots that lead; hard adds 15 % damage and HP and a faster plan; brutal 40 %). Its rows are in a folder of their own.
 --shot-lag N: a shot leaves N ticks after the move of the same order, and her aim plans for it (the live bot: 2, with brain_hold_aim 1). 0 = as the exam always
 was: one tick, not planned for.
+--lat LO,HI: every mode with the bot's delay draws it between these two in place of 1 to 5 ticks; the rows get names of their own (_latLO-HI).
+--surprise 1: link* rows also say where the game's own battles went another way than the fast copy (the bot's brain/surprise.py): a list of what the copy gets wrong.
 --want N in place of --episodes: battles 0, 1, 2, ... until every mode has N of them, the same ones. One whose host dies three times goes
 into crashed.json (by host build) and is left out for every mode, now and in later runs; --vs adds rows of earlier runs to the table."""
 import argparse, functools, hashlib, itertools, json, multiprocessing as mp, os, time
@@ -61,22 +64,22 @@ def ids():
     return pj, un, ar, it, tb
 
 
-def modes(name, rng):
-    """the seat columns of a mode for one battle"""
+def modes(name, rng, lat=None):
+    """the seat columns of a mode for one battle; lat: least and most ticks of the bot's delay (None: practice's 1-5)"""
     import fastsim as F
     name = name.removesuffix("_try")
     if name.startswith("delay"): return dict(loc=1, known=1, latency=int(name[5:]))
     if name == "clean": return dict(loc=1, known=1)
     if name.startswith(("link", "pixels")): name = "bot"
-    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng, eyes=float(name == "eyes")).items()}; return dict(v, loc=float(name != "noloc"))
+    v = {k: (x[0] if np.ndim(x) else x) for k, x in F.vision(1, rng, eyes=float(name == "eyes"), lat=lat or F.LAT).items()}; return dict(v, loc=float(name != "noloc"))
 
 
 class State:
     """one battle: host responses -> the World of the player under test"""
-    def __init__(self, L, cfg, mode, k, ticks, lag=0):
+    def __init__(self, L, cfg, mode, k, ticks, lag=0, lat=None):
         import fastsim as F
-        self.F, self.L, self.dt, self.k = F, L, ticks, k; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
-        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng); self.think = mode.endswith("_try"); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
+        self.F, self.L, self.dt, self.k, self.key, self.look = F, L, ticks, k, (mode, k), 2; self.W = np.zeros(L.WORLD, np.uint8); self.p = self.W.ctypes.data; self.prev = {}; names = F.rows()[0]; ix = {n: i for i, n in enumerate(names)}; self.map = [m[0] for m in F.maps()].index(cfg["tag"]["loc"]); self.tiles = F.maps()[self.map][3].copy()
+        self.br = [ix[c] for c in cfg["tag"]["chr"]]; rng = np.random.default_rng([77, k]); self.seat = F.seats(10); m = modes(mode, rng, lat); self.think = mode.endswith("_try"); self.lat = m.get("latency", 0); self.latn = m.get("lat_jitter", 0); self.rng = rng
         for c, x in m.items(): self.seat[0, F.SEAT.index(c)] = x
         self.seat[0, F.SEAT.index("shotlag")] = lag
         for c, x in cfg["tag"].get("kit", {}).items(): self.seat[0, F.SEAT.index(c)] = x
@@ -158,7 +161,9 @@ def play(a, ks, conn, w):
                     if "no instance progressed" not in str(e) or stuck > 4: raise
                     continue
                 for r in env.episodes[n_ep:]:
-                    if not r["restart"]: conn.send(r)
+                    if r["restart"]: continue
+                    if cur_bot and not r["player"] and (r["tag"]["v"], r["tag"]["k"]) == cur_bot.key: r["card"] = {**(cur_bot.row(r["rank"]) or {}), "lat": round(float(cur_bot.S.lat), 2)}      # lat: the delay it really had
+                    conn.send(r)
                 n_ep = len(env.episodes); s = env.I[0]
                 if s.state == "idle":
                     if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
@@ -166,19 +171,19 @@ def play(a, ks, conn, w):
                 if not len(idn): continue
                 r = s.inst.resp
                 if s.cfg["tag"]["v"] == "native": env.send(idn, np.zeros((len(idn), 4), np.int64)); continue
-                if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt, a.shot_lag); q = []; late = []; mv = 0; n = 0; h = None; bot = None
+                if s.battle != cur: cur = s.battle; S = State(L, s.cfg, s.cfg["tag"]["v"], s.cfg["tag"]["k"], dt, a.shot_lag, a.lat); q = []; late = []; mv = 0; n = 0; h = None; bot = None
                 if s.cfg["tag"]["v"].startswith("pixels"):
                     if n % dt == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0])
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = PixelSide(a.onnx, a.eyes, a.bot, S, lambda: n * .05, S.think)
+                        bot = cur_bot = PixelSide(a.onnx, a.eyes, a.bot, S, lambda: n * .05, S.think); bot.key = S.key
                     x = bot.see(np.ascontiguousarray(s.stack[:, 160:1440]), n % dt == 0)
                     if x is not None: q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif s.cfg["tag"]["v"].startswith("link"):
                     if n % LOOK == 0: S.fill(r, s.inst.state_i32[:r.state_ints], s.start_tick, obs["grid"][0], LOOK)
                     if bot is None:
                         if cur_bot: conn.send(dict(place=np.bincount(cur_bot.where, minlength=3)[[1, 0, 2]]))
-                        bot = cur_bot = BotSide(a.onnx, a.bot, S, names="id0" not in s.cfg["tag"]["v"], eyes="eyes" in s.cfg["tag"]["v"], think=S.think); bot.pol.view.wait = float(max(1, round(S.lat))); bot.pol.view.shot_lag = a.shot_lag      # what the bot's delay meter finds
+                        bot = cur_bot = BotSide(a.onnx, a.bot, S, names="id0" not in s.cfg["tag"]["v"], eyes="eyes" in s.cfg["tag"]["v"], think=S.think, surprise=bool(a.surprise)); bot.pol.view.wait = float(max(1, round(S.lat))); bot.pol.view.shot_lag = a.shot_lag; bot.key = S.key      # what the bot's delay meter finds
                     if n % LOOK == 0: bot.look(n)
                     if n % dt == 0: x = bot.act(n); q.append((n + int(round(S.lat + S.rng.uniform(-1, 1) * S.latn)), *(int(v) for v in x)))
                 elif n % dt == 0:
@@ -253,16 +258,21 @@ def exam(a, var, path, out, nm):
     print("%d battles that all %d have; left out because the host crashed: %s\n%s" % (len(ks), len(names), sorted(bad) or "none", t), flush=True)
 
 
+def lat_arg(s):
+    from fastsim import lat_range
+    return lat_range(s) if s else None
+
+
 def main():
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field", choices=["field", "hard"]); A("--profile", default="hard", choices=["none", "human", "hard", "brutal"], help="--suite hard: how good the game's AI is"); A("--shot-lag", type=int, default=0); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
+    A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field", choices=["field", "hard"]); A("--profile", default="hard", choices=["none", "human", "hard", "brutal"], help="--suite hard: how good the game's AI is"); A("--shot-lag", type=int, default=0); A("--lat", type=lat_arg, default=None, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5; what live matches measured: the bot's dev/tools/match_card.py)"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--surprise", type=int, default=0, help="link: 1 = the bot's surprise meter runs too: where the game does something else than the fast copy says (in the row's card; the bot's dev/tools/match_card.py --exam ROWS --surprise 20 reads it). Needs the .tryout files beside --onnx"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
     A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
     import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite if a.suite == "field" else "hard." + a.profile, "" if a.plain else "_kits" if a.build == "old" else "_" + a.build)); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
     var = {a.mode: a.want or a.episodes, **{x.split(":")[0]: a.want or int(x.split(":")[1]) for x in a.also.split(",") if x}}; pix = [v.startswith("pixels") for v in var]; eyes = lambda v: v.startswith(("link", "pixels"))
     if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link*, pixels* and native play without, and need --onnx)")
-    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v + "_lag%d" % a.shot_lag * (a.shot_lag > 0)) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
+    a.drawn = int(a.drawn or bool(a.want and any(pix))); name = lambda v: ("native" if v == "native" else nm + "_" + v + "_lag%d" % a.shot_lag * (a.shot_lag > 0) + ("_lat%g-%g" % a.lat if a.lat else "")) + "_drawn" * (a.drawn and not v.startswith("pixels")); path = {v: os.path.join(out, name(v) + ".jsonl") for v in var}
     if a.want: return exam(a, var, path, out, nm)
     run(a, sorted(((v, k) for v, n in var.items() for k in range(n) if k not in LA.read(path[v])), key=lambda x: x[1]), path, nm)
     LA.report(out, [n for n in ("native", "rules") if n not in var and not a.drawn and os.path.exists(os.path.join(out, n + ".jsonl"))] + [name(v) for v in var])

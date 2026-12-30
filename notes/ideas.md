@@ -56,3 +56,39 @@ its build. k4 plays the same with them: 3.96 and 15.1 % (2,048).
 
 `--ema .99` (what is saved, shown and joins the league is the average of the last weights), `--top-adv .25` (only the decisions that went most differently than
 expected are learned from; an update takes a quarter of the time), `--ent .03 --ent-end .01` (more random tries).
+
+## Practice with the delay that the live bot measures (idea 4)
+
+`--lat LO,HI` (ticks from frame to action, drawn per battle) for `fastsim.train`, `race`, `judge` and `host`; `evaluate(lat=...)`. Without it 1 to 5, as before: three updates gave
+bit-identical weights before and after the change. The range is in the checkpoint's `args`, the scores that training prints use it too, and the export's `wait` (what the bot plans
+for until it has measured) is its middle. The bot's `dev/tools/match_card.py` prints the flag for the live matches in its log. No match has been measured yet, so nothing is trained with it.
+
+## A report card for every match (idea 8)
+
+The bot (`bsrl/brain/card.py`) writes a card into each match's row, and `botview.py` fills in the same card with the same code for the exam's `link*` and `pixels*` battles (`card`
+in the row; there `place` is the true one, `said` what the bot would have written, `lat` the delay it really had). `match_card.py --exam ROWS.jsonl` lays both side by side.
+50 battles of the real game's code against its own count: attacks 21.6 / 21.9 a battle (correlation 1.0), HP lost 8,050 / 7,990 (.99), cubes the same. The place that the bot would write down
+was right in 96 % and never off by more than one (here it is told the players left; live it reads them, with a delay). Hits are a lower limit: 3.7 / 5.9 (.88), damage dealt 10,300 / 16,900
+(.87), mostly because supers are left out. The delay meter: .08 ± .28 ticks off the true delay (28 battles).
+
+## The surprise meter (idea 18)
+
+The bot (`bsrl/brain/surprise.py`, setting `brain_surprise`, off) plays every second of a battle again in the try-out library with the walks and attacks it saw, and logs where HP or
+the way walked differ. `python -m fastsim.botview --onnx P.onnx --bot ../bsrl --surprise 1` runs it on battles of the fast copy, where nothing should differ; `--wrong
+"ShotgunGirl:speed:1.3"` changes one brawler's number in the battles only. 1 = 120 units walked or 6 % of the HP bar:
+
+| battles of the fast copy | compared | over 1 | what it called wrong |
+|---|---|---|---|
+| as they are (20 battles) | 2,397 | 3.0 % | nothing in any single battle |
+| Shelly walks 1.3 times as fast (20) | 2,857 | 8.8 % | "SHELLY walks 1.30 x" in 15 of the 20 battles, first in the sum (277 moments) |
+| as they are, misread as BrawlNet does, `--eyes 1` (12) | 2,360 | 6.8 % | nothing |
+| the same, Shelly 1.2 times as fast (12) | 1,612 | 11.4 % | "SHELLY walks 1.22 x", 7 of the 12 battles |
+| Brock on three seats, as they are (40) | 5,269 | 3.3 % | not Brock; Trunk's walk 1.13 x (5 moments, a false alarm) |
+| the same, Brock's rockets hurt 1.5 times as much (40) | 4,634 | 3.1 % | "BROCK, his attacks cost her 1.48 x", first in the sum, but only 8 moments and in no single battle |
+
+In the real game's own battles (`fastsim.host --mode link --surprise 1`, 24 battles, 2,309 compared) 8.1 % are over 1 and no brawler's number stands out; the biggest single ones are a dash of
+Fang's, Darryl's super and unexplained losses of half a bar.
+
+A wrong speed shows within a match. A wrong damage needs many matches: few hits land in a second that is compared, the one that kills her never is, and a sum of under 10 moments also raises
+false alarms (Shelly's damage at 1.21 x with 7 moments in battles where it was right). The highest single moments are mostly supers and
+shots from outside the picture, which the bot does not see. Cost: .21 ms a decision on average, 2.2 ms at the 99th percentile (one cloud core).
