@@ -186,7 +186,8 @@ Which size plays better is not known: that needs the graphics card.
 ## Windows (idea 13, Dec 30)
 
 `.github/workflows/windows.yml`: on every pull request and by hand, `fastsim.c` and the bot's try-out library are built with zig on a Windows runner, the library is loaded, and the 16
-self-checks that need neither game files nor a card run. The same steps passed on Linux in a fresh clone (with gcc); on Windows they have not run yet.
+self-checks that need neither game files nor a card run. The first run on Windows found two mistakes (an OpenMP
+symbol that the import list lacks, folder names that differ in case only); since then all of it passes there. The bot's workflow is by hand only, because its repository is private, and has not run.
 
 ## Opponents with a style (idea 15)
 
@@ -284,7 +285,16 @@ and `export`, and `ease` in the exported spec, which the bot's `fast_obs.View` r
 | nine of k4 | three quarters | 6.83 | 4.3 ± 1.2 % (1,024) | 27.1 % |
 | usual, shots 2 ticks late | half | 3.94 | 18.9 ± 1.7 % (12.4 without) | 42.5 % |
 
-In the exam: being measured.
+**In the exam it does not carry over**, 700 battles of the real game's code, the same ones for both:
+
+| lead | place | wins | kills | hits a battle |
+|---|---|---|---|---|
+| whole | 4.15 | 16.3 % | 1.05 | 6.8 |
+| half | 4.30 | 19.0 % | 1.18 | 6.8 |
+| difference | +.15 ± .24 | +2.7 ± 3.8 | +.13 ± .13 | .0 ± .4 |
+
+She hits no more often there. A guess at the reason: the game's AI walks straighter than fastsim's scripted players, who strafe. People strafe too, so the switch may be worth a try live, but the gain
+above is one against fastsim's opponents, and it shows how far those are from the game's.
 
 ## Deciding between decisions (idea 12)
 
@@ -303,11 +313,22 @@ plain copies of the battle itself (32 each), and a pick's gain is its value minu
 | the network for everyone | +.0004 ± .0033 |
 | (the best of the 8, chosen by the 32 themselves) | +.0113 ± .0041 |
 
-Against the usual opponents: being measured.
+Against the usual opponents (120 moments): +.0011 ± .0051, +.0025 ± .0050, -.0012 ± .0045, best of the 8 +.0152 ± .0057. So the network in the copies picks no better than the scripted player, at 10 to 100 times
+the work, and it is not in the exam or the bot. The gain of the try-out as it is (15 to 32 % in fastsim, 21 to 28 % in the exam) probably comes from few moments that a sample of 120 does not catch.
 
 ## Opening book (idea 6, `fastsim.openings`)
 
-The search is running.
+`python -m fastsim.openings --search CKPT --battles 10000` plays the first 30 s from every start of every map with five options: she plays by herself, or walks to the nearest, second, third or fourth box first (until an enemy
+comes within 3,300 units). Cubes and HP at 30 s are turned into a place with a line fitted to whole battles (a cube is worth .24 places). A route is kept where it beats herself by more than its error: 117 of 250 starts.
+k4 on 2,048 other battles (`--test`):
+
+| opening | place | wins | cubes at 30 s | alive at 30 s |
+|---|---|---|---|---|
+| herself | 4.07 ± .10 | 14.5 % | .61 | 85.7 % |
+| always the nearest box | 4.21 ± .12 | 16.3 % | 1.02 | 81.3 % |
+| the book | 3.95 ± .10 | 15.2 % | .88 | 88.1 % |
+
+The book against herself: -.12 ± .14 places, so a small gain at best, and a third more cubes in place of the two more that were hoped for. An enemy comes near within seconds on most starts and ends the walk (29 % of the decisions were the route's). Not carried into the exam or the bot.
 
 ## The race of December 30
 
