@@ -37,6 +37,8 @@ MORE = dict(
     explore=["--ent", ".03", "--ent-end", ".01"],                 # more random tries
     lag=["--shot-lag", "2"],                                      # shots leave as late as the live bot's
     current=["--numbers", "current"],                             # the newest game's numbers (python -m fastsim.numbers FILE first)
+    styles=["--p-bots", ".3", "--p-old", ".2", "--styles", ".7"], # against herself, where most opponents have a style of their own, from careful to reckless
+    habits=["--habits", "1", "--p-fixed", ".7"],                  # she reads what each enemy did so far; most scripted opponents have a side they strafe to
     tough=["--p-bots", ".3", "--p-old", ".3", "--p-best", ".5", "--p-open", ".3", "--ema", ".99", "--shot-lag", "2"],
 )
 SIZES = dict(d256=["--d", "256"], d512=["--d", "512"], d256deep=["--d", "256", "--deep", "2"])      # the last only when --only names it
@@ -60,12 +62,12 @@ def main():
     if zero: a.init = ""
     elif not a.init: ap.error("--init is needed")
     import fastsim as F
-    from fastsim.net import load
+    from fastsim.net import load_all
     every = SIZES if zero else {**WAYS, **MORE}; ways = [w for w in a.only.split(",") if w] or list(dict(first=WAYS, more=MORE, all=every, size=("d256", "d512"))[a.set]); me = F.rows()[0].index("Sniper"); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); rows = []
-    ref = load(a.ref or a.init) if a.tough and (a.ref or a.init) else None; lat = T.args(["--run", "x", *more]).lat      # --lat LO,HI among the flags for training: the battles that score have that delay too
+    ref = a.ref or a.init; lat = T.args(["--run", "x", *more]).lat      # --lat LO,HI among the flags for training: the battles that score have that delay too
     def rate(p):
-        F.use_numbers("build"); net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles, lat=lat), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0, lat=lat))
-        if ref: r.update(best=T.evaluate(net, dev, me, a.battles, field="best", lat=lat), self=T.evaluate(net, dev, me, a.battles, field="self", ref=ref[0].to(dev), ref_ticks=ref[1]["ticks"], lat=lat))
+        F.use_numbers("build"); (net, ck), *foe = load_all([p] + [ref or p] * a.tough, dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles, lat=lat), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0, lat=lat))
+        if foe: r.update(best=T.evaluate(net, dev, me, a.battles, field="best", lat=lat), self=T.evaluate(net, dev, me, a.battles, field="self", ref=foe[0][0], ref_ticks=foe[0][1]["ticks"], lat=lat))
         return r
     if not zero: r = rate(a.init); rows.append(("(before)", 0, r, a.battles)); print("before", json.dumps(r), flush=True)
     for s in range(a.seeds):
@@ -79,7 +81,7 @@ def main():
                 go(run, 1, flags)
                 with open(done, "w") as f: f.write(str(F.RULES))
                 if torch.cuda.is_available(): torch.cuda.empty_cache()
-            if a.tough and ref is None: ref = load(p)      # sizes without --ref: the first one plays the nine others
+            ref = ref or p      # sizes without --ref: the first one plays the nine others
             rows.append((w, s, rate(p), a.battles)); print(w, s, json.dumps(rows[-1][2]), flush=True)
             with open(T.work("size.md" if zero else "race.md"), "w") as f: f.write(table(rows) + "\n")
     print(table(rows))

@@ -17,13 +17,16 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 NP, MAXBOX = 10, 48
 TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
-SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx", "shotlag")   # fs_reset's seat row
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx", "shotlag", "st_dealt", "st_taken", "st_cubes", "st_kills", "st_place", "fixed")   # fs_reset's seat row
 SIZES = ("NPUB", "NOBS", "NORD", "NMV", "FM", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
 # BrawlNet's errors on 6 drawn battles (notes/brawlnet.md), a row per kind (enemy, summon, shot, area, box, cube): share never seen, share missed a look, place (units, sd per axis), speed (units a tick, sd per axis); GHOST = shots that are not there per real one
 ERR, GHOST = ((.005, .034, 21, 3.4), (.05, .07, 23, 3), (.058, .27, 55, 19), (.15, .12, 34, 0), (.01, .018, 17, 0), (.05, .06, 21, 0)), .23
 GEARS = dict(bush=1, regen=2, damage=4, shield=8, reload=16, gadget=32, super=64)      # bits of the seat's gears (GR_* in fastsim.c). In the game only four brawlers may carry reload
 PIPER = dict(gadget=0, stars=2, gears=GEARS["damage"] | GEARS["regen"], hyper=0)      # what she plays with, here, in the exam and live: no gadget or hypercharge, Snappy Sniping, damage and healing gears
 STRENGTH = dict(dmgx=.2, hpx=.2, spdx=.1, relx=.2)                   # in place of everyone else's build: each number off by up to this much either way, drawn per battle. Walking gets half: the one speed gear gives 15 %, in bushes only
+STYLE = slice(34, 39)                                                # self columns of the observation that hold a player's style, -1 .. 1 each: how much damage dealt, damage taken, cubes, kills and place count for it. 0: the normal weights
+STYLES = dict(normal=(0,) * 5, careful=(-1, 1, 0, -1, 1), reckless=(1, -1, 0, 1, -1), greedy=(0, -1, 1, 0, 0))
+STYLE_X = 3.0                                                        # a style of 1 counts three times as much, -1 a third
 RULES = 2                                                            # goes up when practice changes: race.py then trains its ways again
 TABLES = ("br", "sk", "pj", "ar", "st", "un", "it", "gd")
 f32p, i32p, u8p = (np.ctypeslib.ndpointer(t, flags="C") for t in (np.float32, np.int32, np.uint8))
@@ -69,11 +72,26 @@ def lib(game=True):
                      fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i], fs_lessons=[v, i, i32p, i, i32p, i, i, i, i, f32p, f32p, i], fs_errors=[f32p, f], fs_sees=[v, i, i32p], fs_try_aimed=[v, i, i, f32p, i, i, i, i, f32p, f32p], fs_left=[v, i], fs_alive=[v], fs_copies=[v, i, i, i32p, i, i, i, u8p, f32p, i], fs_since=[v, i, i, i], fs_pend=[v, i, i, i, f32p], fs_try=[v, i, i, i32p, i, i, i, i, f32p, f32p, i],
                      fs_dump=[v, f32p, f32p, f32p, f32p, f32p, f32p, f32p, u8p, i32p], fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p], fs_hold=[v, i, f32p], fs_tell=[v, i, f32p],
                      fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
-    L.fs_errors(np.ascontiguousarray(ERR, np.float32), GHOST); s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.sizes = L.S; [setattr(L, k, L.S[k]) for k in SIZES[:8]]
+    L.fs_habits.argtypes = [i]; L.fs_tally.argtypes = [v, i, i32p]
+    L.fs_errors(np.ascontiguousarray(ERR, np.float32), GHOST); s = np.zeros(40, np.int32); L.fs_sizes(s); measure(L); LIBS.append(L)
     assert list(s[len(SIZES):len(SIZES) + len(TABLES)]) == [len(COLS[k]) for k in TABLES], "kits.COLS and the C enums differ"
     assert L.S["NSEAT"] == len(SEAT)
     if game: load(L, {k: t[1] for k, t in kit_tables().items()}, maps() + mirrored())
     return L
+
+
+LIBS, HABITS = [], [0]
+
+
+def measure(L):
+    """the sizes the library works with now, as L.S and attributes (S["FH"]: habits per enemy, only when they are on)"""
+    n = L.fs_habits(HABITS[0]); s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.S.update({"FH": n} if n else {}); L.sizes = L.S; [setattr(L, k, L.S[k]) for k in SIZES[:8]]
+
+
+def habits(on):
+    """1: every observation ends (before the truth) with what the player has seen each enemy do, FH numbers per enemy row (habits() and known() in fastsim.c). Worlds and observations
+    made before the switch have another size: call it first"""
+    HABITS[0] = int(bool(on)); [measure(L) for L in LIBS]
 
 
 def kit_tables():
@@ -159,6 +177,31 @@ def bots(k, rng, level=1.0):
 def tough(k, rng):
     """k scripted opponents at their best: full lead, hardly any noise, strafing, dodging, their super used well (notes/ideas.md)"""
     return {**dict(zip(("bot", "lead", "noise", "strafe", "dodge", "aggr", "kit"), (1, 1, .03, .8, .9, .7, .6))), **strength(k, rng)}
+
+
+def held(s):
+    """the corner of the styles that practice never deals (an eighth of them): greedy, cubes above all and damage taken for nothing. judge --fields held plays against it"""
+    return (s[..., 2] > .3) & (s[..., 1] < -.3)
+
+
+def styles(k, rng, out=False):
+    """k random styles, (k, 5); out: from the corner that practice leaves out"""
+    s = rng.uniform(-1, 1, (k, 5))
+    while (b := held(s) != out).any(): s[b] = rng.uniform(-1, 1, (int(b.sum()), 5))
+    return s
+
+
+def style_cols(s): return {c: s[..., i] for i, c in enumerate(SEAT[21:26])}
+
+
+def style(name):
+    """a name of STYLES or five numbers "dealt,taken,cubes,kills,place" -> the seat's style columns"""
+    s = np.array(STYLES[name] if name in STYLES else [float(x) for x in name.split(",")], float); assert s.shape == (5,) and np.abs(s).max() <= 1, name; return style_cols(s)
+
+
+def style_pay(s):
+    """what the reward terms (TERMS) of a player with style s are multiplied with: (..., 5) -> (..., 8)"""
+    return STYLE_X ** np.asarray(s)[..., [0, 1, 1, 2, 2, 3, 4, 4]]
 
 
 def strength(k, rng, much=1.0):
