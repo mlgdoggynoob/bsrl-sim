@@ -33,7 +33,7 @@
   no longer always deals base damage (bug fix) [confirmed: S1 + S6 official]. Sim: unknown.
 - The blast reaches through walls (area, not a projectile) [single-source (community): S4]. Sim: area effect, walls: unknown.
 - Water Balloons gadget: the next blast slows for 3 s [confirmed: game text + S2]. Sim: masked; armed and consumed but no
-  slow is ever added (gadget.c 23000579, issue46.md).
+  slow is ever added (gadget.c 23000579, history/issue46.md).
 
 ## 3. Super: Fish Torpedoes
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
@@ -51,7 +51,7 @@
 - He can move while using it (CanMoveAtSameTime) [single-source: sim data only].
 - Hypercharge (Homing Fish-iles): the torpedoes home in on targets [single-source (community): S4; sim notes]. Sim: hyper.c on_travel
   steers the homing (TravelType 4) projectiles; the turn rate is a guess and they miss at 450-600 u
-  (notes/hyper_supers.md).
+  (notes/history/hyper_supers.md).
 - Barricade gadget: 40 % less damage for 3 s [confirmed: game text + S2]. Sim: works (shield kind).
 
 ## 4. Custom rules
@@ -73,8 +73,8 @@ Rule sketches
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
 | HP | 5200 | 5500 (1 Sep 2026), 6000 (11 Nov 2026) | S5, S6 | med | patch after 68.278.1 |
-| hypercharge homing | guessed turn rate, misses at 450-600 u | homes in | hyper_supers.md, S4 | med | superfix guess |
-| Water Balloons slow | no slow applied | 3 s slow | issue46.md, gadget.c | low | host bug |
+| hypercharge homing | guessed turn rate, misses at 450-600 u | homes in | history/hyper_supers.md, S4 | med | superfix guess |
+| Water Balloons slow | no slow applied | 3 s slow | history/issue46.md, gadget.c | low | host bug |
 | silence / CC burst damage | unknown | fixed 11 Nov 2026 | S6 | low | patch after 68.278.1 |
 | star powers | not applied | applied when equipped | issue47.md | low | host: no hook |
 
@@ -101,7 +101,7 @@ Rule sketches
    5200 -> 5500.
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ - official, 11 Nov 2026: HP
    5500 -> 6000, silence / CC burst fix.
-7. /home/user/bsrl-sim: sim card, notes/hyper_supers.md, issue46.md, issue47.md, desc_audit.md, gadget.c, super_audit.py.
+7. /home/user/bsrl-sim: sim card, notes/history/hyper_supers.md, history/issue46.md, issue47.md, desc_audit.md, gadget.c, super_audit.py.
 8. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - official, 24 Nov 2025: Upside
    Showdown modifier lines only.
 

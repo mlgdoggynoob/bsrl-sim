@@ -32,7 +32,7 @@
 - A stuck blob moves with its carrier, so the splash lands where the carrier ends up, often among its own teammates [single-source (wiki-only): S2 "attach to targets"]. Sim: has it (blomb rides on the character).
 - Several blobs can stack on the ground or a wall [single-source (wiki-only): S2]. Sim: unknown (no host fuse check for un-stuck blombs measured).
 - Star Power Chain Reaction (+15 % per extra enemy in the blast) [confirmed: S1 + S4]. Sim: missing (card off, notes/issue47.md).
-- Gadget Windup (next blob +50 % dmg, 2x range) [confirmed: S2 + desc_audit]. Sim: works since the blombs blow (notes/issue46.md).
+- Gadget Windup (next blob +50 % dmg, 2x range) [confirmed: S2 + desc_audit]. Sim: works since the blombs blow (notes/history/issue46.md).
 
 ## 3. Super: Big Blob
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
@@ -95,6 +95,6 @@ slow or cornered targets.
 4. Game tables of the sim build: skills.csv, characters.csv, projectiles_logic.csv, projectiles_skin.csv, items.csv, area_effects_logic.csv, status_effects_logic.csv, cards.csv, localization/texts.csv.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - (stored copy) only a gadget VFX line, no balance.
 6. https://seemeta.com/en/brawl-stars/balance-changes - no Squeak entries (fetched 2026-12-08).
-7. Repo: engine/native/loader/superfix_items.c, notes/issue46.md, notes/issue47.md; /mnt/project-files/.task-notes/hyper5/g.md, hyper-wave4/c5.md, hyper-notes.md.
+7. Repo: engine/native/loader/superfix_items.c, notes/history/issue46.md, notes/issue47.md; /mnt/project-files/.task-notes/hyper5/g.md, hyper-wave4/c5.md, hyper-notes.md.
 
 SUMMARY | Squeak | StickyBomb | values confirmed=17 unconfirmed=3 | behaviours confirmed=7 single-source=5 no-source=0 | custom rules=4 (sim has=3 wrong=0 missing=0 unknown=1) | mismatches high=0 med=1 low=2 | top: sim fuse for blombs stuck on ground or walls is unverified

@@ -103,7 +103,7 @@ Rule sketches:
 5. Official notes Feb 2026, Apr 2026, Nov 2026: no Bo change. Oct 2025 and June 2025 pages loaded empty ("Loading...").
 6. Game tables (build 68.278.1): skills.csv, projectiles_logic.csv, area_effects_logic.csv, items.csv, characters.csv,
    localization/texts.csv.
-7. Repo: obs_v5.py, superfix_items.c, superfix_cc.c, superfix_status.c, notes/issue19.md, issue47.md, issue64.md,
+7. Repo: obs_v5.py, superfix_items.c, superfix_cc.c, superfix_status.c, notes/history/issue19.md, issue47.md, history/issue64.md,
    notes/desc_audit.md; /mnt/project-files/hyper-notes.md.
 8. FAILED: WebSearch (shared search budget used up before the first query); fandom not reachable.
 

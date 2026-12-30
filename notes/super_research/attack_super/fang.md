@@ -94,6 +94,6 @@ super_role: engage_dash (primary), finisher (with Fresh Kicks). Why: a 10-tile a
 5. https://seemeta.com/en/brawl-stars/balance-changes - community (updated 7 Dec 2026): Fang HP 4500 -> 4800.
 6. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/, .../release-notes-august-2026, .../game-updates/release-notes-november-2026/ - official: no Fang balance change after the build (NanoPower and Brawl Arena only).
 7. https://www.noff.gg/brawl-stars/app/brawler/fang - failed (client_error).
-8. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles_logic, area_effects_logic, items, cards); bsrl-sim engine/native/loader/env.c (native charge, fang_oc_super), spawnfix.c (chain), notes/desc_audit.md, notes/issue47.md, notes/issue63.md, status_check.py; /mnt/project-files/.task-notes/hyper-wave4/c3.md.
+8. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles_logic, area_effects_logic, items, cards); bsrl-sim engine/native/loader/env.c (native charge, fang_oc_super), spawnfix.c (chain), notes/desc_audit.md, notes/issue47.md, notes/history/issue63.md, status_check.py; /mnt/project-files/.task-notes/hyper-wave4/c3.md.
 
 SUMMARY | Fang | KickerDude | values confirmed=9 unconfirmed=11 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=7 (sim has=4 wrong=1 missing=2 unknown=0) | mismatches high=0 med=1 low=3 | top: super never bounces between enemies; one straight lane hits everyone passed

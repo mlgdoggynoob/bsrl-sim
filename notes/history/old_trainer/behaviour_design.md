@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Behaviour sliders + intents: design (phase 1, read-only)
 
 Kept from the session handoff folder (2026-11-23 .. 11-24). Sections 1-8 are the design the owner approved; the

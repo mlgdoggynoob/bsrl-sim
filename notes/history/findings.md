@@ -23,7 +23,7 @@ own. Each line is dated by when it was found. Check against the current code bef
 - **Generated maps** (`--gen`) are only for the vision models' training data, never for RL (2026-11-23).
 - **Architecture:** a fast reflex policy (10 Hz) plus a slow planner that picks one intent about once a second with a
   readable reason, where `none` = free play. The planner is rule-based (about 10 rules), with no LLM. The design is in
-  `behaviour_design.md`. An external LLM decision API is at most an optional offline auditor of planner picks, never in
+  `old_trainer/behaviour_design.md`. An external LLM decision API is at most an optional offline auditor of planner picks, never in
   training.
 - **Enemy brawler identity in the live bot:** no image-based brawler classifier, because new skins and brawlers are
   added too often. Identity comes only from the names shown during the countdown, read once per new track. Unknown =

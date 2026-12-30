@@ -98,7 +98,7 @@ wait for enemies to gather at the puppet, then pop back). Secondary utility: tra
 4. https://seemeta.com/en/brawl-stars/balance-changes - balance log (last updated 2026-12-07): Feb 2026 super 3000 -> 2600, windup 20 -> 30 %; 30 Mar 2026 trait +15 %; Apr 2026 ammo 8 -> 10, speed 30 -> 35 %.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - (stored copy, posted 3 Aug 2026) only a Brawl Arena line for Gigi.
 6. Game tables of the sim build: skills.csv, area_effects_logic.csv, status_effects_logic.csv, localization/texts.csv (card texts).
-7. Repo: engine/native/loader/superfix_moves.c (Blink), notes/hyper_supers.md, hyper_supers_fix.patch, superfix_status.c.
+7. Repo: engine/native/loader/superfix_moves.c (Blink), notes/history/hyper_supers.md, hyper_supers_fix.patch, superfix_status.c.
 8. FAILED: https://www.noff.gg/brawl-stars/brawler/gigi (site error).
 
 SUMMARY | Gigi | Daredevil | values confirmed=12 unconfirmed=6 | behaviours confirmed=7 single-source=4 no-source=0 | custom rules=4 (sim has=0 wrong=1 missing=0 unknown=3) | mismatches high=1 med=1 low=2 | top: super hits on arrival in sim; live hits when she returns

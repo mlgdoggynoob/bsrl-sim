@@ -44,7 +44,7 @@ How it works
 | hypercharge stats | noff: +15 % damage, +25 % speed, +10 % shield | OverchargeDamage 5, Speed 20, Shield 5 | no | [community] noff (likely pre-28/10/25 all-hypercharge change) [v68 table: different, characters Domain OverchargeDamagePercent = 5; Shield table 5 vs 10, speed 20 vs 25. noff likely predates the 28/10/25 hypercharge change, older than v68.] |
 
 How it works
-- A long straight charge (always the full 7 tiles) that damages enemies it touches and lays ants behind him. [confirmed] noff + mobilematters + table. Sim: env.c native charge (type 27) + env charge contact: the skill's Damage once per enemy passed within 250 u (RE-IMPLEMENTED, notes/issue5.md); live "continuous damage" wording suggests repeated ticks [unconfirmed: tried noff, mobilematters].
+- A long straight charge (always the full 7 tiles) that damages enemies it touches and lays ants behind him. [confirmed] noff + mobilematters + table. Sim: env.c native charge (type 27) + env charge contact: the skill's Damage once per enemy passed within 250 u (RE-IMPLEMENTED, notes/history/issue5.md); live "continuous damage" wording suggests repeated ticks [unconfirmed: tried noff, mobilematters].
 - Bounces off walls instead of stopping. [community] three guides, no count. Sim: unknown (no bounce code in env.c; libg's per-tick charge mover runs type 27, not measured).
 - Ant trail: a 20 s ant patch every ~1.67 tiles along the path, which feeds his ant buff. [confirmed] guides + table. Sim: has it (env.c trail +0x550, "Trunk's ants"; super_audit saw DomainOwnedArea r500 x3).
 - Hypercharged: the charge puts a damage-over-time ant status on each enemy hit. [community] noff. Sim: has it (env.c OnChargeHitStatusEffect, task notes: hyper total 7258 = 20 ticks x 315 + contact; "real-game number not verified"). [v68 table: not in tables; 7258 is a sim measurement; 315 per tick = 300 lvl 11 x 1.05 hypercharge damage, consistent with table.]
@@ -90,6 +90,6 @@ super_role: engage_dash (primary: a 7-tile charge with contact damage) and zone 
 5. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - official (Oct/Nov 2025): damage +7 %, cripple fix.
 6. https://seemeta.com/en/brawl-stars/balance-changes - seemeta: same 16 Sep 2026 lines.
 7. Fandom Trunk page: not found by search (no fetch).
-8. Local: /home/user/bsrl-game/assets/csv_logic (skills, area_effects_logic, status_effects_logic, characters); bsrl-sim engine/native/loader/env.c (charge, trail), superfix_status.c (type-36 areas), notes/issue5.md, notes/desc_audit.md; /mnt/project-files/.task-notes (Trunk hyper DoT).
+8. Local: /home/user/bsrl-game/assets/csv_logic (skills, area_effects_logic, status_effects_logic, characters); bsrl-sim engine/native/loader/env.c (charge, trail), superfix_status.c (type-36 areas), notes/history/issue5.md, notes/desc_audit.md; /mnt/project-files/.task-notes (Trunk hyper DoT).
 
 SUMMARY | Trunk | Domain | values confirmed=8 unconfirmed=14 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=5 (sim has=4 wrong=0 missing=0 unknown=1) | mismatches high=0 med=2 low=3 | top: ant speed buff 25 % in sim vs 30 % live since 16 Sep 2026

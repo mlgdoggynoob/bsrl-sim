@@ -80,7 +80,7 @@ super_role: zone (primary), utility (block / trap), escape support (wall off a c
 1. https://brawlstars.fandom.com/wiki/Sprout (fandom (stored copy), history to 15/12/20): seed / hedge text, 5-block cross, 10 s, star powers, gadgets.
 2. https://seemeta.com/en/brawl-stars/balance-changes (Dec 2026): Jun 2026 reload 1700 -> 1500, damage 1040 -> 1100.
 3. https://seemeta.com/en/brawl-stars/brawlers/pearl (Dec 2026): HP 6400, attack 2200, speed 750, range 5, reload 1.5 s.
-4. Repo: notes/issue21.md, issue21-leftovers.md (hedge audit), engine/native/loader/spawnfix.c (wall ring, chain bullet), notes/issue47.md, notes/desc_audit.md.
+4. Repo: notes/history/issue21.md, history/issue21-leftovers.md (hedge audit), engine/native/loader/spawnfix.c (wall ring, chain bullet), notes/issue47.md, notes/desc_audit.md.
 5. Failed: WebSearch (budget used up).
 
 SUMMARY | Sprout | Wally | values confirmed=8 unconfirmed=8 | behaviours confirmed=4 single-source=7 no-source=0 | custom rules=4 (sim has=2 wrong=0 missing=2 unknown=0) | mismatches high=0 med=1 low=3 | top: hedge does not grow toward nearby walls in sim

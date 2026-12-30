@@ -91,7 +91,7 @@ Rule sketches
 ## 8. Sources
 1. https://brawlstars.fandom.com/wiki/Darryl - fandom (stored copy, history to 15 Dec 2020): attack, roll, 30 s
    recharge, star powers.
-2. /home/user/bsrl-sim: sim card, env.c (charge), notes/issue47.md, issue63.md, desc_audit.md; .task-notes hyper5/a.md,
+2. /home/user/bsrl-sim: sim card, env.c (charge), notes/issue47.md, history/issue63.md, desc_audit.md; .task-notes hyper5/a.md,
    hyper-wave4/c2.md.
 3. https://game8.co/games/Brawl-Stars/archives/317097 - game8 (stored copy, undated): HP 5300, 10x240, super 400.
 4. https://seemeta.com/en/brawl-stars/brawlers/darryl - 2026-12-07: page cut off before Darryl's card (no numbers).

@@ -44,7 +44,7 @@ How it works
 
 How it works
 - Nori jumps to the aim point, goes under water (hidden, untouchable, no control), then bursts out and hits the area after a short delay. [confirmed] official text + table (KatanaKidUltiWarning -> KatanaKidHide self status -> chain KatanaKidUltiDamage). Sim: has the landing area (env.c charge_end spawns AreaEffect2AtEndOfCharge, comment names Nori); the hide status comes from libg's StatusEffect area apply, unmeasured.
-- The jump goes straight over walls. [unconfirmed: tried official]. Sim: jumps (ChargeType 11) go straight over walls (notes/issue46_b34.md).
+- The jump goes straight over walls. [unconfirmed: tried official]. Sim: jumps (ChargeType 11) go straight over walls (notes/history/issue46_b34.md).
 - The super uses up all fish; each fish adds 5 % size and 4 % (now 3 %) damage. [confirmed] official. Sim: unknown, likely missing (no fish count in the host).
 - During the jump the sim also hits every enemy within 250 u of his path for the skill Damage (env.c charge_contact_tick skips only types 16 and 22). Live: damage only at the burst [wiki-only: official text]. Sim: has wrong (possible double hit near the landing point); needs measurement.
 - Aug 4 2026 fix: the super is no longer cancelled if cast while dashing. [confirmed] official. Sim: unknown.
@@ -96,6 +96,6 @@ super_role: engage_dash (primary), escape_dash (the hidden dive dodges damage). 
 5. https://seemeta.com/en/brawl-stars/balance-changes - community: Sep 2026 changes.
 6. https://esports.gg/news/mobile/nori-brawl-stars-guide/ - guide (stored copy, ~Jul 2026): attack / super mechanics, fish +5 % / +4 %.
 7. Failed: https://www.noff.gg/brawl-stars/brawler/nori, https://www.lootbar.com/blog/en/brawl-stars-nori-guide-lb.html (client_error); no fandom page found by search.
-8. Local: csv_logic (characters, skills, projectiles_logic, area_effects_logic, status_effects_logic, character_components_logic, traits, accessories); bsrl-sim env.c (charge_contact_tick, charge_end), gadget.c header, notes/desc_audit.md, notes/issue46_b34.md, notes/issue47.md, super_audit.py.
+8. Local: csv_logic (characters, skills, projectiles_logic, area_effects_logic, status_effects_logic, character_components_logic, traits, accessories); bsrl-sim env.c (charge_contact_tick, charge_end), gadget.c header, notes/desc_audit.md, notes/history/issue46_b34.md, notes/issue47.md, super_audit.py.
 
 SUMMARY | Nori | KatanaKid | values confirmed=7 unconfirmed=11 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=7 (sim has=2 wrong=1 missing=3 unknown=1) | mismatches high=1 med=4 low=5 | top: charged rod cast (pull, wall jump) absent; sim Nori only taps the slash

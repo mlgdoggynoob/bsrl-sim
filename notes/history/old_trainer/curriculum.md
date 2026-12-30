@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Piper curriculum: empty arena 1v1 -> full Showdown
 
 Goal: an expert Piper that adapts to any opponent and follows intents while her reflexes (dodge, spacing, aim) stay

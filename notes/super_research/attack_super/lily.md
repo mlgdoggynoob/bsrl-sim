@@ -37,7 +37,7 @@ How it works
 | range | 9 tiles | CastingRange 27 = 9 tiles | yes | [confirmed] clutchpoints + table |
 | seed speed / width | not given | 3800 u/s, Radius 200 | ? | [unconfirmed: tried gamewith, clutchpoints] [v68 table: table only, projectiles_logic AmbusherUltiProjectile Speed = 3800 (12.67 tiles/s); Radius 200] |
 | passive charge radius | "near" (Buzz-like) | AmbusherSuperChargeArea Radius 1800 = 6 tiles, personal, hidden from enemies | ? | [unconfirmed: tried clutchpoints, gamewith] [v68 table: table only, area_effects_logic AmbusherSuperChargeArea Radius = 1800 (6 tiles)] |
-| passive charge rate | not given | CustomValue 270 per SC_TICKS 20 ticks (host guess) | ? | [unconfirmed: tried same]; notes/issue19-leftovers.md: rate is a guess [v68 table: table only, area_effects_logic AmbusherSuperChargeArea CustomValue = 270] |
+| passive charge rate | not given | CustomValue 270 per SC_TICKS 20 ticks (host guess) | ? | [unconfirmed: tried same]; notes/history/issue19-leftovers.md: rate is a guess [v68 table: table only, area_effects_logic AmbusherSuperChargeArea CustomValue = 270] |
 | Repot super (gadget) | thrown, teleports to landing, double damage and charge | AmbusherUlti2 1000, lobbed (Indirect) projectile | yes (2 x 500) | [confirmed] official Nov 2026 notes + table |
 | Vanish (gadget) | Shadow Realm 3 s | Ambusher_ShadowRealm CustomValue1 60 ticks = 3 s | yes | [confirmed] clutchpoints + table |
 | hypercharge | super hit takes the enemy and Lily to the Shadow Realm; seed bounces | card Value 100; AmbusherOverchargedUltiProjectile 5000 u/s, bounces 5 x +1000 u | ? | [wiki-only] card text (hyper.c) [v68 table: table only, cards Ambusher_overcharge Value = 100] |
@@ -73,7 +73,7 @@ Rule sketches
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
 | Vanish / Repot gadgets | not usable (kind None) | live | desc_audit; gadget.c | med | host gap |
-| passive super charge rate | 270 per 20 ticks (guess) | not published | notes/issue19-leftovers.md | low | superfix guess |
+| passive super charge rate | 270 per 20 ticks (guess) | not published | notes/history/issue19-leftovers.md | low | superfix guess |
 | super teleport | unmeasured | teleports behind the target | guides | unknown (high if absent) | unknown |
 | Spiky, Vigilance | off | live | desc_audit | low (build choice) | host: card kinds not implemented |
 | HP | 4200 | 4100 (gamewith, June 2025) or 4200 | gamewith vs sportskeeda | low | unknown (no patch note found) |
@@ -94,6 +94,6 @@ super_role: engage_dash (teleport onto a target; primary), finisher (500 + Spiky
 5. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ - official, 11 Nov 2026: Repot doubles super damage and charge (text fix), Spiky fix.
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-june-2025/, .../release-notes-february-2026, .../release-notes-april-2026/, .../release-notes-august-2026, .../patch-notes-godzilla-attacks-brawl - official: no Lily balance change.
 7. Failed or empty: https://www.noff.gg/brawl-stars/brawler/lily (client_error), https://seemeta.com/en/brawl-stars/brawlers/lily (Lily's card not in the text), https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-september-2025/ (body did not load); no fandom page returned by search.
-8. Local: csv_logic (characters, skills, projectiles_logic, area_effects_logic, status_effects_logic, accessories, cards); bsrl-sim hyper.c, superfix_status.c, gadget.c, notes/desc_audit.md, notes/issue19-leftovers.md, notes/issue47.md.
+8. Local: csv_logic (characters, skills, projectiles_logic, area_effects_logic, status_effects_logic, accessories, cards); bsrl-sim hyper.c, superfix_status.c, gadget.c, notes/desc_audit.md, notes/history/issue19-leftovers.md, notes/issue47.md.
 
 SUMMARY | Lily | Ambusher | values confirmed=8 unconfirmed=11 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=8 (sim has=3 wrong=0 missing=4 unknown=1) | mismatches high=0 med=1 low=3 | top: Vanish and Repot gadgets not usable in the sim; super teleport unmeasured

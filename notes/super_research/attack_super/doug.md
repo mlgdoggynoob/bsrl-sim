@@ -31,7 +31,7 @@
 - Self Service star power: the attack also heals Doug (card 20 %) [confirmed: S1 + desc_audit Reviver_unique_2 20];
   sim: not handed out (notes/issue47.md: heal_self_scaled has no host hook).
 - Gadgets Double Sausage / Extra Mustard: next attack only heals x2 / only damages x2 [confirmed: S1 + desc_audit];
-  sim: has them (gadget.c "Doug x2"; notes/issue46.md measured double-damage area 7200).
+  sim: has them (gadget.c "Doug x2"; notes/history/issue46.md measured double-damage area 7200).
 
 ## 3. Super: Second Serving
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
@@ -56,7 +56,7 @@
 - Fast Food star power: a successful revive heals Doug to full (rework June 2025) [confirmed: S6 + S4 + desc_audit
   Reviver_unique 100 %]; sim: not handed out (issue47.md).
 - Hypercharge Free Toppings: Snack Attack is mirrored around the buffed ally [confirmed: S1 + S4 + S5]. Sim: the
-  hypercharged projectile homes and heals (notes/hyper_supers.md "Doug's (heal, works)"), the mirrored attack is not
+  hypercharged projectile homes and heals (notes/history/hyper_supers.md "Doug's (heal, works)"), the mirrored attack is not
   modelled ("Doug: needs ally; no data", .task-notes hyper wave notes).
 
 ## 4. Custom rules
@@ -103,7 +103,7 @@ Rule sketches
 7. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026 - official: Arena-only health scaling 450 -> 550.
 8. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ - official (Nov 2026): Arena-only damage scaling.
 9. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ and .../release-notes-april-2026/ - official: no Doug balance lines.
-10. Repo: sim_cards/Reviver.md, notes/desc_audit.md, notes/issue46.md, notes/issue47.md, notes/hyper_supers.md,
+10. Repo: sim_cards/Reviver.md, notes/desc_audit.md, notes/history/issue46.md, notes/issue47.md, notes/history/hyper_supers.md,
     engine/patches/hyper_supers_fix.patch, engine/native/loader/gadget.c, .task-notes hyper wave notes.
 
 SUMMARY | Doug | Reviver | values confirmed=13 unconfirmed=7 | behaviours confirmed=9 single-source=1 no-source=1 | custom rules=4 (sim has=2 wrong=0 missing=0 unknown=2) | mismatches high=1 med=1 low=3 | top: hot dog homes on enemies in sim; revive not found in host

@@ -1,7 +1,7 @@
 # #6 R-T's split, the rest of the server half
 
 Branch rt-split-extras, base main 48387c6. Host change: `engine/patches/split_extras.patch` (on top of `gears.patch`).
-libg v68.279. Builds on `split_and_paint.patch` (`notes/issue6-leftovers.md`): its partner lookup, rejoin and retire are reused.
+libg v68.279. Builds on `split_and_paint.patch` (`notes/history/issue6-leftovers.md`): its partner lookup, rejoin and retire are reused.
 
 ## What main had
 - `split_partner` (0xb392d4), the component tick 0xb9c42c (weapon swap, +100 speed, hypercharge orbiters), the rejoin in

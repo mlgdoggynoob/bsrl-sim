@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Piper to the highest level this sim can train: why runs stalled, and the plan
 
 Branch `claude/pro-agent-plan-6zvi86`, 2026-12-26. Scope (owner, 2026-12-26): Piper only, the owner's PC only, at most two

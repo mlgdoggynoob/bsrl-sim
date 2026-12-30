@@ -31,7 +31,7 @@ notes (8 Jul 2026: bug fix for the hypercharged attack's damage). No 2026 balanc
   whether the dart stops on and heals a teammate in the sim is unknown.
 - Enemies hit get a stacking damage-over-time status (380 a second), teammates a stacking heal-over-time (380 a
   second) [confirmed: gamewith + game8 + table SnakeOilDot / SnakeOilHot]; sim: has the dots ("Byron's dots" in the
-  host log, notes/issue46.md) and SnakeOilHot heal scaled x2 (notes/issue22.md).
+  host log, notes/history/issue46.md) and SnakeOilHot heal scaled x2 (notes/issue22.md).
 - Walls block the dart [single-source (wiki-only): table, no Indirect]; sim: same.
 - Injection star power: every 3.5 s the next dart pierces [confirmed: gamewith + game8 + theriagames + card 70 ticks];
   sim: missing (notes/issue47.md SnakeOil_unique_2).
@@ -55,7 +55,7 @@ notes (8 Jul 2026: bug fix for the hypercharged attack's damage). No 2026 balanc
 - Malaise star power: enemies hit receive 75 % less healing for 9 s [confirmed: gamewith + game8 + card 75 / 180
   ticks]; sim: missing (notes/issue47.md SnakeOil_unique, no host hook).
 - Hypercharge: the vial also bursts into 6 darts that carry the dart effects [confirmed: official Oct 2025 + table];
-  sim: has it (spawnfix.c offset ring, 3150 on target, notes/issue6-leftovers.md; "missing: heal" in the audit's own
+  sim: has it (spawnfix.c offset ring, 3150 on target, notes/history/issue6-leftovers.md; "missing: heal" in the audit's own
   check).
 
 ## 4. Custom rules
@@ -96,7 +96,7 @@ movement super.
 5. https://game8.co/games/Brawl-Stars/archives/317119 (stored copy, undated): 2400, 340, 1500, Malaise, Injection.
 6. https://theriagames.com/?p=62789 (May 2025): 2400, 380, 1500, star powers, gadgets.
 7. https://mobi.gg/en/tips/byron-guide-brawl-stars/ (2021, updated 28 Jul 2026): 10 squares, heal = damage, vial over walls, speed 2.4 squares/s.
-8. Repo: notes/issue22.md, notes/issue46.md, notes/issue47.md, notes/issue6-leftovers.md, game tables (skills, status_effects, area_effects, projectiles).
+8. Repo: notes/issue22.md, notes/history/issue46.md, notes/issue47.md, notes/history/issue6-leftovers.md, game tables (skills, status_effects, area_effects, projectiles).
 9. Failed: theclick.gg (client_error); seemeta byron card not in the readable parts.
 
 SUMMARY | Byron | SnakeOil | values confirmed=7 unconfirmed=10 | behaviours confirmed=8 single-source=1 no-source=0 | custom rules=5 (sim has=3 wrong=0 missing=2 unknown=0) | mismatches high=0 med=1 low=1 | top: Malaise heal cut missing in sim (75 % less healing for 9 s)

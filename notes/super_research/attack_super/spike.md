@@ -44,7 +44,7 @@ before that, so the table's 540 is current.
 | hypercharge | area +20 % | OverchargeChargeMul 30 | n/a | [community: noff [5]] [v68 table: confirmed, cards Cactus_overcharge Value = 20 (overcharge_area_radius)] |
 
 **How it works**
-- Lobbed grenade over walls; on landing a 2.67-tile spike patch lasts 4.5 s, damaging every tick and slowing enemies inside [confirmed: [1] + table Dot area]. sim: the slow works (notes/issue19.md: status_check uses Spike's super slow); per-tick damage of a hero Dot area is not measured in the notes (needs measurement).
+- Lobbed grenade over walls; on landing a 2.67-tile spike patch lasts 4.5 s, damaging every tick and slowing enemies inside [confirmed: [1] + table Dot area]. sim: the slow works (notes/history/issue19.md: status_check uses Spike's super slow); per-tick damage of a hero Dot area is not measured in the notes (needs measurement).
 - Slow is refreshed each tick (21-tick status), so it fades about 1 s after the enemy walks out [confirmed: [1] + table]. sim: libg status, same.
 - Fertilize star power: in this build "Super heals for X % of damage dealt" (live June 2026: 50 % -> 75 %) [confirmed: [2] + desc_audit card text]. sim: trait not decoded/measured (notes/issue47.md).
 - Sticky Spikes gear: super slows 30 % more [confirmed: noff [5] + notes/issue51.md SlowIncrease 30]. sim: gear row marked deprecated for Cactus (issue51).
@@ -82,6 +82,6 @@ Rule sketches:
 4. https://seemeta.com/en/brawl-stars/balance-changes - aggregator, covers Feb-Sep 2026; same Spike entries.
 5. https://www.noff.gg/brawl-stars/brawler/spike - noff (stored copy): hypercharge +20 % area, Sticky Spikes 30 %.
 6. https://game8.co/games/Brawl-Stars/archives/317114 - game8 (stale, coverage ended): super 400/s lvl 1; HP 2400 (old).
-7. Repo: notes/issue19.md, notes/issue47.md, notes/issue51.md, engine/native/loader/spawnfix.c, notes/desc_audit.md; game tables /home/user/bsrl-game/assets/csv_logic.
+7. Repo: notes/history/issue19.md, notes/issue47.md, notes/issue51.md, engine/native/loader/spawnfix.c, notes/desc_audit.md; game tables /home/user/bsrl-game/assets/csv_logic.
 
 SUMMARY | Spike | Cactus | values confirmed=10 unconfirmed=10 | behaviours confirmed=6 single-source=3 no-source=0 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=0 med=0 low=1 | top: super charge rate 94 in table vs 90 live (June 2026)

@@ -89,6 +89,6 @@ super_role: **utility** (a disarm: silence one target for 3 s) with a small **fi
 4. https://seemeta.com/en/brawl-stars/balance-changes - no Otis entries (fetched 2026-12-08).
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - (stored copy) no Otis lines.
 6. Game tables of the sim build (bsrl-game assets): skills.csv, characters.csv, projectiles_logic.csv, items.csv, status_effects_logic.csv, cards.csv, area_effects_logic.csv, localization/texts.csv.
-7. Repo: engine/native/loader/superfix_items.c (superfix_hugger), superfix_cc.c, superfix_status.c, notes/issue47.md, notes/issue46.md.
+7. Repo: engine/native/loader/superfix_items.c (superfix_hugger), superfix_cc.c, superfix_status.c, notes/issue47.md, notes/history/issue46.md.
 
 SUMMARY | Otis | Silencer | values confirmed=14 unconfirmed=5 | behaviours confirmed=7 single-source=1 no-source=2 | custom rules=3 (sim has=1 wrong=1 missing=0 unknown=1) | mismatches high=0 med=1 low=2 | top: sim attack lock while grabbed is unverified; live disarms 3 s

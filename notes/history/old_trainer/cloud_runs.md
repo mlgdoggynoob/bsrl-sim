@@ -1,3 +1,5 @@
+> History: about the trainer removed on Dec 29 (last commit with it: ce4ec20).
+
 # Training runs in a 4-core CPU cloud container (r48-r51)
 
 Runs from 2026-11-25 .. 11-27, on mains 48387c6 .. bff4dde, in a cloud container with 4 cores, 15 GB RAM and no GPU.

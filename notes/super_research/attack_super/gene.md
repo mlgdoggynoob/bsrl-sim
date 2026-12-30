@@ -46,7 +46,7 @@
   clutchpoints "goes past obstacles" [4] + table].
 - If it grabs an enemy, the enemy is pulled all the way back to Gene [confirmed: gamewith [2] + clutchpoints [4] + noff
   [5] + table GrapplesEnemy]. Sim: client GrapplesEnemy flag; no superfix / host code for Gene (the host grapple in
-  superfix_moves.c is Buzz's); not in notes/broken_supers.md; unknown, needs a measurement.
+  superfix_moves.c is Buzz's); not in notes/history/broken_supers.md; unknown, needs a measurement.
 - On the way back the pulled enemy destroys obstacles in its path; the hypercharged hands do not [single-source (wiki-only):
   clutchpoints [4]].
 - It can pull spawned turrets but not Heist safes or gems [single-source (wiki-only): clutchpoints [4]].
@@ -87,7 +87,7 @@ super_role: utility (pull a pick onto the team; through walls), secondary engage
 - Magic Puffs value: 288 vs 304 per second.
 
 ## 8. Sources
-1. Repo: sim_cards/HookDude.md; notes/issue47.md, desc_audit.md, broken_supers.md, super_research/README.md;
+1. Repo: sim_cards/HookDude.md; notes/issue47.md, desc_audit.md, history/broken_supers.md, super_research/README.md;
    engine/native/loader/hyper.c (type 194), superfix_moves.c (Buzz-only grapple).
 2. https://gamewith.net/brawl-stars/48090 - gamewith (stored copy, Nov 2026): Mythic, 1000, Spirit Slap 1000, Magic Puffs 288, hypercharge.
 3. https://metaforge.app/brawlstars/brawlers/gene - metaforge (stored copy): 3800 / 7600, 5.67 tiles, 2.0 s, 3 ammo, super 7.67 tiles.
