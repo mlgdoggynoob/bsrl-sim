@@ -15,8 +15,9 @@ Options, all off by default (launch_vision.sh has the runs of the vision plan):
   --signals 1        the outputs for labels.py SIG and OWN, with NaN = no loss; none for labels.py UNSEEN (the network then says NaN)
   --from CKPT        start from a checkpoint's averaged weights; heads that it lacks start fresh
   --only-signals 1   train the signal heads alone: every other output stays bit for bit what --from gives
-  --without A,B      leave out every battle in which one of these brawlers (names of characters.csv) plays; the last VAL of
-                     those become a second loss check, VAL-WITHOUT
+  --without A,B      leave out every battle in which one of these brawlers (names of characters.csv) plays, or that has one of these map
+                     looks (names of location_themes.csv, ScrapyardShowdown ...); the last VAL of those become a second loss check, VAL-WITHOUT
+  --looks P          that share of the samples is repainted in a made-up map look (looks.py); the loss checks stay as drawn
   --loader blocks    pack.py: for a data set bigger than the memory"""
 import argparse, json, os, time
 import numpy as np
@@ -97,10 +98,10 @@ def augment(fs, rng):
 
 
 class Frames:
-    """torch dataset over stored battles; new, crowd, fine, signals: the options of the same name"""
+    """torch dataset over stored battles; new, crowd, fine, signals, looks: the options of the same name"""
 
-    def __init__(self, bases, train=True, new=False, crowd=0.0, fine=False, signals=False):
-        self.fine, self.lb = fine, []
+    def __init__(self, bases, train=True, new=False, crowd=0.0, fine=False, signals=False, looks=0.0):
+        self.fine, self.looks, self.lb = fine, looks if train else 0, []
         self.b, self.z, self.idx, w = bases, [], [], []; self.train, self.cg = train, cell_ground()
         for n, b in enumerate(bases):
             with np.load(b + ".npz") as z: z = {k: z[k] for k in ("off", "tick", "clip", "cam", "tile_i", "gas", "obj", "obj_off", "me", "tiles")}
@@ -129,8 +130,10 @@ class Frames:
         cv2.setNumThreads(0); z = self.z[n]; frame = lambda j: cv2.imdecode(np.frombuffer(get(j), np.uint8), cv2.IMREAD_COLOR)[..., ::-1] if get else read(self.b[n], z, j)
         far = [(a, b) for a in (1, 2) for b in (1, 2) if i - a - b >= 0 and z["clip"][i - a - b] == z["clip"][i]]
         a, b = far[rng.integers(len(far))]; fs = [frame(j) for j in (i, i - a, i - a - b)]
+        o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]
+        if self.looks and rng.random() < self.looks: from state_vision.looks import repaint; fs = repaint(fs, z, (i, i - a, i - a - b), o, rng)
         if self.train: fs = augment(fs, rng)
-        o = z["obj"][z["obj_off"][i]:z["obj_off"][i + 1]]; heat, reg, m = targets(o, z["me"][i]); tile, ph = tile_targets(z, i, self.cg)
+        heat, reg, m = targets(o, z["me"][i]); tile, ph = tile_targets(z, i, self.cg)
         out = np.concatenate(fs, 2).transpose(2, 0, 1), np.array([a, b], np.float32) * TICK_S, heat, np.nan_to_num(reg), m * np.isfinite(reg), tile, ph; ex = {}
         if self.fine: h, r, m = targets(o, z["me"][i], True); ex.update(shot_heat=h, shot_reg=np.where(m > 0, r, np.nan))
         if self.lb and self.lb[n]:
@@ -192,10 +195,11 @@ def parts_of(a):
     """-> training battles, held-out battles, the last left-out ones (--without)"""
     fs = [f for f in names(a.data) if not f.endswith(".lbl")]; out = []
     if a.without:
-        bad = set(a.without.split(",")); who = {}
+        bad = set(a.without.split(",")); who = {}; by_look = any(n.endswith("Showdown") for n in bad)
+        if by_look: from state_vision.looks import look_of
         for f in fs:
-            with np.load(f + ".npz") as z: who[f] = set(str(z["info"][2]).split())
-        if bad - set().union(*who.values()): raise SystemExit(f"--without: {sorted(bad - set().union(*who.values()))} play in no battle of {a.data}")
+            with np.load(f + ".npz") as z: who[f] = set(str(z["info"][2]).split()) | ({look_of(z["info"])} if by_look else set())
+        if bad - set().union(*who.values()): raise SystemExit(f"--without: {sorted(bad - set().union(*who.values()))} are in no battle of {a.data}")
         out = [f for f in fs if who[f] & bad]; fs = [f for f in fs if not who[f] & bad]; print(f"without {a.without}: {len(out)} battles left out", flush=True)
     return fs[:-a.val], fs[-a.val:], out[-a.val:]
 
@@ -210,7 +214,7 @@ def speed(a):
     print(f"loader {a.loader}: {n / (time.time() - t0):.0f} images/s over {time.time() - t0:.0f} s (first batch after {t0 - t:.1f} s; {a.workers} workers, {len(tr)} battles, {size:.1f} GB)", flush=True)
 
 
-def frames(a, bases, train=True): return Frames(bases, train, a.labels == "new", a.crowd if train else 0, a.fine, a.signals)
+def frames(a, bases, train=True): return Frames(bases, train, a.labels == "new", a.crowd if train else 0, a.fine, a.signals, a.looks)
 
 
 def loader(a, ds, steps, seed=0, pin=False):
@@ -331,6 +335,7 @@ if __name__ == "__main__":
     ap.add_argument("--every", type=int, default=1000); ap.add_argument("--hours", type=float, default=99.0); ap.add_argument("--log", type=int, default=100, help="steps between log lines")
     ap.add_argument("--labels", choices=("old", "new"), default="old"); ap.add_argument("--fine", type=int, default=0); ap.add_argument("--crowd", type=float, default=0.0); ap.add_argument("--signals", type=int, default=0)
     ap.add_argument("--from", dest="start"); ap.add_argument("--only-signals", type=int, default=0); ap.add_argument("--without"); ap.add_argument("--loader", choices=("random", "blocks"), default="random")
+    ap.add_argument("--looks", type=float, default=0.0, help="share of the samples repainted in a made-up map look")
     ap.add_argument("--prefetch", type=int, default=4, help="batches ready per worker"); ap.add_argument("--speed", type=float, default=0.0, help="seconds")
     ap.add_argument("--no-amp", action="store_true"); ap.add_argument("--check", action="store_true"); a = ap.parse_args()
     check() if a.check else speed(a) if a.speed else run(a)
