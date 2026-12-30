@@ -1,6 +1,6 @@
 """A fastsim checkpoint -> the file the BSRL bot plays (its brain/fast_policy.py), and the rows its test replays.
 
-    python -m fastsim.export CKPT OUT.onnx [--name run/uN] [--wait 3]     # drop OUT.onnx into the bot's models/policy/
+    python -m fastsim.export CKPT OUT.onnx [--name run/uN] [--wait 3] [--shot-lag 1]     # drop OUT.onnx into the bot's models/policy/
     python -m fastsim.export --check                                      # made-up kit: the graph = torch, and FIXTURE rows
     python -m fastsim.export --fixture tests/assets/fast_obs.json.gz      # rewrite the bot's made-up observation rows
 OUT.onnx: input o (1, 941: what the policy sees, without the truth that the value function read in training), outputs move, fire, target (attack / super / gadget x 29), offset logits. Its metadata `spec` (JSON) holds what the
@@ -26,9 +26,9 @@ def brawler_rows(T):
     return out
 
 
-def spec(T, maps, hero, ticks, wait):
+def spec(T, maps, hero, ticks, wait, lag=0):
     c = COLS["gd"].index; g = int(T["br"][hero][COLS["br"].index("GD%d" % SEAT["gadget"])]) if SEAT["gadget"] else -1; gd = T["gd"][g] if g >= 0 else np.zeros(len(COLS["gd"]))
-    return dict(kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
+    return dict(**({"shot_lag": lag} if lag else {}), kind="fastsim", n_obs=F.lib(False).NPUB, ticks=ticks, wait=wait, brawlers=[[round(v, 6) for v in r] for r in brawler_rows(T)], hero=hero, loadout=LOADOUT, gadget_kind=float(gd[c("KIND")]),
                 gadget_reach=float(gd[c("B")]) if gd[c("KIND")] == 5 and gd[c("C")] > .5 else 0.0, maps=[dict(name=m[0], W=int(m[1]), H=int(m[2]), bits=base64.b64encode(np.asarray(m[3], np.uint8).tobytes()).decode()) for m in maps])
 
 
@@ -49,14 +49,14 @@ def export(net, out, sp):
         for a, b in zip(g(o), s.run(None, {"o": o.numpy()})): assert np.allclose(a.numpy(), b, atol=2e-3, rtol=1e-4), "graph and torch differ"
 
 
-def replay(L, T, maps, hero=0, battles=6, steps=12, seed=0, wait=3):
+def replay(L, T, maps, hero=0, battles=6, steps=12, seed=0, wait=3, lags=()):
     """random scenes through fastsim.c's own fs_fill / fs_obs1 / fs_aim -> what the bot's View.see() gets and must answer:
-    [{map, calls: [{me, enemies, ..., tick, ring, alive, act, obs, aim}]}]"""
+    [{map, lag (ticks a shot leaves after the move of its order; only in the last battles, one for each of lags), calls: [{me, enemies, ..., tick, ring, alive, act, obs, aim}]}]"""
     g = np.random.default_rng(seed); nb = len(T["br"]); dt = 4; L.fs_ticks(dt); c = lambda t, k: COLS[t].index(k); f = lambda a, w: np.ascontiguousarray(np.asarray(a, np.float32).reshape(-1, w)).reshape(-1); B = brawler_rows(T); out = []; npj, nun, nar, nit = (len(T[k]) for k in ("pj", "un", "ar", "it"))
     for b in range(battles):
-        mi = b % len(maps); _, W, H, tiles, *_ = maps[mi]; free = np.argwhere((np.asarray(tiles).reshape(H, W) & 3) == 0); w = np.zeros(L.WORLD, np.uint8); P = w.ctypes.data; tick = int(g.integers(1, 900)); br = g.integers(0, nb, 10); br[0] = hero; knows = 1 if b % 3 else 0
+        mi = b % len(maps); _, W, H, tiles, *_ = maps[mi]; free = np.argwhere((np.asarray(tiles).reshape(H, W) & 3) == 0); w = np.zeros(L.WORLD, np.uint8); P = w.ctypes.data; tick = int(g.integers(1, 900)); br = g.integers(0, nb, 10); br[0] = hero; knows = 1 if b % 3 else 0; lag = lags[b - battles + len(lags)] if b >= battles - len(lags) else 0
         y0, x0 = free[g.integers(len(free))]; at = np.array([(x0 + .5, y0 + .5)] * 10) * 300 + g.uniform(-2500, 2500, (10, 2)) * (np.arange(10) > 0)[:, None]; at = np.clip(at, 200, [W * 300 - 200, H * 300 - 200]); vel = g.uniform(-40, 40, (10, 2)); cub = g.integers(0, 6, 10); mhp = np.array([B[k][20] for k in br]) + 400 * cub; hp = mhp.copy(); ammo = np.full(10, 3.0)
-        u = g.uniform(-2000, 2000, (3, 2)) + at[0]; seat = F.seats(10, loc=1, known=knows, latency=wait); seat[0] = F.seats(1, loc=1, known=knows, latency=wait, **SEAT)[0]; calls = []; rev = np.full(10, -1); pu = np.zeros((24, 2))
+        u = g.uniform(-2000, 2000, (3, 2)) + at[0]; seat = F.seats(10, loc=1, known=knows, latency=wait); seat[0] = F.seats(1, loc=1, known=knows, latency=wait, shotlag=lag, **SEAT)[0]; calls = []; rev = np.full(10, -1); pu = np.zeros((24, 2))
         for t in range(steps):
             tick += dt; at = np.clip(at + vel * dt, 100, [W * 300 - 100, H * 300 - 100]); hit = g.random(10) < .2; hp = np.clip(hp - hit * 700, 200, mhp); shot = (g.random(10) < .25) & (ammo >= 1); ammo = np.minimum(3, ammo + .1) - shot; ring = max(0, tick - 240) // 100; alive = np.ones(10, bool)
             rd = g.random(3) < .5; pl = np.zeros((10, 16), np.float32); pl[:, :11] = np.c_[br, alive, at, vel, hp, mhp, ammo, np.full(10, .4 if g.random() < .5 else 1), cub]; pl[0, 12:15] = rd; pl[0, 13] *= SEAT["hyper"]      # the button may be lit, a policy without one ignores it
@@ -77,7 +77,7 @@ def replay(L, T, maps, hero=0, battles=6, steps=12, seed=0, wait=3):
             A += [[X, Y, float(T["ar"][int(T["it"][row][c("it", "AR")])][c("ar", "RAD")]) if T["it"][row][c("it", "AR")] >= 0 else 500] for _, row, X, Y in it if view((X, Y))]
             na = [int(g.integers(0, 17)), int(g.integers(0, 5)), int(g.integers(0, L.NTGT)), int(g.integers(0, 9))]; an, di = np.zeros(1, np.float32), np.zeros(1, np.float32); L.fs_aim(P, 0, np.array(na, np.int32), an, di); me = dict(x=float(x), y=float(y), vx=float(vel[0, 0]), vy=float(vel[0, 1]), hp=float(hp[0] / mhp[0]), ammo=float(ammo[0]), sup=float(pl[0, 9]), cubes=int(cub[0]), gadget=bool(rd[0]), hyper=bool(rd[1]), hyper_on=bool(rd[2]))
             calls.append(json.loads(json.dumps(dict(me=me, enemies=en, summons=U, shots=S, areas=A, boxes=[[*q[:2], q[2] / 8500] for q in bx if view(q)], cubes=[q for q in cu if view(q)], tick=tick, ring=ring, alive=10, act=na, obs=[round(float(v), 5) for v in o[:L.NPUB]], aim=[float(an[0]), float(di[0])]), default=float))); L.fs_last(P, 0, na[0], na[1])
-        out.append(dict(map=mi, calls=calls))
+        out.append(dict(map=mi, **({"lag": lag} if lag else {}), calls=calls))
     return out
 
 
@@ -89,34 +89,34 @@ def toy_maps():
 def fixture():
     from fastsim.__main__ import tab, toy
     L = F.lib(False); T = toy(); T["un"] = tab("un", dict(SPD=0, HP=3000), dict(SPD=30, HP=2000)); T["pj"] = np.concatenate([T["pj"], tab("pj", dict(SPD=120, RAD=0, LOB=1, DS=100, DE=100))]); T["gd"] = tab("gd", dict(KIND=5, B=2100, C=1, PJ=0, CD=360)); m = toy_maps(); F.load(L, T, m)
-    return dict(spec=dict(spec(T, m, 0, 4, 3), heroes={"made up": dict(name="Made", display="MADE UP", row=0, speed=.125)}, trained=["made up"], ckpt="fixture"), battles=replay(L, T, m))
+    return dict(spec=dict(spec(T, m, 0, 4, 3), heroes={"made up": dict(name="Made", display="MADE UP", row=0, speed=.125)}, trained=["made up"], ckpt="fixture"), battles=replay(L, T, m, battles=8, lags=(2, 1)))
 
 
-def tryout_files(out, T, maps, target="here"):
+def tryout_files(out, T, maps, target="here", lag=0):
     """OUT.tryout.npz (kit tables, maps, sizes) + OUT.tryout.dll / .so: the bot plays its actions out with them before it takes one"""
     from fastsim.tryout import WEIGHTS
     stem = out[:-5] + ".tryout"; L = F.lib(False); s = np.zeros(40, np.int32); L.fs_sizes(s); so = stem + (".dll" if "windows" in target or (target == "here" and os.name == "nt") else ".so"); F.build_tryout(so, "" if target == "here" else target)
-    np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, **SEAT)[0], latency=F.SEAT.index("latency"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); return so
+    np.savez_compressed(stem + ".npz", sizes=s, names=np.array(F.SIZES), weights=np.array([WEIGHTS[k] for k in F.TERMS], np.float32), seat=F.seats(1, loc=1, known=1, shotlag=lag, **SEAT)[0], latency=F.SEAT.index("latency"), shot_lag=F.SEAT.index("shotlag"), cols=json.dumps(COLS), errors=np.zeros((6, 4), np.float32), **{"t_" + k: np.asarray(T[k], np.float32) for k in F.TABLES}, maps=np.array([(m[1], m[2]) for m in maps]), **{"m_%d" % i: np.asarray(m[3], np.uint8) for i, m in enumerate(maps)}); return so
 
 
 def check():
-    fx = fixture(); assert len(fx["battles"]) == 6 and all(len(c["obs"]) == fx["spec"]["n_obs"] for b in fx["battles"] for c in b["calls"])
+    fx = fixture(); assert len(fx["battles"]) == 8 and all(len(c["obs"]) == fx["spec"]["n_obs"] for b in fx["battles"] for c in b["calls"])
     with tempfile.TemporaryDirectory() as d: net = Net(F.lib(False).S, 64, 32); export(net, os.path.join(d, "t.onnx"), fx["spec"])
     print("export ok: the graph answers like torch; %d made-up observation rows" % sum(len(b["calls"]) for b in fx["battles"]))
 
 
 def main():
-    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=3); A("--fixture", default=""); A("--tryout", default="", help="also write what the bot's brain/tryout.py needs beside OUT.onnx: here = for this machine, or a zig target such as x86_64-windows-gnu"); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); A = ap.add_argument; A("ckpt", nargs="?"); A("out", nargs="?"); A("--name", default=""); A("--wait", type=float, default=3); A("--shot-lag", type=int, default=-1, help="ticks a shot leaves after the move of its order in the live bot, planned for in the aim (default: what the checkpoint practiced with)"); A("--fixture", default=""); A("--tryout", default="", help="also write what the bot's brain/tryout.py needs beside OUT.onnx: here = for this machine, or a zig target such as x86_64-windows-gnu"); A("--check", action="store_true"); A("--ref", default="", help="also write observation rows on the game's own kits and maps"); a = ap.parse_args()
     if a.check: return check()
     if a.fixture:
         with gzip.GzipFile(a.fixture, "wb", mtime=0) as f: f.write(json.dumps(fixture(), separators=(",", ":")).encode())
         return print("wrote", a.fixture, os.path.getsize(a.fixture), "bytes")
     assert a.ckpt and a.out and a.out.endswith(".onnx"), "usage: python -m fastsim.export CKPT OUT.onnx"
     from env_v5 import hero_table
-    net, ck = load(a.ckpt); L = F.lib(); K = F.kit_tables(); T = {k: v[1] for k, v in K.items()}; names = K["br"][0]; main_ = ck["args"]["brawler"] if "args" in ck else "Sniper"; h = hero_table(); ix = {n: i for i, n in enumerate(names)}
-    heroes = {k: dict(name=v["name"], display=v["display"], row=ix[v["name"]], speed=v["speed"]) for k, v in h.items() if v["name"] in ix}
-    sp = dict(spec(T, F.maps(), ix[main_], ck["ticks"], a.wait), heroes=heroes, trained=[k for k, v in heroes.items() if v["name"] == main_], ckpt=a.name or "%s/u%s" % (os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))), ck.get("upd", 0))); export(net, a.out, sp)
-    if a.tryout: print("wrote", tryout_files(a.out, T, F.maps(), a.tryout))
+    net, ck = load(a.ckpt); o = ck.get("args", {}); lag = o.get("shot_lag", 0) if a.shot_lag < 0 else a.shot_lag; F.use_numbers(o.get("numbers", "build")); L = F.lib(); K = F.kit_tables(); T = {k: v[1] for k, v in K.items()}; names = K["br"][0]; main_ = ck["args"]["brawler"] if "args" in ck else "Sniper"; h = hero_table(); ix = {n: i for i, n in enumerate(names)}
+    heroes = {k: dict(name=v["name"], display=v["display"], row=ix[v["name"]], speed=v["speed"] if o.get("numbers", "build") == "build" else float(T["br"][ix[v["name"]]][COLS["br"].index("SPEED")]) / 6000) for k, v in h.items() if v["name"] in ix}
+    sp = dict(spec(T, F.maps(), ix[main_], ck["ticks"], a.wait, lag), heroes=heroes, trained=[k for k, v in heroes.items() if v["name"] == main_], ckpt=a.name or "%s/u%s" % (os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))), ck.get("upd", 0))); export(net, a.out, sp)
+    if a.tryout: print("wrote", tryout_files(a.out, T, F.maps(), a.tryout, lag))
     if a.ref:
         with gzip.GzipFile(a.ref, "wb", mtime=0) as f: f.write(json.dumps(dict(spec=sp, battles=replay(L, T, F.maps(), ix[main_], battles=25)), separators=(",", ":")).encode())
     print("wrote %s (%.1f MB): %s, plays %s, %d brawlers, %d maps" % (a.out, os.path.getsize(a.out) / 1e6, sp["ckpt"], ", ".join(sp["trained"]), len(heroes), len(sp["maps"])))
