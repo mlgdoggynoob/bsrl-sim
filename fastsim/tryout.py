@@ -84,6 +84,7 @@ def compare(ckpt, field="self", asks=200, k=8, reps=16, truth=64, dev="cpu", see
             if len(x) < 2: continue
             z = real.scores([(v.ptr(e), 0, x)])[0]; z -= z.mean(); got["most"].append(z.max()); got["the policy's likeliest"].append(z[lp.argmax()])
             for w, t in ways.items(): q = t.scores(v.ptr(e), 0, x) if type(t) is Tryout else t.scores([(v.ptr(e), 0, x)])[0]; got[w].append(z[int((q + t.beta * lp).argmax())])
+            if len(got["most"]) % 20 == 0: print(len(got["most"]), {w: round(float(np.mean(q)), 4) for w, q in got.items()}, flush=True)
         _, d, _ = v.step(a); live &= ~d[::10].astype(bool); v.over[:] = 0
     out = {w: (float(np.mean(z)), float(1.96 * np.std(z) / len(z) ** .5)) for w, z in got.items()}
     say("%s, %s opponents: %d moments, %d actions each" % (ckpt, field, len(got["most"]), k)); [say("  %-24s %+.4f +- %.4f" % (w, *q)) for w, q in out.items()]; return out

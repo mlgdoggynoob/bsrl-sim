@@ -29,7 +29,7 @@ def table(rows, n):
 def main():
     import fastsim as F
     ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("ckpt", nargs="*"); A("--ref", default="", help="the policy of the field self (default: the first CKPT)"); A("--battles", type=int, default=2048); A("--fields", default="usual,best,self"); A("--copy", default="", help="the network of the field copy (fastsim.copyai)"); A("--shot-lag", type=int, default=0); A("--numbers", default="build"); A("--lat", type=F.lat_range, default=F.LAT, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5)"); A("--seed", type=int, default=9); A("--style", default="normal"); A("--check", action="store_true"); a = ap.parse_args()
+    A("ckpt", nargs="*"); A("--ref", default="", help="the policy of the field self (default: the first CKPT)"); A("--battles", type=int, default=2048); A("--fields", default="usual,best,self"); A("--copy", default="", help="the network of the field copy (fastsim.copyai)"); A("--shot-lag", type=int, default=0); A("--ease", type=float, default=-1, help="the share of an enemy's walk that her aim does not lead by (default: what the checkpoint practiced with)"); A("--see-shots", type=int, default=0, help="1: she notices the attacks of scripted opponents"); A("--react", type=float, default=0, help="also decide between decisions when the danger grows by more than this (.1)"); A("--numbers", default="build"); A("--lat", type=F.lat_range, default=F.LAT, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5)"); A("--seed", type=int, default=9); A("--style", default="normal"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check or not a.ckpt: return check()
     from fastsim import train as T
     from fastsim.net import load, load_all
@@ -37,8 +37,8 @@ def main():
     if ref2: ref2.to(dev)
     assert ref2 or "copy" not in a.fields.split(","), "the field copy needs --copy"
     for p, (net, ck) in zip(a.ckpt, nets):
-        F.lib().fs_ticks(ck["ticks"]); q = os.path.abspath(p); name = os.path.basename(os.path.dirname(q)) + ("" if q.endswith("last.pt") else "/" + os.path.basename(q)); r = {}
-        for f in a.fields.split(","): torch.manual_seed(0); r[f] = T.evaluate(net, dev, me, a.battles, seed=a.seed, field=f, ref=ref2 if f == "copy" else ref, ref_ticks=(rk2 if f == "copy" else rk)["ticks"], shot_lag=a.shot_lag, lat=a.lat, style=F.style(a.style))
+        F.lib().fs_ticks(ck["ticks"]); F.lib().fs_shots(a.see_shots); q = os.path.abspath(p); name = os.path.basename(os.path.dirname(q)) + ("" if q.endswith("last.pt") else "/" + os.path.basename(q)); r = {}
+        for f in a.fields.split(","): torch.manual_seed(0); r[f] = T.evaluate(net, dev, me, a.battles, seed=a.seed, field=f, ref=ref2 if f == "copy" else ref, ref_ticks=(rk2 if f == "copy" else rk)["ticks"], shot_lag=a.shot_lag, lat=a.lat, style=F.style(a.style), ease=ck.get("args", {}).get("ease", 0) if a.ease < 0 else a.ease, react=a.react)
         rows.append((name, r)); print(name, json.dumps(r), flush=True)
         with open(T.work("judge.md"), "w") as f: f.write(table(rows, a.battles) + "\n")
     print(table(rows, a.battles)); print("\n".join("%s, %s: %.1f taken in %.0f s alive, hits %s of %s shots" % (w, f, z["taken"], z["secs"], " ".join("%.1f %%" % (100 * h) for h in z["hit"]), z["shots"]) for w, r in rows for f, z in r.items()))

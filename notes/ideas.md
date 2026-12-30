@@ -247,10 +247,10 @@ So the habits hold 1 to 3 points, and the plain lead 15. A rule that takes back 
 | half | 46.8 % | 20.8 ± 2.0 % | 3.94 |
 | three quarters | 44.1 % | 20.1 ± 2.0 % | 3.90 |
 
-Only against scripted opponents, who turn often; not tried in the exam and not built. It comes before more work on habits.
+Built since as `--ease`: see "Aiming half as far ahead".
 
 Also found: the "time since his last shot" and "bars left" columns never move for scripted opponents in practice (0 of 940 rows, 75 % when a policy plays them). Their attacks start with the step, and `perceive` asks for
-`tatk > tick - DT`. Left as it is, since a repair changes practice.
+`tatk > tick - DT`. `--see-shots 1` (`fs_shots`) repairs it, off by default since it changes practice; k4, which never saw it, plays the same with it: 4.19 and 14.8 % (2,048).
 
 **What the bot has to compute** for `--habits` (`habits()` and `known()` in `fastsim.c` are the spec). It keeps sums per enemy for the battle and updates them at every decision (DT ticks), after the tracks. Units and ticks as
 in `fast_obs.py`; v = the enemy's walking speed (his brawler's Speed / 19.2, 37.5 when unknown); all speeds are divided by v and cut at ± 1.5. Crosswise = component along (-uy, ux) of a direction u: + is where a larger angle turns.
@@ -267,3 +267,61 @@ in `fast_obs.py`; v = the enemy's walking speed (his brawler's Speed / 19.2, 37.
 The 12 numbers, 0 as long as nothing was seen, cut at ± 2: n / (n + 3) | (mag - .35 n) / (n + 3) | side / (n + 3) | (kxy - .5 kxx) / (kxx + .5) | t / (t + 10) | sid / (t + 2) | rec | app / (t + 2) |
 (cxy - .5 cxx) / (cxx + .5) | att / (near + 3) | (miss - .5 nm) / (nm + 2) | (lx - .5 ll) / (ll + 1). The rows are in the order of the enemy rows; an empty row is zeros. The screen must tell whose shot it is, which BrawlNet does not say:
 the enemy its line leads back to is the best guess.
+
+## Aiming half as far ahead (`--ease`)
+
+The computed aim leads by the whole way an enemy would walk until the shot arrives. He often turns before that. `--ease .5` leads by half of it: a seat column (`ease`), a flag of `train`, `judge`, `host`
+and `export`, and `ease` in the exported spec, which the bot's `fast_obs.View` reads. Nothing has to be practiced again: k4 as she is, 2,048 battles each:
+
+| opponents | lead | place | wins | first three shots at someone that hit |
+|---|---|---|---|---|
+| usual | whole | 4.04 | 16.1 ± 1.6 % | 39.6 % |
+| usual | half | 3.74 | 23.6 ± 1.8 % | 49.1 % |
+| best | whole | 4.54 | 5.1 ± 1.0 % | 13.1 % |
+| best | half | 4.45 | 7.7 ± 1.2 % | |
+| nine of k4 | whole | 7.25 | .7 ± .5 % | |
+| nine of k4 | half | 6.40 | 6.4 ± 1.5 % (1,024) | 36.7 % |
+| nine of k4 | three quarters | 6.83 | 4.3 ± 1.2 % (1,024) | 27.1 % |
+| usual, shots 2 ticks late | half | 3.94 | 18.9 ± 1.7 % (12.4 without) | 42.5 % |
+
+@EXAM@
+
+## Deciding between decisions (idea 12)
+
+`judge --react .1`: she also decides half way to the next decision when the shots on the way she walks have come nearer by more than that (2 to 3 times a minute). No gain: k4 4.10 and 14.4 % against 4.04 and 16.1 % (2,048 battles), damage
+taken 6.5 against 6.7. An earlier 6,000 battles: 12.9 and 13.8 % (.1 and .03) against 13.1 %. Deciding every 2 ticks all the time: 13.5 against 11.0 % (1,500). Not carried into the exam or the bot.
+
+## The network inside the try-out (idea 11)
+
+`tryout.NetTryout`: the copies are played on by the policy, for her alone or for everyone, in place of the scripted player. `python -m fastsim.tryout --compare CKPT --field self` measures what a pick is worth: 8 proposed actions of a moment are played on in
+plain copies of the battle itself (32 each), and a pick's gain is its value minus the mean of the 8, in units of the reward. k4 against nine of herself, 120 moments:
+
+| who plays the copies | gain of the pick |
+|---|---|
+| scripted, as now | +.0003 ± .0031 |
+| the network for her, scripted others | +.0014 ± .0027 |
+| the network for everyone | +.0004 ± .0033 |
+| (the best of the 8, chosen by the 32 themselves) | +.0113 ± .0041 |
+
+@TRYUSUAL@
+
+## Opening book (idea 6, `fastsim.openings`)
+
+@BOOK@
+
+## The race of December 30
+
+Eight ways of practice (`race.MORE`) went on from k4 on two cloud cores each, 4 million decisions (18 % of what k4 had), then `judge --battles 1024`. `ema` and `explore` were cut short by the machine and are left out; `top` had 3.3 and `open` 2.6 million.
+
+| way | place, usual | wins | place, best | wins | place, nine of k4 | wins | cubes at 30 s |
+|---|---|---|---|---|---|---|---|
+| `top` | 3.74 ± 0.16 | 18.3 % ± 2.4 | 4.29 ± 0.16 | 6.2 % ± 1.5 | 6.87 ± 0.16 | 3.7 % ± 1.2 | 0.38 |
+| `selfplay` | 4.12 ± 0.16 | 14.8 % ± 2.2 | 4.61 ± 0.16 | 3.9 % ± 1.2 | 6.90 ± 0.16 | 3.6 % ± 1.1 | 0.78 |
+| `best` | 4.01 ± 0.16 | 18.2 % ± 2.4 | 4.54 ± 0.16 | 4.4 % ± 1.3 | 7.09 ± 0.16 | 2.6 % ± 1.0 | 0.73 |
+| `open` | 4.02 ± 0.16 | 15.6 % ± 2.2 | 4.73 ± 0.16 | 5.0 % ± 1.3 | 7.12 ± 0.16 | 3.7 % ± 1.2 | 0.69 |
+| `spoiler` | 4.06 ± 0.16 | 16.0 % ± 2.2 | 4.69 ± 0.16 | 5.9 % ± 1.4 | 7.17 ± 0.16 | 2.5 % ± 1.0 | 0.65 |
+| k4 (before) | 4.01 ± 0.16 | 15.7 % ± 2.2 | 4.48 ± 0.16 | 6.1 % ± 1.5 | 7.25 ± 0.16 | 0.7 % ± 0.5 | 0.63 |
+| `plain` | 4.21 ± 0.16 | 14.8 % ± 2.2 | 4.77 ± 0.16 | 4.3 % ± 1.2 | 7.30 ± 0.16 | 1.6 % ± 0.8 | 0.63 |
+
+One run a way, so a gap of .3 can be luck. `top` (learning from the quarter of decisions that surprised most) leads on all three; more battles against herself (`selfplay`) help against herself
+only; plain practice of this length gained nothing. `spoiler`, `best` and `open` are within the error. A long run on a graphics card has to confirm `top`.

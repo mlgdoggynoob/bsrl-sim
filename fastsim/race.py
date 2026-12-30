@@ -39,6 +39,8 @@ MORE = dict(
     current=["--numbers", "current"],                             # the newest game's numbers (python -m fastsim.numbers FILE first)
     styles=["--p-bots", ".3", "--p-old", ".2", "--styles", ".7"], # against herself, where most opponents have a style of their own, from careful to reckless
     habits=["--habits", "1", "--p-fixed", ".7"],                  # she reads what each enemy did so far; most scripted opponents have a side they strafe to
+    ease=["--ease", ".5"],                                        # her aim leads by half an enemy's walk: he turns before the shot arrives
+    seen=["--see-shots", "1"],                                    # she notices the attacks of scripted opponents too
     tough=["--p-bots", ".3", "--p-old", ".3", "--p-best", ".5", "--p-open", ".3", "--ema", ".99", "--shot-lag", "2"],
 )
 SIZES = dict(d256=["--d", "256"], d512=["--d", "512"], d256deep=["--d", "256", "--deep", "2"])      # the last only when --only names it
@@ -66,8 +68,8 @@ def main():
     every = SIZES if zero else {**WAYS, **MORE}; ways = [w for w in a.only.split(",") if w] or list(dict(first=WAYS, more=MORE, all=every, size=("d256", "d512"))[a.set]); me = F.rows()[0].index("Sniper"); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); rows = []
     ref = a.ref or a.init; lat = T.args(["--run", "x", *more]).lat      # --lat LO,HI among the flags for training: the battles that score have that delay too
     def rate(p):
-        F.use_numbers("build"); (net, ck), *foe = load_all([p] + [ref or p] * a.tough, dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles, lat=lat), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0, lat=lat))
-        if foe: r.update(best=T.evaluate(net, dev, me, a.battles, field="best", lat=lat), self=T.evaluate(net, dev, me, a.battles, field="self", ref=foe[0][0], ref_ticks=foe[0][1]["ticks"], lat=lat))
+        F.use_numbers("build"); (net, ck), *foe = load_all([p] + [ref or p] * a.tough, dev); F.lib().fs_ticks(ck["ticks"]); F.lib().fs_shots(0); ease = ck.get("args", {}).get("ease", 0); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles, lat=lat, ease=ease), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0, lat=lat, ease=ease))
+        if foe: r.update(best=T.evaluate(net, dev, me, a.battles, field="best", lat=lat, ease=ease), self=T.evaluate(net, dev, me, a.battles, field="self", ref=foe[0][0], ref_ticks=foe[0][1]["ticks"], lat=lat, ease=ease))
         return r
     if not zero: r = rate(a.init); rows.append(("(before)", 0, r, a.battles)); print("before", json.dumps(r), flush=True)
     for s in range(a.seeds):

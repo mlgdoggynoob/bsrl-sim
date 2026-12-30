@@ -53,7 +53,7 @@
 #define NDIR 16
 #define NTGT (KE + KU + KB + NDIR)
 #define NTERM 8           /* dealt taken healed box cubes kills place win */
-#define NSEAT 27          /* floats per seat in fs_reset (kits: Seat) */
+#define NSEAT 28          /* floats per seat in fs_reset (kits: Seat) */
 #define NST 5             /* what a style changes: how much damage dealt, damage taken, cubes, kills, place count for that player */
 #define NHAB 12           /* per enemy: its habits as far as the player saw them (fs_habits, off) */
 #define NBK 4             /* fs_tally: her 1st-3rd, 4th-6th, 7th-12th, later shots at the same enemy */
@@ -88,7 +88,7 @@ typedef struct {
     int dash, dashsk, dashhitp, dashhitu, dashback; uint64_t dashhitb; float dvx, dvy, dx0, dy0, ddmg; uint8_t air, dsup;
     int kt, stun, silence, ctrl, ctrlby, ctrluntil, hypon, slowu, spdu, shu, dmbu, recvu, invu, csu; float kx, ky, slowa, slowp, spda, spdp, shield, dmb, recv, cs; uint8_t inv;
     Dot dot[NDOT]; int gad, gadcd, nextpj, sp, gears; float gearsh; int shfull, vol, frz; float frzv, held; int imm;
-    float acc[NTERM]; int bot; float bskill, bnoise, bagg, bstrafe, bkit; int bdir, bhold, bside; int gast, gasdead;
+    float acc[NTERM]; int bot; float ease, bskill, bnoise, bagg, bstrafe, bkit; int bdir, bhold, bside; int gast, gasdead;
     int mv, nq, qmv[4], qf[4], qdue[4]; float qa[4], qd[4]; int lastmv, lastf, omv[2], of[2], ot[3]; float bdodge, dmgx, spdx, relx; int slag, ns, sf[NLATE], sdue[NLATE]; float sa[NLATE], sd[NLATE], style[NST], bfix; int bk, at[NP], tl[2][NBK]; Nz nz;       /* omv, of: the orders before the last one; ot: when the last three were given; slag: ticks a shot leaves after the move of its order, s*: those shots; bfix: 1 = this scripted one never changes the side it strafes to; at: her attacks at each enemy, tl: how many of them were fired / hit someone, by NBK */
 } Pl;
 typedef struct { float x, y, vx, vy, hp, ammo; int cubes, t, tshot; } Mem;         /* a track of an enemy as he was when last seen: place, speed, share of his HP, cubes; shots counted */
@@ -121,6 +121,8 @@ static inline float gasm(const World *w, float x, float y) {   /* tiles to the g
     const Map *m = M + w->map; float a = fminf(x, y) / TL, b = fminf(m->W * TL - x, m->H * TL - y) / TL; return fminf(a, b) - w->gasring; }
 
 void fs_ticks(int n) { DT = n; }
+static int SHOTS = 0;    /* 1: she notices the attacks of scripted players too. They attack on the first tick of a decision, one before the ones perceive() looks at, so without it their last shot is never "just now" and their bars always look full */
+void fs_shots(int on) { SHOTS = on > 0; }
 int fs_habits(int on) { HAB = on > 0; return HAB * NHAB; }      /* changes the size of an observation and of a World: before any is made */
 int fs_every(void) { return DT; }
 void fs_config(float boxhp, float regen, int regen_t, float cubehp, float cubedmg, int gas0, int gasn) {
@@ -412,7 +414,7 @@ static void perceive(World *w, int i) {   /* tracks of the enemies after one dec
     Pl *me = w->p + i; const Nz *z = &me->nz; for (int j = 0; j < NP; j++) { if (j == i) continue; Mem *q = &w->mem[i][j]; const Pl *b = w->p + j; if (!b->alive) { if (w->tick - q->t <= 2 * DT && visible(w, i, j)) q->t = -100000; continue; }      /* seen dying: gone; one who dies out of sight is remembered as anyone out of sight */
         const float *s = ROW(TB_SK, BR(b)[B_WPN]); int gone = w->tick - q->t; q->ammo = fminf(s[S_AMMO], q->ammo + DT / s[S_RELOAD]); if (!visible(w, i, j) || missed(w, z, E_FOE, j)) continue; if (gone > 200) q->ammo = s[S_AMMO];
         q->x = b->x + OFF(E_FOE); q->y = b->y + OFF(E_FOE); q->vx = b->vx; q->vy = b->vy; q->hp = b->hp / b->mhp; q->cubes = b->cubes; if (z->on > 0) { q->vx += nf(w) * ERR[E_FOE][3] * z->on; q->vy += nf(w) * ERR[E_FOE][3] * z->on; q->hp = clampf(q->hp + nf(w) * .03f * z->on, .001f, 1); }
-        if (b->tatk > w->tick - DT && b->tatk <= w->tick) { q->ammo = fmaxf(q->ammo - 1, 0); q->tshot = w->tick; } q->t = w->tick; } if (HAB) habits(w, i); }
+        if (b->tatk > w->tick - DT - SHOTS && b->tatk <= w->tick) { q->ammo = fmaxf(q->ammo - 1, 0); q->tshot = w->tick; } q->t = w->tick; } if (HAB) habits(w, i); }
 static void meet(float dx, float dy, float vx, float vy, float s, float wait, float *a, float *d) {   /* where a shot fired `wait` ticks from now meets a mover */
     float t = wait; for (int k = 0; k < 4; k++) { float x = dx + vx * t, y = dy + vy * t; t = hyp2(x, y) / fmaxf(s, 1) + 1 + wait; if (t > 34) t = 34; } dx += vx * t; dy += vy * t; *a = atan2f(dy, dx); *d = hyp2(dx, dy); }
 #define KEEP(n, K, key, idx, kv, iv) do { int a_ = (n) < (K) ? (n)++ : (K); if (a_ == (K)) { if ((key)[(K) - 1] <= (kv)) break; a_ = (K) - 1; } while (a_ > 0 && (key)[a_ - 1] > (kv)) { (key)[a_] = (key)[a_ - 1]; (idx)[a_] = (idx)[a_ - 1]; a_--; } (key)[a_] = (kv); (idx)[a_] = (iv); } while (0)
@@ -445,7 +447,7 @@ void fs_obs1(World *w, int i, float *o) {
     /* enemies: seen now, or remembered for 10 s */
     int who[KE] = {-1, -1, -1, -1, -1, -1}, id[NP], n = 0; float key[NP]; for (int j = 0; j < NP; j++) { Mem *q = &w->mem[i][j]; int age = w->tick - q->t; if (j == i || age > 200) continue; float d = hyp2(q->x - p->x, q->y - p->y) + age * 15; KEEP(n, KE, key, id, d, j); }
     for (int a = 0; a < KE; a++, k += FE) { if (a >= n) continue; int j = who[a] = id[a]; Pl *q = w->p + j; Mem *c = &w->mem[i][j]; const float *e = BR(q); int age = w->tick - c->t, now = age <= DT, kn = z->kno >> j & 1; float ex = fminf(age, 10), x = c->x + c->vx * ex, y = c->y + c->vy * ex, dx = x - p->x, dy = y - p->y, d = hyp2(dx, dy) + 1, ma, md, er = kn ? e[B_D0] * 3000 : 2500, full = (kn ? e[B_HP] : MEANHP) + CUBEHP * c->cubes, hp = c->hp * full;
-        meet(x - hx, y - hy2, age <= 10 ? c->vx : 0, age <= 10 ? c->vy : 0, spd, ws, &ma, &md); w->ab[i][a] = ma; w->ad[i][a] = md;
+        meet(x - hx, y - hy2, age <= 10 ? c->vx * (1 - p->ease) : 0, age <= 10 ? c->vy * (1 - p->ease) : 0, spd, ws, &ma, &md); w->ab[i][a] = ma; w->ad[i][a] = md;
         float f[FE] = {1, now, age / 200.0f, dx / R, dy / R, d / R, dx / d, dy / d, c->vx / 40, c->vy / 40, hp / 10000, c->hp, c->cubes / 10.0f, los(w, p->x, p->y, x, y), md < rng + 100, d < er + 150, cosf(ma), sinf(ma), fminf(hp / fmaxf(dmg, 1), 4) / 4, (cell(w, x, y) >> 2) & 1, kn ? c->ammo / 3 : 0, fminf(w->tick - c->tshot, 60) / 60.0f, kn};
         if (kn) memcpy(f + 23, e + B_D0, 20 * sizeof(float)); memcpy(o + k, f, sizeof f); }
     n = 0; for (int j = 0; j < NU; j++) if (w->u[j].on && w->u[j].own != i && inview(w, i, w->u[j].x, w->u[j].y) && !missed(w, z, E_UNIT, 64 + j)) KEEP(n, KU, key, id, hyp2(w->u[j].x - p->x, w->u[j].y - p->y), j);
@@ -505,12 +507,12 @@ static void bot(World *w, int i, int *mv, int *f, float *ang, float *dist) {
         p->bdir = d + 1; p->bhold = (fight && p->bstrafe > .3f ? 0 : 1) + rnd(w) % (go ? 3 : 12); *mv = p->bdir; } if (p->bdodge > 0 && uf(w) < p->bdodge) *mv = dodge(w, i, *mv); }
 
 /* ---------------------------------------------------------------- battles */
-/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place | walking speed and reload multipliers (0 = 1) | ticks a shot leaves after the move of its order | the style (NST) | a scripted bot that always strafes to the same side */
+/* seat row (NSEAT floats): bot on, lead skill, aim noise, aggression, strafe, kit use | gadget 0 / 1 / 2, star power bits, gear bits, hypercharge | eyes (0 = perfect, 1 = BrawlNet's recorded errors) | a scripted bot's dodging, damage and HP multipliers (0 = 1) | brawler known, latency, latency jitter, knows its place | walking speed and reload multipliers (0 = 1) | ticks a shot leaves after the move of its order | the style (NST) | a scripted bot that always strafes to the same side | the share of an enemy's walk that her aim does not lead by */
 void fs_reset(World *w, int map, const int *br, const float *seat, uint32_t seed) {
     memset(w, 0, WSZ); w->rng = seed * 2654435761u + 12345u; if (!w->rng) w->rng = 1; for (int i = 0; i < 4; i++) rnd(w);
     w->map = map; Map *m = M + map; memcpy(w->c, m->c, m->W * m->H); w->nalive = NP; int o[16]; for (int i = 0; i < m->nspawn; i++) o[i] = i;
     for (int i = m->nspawn - 1; i > 0; i--) { int j = rnd(w) % (i + 1), t = o[i]; o[i] = o[j]; o[j] = t; }
-    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * x1(s[13]); p->bdodge = s[11]; p->dmgx = s[12]; p->spdx = s[18]; p->relx = s[19]; p->slag = (int)s[20]; memcpy(p->style, s + 21, sizeof p->style); p->bfix = s[26]; p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
+    for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *s = seat + i * NSEAT; p->br = br[i]; const float *b = BR(p); p->hp = p->mhp = b[B_HP] * x1(s[13]); p->bdodge = s[11]; p->dmgx = s[12]; p->spdx = s[18]; p->relx = s[19]; p->slag = (int)s[20]; memcpy(p->style, s + 21, sizeof p->style); p->bfix = s[26]; p->ease = s[27]; p->ammo = ROW(TB_SK, b[B_WPN])[S_AMMO]; p->alive = 1; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->gad = -1; p->bside = rnd(w) & 1 ? 1 : -1; p->vol = -1;
         p->x = m->sx[o[i]]; p->y = m->sy[o[i]]; p->bot = s[0] > .5f; p->bskill = s[1]; p->bnoise = s[2]; p->bagg = s[3]; p->bstrafe = s[4]; p->bkit = s[5]; if (s[6] > .5f) p->gad = (int)b[s[6] < 1.5f ? B_GD1 : B_GD2]; p->sp = (int)s[7]; p->gears = (int)s[8]; if (p->gears & GR_SHIELD) p->gearsh = 900; p->hyp = 0; if (s[9] < .5f) p->hyp = -1e9f;
         p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) if (uf(w) < s[14]) p->nz.kno |= 1 << j; }
     w->nbox = m->nbox; for (int b = 0; b < m->nbox; b++) { w->bx[b] = m->bx[b]; w->by[b] = m->by[b]; w->bhp[b] = BOXHP; }
@@ -597,7 +599,7 @@ void fs_tell(const World *w, int i, float *o) { const Pl *p = w->p + i; int n = 
 /* pl[seat * 16]: brawler, alive, x, y, vx, vy, hp, max hp, ammo (0-3 bars), super fraction, cubes, attack running, gadget ready, hyper ready, hyper on, hidden
  * pj[k * 9]: owner, x, y, vx, vy, row, damage, ticks left, -; un[k * 6]: owner, row, x, y, hp, max; ar[k * 4]: owner, row, x, y; it[k * 4]: owner, row, x, y */
 void fs_fill(World *w, int map, int tick, int ring, const uint8_t *tiles, const float *seat, const float *pl, int npj, const float *pj, int nu, const float *un, int na, const float *ar, int ni, const float *it, int nb, const float *bx, int nc, const float *cx) {
-    int fresh = w->tick == 0 || tick < w->tick; if (fresh) { if (!w->rng) w->rng = 2463534242u; for (int i = 0; i < NP; i++) { Pl *p = w->p + i; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->vol = -1; p->br = (int)pl[i * 16]; const float *s = seat + i * NSEAT; p->gad = s[6] > .5f ? (int)BR(p)[s[6] < 1.5f ? B_GD1 : B_GD2] : -1; p->sp = (int)s[7]; p->gears = (int)s[8]; p->slag = (int)s[20]; memcpy(p->style, s + 21, sizeof p->style); p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) { w->mem[i][j].t = -100000; w->mem[i][j].tshot = -1000; if (uf(w) < s[14]) p->nz.kno |= 1 << j; } } }
+    int fresh = w->tick == 0 || tick < w->tick; if (fresh) { if (!w->rng) w->rng = 2463534242u; for (int i = 0; i < NP; i++) { Pl *p = w->p + i; p->tdmg = p->tatk = -1000; p->reveal = p->stun = -1; p->act = -1; p->nextpj = -1; p->dashsk = -1; p->vol = -1; p->br = (int)pl[i * 16]; const float *s = seat + i * NSEAT; p->gad = s[6] > .5f ? (int)BR(p)[s[6] < 1.5f ? B_GD1 : B_GD2] : -1; p->sp = (int)s[7]; p->gears = (int)s[8]; p->slag = (int)s[20]; p->ease = s[27]; memcpy(p->style, s + 21, sizeof p->style); p->nz = (Nz){s[10], s[14], s[16], s[17], s[15], 0, rnd(w)}; for (int j = 0; j < NP; j++) { w->mem[i][j].t = -100000; w->mem[i][j].tshot = -1000; if (uf(w) < s[14]) p->nz.kno |= 1 << j; } } }
     const Map *m = M + map; w->map = map; w->gasring = ring; w->nalive = 0; memcpy(w->c, tiles, m->W * m->H);
     for (int i = 0; i < NP; i++) { Pl *p = w->p + i; const float *r = pl + i * 16; float ohp = p->hp, oam = p->ammo; p->br = (int)r[0]; p->alive = r[1] > .5f; p->x = r[2]; p->y = r[3]; p->vx = r[4]; p->vy = r[5]; p->hp = r[6]; p->mhp = fmaxf(r[7], 1); p->ammo = r[8]; p->sup = r[9]; p->cubes = (int)r[10]; w->nalive += p->alive;
         if (!fresh && p->hp < ohp - 1) p->tdmg = tick; if (!fresh && p->ammo < oam - .5f) { p->tatk = tick; p->reveal = tick + 20; p->cd = (int)ROW(TB_SK, BR(p)[B_WPN])[S_CD]; } else p->cd = p->cd > DT ? p->cd - DT : 0; if (r[11] > .5f) p->reveal = tick + 2; p->gadcd = r[12] > .5f ? 0 : 1 << 29; p->hyp = r[13] > .5f ? 1 : 0; p->hypon = r[14] > .5f ? tick + 2 : 0; if (r[15] > .5f) { p->inv = 1; p->invu = tick + 1; } else p->invu = 0; }

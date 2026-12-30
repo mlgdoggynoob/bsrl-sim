@@ -55,6 +55,7 @@ jobs:
           fastsim.locate
           fastsim.race --check
           fastsim.judge --check
+          fastsim.openings
           fastsim.numbers --check
           fastsim.loadout --check
           ladder --check

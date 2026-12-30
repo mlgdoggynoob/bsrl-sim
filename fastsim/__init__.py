@@ -17,7 +17,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 NP, MAXBOX = 10, 48
 TERMS = ("dealt", "taken", "healed", "box", "cubes", "kills", "place", "win")
-SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx", "shotlag", "st_dealt", "st_taken", "st_cubes", "st_kills", "st_place", "fixed")   # fs_reset's seat row
+SEAT = ("bot", "lead", "noise", "aggr", "strafe", "kit", "gadget", "stars", "gears", "hyper", "eyes", "dodge", "dmgx", "hpx", "known", "latency", "lat_jitter", "loc", "spdx", "relx", "shotlag", "st_dealt", "st_taken", "st_cubes", "st_kills", "st_place", "fixed", "ease")   # fs_reset's seat row
 SIZES = ("NPUB", "NOBS", "NORD", "NMV", "FM", "WORLD", "NTGT", "NTERM", "NME", "KE", "FE", "KU", "FU", "KP", "FP", "KA", "FA", "KB", "FB", "KC", "FC", "NDIR", "NSEAT", "FS")   # fs_sizes, then the table widths
 # BrawlNet's errors on 6 drawn battles (notes/brawlnet.md), a row per kind (enemy, summon, shot, area, box, cube): share never seen, share missed a look, place (units, sd per axis), speed (units a tick, sd per axis); GHOST = shots that are not there per real one
 ERR, GHOST = ((.005, .034, 21, 3.4), (.05, .07, 23, 3), (.058, .27, 55, 19), (.15, .12, 34, 0), (.01, .018, 17, 0), (.05, .06, 21, 0)), .23
@@ -68,7 +68,7 @@ def lib(game=True):
     if sys.platform == "win32": import torch      # loads libiomp5md.dll, which the library needs
     if not os.path.exists(so): build(src, so)
     L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
-    for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i], fs_every=[],
+    for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i], fs_every=[], fs_shots=[i],
                      fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i], fs_lessons=[v, i, i32p, i, i32p, i, i, i, i, f32p, f32p, i], fs_errors=[f32p, f], fs_sees=[v, i, i32p], fs_try_aimed=[v, i, i, f32p, i, i, i, i, f32p, f32p], fs_left=[v, i], fs_alive=[v], fs_copies=[v, i, i, i32p, i, i, i, u8p, f32p, i], fs_since=[v, i, i, i], fs_pend=[v, i, i, i, f32p], fs_try=[v, i, i, i32p, i, i, i, i, f32p, f32p, i],
                      fs_dump=[v, f32p, f32p, f32p, f32p, f32p, f32p, f32p, u8p, i32p], fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p], fs_hold=[v, i, f32p], fs_tell=[v, i, f32p],
                      fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
