@@ -8,8 +8,8 @@ Three kinds of opponents (fastsim.train.evaluate), the bot's delay, nothing misr
   self    nine random brawlers played by the policy --ref. An even match is place 5.5 and 10 % wins; Piper is a weak brawler here, so she starts behind
   copy    nine random brawlers played by a copy of the game's own AI (fastsim.copyai), without delay; needs --copy and "copy" in --fields
 The table is sorted by the place against the last of the fields (self): the wins against the usual ones can rise while she gets no better at good players. cubes = power
-cubes she holds 30 s into a battle against the usual ones. --shot-lag 2 lets every shot leave as late as the live bot's; --numbers
-current gives everyone the newest game's numbers. Writes $SIM_WORK/fast/judge.md."""
+cubes she holds 30 s into a battle against the usual ones. --shot-lag 2 lets every shot leave as late as the live bot's; --lat LO,HI
+sets the ticks from frame to action (what the live bot measured in place of 1 to 5); --numbers current gives everyone the newest game's numbers. Writes $SIM_WORK/fast/judge.md."""
 import argparse, json, os
 import torch
 
@@ -22,10 +22,10 @@ def table(rows, n):
 
 
 def main():
-    ap = argparse.ArgumentParser(); A = ap.add_argument
-    A("ckpt", nargs="*"); A("--ref", default="", help="the policy of the field self (default: the first CKPT)"); A("--battles", type=int, default=2048); A("--fields", default="usual,best,self"); A("--copy", default="", help="the network of the field copy (fastsim.copyai)"); A("--shot-lag", type=int, default=0); A("--numbers", default="build"); A("--seed", type=int, default=9); A("--check", action="store_true"); a = ap.parse_args()
-    if a.check or not a.ckpt: return check()
     import fastsim as F
+    ap = argparse.ArgumentParser(); A = ap.add_argument
+    A("ckpt", nargs="*"); A("--ref", default="", help="the policy of the field self (default: the first CKPT)"); A("--battles", type=int, default=2048); A("--fields", default="usual,best,self"); A("--copy", default="", help="the network of the field copy (fastsim.copyai)"); A("--shot-lag", type=int, default=0); A("--numbers", default="build"); A("--lat", type=F.lat_range, default=F.LAT, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5)"); A("--seed", type=int, default=9); A("--check", action="store_true"); a = ap.parse_args()
+    if a.check or not a.ckpt: return check()
     from fastsim import train as T
     from fastsim.net import load
     F.use_numbers(a.numbers); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); me = F.rows()[0].index("Sniper"); ref, rk = load(a.ref or a.ckpt[0]); ref.to(dev); ref2, rk2 = load(a.copy) if a.copy else (None, None); rows = []
@@ -33,7 +33,7 @@ def main():
     assert ref2 or "copy" not in a.fields.split(","), "the field copy needs --copy"
     for p in a.ckpt:
         net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); q = os.path.abspath(p); name = os.path.basename(os.path.dirname(q)) + ("" if q.endswith("last.pt") else "/" + os.path.basename(q)); r = {}
-        for f in a.fields.split(","): torch.manual_seed(0); r[f] = T.evaluate(net, dev, me, a.battles, seed=a.seed, field=f, ref=ref2 if f == "copy" else ref, ref_ticks=(rk2 if f == "copy" else rk)["ticks"], shot_lag=a.shot_lag)
+        for f in a.fields.split(","): torch.manual_seed(0); r[f] = T.evaluate(net, dev, me, a.battles, seed=a.seed, field=f, ref=ref2 if f == "copy" else ref, ref_ticks=(rk2 if f == "copy" else rk)["ticks"], shot_lag=a.shot_lag, lat=a.lat)
         rows.append((name, r)); print(name, json.dumps(r), flush=True)
         with open(T.work("judge.md"), "w") as f: f.write(table(rows, a.battles) + "\n")
     print(table(rows, a.battles))

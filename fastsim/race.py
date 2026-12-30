@@ -56,10 +56,10 @@ def main():
     import fastsim as F
     from fastsim.net import load
     every = {**WAYS, **MORE}; ways = [w for w in a.only.split(",") if w] or list(dict(first=WAYS, more=MORE, all=every)[a.set]); me = F.rows()[0].index("Sniper"); dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); rows = []
-    ref = load(a.ref or a.init) if a.tough else None
+    ref = load(a.ref or a.init) if a.tough else None; lat = T.args(["--run", "x", *more]).lat      # --lat LO,HI among the flags for training: the battles that score have that delay too
     def rate(p):
-        F.use_numbers("build"); net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0))
-        if ref: r.update(best=T.evaluate(net, dev, me, a.battles, field="best"), self=T.evaluate(net, dev, me, a.battles, field="self", ref=ref[0].to(dev), ref_ticks=ref[1]["ticks"]))
+        F.use_numbers("build"); net, ck = load(p); net.to(dev); F.lib().fs_ticks(ck["ticks"]); torch.manual_seed(0); r = dict(delay=T.evaluate(net, dev, me, a.battles, lat=lat), eyes=T.evaluate(net, dev, me, a.battles, eyes=1.0, lat=lat))
+        if ref: r.update(best=T.evaluate(net, dev, me, a.battles, field="best", lat=lat), self=T.evaluate(net, dev, me, a.battles, field="self", ref=ref[0].to(dev), ref_ticks=ref[1]["ticks"], lat=lat))
         return r
     r = rate(a.init); rows.append(("(before)", 0, r, a.battles)); print("before", json.dumps(r), flush=True)
     for s in range(a.seeds):

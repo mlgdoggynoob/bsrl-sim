@@ -67,7 +67,7 @@ def lib(game=True):
     L = C.CDLL(so); v = C.c_void_p; i = C.c_int; f = C.c_float; u = C.c_uint32
     for n, a in dict(fs_sizes=[i32p], fs_table=[i, f32p, i], fs_maps=[i], fs_map=[i, i, i, u8p, i, f32p, f32p, i, f32p, f32p], fs_config=[f, f, i, f, f, i, i], fs_ticks=[i], fs_every=[],
                      fs_step=[v, i, i32p, f32p, u8p, u8p, f32p, i], fs_reset=[v, i, i32p, f32p, u], fs_reset_obs=[v, i, i32p, f32p, u, f32p], fs_info=[v, i32p], fs_obs1=[v, i, f32p], fs_aim=[v, i, i32p, f32p, f32p], fs_last=[v, i, i, i], fs_lessons=[v, i, i32p, i, i32p, i, i, i, i, f32p, f32p, i], fs_errors=[f32p, f], fs_sees=[v, i, i32p], fs_try_aimed=[v, i, i, f32p, i, i, i, i, f32p, f32p], fs_left=[v, i], fs_alive=[v], fs_copies=[v, i, i, i32p, i, i, i, u8p, f32p, i], fs_since=[v, i, i, i], fs_pend=[v, i, i, i, f32p], fs_try=[v, i, i, i32p, i, i, i, i, f32p, f32p, i],
-                     fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p], fs_hold=[v, i, f32p], fs_tell=[v, i, f32p],
+                     fs_dump=[v, f32p, f32p, f32p, f32p, f32p, f32p, f32p, u8p, i32p], fs_put=[v, i, f, f, f, f, f, f], fs_do=[v, i, i, i, f, f], fs_run=[v, i], fs_get=[v, i, f32p], fs_hold=[v, i, f32p], fs_tell=[v, i, f32p],
                      fs_fill=[v, i, i, i, u8p, f32p, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p, i, f32p]).items(): getattr(L, n).argtypes = a
     L.fs_errors(np.ascontiguousarray(ERR, np.float32), GHOST); s = np.zeros(40, np.int32); L.fs_sizes(s); L.S = {k: int(x) for k, x in zip(SIZES, s)}; L.sizes = L.S; [setattr(L, k, L.S[k]) for k in SIZES[:8]]
     assert list(s[len(SIZES):len(SIZES) + len(TABLES)]) == [len(COLS[k]) for k in TABLES], "kits.COLS and the C enums differ"
@@ -174,7 +174,17 @@ def loadout(k, rng, full=.7):
     g = lambda: rng.random(k) < full; return dict(gadget=rng.integers(1, 3, k) * g(), gears=PAIRS[rng.integers(0, 15, k)] * g(), hyper=g())
 
 
-def vision(k, rng, delay=1.0, eyes=0.0):
-    """what stands between the game and the player, drawn per battle: 1-5 ticks from frame to action, half the brawlers unknown at worst;
-    eyes = 1: BrawlNet's recorded errors too (ERR in fastsim.c), 0: it misses nothing"""
-    u = lambda a, b: rng.uniform(a, b, k); return dict(eyes=eyes, known=1 - u(0, .5), latency=u(1, 5) * delay, lat_jitter=u(0, 1) * delay)
+LAT = 1.0, 5.0      # ticks from frame to action, drawn per battle: wide, because the live bot's delay is not measured yet
+
+
+def lat_range(s):
+    """"2.5,3.5" -> (2.5, 3.5): the ticks from frame to action of --lat ("" = LAT, one number = always that)"""
+    v = [float(x) for x in str(s).split(",") if x] or LAT; lo, hi = v[0], v[-1]
+    if len(v) > 2 or not 0 <= lo <= hi <= 8: raise ValueError("--lat LO,HI: game ticks (50 ms) from frame to action, 0 to 8, not %r" % s)      # 8: orders on their way that a World holds at 4 ticks a decision, with room
+    return lo, hi
+
+
+def vision(k, rng, delay=1.0, eyes=0.0, lat=LAT):
+    """what stands between the game and the player, drawn per battle: lat = least and most ticks from frame to action, half the brawlers unknown at
+    worst; eyes = 1: BrawlNet's recorded errors too (ERR in fastsim.c), 0: it misses nothing"""
+    u = lambda a, b: rng.uniform(a, b, k); return dict(eyes=eyes, known=1 - u(0, .5), latency=u(*lat) * delay, lat_jitter=u(0, 1) * delay)

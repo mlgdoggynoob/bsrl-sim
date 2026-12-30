@@ -76,6 +76,18 @@ def check():
     v = F.Vec(4, lambda r, e: (0, np.zeros(10, int), F.seats(10, **F.loadout(10, r), **F.vision(10, r), loc=1)), threads=1); r = np.random.default_rng(1)
     for _ in range(300): v.step(np.stack([r.integers(0, 17, 40), r.integers(0, 5, 40), r.integers(0, L.NTGT, 40), r.integers(0, 9, 40)], 1))
     assert np.isfinite(v.obs).all() and np.abs(v.obs).max() < 40
+    # a World written out and filled in again is the same one; --lat sets the delay, and without it everything is drawn as before
+    def dump(p): b = [np.zeros(s, np.float32) for s in ((10, 16), (200, 10), (24, 7), (72, 5), (64, 5), (48, 3), (64, 2))]; c, n = np.zeros(4096, np.uint8), np.zeros(8, np.int32); L.fs_dump(p, *(x.reshape(-1) for x in b), c, n); return [x[:k] for x, k in zip(b, (10, *n))], c, n
+    v = F.Vec(1, lambda r, e: (0, np.zeros(10, int), F.bots(10, r)), threads=1)
+    for _ in range(60): v.step(np.zeros((10, 4), np.int32))
+    (pl, pj, un, ar, it, bx, cu), c, n = dump(v.ptr(0)); w2 = np.zeros(L.WORLD, np.uint8); f = lambda x, k: np.ascontiguousarray(x[:, :k]).reshape(-1) if len(x) else np.zeros(k, np.float32)
+    L.fs_fill(w2.ctypes.data, 0, int(n[6]), int(n[7]), c, F.seats(10).reshape(-1), pl.reshape(-1), len(pj), f(pj, 9), len(un), f(un, 6), len(ar), f(ar, 4), len(it), f(it, 4), len(bx), f(bx, 3), len(cu), f(cu, 2)); z, c2, n2 = dump(w2.ctypes.data)
+    assert n[6] == 240 and len(bx) and (n == n2).all() and (c == c2).all() and np.allclose(z[0], pl) and np.allclose(z[5], bx) and np.allclose(z[1][:, :7], pj[:, :7])
+    d = lambda **k: F.vision(4000, np.random.default_rng(3), **k); a, b = d(), d(lat=(2.5, 3.5)); assert 1 <= a["latency"].min() < 1.1 and 4.9 < a["latency"].max() <= 5 and 2.5 <= b["latency"].min() and b["latency"].max() <= 3.5 and (a["known"] == b["known"]).all() and (a["lat_jitter"] == b["lat_jitter"]).all()
+    assert F.lat_range("2.5,3.5") == (2.5, 3.5) and F.lat_range("3") == (3, 3) and F.lat_range("") == F.LAT == (1, 5)
+    for bad in ("4,2", "1,2,3", "-1,2", "3,9"):
+        try: F.lat_range(bad); raise SystemExit("--lat %s was taken" % bad)
+        except ValueError: pass
     # practice: openings that stop early, and opponents paid for beating her
     from fastsim import train as T_
     def group(*flags): a = T_.args(["--run", "x", "--threads", "1", "--brawler", "x", *flags]); q = T_.Group(a, 0, 16, 1, __import__("torch").device("cpu")); q.full[:] = (0, 0, 0, 4); return q
@@ -88,7 +100,7 @@ def check():
     for _ in range(600):
         term, dn = q.step(); end = term[::10, 6] < .99; seen += float(q.extra.max() > 1); assert (q.old.reshape(-1, 10)[:, 0] | ~q.up.reshape(-1, 10)[:, 0]).all() and not q.old.reshape(-1, 10)[:, 1:].any()
     assert seen > 0 and q.hist; F.lib = lib0
-    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, battles to the last player, openings, opponents paid for beating her")
+    print("fastsim ok: aim, camera, bush, memory, walls and breaking them, the bot's eyes, jump, bombs, slow, late shots, a battle written out and read again, the bot's delay, battles to the last player, openings, opponents paid for beating her")
 
 
 def speed(s=3.0):
