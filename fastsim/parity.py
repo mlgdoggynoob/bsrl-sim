@@ -1,6 +1,6 @@
 """How close fastsim is to the real game, brawler by brawler: the scenes super_audit.py played on the host, played again here.
 
-    python -m super_audit --attack --n 2; python -m super_audit --n 2      # the real game: every attack and super at a standing target (3 minutes each)
+    python -m checks.super_audit --attack --n 2; python -m checks.super_audit --n 2      # the real game: every attack and super at a standing target (3 minutes each)
     python -m fastsim.parity [--show 40]                                   # the same distances and watch times here -> what differs
 Per brawler: damage to the target, how far the shooter moved, the target was pushed or pulled, self heal, summons. A value
 agrees within 20 % or a third of a tile / 150 HP. The game's scenes have one target that stands still, so spread, wall hits and

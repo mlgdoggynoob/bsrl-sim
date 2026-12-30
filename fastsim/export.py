@@ -163,7 +163,7 @@ def main():
         with gzip.GzipFile(a.fixture, "wb", mtime=0) as f: f.write(json.dumps(fixture(), separators=(",", ":")).encode())
         return print("wrote", a.fixture, os.path.getsize(a.fixture), "bytes")
     assert a.ckpt and a.out and a.out.endswith(".onnx"), "usage: python -m fastsim.export CKPT OUT.onnx"
-    from env_v5 import hero_table
+    from realgame.env_v5 import hero_table
     net, ck = load(a.ckpt); o = ck.get("args", {}); lag = o.get("shot_lag", 0) if a.shot_lag < 0 else a.shot_lag; F.use_numbers(o.get("numbers", "build")); L = F.lib(); K = F.kit_tables(); T = {k: v[1] for k, v in K.items()}; names = K["br"][0]; main_ = ck["args"]["brawler"] if "args" in ck else "Sniper"; h = hero_table(); st = np.array(list(F.style(a.style).values()), float); assert not st.any() or ck.get("styles"), "this policy never practiced styles"; ix = {n: i for i, n in enumerate(names)}
     heroes = {k: dict(name=v["name"], display=v["display"], row=ix[v["name"]], speed=v["speed"] if o.get("numbers", "build") == "build" else float(T["br"][ix[v["name"]]][COLS["br"].index("SPEED")]) / 6000) for k, v in h.items() if v["name"] in ix}
     sp = dict(spec(T, F.maps(), ix[main_], ck["ticks"], max(1, round(sum(o.get("lat") or F.LAT) / 2)) if a.wait is None else a.wait, lag, o.get("ease", 0) if a.ease < 0 else a.ease), heroes=heroes, trained=[k for k, v in heroes.items() if v["name"] == main_], ckpt=a.name or "%s/u%s" % (os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))), ck.get("upd", 0))); export(net, a.out, sp, st)

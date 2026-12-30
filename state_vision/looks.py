@@ -15,7 +15,7 @@ that is built differently is still new to the network. The storm's tiles are lef
 import argparse
 import numpy as np
 from state_vision.data import C, H, K, SCALE, TILE, W, X0, names, read, tile_map
-from obs_v5 import SEG
+from realgame.obs_v5 import SEG
 
 SURFACES = ("kept", "ground", "wall", "crate", "bush", "water", "outside")
 OF = np.array([dict(indestructible=2, bouncer=2, gravity=2, destructible_wall=3, fragile_wall=3, destructible=3, power_box=3, bush=4, faded_bush=4, water=5, poison=0, out_of_bounds=6).get(n, 1) for n in SEG], np.uint8)

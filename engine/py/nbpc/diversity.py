@@ -32,7 +32,7 @@ def _rows(name, live=None):
     hdr = rows[0]
     out = [dict(zip(hdr, r)) for r in rows[2:]]
     if _live(live):
-        import live_numbers   # bsrl-sim's repo root (run from there)
+        from realgame import live_numbers   # bsrl-sim's (its repo root is on the path)
         live_numbers.apply(name, out)
     return out
 

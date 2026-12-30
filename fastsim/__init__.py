@@ -125,7 +125,7 @@ def map_rows(loc, rs, T):
 @functools.lru_cache(None)
 def maps():
     """the shipped Solo Showdown maps, in env_v5.locations() order"""
-    import env_v5 as E
+    from realgame import env_v5 as E
     from nbpc import diversity as D
     T = {r["TileCode"]: r for _, (_, r) in D.table("tiles.csv").items()}
     return [map_rows(l, D.map_reference(l)[1], T) for l in E.locations()]

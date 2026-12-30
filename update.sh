@@ -6,7 +6,7 @@
 #
 #   on main         fast-forwards to origin/main (stops if your main has commits of its own)
 #   on a branch     merges origin/main into it (stops, merge undone, on a conflict)
-#   --check         afterwards runs the self-checks that need no battle (AGENTS.md "Checks", README "Self-checks") and
+#   --check         afterwards runs the self-checks that need no battle (python -m checks) and
 #                   engine/patches/check_chain.sh (the patch series replays and gives engine/)
 #   --apt           also installs system packages (setup.sh without --no-apt)
 #   --no-python     passed to setup.sh: leave the venv alone
@@ -47,17 +47,11 @@ main() {
   if [ $CHECK = 1 ]; then
     say "self-checks (no battle)"
     set +eu +o pipefail; source env.sh; set -eu -o pipefail   # env.sh is written for an interactive shell
-    fail=0
-    for m in "-m obs_v5" "-m intent" "-m planner" "-m rule_player" "-m judgment.params" "-m roles" "-m env_v5 --check" \
-             "-m super_audit --check" "-m star_check --check" "-m gadget_check --check" "-m hyper_check --check" \
-             "-m check_scene" "-m charge_check --check" "-m bolt_check --check" "-m rail_check --check" "-m meeple_check --check" "-m nani_check --check" "-m live_numbers" "-m live_numbers_check --check" "-m sp1_check --check" "-m sp2_check --check" "-m sp3_check --check" "-m sp4_check --check" "-m sp5_check --check" "-m sp6_check --check" "-m nori_check --check" "-m pierce_check --check" "-m berry_check --check" "-m chester_check --check" "-m damian_check --check" "-m ash_check --check" "-m clancy_check --check" "-m doug_check --check" "-m draco_check --check" "-m gigi_check --check" "-m glowy_check --check" "-m pearl_check --check" "-m gray_check --check" "-m surge_check --check" "-m jae_yong_check --check" "-m fury_check --check" "-m v70_port --check" "-m newbrawl_check --check" "-m newbrawl_kit_check --check" "-m newbrawl_check2 --check" "-m ladder --check" "-m state_vision.score" "-m state_vision.review" "-m state_vision.labels" "-m state_vision.net" "-m state_vision.pack" "-m state_vision.tune" "-m state_vision.tells" "-m state_vision.looks" "-m fastsim.host --check" "-m state_vision.train --check" "-m state_vision.data --check" "-m fastsim" "-m fastsim.graph_check" "-m fastsim.export --check" "-m fastsim.locate" "-m fastsim.tryout" "-m fastsim.race --check" "-m fastsim.judge --check" "-m fastsim.numbers --check" "-m fastsim.loadout --check" "-m fastsim.tape --check" "-m fastsim.drift --check" "-m fastsim.copyai --check" "-m fastsim.openings" "-m showdown_check --check" "-m live_check --check" "-m status_check --check" "-m status_label_check --check" "-m behavior_spec" "-m behavior_check --check" \
-             "-m star_audit --check" "-m gear_check --check" "-m desc_audit --check" "-m desc_values --check"; do
-      if out=$(python $m 2>&1); then echo "ok    python $m"; else echo "FAIL  python $m"; echo "$out" | tail -5; fail=1; fi
-    done
+    fail=0; python -m checks || fail=1
     # the patch chain replays on the fold commit and gives engine/ (skips itself without git history)
     if out=$(engine/patches/check_chain.sh 2>&1); then echo "ok    ${out#check_chain: }"; else echo "FAIL  engine/patches/check_chain.sh"; echo "$out" | tail -5; fail=1; fi
     [ $fail = 0 ] || exit 1
   fi
-  [ $CHECK = 0 ] || { say "done"; echo "Host checks (boot the game, 60-90 s each): source env.sh && python -m live_check --n 2 --minutes 8"; }
+  [ $CHECK = 0 ] || { say "done"; echo "Host checks (boot the game, 60-90 s each): source env.sh && python -m checks.live_check --n 2 --minutes 8"; }
 }
 main "$@"; exit
