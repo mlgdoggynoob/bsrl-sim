@@ -77,7 +77,7 @@ super_role: finisher (homing 2000 burst) + zone (mines on objectives). Summon in
 1. https://brawlstars.fandom.com/wiki/Tick (fandom (stored copy), history to 10/9/20): mines, 2 s fuse, head text, star powers, gadget.
 2. https://brawlify.com/brawlers/detail/Tick (stored copy, undated): HP 2200, mine 680, head 2000 / 1600 HP / 4 tiles/s, range 8.67.
 3. https://seemeta.com/en/brawl-stars/balance-changes (Dec 2026): no Tick change listed.
-4. Repo: notes/issue63.md (ClusterMine fuse fix, 3 pops), notes/issue19-final.md, notes/issue47.md, engine/native/loader/hyper.c, spawnfix.c.
+4. Repo: notes/history/issue63.md (ClusterMine fuse fix, 3 pops), notes/issue19-final.md, notes/issue47.md, engine/native/loader/hyper.c, spawnfix.c.
 5. Failed: seemeta brawler pages (no Tick card); WebSearch (budget used up).
 
 SUMMARY | Tick | ClusterBombDude | values confirmed=5 unconfirmed=10 | behaviours confirmed=3 single-source=7 no-source=1 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=0 med=0 low=3 | top: HP 2400 in sim vs 2200 on an old brawlify copy

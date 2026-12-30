@@ -45,7 +45,7 @@ consistent with a build from about July 8 - Aug 4 2026 [confirmed: official note
 - Lobbed over walls; a gravity well pulls every enemy within 4 tiles toward its centre for 0.7 s, then explodes, damaging and breaking walls [confirmed: [1] + table rows]. sim: damage works (superfix.c re-applies the DelayedDamage area after CustomValue 700 ms; host-verified list in .task-notes); the pull (Pushback area, strength -150) is not shown measured anywhere (needs measurement).
 - Pull goes through walls? not stated [unconfirmed: tried fandom, noff]. sim: unknown.
 - Black Portal / Healing Shade star powers: a shadow Tara spawns with the super (attacks, or heals the closest ally) [confirmed: [1] + traits.csv Tara1 SpawnCharacterOnUlti BlackHolePet]. sim: unknown (pet rows present; not measured).
-- Support From Beyond gadget: 3 weak shadows for 6 s [confirmed: [4] + notes/issue46_b34.md measured, retired by tick 127]. sim: has it.
+- Support From Beyond gadget: 3 weak shadows for 6 s [confirmed: [4] + notes/history/issue46_b34.md measured, retired by tick 127]. sim: has it.
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status | same as another brawler's rule? |
@@ -81,6 +81,6 @@ Rule sketches:
 4. https://www.noff.gg/brawl-stars/brawler/tara - noff (stored copy, 22 Oct 2026): HP 3300, 3 x 480, super 800, hypercharge.
 5. https://seemeta.com/en/brawl-stars/balance-changes - aggregator, Feb-Sep 2026 entries (same Tara changes).
 6. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ - official, 11 Nov 2026: no Tara change.
-7. Repo: engine/native/loader/superfix.c, superfix_status.c; notes/issue46.md, issue46_b34.md, super_research/README.md; .task-notes host-verified list; game tables.
+7. Repo: engine/native/loader/superfix.c, superfix_status.c; notes/history/issue46.md, history/issue46_b34.md, super_research/README.md; .task-notes host-verified list; game tables.
 
 SUMMARY | Tara | BlackHole | values confirmed=9 unconfirmed=11 | behaviours confirmed=4 single-source=3 no-source=1 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=0 med=1 low=2 | top: super pull not shown to work in the sim (needs measurement)

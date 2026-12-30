@@ -35,7 +35,7 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
   as one key, finds nothing, so melee = not p) -> observation mismatch.
 - Walls block the shots (no Indirect, no bounce) [single-source (wiki-only): table; no source says otherwise]; sim: same.
 - While transformed the weapon swaps to MagicalGirlWeaponTransformed (see Super) [confirmed: official "main attack
-  changes shape" + table SecondarySkill]; sim: has it (MountUp swap, notes/issue19-leftovers.md measured the
+  changes shape" + table SecondarySkill]; sim: has it (MountUp swap, notes/history/issue19-leftovers.md measured the
   transformed weapon's reload).
 - Mystical Starr Technique star power: the shots also heal teammates (384 at lvl 11) and charge super by healing
   [confirmed: seemeta + official card text]; sim: missing (notes/issue47.md MagicalGirl_unique_2, no host hook).
@@ -55,7 +55,7 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
 
 **How it works**
 - A short dash toward the aim that hits enemies on the path for 300 [confirmed: official + mumuplayer + table Charge];
-  sim: has it (env.c charge contact, x2 at power 11; notes/issue19-leftovers.md "super dealt 600").
+  sim: has it (env.c charge contact, x2 at power 11; notes/history/issue19-leftovers.md "super dealt 600").
 - After the dash she is transformed for 7 s: +25 % speed, 30 % lifesteal on all damage, sword weapon [confirmed:
   official + mumuplayer + table]; sim: has it (superfix_status.c runs the MountUp tick, superfix_cc.c swaps the weapon;
   lifesteal measured).
@@ -67,7 +67,7 @@ Build note: this table holds Starr Nova's 8 Jul 2026 changes (attack 540 -> 480)
   [confirmed: official 4 Aug 2026 + seemeta]; sim: missing (notes/issue47.md MagicalGirl_unique_1).
 - Hypercharge: invulnerable while dashing and near-unlimited ammo while transformed [confirmed: brawlplanet + table
   MagicalGirlShieldOvercharged 100 % shield, CancelOnChargeEnd; MagicalGirlUltiStatusOvercharged reload -90 %]; sim: has
-  both (reload measured in notes/issue19-leftovers.md; shield ends at dash end, .task-notes hyper-wave4/c1.md).
+  both (reload measured in notes/history/issue19-leftovers.md; shield ends at dash end, .task-notes hyper-wave4/c1.md).
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status | same as another rule? |
@@ -112,7 +112,7 @@ transformed). Not an escape: the form is melee.
 6. https://www.brawlplanet.com/brawlers/starr_nova (Dec 2026): 3700, 480, 5.7 tiles, 1.6 s, hypercharge text.
 7. https://www.mumuplayer.com/blog/brawl-stars-starr-nova-guide.html (5 Jun 2026): pierce, dash 300, 7 s, +25 % speed, 30 % lifesteal, 135 degree sword.
 8. https://gamingonphone.com/guides/brawl-stars-starr-nova-guide-attacks-star-power-gadgets-hypercharge-gears-and-more/ (22 May 2026): two waves, piercing.
-9. Repo: notes/issue19-leftovers.md, notes/issue47.md, superfix_status.c, superfix_cc.c, obs_v5.py brawler_stats, game tables (skills, status_effects, character_components).
+9. Repo: notes/history/issue19-leftovers.md, notes/issue47.md, superfix_status.c, superfix_cc.c, obs_v5.py brawler_stats, game tables (skills, status_effects, character_components).
 10. Failed: noff.gg (client_error), lootbar.com (client_error).
 
 SUMMARY | Starr Nova | MagicalGirl | values confirmed=11 unconfirmed=10 | behaviours confirmed=9 single-source=3 no-source=1 | custom rules=5 (sim has=3 wrong=0 missing=2 unknown=0) | mismatches high=0 med=3 low=3 | top: obs_v5 marks her melee with speed 0; she fires piercing 5.67-tile shots

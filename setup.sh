@@ -85,4 +85,4 @@ WANT=$(cut -d' ' -f1 "$ENG/native/LIBG_SHA256"); HAVE=$(sha256sum "$ENG/game/lib
 echo "game files ok"
 
 say "done"
-echo "Next:  source env.sh && python -m obs_v5 && python -m env_v5 --check && python -m live_check --n 2 --minutes 8"
+echo "Next:  source env.sh && python -m checks && python -m checks.live_check --n 2 --minutes 8"

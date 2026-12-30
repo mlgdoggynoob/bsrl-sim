@@ -1,17 +1,20 @@
 # Fast practice version (`fastsim/`): why, what it copies, what it proved
 
-Branch `claude/pro-agent-plan-6zvi86`, 2026-12-26. Asked by the owner: rethink the RL setup from the ground up.
+What the policy sees, the exam's modes and the ways of practicing changed on Dec 29 (`brawlnet.md`): `pixels_today`, `pixels_looks`, `pixels_state` are one mode `pixels` now, `linkid0` is
+`link_id0`, `--signals` is gone. The numbers below were measured before that.
+
+First version 2026-12-26. Asked by the owner: rethink the RL setup from the ground up. The results below are dated runs; new results go to `docs/EXPERIMENTS.md`, one row each.
 
 ## Why
 
-The trainer plays the real game (libg under qemu) for every decision. In a 4-core container two hosts give 3,209 decisions/s
+The old trainer (removed Dec 29) played the real game (libg under qemu) for every decision. In a 4-core container two hosts give 3,209 decisions/s
 with random actions, and boots take 2-5 minutes. Agents that reached a high level in comparable games needed about a billion
-decisions. The rest of the old layout has limits of its own:
+decisions. The rest of the old layout had limits of its own:
 
-- ObsV5's self row (8) and cond (37) hold no map position, clock or gas timer; nirkt's state2 vector had all three.
-- Nothing keeps where an enemy was last seen but the GRU, trained through 8 decisions (0.8 s).
-- 360 aim bins; every trade costs more than it earns (1,000 dealt = 0.5, 1,000 lost = 1.0).
-- BC and the KL anchor copy the native AI's Piper: place 6.81, 2 % wins on mixed battles.
+- ObsV5's self row (8) and cond (37) held no map position, clock or gas timer; nirkt's state2 vector had all three.
+- Nothing kept where an enemy was last seen but the GRU, trained through 8 decisions (0.8 s).
+- 360 aim bins; every trade cost more than it earned (1,000 dealt = 0.5, 1,000 lost = 1.0).
+- BC and the KL anchor copied the native AI's Piper: place 6.81, 2 % wins on mixed battles.
 
 ## What fastsim does (second version, after the owner's "make it as close to showdown as we get")
 
@@ -126,13 +129,11 @@ by host build, and is left out for every mode, then and in later runs (delete th
 was dropped without a retry or a word, so a run could end with fewer rows than asked.
 
     # WSL, in ~/bsrl-sim after `source env.sh`; the files are the owner's
-    DET=/path/det_v8.onnx SEG=/path/seg_v6.onnx P=work/onnx/piper_fast.onnx B=../bsrl
-    # today's eyes, det + seg on every tick, and the state network: the same 60 battles each
-    python -m fastsim.host --mode pixels_today --also pixels_looks,pixels_state --want 60 --n 4 --name old --onnx $P --eyes work/onnx/sv_full.onnx,$DET,$SEG --bot $B
+    P=work/onnx/piper_fast.onnx B=../bsrl
+    # the picture, and perfect eyes on the same 60 battles
+    python -m fastsim.host --mode pixels --also link --want 60 --n 4 --name old --onnx $P --eyes BrawlNet.onnx --bot $B
     # a new network on those battles; its table starts with the old rows
-    python -m fastsim.host --mode pixels_state --want 60 --n 4 --name new --vs old_pixels_state,old_pixels_looks,old_pixels_today --onnx $P --eyes work/onnx/NEW.onnx,$DET,$SEG --bot $B
-    # perfect eyes on the same battles, not drawn
-    python -m fastsim.host --mode link --want 60 --drawn 1 --n 4 --name old --onnx $P --bot $B
+    python -m fastsim.host --mode pixels --want 60 --n 4 --name new --vs old_pixels --onnx $P --eyes NEW.onnx --bot $B
 
 Undrawn modes in a run with `--drawn 1` play the drawn kits and save their rows as `*_drawn`; add `old_link_drawn` to `--vs` to see them.
 

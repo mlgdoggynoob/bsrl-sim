@@ -34,6 +34,12 @@ touched=$(for p in $names; do grep -h '^+++ ' "$ROOT/engine/patches/$p.patch"; d
 want=$( { git ls-files engine | sed 's#^engine/##' | grep -v -e '^patches/' -e '\.md$'; echo "$touched"; } | sort -u)
 bad=0
 for f in $want; do
+  # a link (loader/inc/*) is compared by its target; some tar versions unpack one as a plain file that holds the target
+  if [ -L "engine/$f" ]; then
+    if [ -L "$T/engine/$f" ]; then t=$(readlink "$T/engine/$f"); else t=$(cat "$T/engine/$f" 2>/dev/null); fi
+    [ "$t" = "$(readlink "engine/$f")" ] || { echo "check_chain: MISMATCH  link engine/$f"; bad=1; }
+    continue
+  fi
   [ -f "engine/$f" ] || [ -f "$T/engine/$f" ] || continue
   if [ ! -f "$T/engine/$f" ]; then echo "check_chain: MISMATCH  engine/$f exists, the chain does not make it"; bad=1
   elif [ ! -f "engine/$f" ]; then echo "check_chain: MISMATCH  the chain makes engine/$f, the working tree lacks it"; bad=1

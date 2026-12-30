@@ -41,7 +41,7 @@
 |---|---|---|---|---|
 | damage per slash | "high" | 1300 (SamuraiUlti) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiUlti Damage = 1300 (2600 lvl 11)] |
 | throw range | not given | 7.33 tiles (CastingRange 22), lobbed (Indirect) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: table only, skills SamuraiUlti CastingRange = 22 (7.33 tiles)] |
-| slashes | 2, a cross | X of 2 lines at +-45 deg to the throw (superfix) | yes (count) | [confirmed] fandom [2] + notes/broken_supers.md |
+| slashes | 2, a cross | X of 2 lines at +-45 deg to the throw (superfix) | yes (count) | [confirmed] fandom [2] + notes/history/broken_supers.md |
 | slash length | not given (+30 % with Studied the Blade) | 600 u each way = 4 tiles a line (host guess) | ? | [unconfirmed: tried fandom, brawlplanet] [v68 table: not in tables; 600 u is a host guess; no length field. Star power +30 % = cards Samurai_unique Value 30] |
 | slash width | not given | 250 u half-width incl. victim radius (host guess) | ? | [unconfirmed: tried fandom] [v68 table: not in tables; 250 u half-width is a host guess; area row has only TimeMs and Type] |
 | hits at the centre | both slashes (implied) | once per area | no | [wiki-only: fandom [2] "targets in the center for maximum damage"] [v68 table: not in tables; hits per target at the centre is server logic; no count field on the area] |
@@ -80,7 +80,7 @@ Rule sketches:
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
 | cross centre damage | one hit (1300) for any target in the X | centre hit by both slashes (2600) | fandom (implied) | med | superfix guess |
-| slash length / width | 600 u each way, 250 u half-width | not documented (+30 % with Studied the Blade) | broken_supers.md "guess" | med | superfix guess |
+| slash length / width | 600 u each way, 250 u half-width | not documented (+30 % with Studied the Blade) | history/broken_supers.md "guess" | med | superfix guess |
 | Studied the Blade | likely no effect on the host's X | +30 % slice length | fandom, desc_audit | low | superfix guess (fixed size) |
 | heal from shields | may heal from hitting shields | no longer, 1 Sep 2026 | official Aug 2026 notes | low | patch after 68.278.1 |
 | super dash vs walls | may be cut by walls on big maps | fixed 11 Nov 2026 | official Nov 2026 notes | low | patch after 68.278.1 |
@@ -96,8 +96,8 @@ back to his start).
   he can be damaged; damage at the cross centre; Studied the Blade on the host's X; dash stop at walls.
 
 ## 8. Sources
-1. Repo: sim_cards/Samurai.md; notes/broken_supers.md; engine/native/loader/superfix_moves.c (SLASH_H 600, SLASH_W 250),
-   superfix_status.c; notes/issue46.md, issue47.md, desc_audit.md; .task-notes/hyper-wave4/c5.md (pull measured).
+1. Repo: sim_cards/Samurai.md; notes/history/broken_supers.md; engine/native/loader/superfix_moves.c (SLASH_H 600, SLASH_W 250),
+   superfix_status.c; notes/history/issue46.md, issue47.md, desc_audit.md; .task-notes/hyper-wave4/c5.md (pull measured).
 2. https://brawlstars.fandom.com/wiki/Kenji - fandom (stored copy): text, 35 % lifesteal, cross order, invulnerable,
    history to 16 Dec 2025 (HP 3800 -> 4000, reload 0.8 -> 1 s, super charge -35 %, hypercharge pull 5 tiles).
 3. https://www.brawlplanet.com/brawlers/kenji - brawlplanet (Dec 2026): HP 4000, 750, 2.7 tiles, 1 s, speed 855 (site scale).

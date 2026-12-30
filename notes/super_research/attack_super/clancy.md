@@ -96,6 +96,6 @@ Rule sketches
 6. https://www.noff.gg/brawl-stars/brawler/clancy : stages, stage 3 super +26 %.
 7. https://gamewith.net/brawl-stars/48055 : old copy (2025): 600 dmg, 16 super bullets; partly garbled.
 8. https://metaforge.app/brawlstars/brawlers/clancy : FAILED (client error).
-9. Repo: sim card Crab.md; engine/native/loader/gadget.c (token counter note, DASH_RELOAD); notes/issue46_b34.md; notes/issue47.md; .task-notes/hyper-wave4/c2.md.
+9. Repo: sim card Crab.md; engine/native/loader/gadget.c (token counter note, DASH_RELOAD); notes/history/issue46_b34.md; notes/issue47.md; .task-notes/hyper-wave4/c2.md.
 
 SUMMARY | Clancy | Crab | values confirmed=10 unconfirmed=12 | behaviours confirmed=4 single-source=6 no-source=0 | custom rules=4 (sim has=1 wrong=0 missing=1 unknown=2) | mismatches high=1 med=1 low=1 | top: stage/token system likely missing in host (no token counter): stuck at stage 1

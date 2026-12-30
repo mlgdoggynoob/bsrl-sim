@@ -88,6 +88,6 @@ Rule sketches
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ : 8 Jul 2026 Rocket No. 4 Buffie, Rocket Barrage gadget, Buffie reworks.
 6. https://seemeta.com/en/brawl-stars/balance-changes : 16 Sep 2026 Rocket Laces 20 -> 22 s, super charge 80 -> 70; 1 Sep Buffie 60 -> 40 %.
 7. https://timesaver.gg/blog/brawl-stars-september-2026-balance-changes : 1 Sep 2026 Buffie damage 60 -> 40 %.
-8. Repo: sim card RocketGirl.md; notes/issue46_b34.md, issue47.md, desc_audit.md; engine/native/loader/hyper.c; .task-notes/hyper-wave4/c1.md.
+8. Repo: sim card RocketGirl.md; notes/history/issue46_b34.md, issue47.md, desc_audit.md; engine/native/loader/hyper.c; .task-notes/hyper-wave4/c1.md.
 
 SUMMARY | Brock | RocketGirl | values confirmed=9 unconfirmed=12 | behaviours confirmed=7 single-source=5 no-source=0 | custom rules=5 (sim has=4 wrong=0 missing=0 unknown=1) | mismatches high=0 med=0 low=5 | top: none high; super charge 80->70 (16 Sep 2026) not in table

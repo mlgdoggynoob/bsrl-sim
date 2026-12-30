@@ -1,7 +1,7 @@
 """Do the trainer's CUDA graphs (fastsim.train --graph 1) compute what the plain code does?
 
-    python -m fastsim.graph_check       # a card and the game tables; about 20 s
-Every replay of a short run is preceded by the plain function on the same state, and the two results compared: the policy step by its
+    python -m fastsim.graph_check       # a card and the game tables; about 40 s
+Every replay of two short runs (plain, and with the options that change practice) is preceded by the plain function on the same state, and the two results compared: the policy step by its
 values and by the log-probs of the actions it drew, the advantages, and the weights after a gradient step. Then the rollout as the
 update reads it: every stored action must get the log-prob it was drawn with, or an update starts from a wrong ratio and KL."""
 import shutil, torch
@@ -30,7 +30,7 @@ def main():
             worst["gradient step"] = max(worst.get("gradient step", 0.), d(a, ts) / d(a, was))      # difference as a share of the step
         return {"policy": policy, "gae": gae}.get(f.__name__, step), out
     T.graphed = graphed
-    try: T.train(T.args("--run _graph --minutes 1000 --snap-min 1e9 --save-min 1e9 --envs 256 --mb 2048 --updates 6 --graph 1".split()), quiet=True)
+    try: [T.train(T.args(("--run _graph --minutes 1000 --snap-min 1e9 --save-min 1e9 --envs 256 --mb 2048 --updates 6 --graph 1 " + more).split()), quiet=True) for more in ("", "--teach .02 --p-late .3 --hard .5 --mirror .5 --weak-maps .5")]
     finally: T.graphed = plain; shutil.rmtree(T.work("_graph"), ignore_errors=True)
     print({k: round(x, 5) for k, x in worst.items()}); assert len(worst) == 5 and worst["advantage"] < 1e-3 and worst["value"] < .05 and worst["log-prob"] < .1 and worst["stored log-prob"] < .1 and worst["gradient step"] < .05, worst
     print("graph_check ok")

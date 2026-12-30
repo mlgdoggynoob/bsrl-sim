@@ -97,7 +97,7 @@ Rule sketches:
 5. S5 official notes Feb 2026, Apr 2026, Nov 2026: no Charlie change; Oct 2025 / June 2025 pages empty.
 6. Game tables: skills.csv, projectiles_logic.csv, characters.csv, area_effects_logic.csv, status_effects_logic.csv,
    localization/texts.csv.
-7. Repo: hyper.c (pets of a hypercharged super), notes/issue46_b34.md, issue47.md, desc_audit.md.
+7. Repo: hyper.c (pets of a hypercharged super), notes/history/issue46_b34.md, issue47.md, desc_audit.md.
 8. FAILED: https://brawlstars.fandom.com/wiki/Finx (fandom client_error, not retried for Charlie);
    https://www.noff.gg/brawl-stars/brawler/charlie (client_error); WebSearch budget used up.
 

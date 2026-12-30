@@ -32,7 +32,7 @@
   for the shot; table for the move]. Sim: client attack, same.
 - A hit spawns one note that orbits her (chain bullet AxeJugglerProjectile2, ExecuteChainSpecialCase 4), up to 3; a hit
   with 3 notes refreshes the oldest [single-source (wiki-only): sportskeeda [9]]. Sim: has the ring (hyper.c circle_travel, TravelType 8,
-  notes/issue63.md "Melodie works"); the refresh rule unknown.
+  notes/history/issue63.md "Melodie works"); the refresh rule unknown.
 - A miss removes one orbiting note [single-source (wiki-only): sportskeeda [9]]. Sim: unknown.
 - Each note damages enemies it passes through on its orbit, for 2x the shot's damage [confirmed: official Nov 2026 notes
   + clutchpoints table]. Sim: has it (circling projectiles hit), but the orbit speed is a host guess, so hits per lap
@@ -95,7 +95,7 @@ gets her out). Not a finisher by itself: damage depends on notes held.
 
 ## 8. Sources
 1. Repo: sim_cards/AxeJuggler.md; engine/native/loader/hyper.c (circle_travel, hyper_axe_card); notes/issue47.md,
-   issue63.md, issue46.md, desc_audit.md; .task-notes/hyper-wave4/c4.md.
+   history/issue63.md, history/issue46.md, desc_audit.md; .task-notes/hyper-wave4/c4.md.
 2. https://gamewith.net/brawl-stars/48059 - gamewith (stored copy, updated 8 Jun 2025): 460 dmg, 3 super uses, Mythic, hypercharge 3 x 300.
 3. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official, 1 Sep 2026: HP 3800 -> 4000, Perfect Pitch buffs.
 4. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ - official, 11 Nov 2026: 460 -> 500, note 920 -> 1000, super charges kept on death.

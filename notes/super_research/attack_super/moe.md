@@ -51,7 +51,7 @@
 **How it works**
 - Dives underground toward the aim; immune to damage except status / damage over time while under [confirmed: fandom +
   sim env.c untouchable through libg 0xb5033c]. Sim: has it (DoT exception unknown).
-- Goes straight through obstacles [single-source (wiki-only): fandom]. Sim: the dive follows the pathfinder (notes/broken_supers.md
+- Goes straight through obstacles [single-source (wiki-only): fandom]. Sim: the dive follows the pathfinder (notes/history/broken_supers.md
   guess), so it routes round walls -> has it wrong.
 - Damages enemies along the path [confirmed: fandom + sportskeeda]. Sim: missing (env.c skips type 22 contact hits).
 - Surfaces with an area hit and knockback, hitting enemies behind walls too [single-source (wiki-only) for the walls part: fandom]. Sim:
@@ -61,9 +61,9 @@
   [single-source (wiki-only): fandom]. Sim: change to DiggerDrill done by dig_change (superfix); the drill weapon is client code, unmeasured.
 - Driller super "Bail Out" turns him back early; ammo fraction is kept [single-source (wiki-only): fandom]. Sim: DiggerDrill has
   UltiChargeInitial 100 and an UltimateSkill; whether the bail-out works is unknown; the timer change-back is shipped code.
-- Power cubes and their HP follow the character change [confirmed: notes/broken_supers.md env_char_changed]. Sim: has it.
+- Power cubes and their HP follow the character change [confirmed: notes/history/broken_supers.md env_char_changed]. Sim: has it.
 - Gadget Rat Race: Driller dashes 3.33 tiles, breaks walls, knocks back [confirmed: fandom + gamewith + desc_audit].
-  Sim: the dash moves; walls / push not modelled (notes/issue46_b34.md).
+  Sim: the dash moves; walls / push not modelled (notes/history/issue46_b34.md).
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status | same as another rule? |
@@ -105,7 +105,7 @@ dive away while untouchable). Not a finisher: 600 lvl 1 is low.
 4. https://www.sportskeeda.com/esports/moe-brawl-stars-main-attack-super - pre-release (Aug 2024): path hit 1640, surface 3280, HP 6400 lvl 11.
 5. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-june-2025/ - hypercharge "longer range and lasts longer".
 6. Supercell notes Oct/Nov 2025 (only: hypercharged super uses ammo at once, Nov 12 2025, before the build), Feb/Mar 2026, Apr/May 2026, Jun/Aug 2026, Aug/Sep 2026, Nov 2026: no other Moe balance change.
-7. Repo: notes/broken_supers.md, engine/native/loader/env.c dig_change, hyper.c CT_DIGGER, notes/desc_audit.md, notes/issue47.md.
+7. Repo: notes/history/broken_supers.md, engine/native/loader/env.c dig_change, hyper.c CT_DIGGER, notes/desc_audit.md, notes/issue47.md.
 8. Failed: noff.gg Moe page (client error).
 
 SUMMARY | Moe | Digger | values confirmed=7 unconfirmed=12 | behaviours confirmed=6 single-source=8 no-source=0 | custom rules=5 (sim has=1 wrong=1 missing=0 unknown=3) | mismatches high=0 med=2 low=3 | top: super dive has no path damage and routes round walls

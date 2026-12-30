@@ -34,7 +34,7 @@
 - Parasitism star power: heals Glowy 50 % of tether damage; Biotic Ecosystem: enemy -20 % damage, mate +20 % while both
   tethers hold [confirmed: S1 + S3 + table statuses 20 %]; sim: not handed out (issue47.md).
 - More Lumens gadget: doubles tether rates for 2.5 s [confirmed: S1 + desc_audit]; sim: not modelled (gadget.c).
-  Slippery Savior dash-heal: sim has it (moved 1300 u, healed 2500, notes/issue46_b34.md).
+  Slippery Savior dash-heal: sim has it (moved 1300 u, healed 2500, notes/history/issue46_b34.md).
 
 ## 3. Super: Creep From The Deep
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
@@ -51,7 +51,7 @@
 **How it works**
 - A short-range wide cone of 4 piercing shots; each enemy is damaged once [confirmed: S1 + S2 + sim card].
 - Enemies facing Glowy when hit are feared 2 s: they run away and cannot attack, use a super or hypercharge
-  [confirmed: S2 + S3]. Sim: has it (status_check scene 8: the feared target moves away and stops firing; notes/issue19-leftovers.md).
+  [confirmed: S2 + S3]. Sim: has it (status_check scene 8: the feared target moves away and stops firing; notes/history/issue19-leftovers.md).
 - Enemies not facing him are only slowed [single-source (community): S3]. Sim: the slow status is on the projectile for all hits (sim: unknown for the facing split of the slow).
 - The fear ends early if Glowy dies [single-source (community): S3]. Sim: unknown.
 - Hypercharge You Need A Friend: the super surrounds Glowy (full circle) and fears everyone hit, who take extra damage
@@ -95,7 +95,7 @@ Rule sketches
 4. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-april-2026/ - official (Apr 2026): range 20 -> 22.
 5. https://supercell.com/en/games/brawlstars/pt/blog/release-notes/notas-de-lancamento-fevereiro-de-2026/ - official (Feb / 30 Mar 2026): range 24 -> 20, Arena-only health.
 6. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ and .../release-notes-august-2026/ - official: no Glowy balance lines.
-7. Repo: sim_cards/Mender.md, notes/desc_audit.md, notes/issue19-leftovers.md, notes/issue46_b34.md, notes/issue47.md,
+7. Repo: sim_cards/Mender.md, notes/desc_audit.md, notes/history/issue19-leftovers.md, notes/history/issue46_b34.md, notes/issue47.md,
    status_check.py, engine/native/loader/gadget.c, hyper.c, game tables character_components_logic.csv and status_effects_logic.csv.
 
 SUMMARY | Glowy | Mender | values confirmed=12 unconfirmed=11 | behaviours confirmed=9 single-source=2 no-source=0 | custom rules=5 (sim has=2 wrong=0 missing=0 unknown=3) | mismatches high=1 med=0 low=2 | top: tether damage/heal over time probably not modelled; sim shows hit only

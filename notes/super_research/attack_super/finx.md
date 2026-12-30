@@ -94,7 +94,7 @@ Rule sketches:
 4. https://seemeta.com/en/brawl-stars/balance-changes - no Finx change listed; official Feb, June, Nov 2026 notes: none.
 5. Game tables: skills.csv, projectiles_logic.csv, area_effects_logic.csv, status_effects_logic.csv, characters.csv,
    localization/texts.csv.
-6. Repo: obs_v5.py brawler_stats, superfix_status.c, gadget.c, notes/issue46.md, issue47.md, desc_audit.md;
+6. Repo: obs_v5.py brawler_stats, superfix_status.c, gadget.c, notes/history/issue46.md, issue47.md, desc_audit.md;
    /mnt/project-files/.task-notes/hyper-wave4/c3.md.
 7. FAILED: https://brawlstars.fandom.com/wiki/Finx (client_error); https://brawlify.com/brawlers/detail/Finx
    (client_error); https://www.noff.gg/brawl-stars/brawler/finx (client_error); WebSearch budget used up.

@@ -30,7 +30,7 @@
   [single-source (wiki-only): S2]. Sim: same.
 - On a miss the pouch ends at range without bursting [unconfirmed: tried S1, S2]. Sim: client code.
 - Walls block pouch and coins; her own Salty Barrel (gadget) can be shot to burst the pouch [confirmed: S1 + S5 gadget text].
-  Sim: barrel summon works (notes/issue46_b34.md: barrel took the target's shot); bursting on it not measured.
+  Sim: barrel summon works (notes/history/issue46_b34.md: barrel took the target's shot); bursting on it not measured.
 - Star Power Heavy Coffers (40 % wider cone after each hit) [confirmed: S1 + S5]. Sim: missing (card off, notes/issue47.md).
 
 ## 3. Super: Old Lobber
@@ -56,7 +56,7 @@
   turret auto-attack; has it (burn area as a skin AreaEffect2; not measured).
 - Slow, dodgeable shots: they punish campers and enemies who stand still [single-source (wiki-only): S2]. Sim: same physics.
 - A new cannon replaces the old one [single-source (wiki-only): S2]. Sim: MaxSpawns 1 in libg.
-- Gadget Trusty Spyglass: cannon fires at every visible enemy in range [confirmed: S1 + S5]. Sim: masked (notes/issue46.md: turret rules).
+- Gadget Trusty Spyglass: cannon fires at every visible enemy in range [confirmed: S1 + S5]. Sim: masked (notes/history/issue46.md: turret rules).
 - Hypercharge: overcharged cannonballs come in a volley [confirmed: S5 text]. Sim: has it (hyper.c Value4 volley of 5 on a
   450-u ring; spread is a guess).
 
@@ -94,6 +94,6 @@ super_role: **summon** + **zone** (a long-range turret that shoots over walls; a
 3. https://liquipedia.net/brawlstars/Penny - failed (client_error).
 4. https://seemeta.com/en/brawl-stars/balance-changes - no Penny entries (fetched 2026-12-08).
 5. Game tables of the sim build: skills.csv, characters.csv, projectiles_logic.csv, projectiles_skin.csv, area_effects_logic.csv, cards.csv, localization/texts.csv.
-6. Repo: notes/issue22.md, notes/issue46.md, notes/issue46_b34.md, notes/issue47.md, engine/native/loader/hyper.c (pet_volley).
+6. Repo: notes/issue22.md, notes/history/issue46.md, notes/history/issue46_b34.md, notes/issue47.md, engine/native/loader/hyper.c (pet_volley).
 
 SUMMARY | Penny | ArtilleryDude | values confirmed=12 unconfirmed=13 | behaviours confirmed=8 single-source=3 no-source=1 | custom rules=3 (sim has=2 wrong=1 missing=0 unknown=0) | mismatches high=0 med=1 low=3 | top: cannon HP 3400 in sim (data hp); live 6800 at lvl 11

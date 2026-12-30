@@ -90,7 +90,7 @@ def tables():
     shot: + lob, width (tiles) | area: + radius (tiles), hurts, slows, heals, seconds, had an old label, one flash | item: + area row or None (what it sets off), goes off by itself | char: moves, shoots"""
     import csv
     from nbpc import diversity as D
-    from obs_v5 import _HARM_T, _area_lut
+    from realgame.obs_v5 import _HARM_T, _area_lut
     lut = _area_lut()[0]   # the old rule: an area counts when it does something to someone
     R = {k: [r for r in D._rows(f + ".csv", live=False) if r["Name"]] for k, f in dict(ps="projectiles_skin", pl="projectiles_logic", as_="area_effects_skin", al="area_effects_logic",
          se="status_effects_logic", it="items", ch="characters", sk="skills").items()}

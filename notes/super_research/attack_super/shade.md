@@ -5,7 +5,7 @@
 - HP: sim 3700 (lvl 11: 7400); live 3700 at the build (3500 at launch), **3400 since 11 Nov 2026** [confirmed: official
   Nov 2026 notes "3700 to 3400" [5] + brawlplanet 3700 [4] + table].
 - Move speed: sim 820 u/s (2.73 tiles/s); live "very fast" [confirmed: gamewith [2] + table]. brawlplanet lists 855
-  (site scale). Hovers over water [confirmed: clutchpoints [3] + CanWalkOverWater (notes/issue6-split-extras.md)].
+  (site scale). Hovers over water [confirmed: clutchpoints [3] + CanWalkOverWater (notes/history/issue6-split-extras.md)].
 - Trait: charges his super by being near enemies (Buzz-like radius) [confirmed: clutchpoints [3] + official Sep / Nov
   2026 notes that cut it [5][6]].
 - Playstyle: very fast melee flanker; a two-armed hug that hits through walls and doubles at the centre, and a super that
@@ -88,7 +88,7 @@ super_role: engage_dash (flank through walls) + escape_dash (leave through walls
 
 ## 8. Sources
 1. Repo: sim_cards/Ghost.md; engine/native/loader/hyper.c (hyper_dead_centre, DC_TICKS 120); notes/issue47.md,
-   issue6-split-extras.md, desc_audit.md; .task-notes/hyper-wave4/c5.md (1600 vs 3200 measured).
+   history/issue6-split-extras.md, desc_audit.md; .task-notes/hyper-wave4/c5.md (1600 vs 3200 measured).
 2. https://gamewith.net/brawl-stars/50010 - gamewith (stored copy, updated 8 Jun 2025): 800, through walls, Epic, star powers.
 3. https://clutchpoints.com/gaming/brawl-stars-shade-guide - clutchpoints (2 Jan 2025): level table 800 / centre 1600, 150 deg arc, windup, trait, water.
 4. https://www.brawlplanet.com/brawlers/shade - brawlplanet (Dec 2026, stored copy): 3700, 800, 3.7 tiles, 0.8 s, speed 855 (site scale).

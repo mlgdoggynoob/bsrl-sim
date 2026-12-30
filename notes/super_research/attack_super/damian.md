@@ -113,7 +113,7 @@ Rule sketches
 5. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026 - official, 11 Nov 2026: jump speed, punch, fire punch.
 6. https://www.fdaytalk.com/best-damian-build-brawl-stars/ - guide, 11 May 2026 (pre-May-13 values): HP, speed, per-level damage, mechanics.
 7. https://pinkcrow.net/brawl-stars/damian-brawler-from-brawl-stars/ - guide, 1 May 2026 (pre-release, unreliable); noff.gg and gamingonphone.com FAILED / empty.
-8. /home/user/bsrl-sim env.c (EdgeCrossing zone, charge_end_event), bar_fix.c, notes/broken_supers.md, issue47.md,
+8. /home/user/bsrl-sim env.c (EdgeCrossing zone, charge_end_event), bar_fix.c, notes/history/broken_supers.md, issue47.md,
    desc_audit.md; game tables csv_logic (skills, projectiles_logic, area_effects_logic, status_effects_logic,
    character_components_logic); sim card Gladiator.md.
 

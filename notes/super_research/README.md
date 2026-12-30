@@ -36,7 +36,7 @@ Piper also at high effort to compare). Web only: this container has no game file
   7.67, Bull 5.33 / **11** (the agent's unconfirmed 11-tile charge is right), Edgar 2 / 6.67, Poco 7 / 9.33, Dynamike
   super damage **2200** (the wiki's 6000 is stale).
 - Poco's heal and Sandy's cloak are BehaviorType **Attack**: planner rule 4 (attack super at a low enemy) fires them
-  today. With `--plan-roles 1` rule 4 needs the finisher role.
+  today. With `RulePlanner(roles=True)` rule 4 needs the finisher role.
 - Edgar's punch is a projectile in the tables (obs melee flag 0); Mortis is `Undertaker`.
 - Classes come from characters.csv `ClassArchetype`, so every brawler has a class default (roles.py).
 
@@ -84,7 +84,7 @@ superfix.c), not 2 s; no OBS change. The "to review in play" cases are out by th
 projectiles are one wave (DamageOnlyWithOneProj: 1240 / 750 a target; Frank's stuns 2 s), Tara's super pulls
 (BlackHoleUltiSuck PushbackStrength -150 over 4 tiles: the "pull: area super" family), Ruffs's drops a power-up
 (RuffsSupplyExplosion SpawnItem RuffsBuff, CanBePickedUp). super_finish reads a whole super's damage from a
-`super_audit.json` when `$ROLES_SUPER_AUDIT` names one (`python -m roles --audit FILE` lists who gets it); without it
+`super_audit.json` when `$ROLES_SUPER_AUDIT` names one (`python -m realgame.roles --audit FILE` lists who gets it); without it
 nothing changes. To check in play: Byron's heal_panic assumes his splash heals him too (the game text: "heals
 friendlies"); Griff's coins do more damage the farther they fly (DamagePercentStart 50 -> End 100), which point_blank's
 premise does not match.
@@ -102,6 +102,8 @@ premise does not match.
     pulls everyone in an area.
 
 ## Mechanics without a rule yet
+State of 2026-11-28. Most of these brawlers have their own rules since Dec 23: CHECKLIST.md is current.
+
 Survey of every super in the tables (2026-11-28; CHECKLIST "Per super mechanic" and the `super kind` column, from
 `roles.kind`). Covered so far: dash / jump supers (super_engage, super_escape, charge_cover), shotguns (point_blank),
 lobbed damage (barrel_zone), single-shot attack supers (rule 4), Poco's heal, attack dashes, short-reach assassins.

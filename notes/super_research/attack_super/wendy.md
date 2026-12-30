@@ -95,7 +95,7 @@ it behaves as a decoy summon only.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - official notes posted 1 Sep 2026: same lines, new Hypercharge (90 % absorb).
 6. https://clutchpoints.com/gaming/brawl-stars-wendy-guide - (Sep 2026 values) 2500 / 5000 HP, 1000 / 2000 damage, shield 300 / 600, ally 760 / 1520.
 7. Game tables: characters.csv, skills.csv, projectiles_logic.csv, area_effects_logic.csv, status_effects_logic.csv, traits.csv, character_actions.csv, texts.csv.
-8. Repo: notes/issue19-final.md, notes/issue47.md, notes/issue46_b34.md, super_audit.py (no_hyper for FutureGirl), /mnt/project-files/hyper-notes.md.
+8. Repo: notes/issue19-final.md, notes/issue47.md, notes/history/issue46_b34.md, super_audit.py (no_hyper for FutureGirl), /mnt/project-files/hyper-notes.md.
 9. FAILED: metaforge.app/brawlstars/brawlers/wendy, timesaver.gg Wendy guide, exitlag.com Wendy, lootbar.com Windstock (client_error).
 
 SUMMARY | Wendy | FutureGirl | values confirmed=13 unconfirmed=5 | behaviours confirmed=5 single-source=1 no-source=1 | custom rules=5 (sim has=0 wrong=0 missing=4 unknown=1) | mismatches high=2 med=2 low=2 | top: shield dome absorbs nothing in sim; live 75 % (now 60 %)

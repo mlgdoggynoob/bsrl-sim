@@ -73,7 +73,7 @@ Rule sketches
 | Party heal per hit | 650 | 750 (1 Sep 2026) | official Aug 2026 notes | med | patch after 68.278.1 |
 | super charge time | 6.7 s (600 / 4000 per s, guessed unit) | "pretty quickly", no number | esports.gg | med (unconfirmed) | superfix guess (units) |
 | Crowd Goes Mild | off (10 % in table) | 15 % (1 Sep 2026) | official Aug 2026 notes | low | host: card off; patch after build |
-| Time for a Slow Song gadget cooldown | table value | 12 s (12 May 2026) | official Apr 2026 notes | low (gadget; SWAP gadgets not ported, notes/issue46_swap_cook.patch) | host gap |
+| Time for a Slow Song gadget cooldown | table value | 12 s (12 May 2026) | official Apr 2026 notes | low (gadget; SWAP gadgets not ported, notes/history/issue46_swap_cook.patch) | host gap |
 
 ## 6. Planner note
 super_role: heal_team (Party burst), utility (Work speed burst, mode switch). Why: the super is a frequent, self-charging aura that heals or speeds the team and decides which attack he has.
@@ -94,6 +94,6 @@ super_role: heal_team (Party burst), utility (Work speed burst, mode switch). Wh
 7. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - official (24 Nov 2025): unload speed, gadget changes.
 8. https://www.dtgre.com/2025/04/brawl-stars-jae-yong-guide-work-party-mode-star-powers-gadgets-tips.html - guide: contradicts the others on which mode heals; not used.
 9. https://brawlstars.fandom.com/wiki/Jae-Yong - failed (site error).
-10. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, area_effects, status_effects); bsrl-sim engine/native/loader/env.c (auto_charge), superfix.c, superfix_status.c, superfix_cc.c (change-skill stub), notes/issue47.md, notes/desc_audit.md, notes/issue46_swap_cook.patch; /mnt/project-files/.task-notes/hyper5/a.md.
+10. Local: /home/user/bsrl-game/assets/csv_logic (characters, skills, projectiles, area_effects, status_effects); bsrl-sim engine/native/loader/env.c (auto_charge), superfix.c, superfix_status.c, superfix_cc.c (change-skill stub), notes/issue47.md, notes/desc_audit.md, notes/history/issue46_swap_cook.patch; /mnt/project-files/.task-notes/hyper5/a.md.
 
 SUMMARY | Jae-Yong | Alternator | values confirmed=15 unconfirmed=3 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=7 (sim has=4 wrong=0 missing=1 unknown=2) | mismatches high=1 med=2 low=2 | top: super probably never swaps Work/Party mode (change-skill stub)

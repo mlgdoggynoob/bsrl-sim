@@ -31,6 +31,7 @@ WORDS = dict(AttackPattern=dict(Swipe=1, Sweep=2, SwipeMinigun=3, VFormation=6, 
              ChargeType=dict(Normal=1, JumpKnives=2, Jump=3, Slash=4, Dodge=5, JumpBomb=6, Bounce=7, Chain=8, Slam=9, RoundTripPercent=10, LeapJump=11, FireTackle=12, Cannon=16, Conductor=17, JumpAttack=18, Attach=19, MosquitoFlight=20, Underground=22, Ghost=25, BounceShredder=27),
              UniqueProperty=dict(IS_FISHTANK=14, IS_INSECTMAN=54))
 RELOADS = dict(MorningstarWeapon=1300, KatanaKidWeaponSlash=600, BulletstormWeapon=1700, InsectManWeapon=1000)
+NUMBERS = "build"     # or "current": fastsim.use_numbers()
 FAMILY = ("shots", "dash", "jump", "area", "summon", "buff", "hide", "trap")     # what a super is, for the policy's view of a brawler
 
 
@@ -38,8 +39,11 @@ FAMILY = ("shots", "dash", "jump", "area", "summon", "buff", "hide", "trap")    
 def raw():
     """the tables by row name, build 68's or a v70 game's (read as build 68 would write them)"""
     from nbpc import diversity as D
-    R = lambda f: {r["Name"]: r for r in D._rows(f, live=False) if r.get("Name")}
-    has = lambda f: os.path.exists(os.path.join(D.ASSETS, "csv_logic", f)); items = R("items.csv" if has("items.csv") else "items_logic.csv")
+    if NUMBERS == "current":
+        from fastsim import numbers
+        J = numbers.read(); rows, has = lambda f: J[f], J.__contains__
+    else: rows, has = lambda f: D._rows(f, live=False), lambda f: os.path.exists(os.path.join(D.ASSETS, "csv_logic", f))
+    R = lambda f: {r["Name"]: dict(r) for r in rows(f) if r.get("Name")}; items = R("items.csv" if has("items.csv") else "items_logic.csv")
     if "Bomb" not in items and "PiperdefBomb" in items: items["Bomb"] = items["PiperdefBomb"]      # v70's name for what Piper's super drops
     T = dict(ch=R("characters.csv"), sk=R("skills.csv"), pl=R("projectiles_logic.csv"), ps=R("projectiles_skin.csv"), al=R("area_effects_logic.csv"),
                 as_=R("area_effects_skin.csv"), st=R("status_effects_logic.csv"), it=items, ac=R("accessories.csv"), ca=R("cards.csv"), act=R("character_actions.csv" if has("character_actions.csv") else "actions.csv"))
@@ -210,10 +214,18 @@ class Build:
         return self.row("br", name, f)
 
 
+def new_heroes(T):
+    """brawlers of tables T with a hero's kit and an enabled unlock card, in table order"""
+    open_ = {r.get("Target") for r in T["ca"].values() if r.get("Type") == "unlock" and not yes(r, "Disabled")}
+    return [n for n, r in T["ch"].items() if r.get("Type") == "Hero" and n in open_ and r.get("WeaponSkill") in T["sk"] and r.get("UltimateSkill") in T["sk"]]
+
+
 @functools.lru_cache(None)
 def tables():
-    import env_v5 as E
+    from realgame import env_v5 as E
     b = Build(); names = tuple(E.heroes())
+    if NUMBERS == "current":      # brawlers newer than the build, those whose attack and super can be read
+        for x in new_heroes(b.R): names += (x,) * (x not in names)
     for x in names: b.brawler(x)
     return {k: (tuple(b.ix[k]), np.ascontiguousarray(b.t[k], np.float32).reshape(-1, len(COLS[k]))) for k in COLS}
 

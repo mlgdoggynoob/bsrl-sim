@@ -85,10 +85,10 @@ and, for type 4, the value), but nothing in the sim reads them.
   the shield alone restarts the 10 s in the real game), ReloadSpeed (+15 to libg's reload aggregate, T x 100 / 115).
   `NB_GEARS=0` turns these four off.
 - State: `NbeResp gear_valid / gear_id / gear_shield / gear_stat` (low-hp hits boosted, shield hp absorbed, bush moves,
-  reload answers). Python: `env_v5.gear_rows / gear_ok / gear_cards / with_gears`, `make_battle_fn(gears=True)`, trainer
-  `--gears 1` (`train_ppo`, `train_fast`; off by default; not in the observation, no `OBS_VERSION` change).
+  reload answers). Python: `env_v5.gear_rows / gear_ok / gear_cards / with_gears`, `make_battle_fn(gears=True)`, off by
+  default; not in the observation, no `OBS_VERSION` change.
 
-## Live check (`python -m gear_check`, 2026-11-25, Survival642, one battle, native AI off)
+## Live check (`python -m checks.gear_check`, 2026-11-25, Survival642, one battle, native AI off)
 
 | Gear | Where | Result |
 |---|---|---|
@@ -101,7 +101,7 @@ and, for type 4, the value), but nothing in the sim reads them.
 | SuperChargeRate | libg | El Primo's punches: super charge 1884 / 1712 = 1.100 |
 | GadgetCooldown | libg | Maisie's dash: cooldown 270 / 318 = 0.849 |
 
-These seven are `gear_check.LIVE`, what `--gears 1` hands out. Every brawler gets two of them (the five Rare ones are for
+These seven are `gear_check.LIVE`, what `env_v5.with_gears` hands out. Every brawler gets two of them (the five Rare ones are for
 everyone; ReloadSpeed and SuperChargeRate only for their listed heroes).
 
 ## Not done

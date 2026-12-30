@@ -31,7 +31,7 @@ fandom / guide page could be opened; live numbers come from official notes, seem
 - Since 11 Nov 2026 the base kit also gives faster candies while Focused (old In My Sights) [confirmed: official Nov 2026 notes]; sim: missing (card "off", issue47 charged_bullet_speed has no host hook).
 - Hard Candy star power: 50 % shield while Focused [confirmed: official June 2026 (40 -> 50) + table Beamer_unique_2 Value 50]; sim: missing (issue47 shield_while_charged_up not implemented).
 - Caramelize gadget (build version): next candy slows enemies for 2.5 s, flat 350 speed [confirmed: card text + table BeamerProjectileSlow 50 ticks, SpeedReduceAbsolute 350]; sim: has it (gadget.c, "Mandy Slow" works live). Live since 11 Nov 2026: aimable, uses ammo, 2 s, 10-25 % by distance [confirmed: official Nov 2026].
-- Cookie Crumbs gadget (build version): next candy pierces enemies and walls [confirmed: card text + table SubType 16]; sim: masked ("armed, never consumed, no pierce", notes/issue46.md, gadget.c).
+- Cookie Crumbs gadget (build version): next candy pierces enemies and walls [confirmed: card text + table SubType 16]; sim: masked ("armed, never consumed, no pierce", notes/history/issue46.md, gadget.c).
 
 ## 3. Super: Sugar Ray
 | stat | live (lvl 1 / lvl 11) | sim table | match? | tag + source |
@@ -85,7 +85,7 @@ super_role: finisher (long piercing beam, through walls); zone as a second role 
 3. https://seemeta.com/en/brawl-stars/balance-changes (Dec 2026): 1300 -> 1400, Hard Candy, super charge 75 -> 60 (13 May 2026; its other "Fire Punch" lines look misattributed).
 4. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 (1 Sep 2026): skins only.
 5. Game data (bsrl-game assets): texts.csv (TID_BEAMER_*), skills.csv, projectiles_logic.csv, characters.csv, cards.csv, accessories.csv, status_effects_logic.csv.
-6. Repo: notes/issue46.md, notes/issue47.md, engine/native/loader/gadget.c, bar_fix.c, hyper.c; .task-notes hyper wave notes.
+6. Repo: notes/history/issue46.md, notes/issue47.md, engine/native/loader/gadget.c, bar_fix.c, hyper.c; .task-notes hyper wave notes.
 7. Failed / not tried: brawlstars.fandom.com (no search left to return its URL); release notes Oct 2025 / Jun 2025 (page body "Loading...").
 
 SUMMARY | Mandy | Beamer | values confirmed=5 unconfirmed=11 | behaviours confirmed=10 single-source=0 no-source=0 | custom rules=4 (sim has=2 wrong=0 missing=1 unknown=1) | mismatches high=0 med=2 low=1 | top: Nov 2026 Focus-speed base kit and gadget rework absent from sim

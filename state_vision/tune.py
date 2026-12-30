@@ -130,13 +130,13 @@ def check():
     count = lambda n, missed, false: [n, n * (1 - missed / 100), n * (1 - missed / 100) * false / (100 - false)]   # a battle with these percentages
     held = lambda *a, box=e(5, 5), by=None: dict(val=["x", "y"], thr=[], classes=dict(enemy_shot=e(*a), box=box), battles=dict(
         enemy_shot=[count(n, *a[:2]) for n in (1000, 500)], box=[count(500, m, box["false"]) for m in by or [box["missed"]] * 2]))
-    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), a=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10),
+    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), K=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10),
                 I=held(30, 20, box=e(5, 5, rad=2)), J=held(30, 20, box=e(7, 5), by=(12, 2)), L=held(30, 20, box=e(5, 5, .109)), M=held(30, 20, box=e(5, 5, vel=2.2)))
     for k, v in runs.items():
         os.makedirs(f"{d}/{k}"); json.dump(v, open(f"{d}/{k}/held.json", "w")); json.dump({"p50": 9.0 if k == "H" else 6.0, "provider": "CUDAExecutionProvider"}, open(f"{d}/{k}/net.onnx.json", "w"))
     # I: only an output that is not trained got worse. J: boxes missed 5 -> 7 %, but one battle got worse and one better. L: place 9 % worse, but by less than FLOOR. M: velocity 10 % worse
     best = lambda s: compare([f"{d}/{k}" for k in s], d + "/keep.txt")[-1]
-    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "aG", "AI", "AJ", "AL", "AM", "AH")] == ["B", "B", "B", "A", "A", "G", "I", "J", "L", "A", "A"] and open(d + "/keep.txt").read() == "A\n"
+    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "KG", "AI", "AJ", "AL", "AM", "AH")] == ["B", "B", "B", "A", "A", "G", "I", "J", "L", "A", "A"] and open(d + "/keep.txt").read() == "A\n"
     assert np.allclose(chance(runs["A"], runs["B"], 0), -3) and (chance(runs["A"], runs["A"], 1) == 0).all()
     print("tune OK")
 

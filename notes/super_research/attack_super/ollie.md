@@ -99,7 +99,7 @@ Rule sketches
 4. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - official (Nov 12 2025 maintenance): damage 2000 -> 1800, gadget 15 -> 18 s, hypercharge dash, Renegade 4000 -> 3000.
 5. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official, 1 Sep 2026 (Sep 16 maintenance): damage 900 -> 1000.
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026 - official, 11 Nov 2026: Arena-only scaling line.
-7. /home/user/bsrl-sim notes/issue19-leftovers.md, issue19-final.md, issue46.md, issue47.md, status_check.py,
+7. /home/user/bsrl-sim notes/history/issue19-leftovers.md, issue19-final.md, history/issue46.md, issue47.md, status_check.py,
    superfix_status.c, task notes (super_audit hyper "works"); game tables csv_logic; sim card Skater.md.
 
 SUMMARY | Ollie | Skater | values confirmed=8 unconfirmed=12 | behaviours confirmed=7 single-source=5 no-source=0 | custom rules=5 (sim has=2 wrong=1 missing=2 unknown=0) | mismatches high=0 med=2 low=2 | top: main attack 900 in sim vs 1000 live since 16 Sep 2026
