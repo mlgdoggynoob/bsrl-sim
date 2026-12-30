@@ -36,7 +36,7 @@ def guess_false(f, j, lab):
     if lab is not None and (far(lab[(lab[:, LB.L["flag"]].astype(int) & LB.IGNORE > 0) & (lab[:, 0] == K["enemy_shot"])][:, [C["gx"], C["gy"]]] - me) < SC.MATCH).any(): return "label hidden"
     if "st" not in f.z: return "plain"
     if (far(SC.ended(f.z, f.i, f.z["me"][f.i], ENDED)) < 1.5 * SC.MATCH).any(): return "shot just ended"
-    from obs_v5 import _area_lut
+    from realgame.obs_v5 import _area_lut
     lut, n = _area_lut(); t = SC.things(f.z, f.i); code = t[:, 1].astype(int) - 16999999; a = (code > 0) & (code < n) & ~np.isin(t[:, 0], f.o[:, C["id"]].astype(int))   # as data.objects()
     return "area without label" if (far(t[a, 3:5] - me) < np.maximum(lut[code[a], 0] * 3000, SC.MATCH)).any() else "plain"
 

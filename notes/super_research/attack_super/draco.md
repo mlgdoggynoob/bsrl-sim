@@ -98,6 +98,6 @@ also makes it a shield-ish escape. Lance gets a tip_band rule like snipe_band at
 6. https://seemeta.com/en/brawl-stars/balance-changes - change list Feb-Sep 2026.
 7. https://www.sportskeeda.com/esports/brawl-stars-draco-abilities-stats - 12600 HP / 1200-2400 damage (pre-release numbers, not used).
 8. https://www.noff.gg/brawl-stars/brawler/draco - FAILED (site error).
-9. Repo: sim card, notes/issue19.md, notes/issue47.md, superfix_status.c, status_movement.patch, gadgets_batch3.patch; game tables (skills, projectiles, status_effects, cards).
+9. Repo: sim card, notes/history/issue19.md, notes/issue47.md, superfix_status.c, status_movement.patch, gadgets_batch3.patch; game tables (skills, projectiles, status_effects, cards).
 
 SUMMARY | Draco | DragonRider | values confirmed=12 unconfirmed=8 | behaviours confirmed=6 single-source=5 no-source=0 | custom rules=8 (sim has=4 wrong=0 missing=2 unknown=2) | mismatches high=1 med=2 low=2 | top: dragon flame damage +45 % (Nov 2026) and 25 % shield not in sim

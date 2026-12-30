@@ -46,7 +46,7 @@ come from official notes, seemeta and the game's own texts and tables.
 
 **How it works**
 - Nani launches Peep and steers him remotely; he explodes on contact with an enemy [confirmed: game text TID_CONTROLLER_ULTI_DESC + table TravelType 5 steer rows]; sim: Peep is not player-steerable: hyper.c on_travel turns a steering projectile only towards an enemy within HomeDistance x 100 units, and Peep's HomeDistance is 0, so he flies straight along the aim (from the code, not measured).
-- The explosion damages an area, knocks enemies back and breaks walls [single-source: tried official notes; table area row only]; sim: has it (notes/broken_supers.md: 3600 damage, push 900 u).
+- The explosion damages an area, knocks enemies back and breaks walls [single-source: tried official notes; table area row only]; sim: has it (notes/history/broken_supers.md: 3600 damage, push 900 u).
 - Nani stands still while she steers Peep (the skill has no CanMoveAtSameTime) [single-source: tried official notes; table only]; sim: same rows, not measured.
 - Warp Blast gadget: Nani teleports to Peep and ends her super [confirmed: card text + accessories.csv kill_projectile / ArcadeTeleport]; sim: unknown (not in the host's gadget lists I read).
 - Tempered Steel star power: 80 % less damage while her super is active [single-source: tried official notes; card text + Value 80]; sim: missing (issue47 shield_while_ulti).
@@ -87,7 +87,7 @@ locked in place while steering).
 3. https://supercell.com/brawlstars/en/blog/game-updates/release-notes-november-2026/ (11 Nov 2026): no Nani lines.
 4. https://seemeta.com/en/brawl-stars/balance-changes (Dec 2026): no Nani changes listed.
 5. Game data (bsrl-game assets): texts.csv (TID_CONTROLLER_*), skills.csv, projectiles_logic.csv, area_effects_logic.csv, cards.csv, accessories.csv.
-6. Repo: notes/broken_supers.md (Peep 3600 dmg, push 900 u), notes/issue47.md, engine/native/loader/hyper.c (on_travel), gadget.c.
+6. Repo: notes/history/broken_supers.md (Peep 3600 dmg, push 900 u), notes/issue47.md, engine/native/loader/hyper.c (on_travel), gadget.c.
 7. Failed / not tried: brawlstars.fandom.com (no search left); release notes Oct 2025 / Jun 2025 (body "Loading...").
 
 SUMMARY | Nani | Controller | values confirmed=3 unconfirmed=13 | behaviours confirmed=3 single-source=6 no-source=0 | custom rules=4 (sim has=0 wrong=1 missing=2 unknown=1) | mismatches high=1 med=1 low=2 | top: Peep flies straight in the sim; live he is steered by the player

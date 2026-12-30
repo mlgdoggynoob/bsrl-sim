@@ -29,7 +29,7 @@
   Brawler_Rock component tick, where the server logic lived, is a bare `ret` in this client (superfix_status.c).
 - Pressing attack vents heat: an area burst for double the rolling damage plus a speed gain, using 1 of 2 ammo
   [confirmed: S1 official + S4]. Sim: RockWeapon is a StatusEffect self skill (RockWeaponDamageBoost status, whose only
-  modelled field is UltiChargeBoostPercent 50, issue46.md); no area damage seen: unknown / likely missing.
+  modelled field is UltiChargeBoostPercent 50, history/issue46.md); no area damage seen: unknown / likely missing.
 - Speed builds while moving and is lost when he stops (the light bar empties) [single-source (wiki-only): S3]. Sim: probe saw a flat
   545 u/s without the super (hyper-notes.md), so the ramp looks missing [?].
 - Toss Up star power: at full speed his hits knock enemies upward [confirmed: S1 + S2]; sim: not modelled (issue47.md).
@@ -58,8 +58,8 @@
   (issue47.md Rock_unique_2).
 - Super charges only while moving (trait) [confirmed: S2 + S3]; sim: libg trait RockChargeUltiOnMove, rate not checked
   ("ChargeUltiOnMove trait not looked at", hyper5/bolt.md): unknown.
-- Gadgets: Bouncy Ball jump works in the sim (720 u, 1000 damage, issue46_b34.md) but the speed loss on landing is not
-  modelled; Oil Change speed-based shield (2000-4000) is not implemented (issue46.md "Bolt's speed shield") [single-source (wiki-only): S3].
+- Gadgets: Bouncy Ball jump works in the sim (720 u, 1000 damage, history/issue46_b34.md) but the speed loss on landing is not
+  modelled; Oil Change speed-based shield (2000-4000) is not implemented (history/issue46.md "Bolt's speed shield") [single-source (wiki-only): S3].
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status | same as another rule? |
@@ -87,7 +87,7 @@ Rule sketches
 | super charge by moving | UltiChargeMul 25 | -23 % since Aug 4 2026 | S5 | med | patch after 68.278.1 |
 | acceleration | n/a | -15 % (Sep 2026) | S7 | low | patch after 68.278.1 |
 | Unstoppaball 1 s CC immunity | not applied | applied | S5, issue47.md | low | host: no hook |
-| Oil Change shield / Bouncy Ball speed loss | missing | live | S3, issue46.md | low | host: not implemented |
+| Oil Change shield / Bouncy Ball speed loss | missing | live | S3, history/issue46.md | low | host: not implemented |
 | trail spacing | 1.5 x Radius or 3.9 s | unknown | bolt_overdrive.patch | low | superfix guess |
 
 ## 6. Planner note
@@ -113,7 +113,7 @@ Rule sketches
 6. https://metaforge.app/brawlstars/brawlers/bolt - metaforge (stored copy): 5400 / 10800 HP, 2 ammo, 2.2 s.
 7. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official (1 Sep 2026): acceleration -15 %.
 8. FAILED: https://brawlstars.fandom.com/wiki/Bolt and /wiki/Version_History/2026 (client_error).
-9. Repo: superfix_status.c rock_tick, bolt_overdrive.patch, env.c wall pass, notes/issue46*.md, issue47.md,
+9. Repo: superfix_status.c rock_tick, bolt_overdrive.patch, env.c wall pass, notes/history/issue46*.md, issue47.md,
    hyper-notes.md, .task-notes/hyper5/bolt.md, hyper-wave4/walls.md.
 
 SUMMARY | Bolt | Rock | values confirmed=11 unconfirmed=5 | behaviours confirmed=8 single-source=2 no-source=0 | custom rules=6 (sim has=2 wrong=0 missing=1 unknown=3) | mismatches high=2 med=3 low=4 | top: ram and vent damage absent in sim (server component compiled out)

@@ -89,6 +89,6 @@ super_role: zone (legs ring) + escape_dash (rejoin teleport with heal) + heal_se
 6. https://seemeta.com/en/brawl-stars/balance-changes - Recording 20 -> 25 % (16 Sep 2026).
 7. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-june-2025/ - hypercharge text (13 Aug 2025).
 8. https://www.noff.gg/brawl-stars/brawler/r-t - descriptions only, no numbers.
-9. Repo: sim card, notes/issue6-leftovers.md, notes/broken_supers.md, notes/issue47.md, split_and_paint.patch, split_extras.patch, notes/desc_audit.md; game tables.
+9. Repo: sim card, notes/history/issue6-leftovers.md, notes/history/broken_supers.md, notes/issue47.md, split_and_paint.patch, split_extras.patch, notes/desc_audit.md; game tables.
 
 SUMMARY | R-T | Splitter | values confirmed=13 unconfirmed=6 | behaviours confirmed=6 single-source=3 no-source=0 | custom rules=7 (sim has=4 wrong=1 missing=1 unknown=1) | mismatches high=0 med=2 low=4 | top: legs knock-out ending R-T not modelled; legs 29 % shield unknown

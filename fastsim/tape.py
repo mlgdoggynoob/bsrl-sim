@@ -49,7 +49,7 @@ GEARBIT = {0: 1, 1: 2, 2: 4, 4: 8, 5: 16, 17: 32, 6: 64}      # LogicType of a g
 def view(L, tape, step, gears=True):
     """the tape as fastsim Worlds: v.at(t) fills v.W with tick t as it was, nothing hidden or late, everybody's brawler and place known; step = ticks between two calls.
     gears=True: the gears that fastsim knows are given to the players who carried them (star powers, gadgets and hypercharges of the others stay out)"""
-    import env_v5 as E, fastsim as F
+    import fastsim as F; from realgame import env_v5 as E
     from fastsim.host import State, ids
     kind = {g["id"]: GEARBIT.get(g["type"], 0) for g in E.gear_rows()}; pj, un, ar, it, tb = ids(); a = F.kit_tables()["ar"][1]; last = np.isin(a[:, 0], (2, 3, 6, 8, 9, 10, 11, 12)) | (a[:, 10] >= 0); known = pj, un, {k: r if r >= 0 and last[r] else -1 for k, r in ar.items()}, it, tb      # COLS["ar"]: TYPE (the ones that last, as area() in fastsim.c keeps them), CHAIN: without those that fastsim is done with at once (an explosion stays in the host for some ticks)
     class View(State):

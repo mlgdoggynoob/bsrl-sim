@@ -47,7 +47,7 @@ lvl 11 = 3500 lvl 1); no later Stu change outside Brawl Arena was found (Sep and
   sim: has it (env.c native charge, type 12; .task-notes hyper-wave4/c5.md "dashes 700 u").
 - The dash leaves a trail of fire patches (1 tile radius, 3 s); an enemy who touches one burns for 200 a second for
   4 s, refreshed while inside [confirmed: gamewith + game8 + mobi.gg + table]; sim: has it (charge trail spawns
-  RollerFire, superfix_status.c applies type-36 StatusEffect areas; earlier notes/issue5.md said they acted on nobody,
+  RollerFire, superfix_status.c applies type-36 StatusEffect areas; earlier notes/history/issue5.md said they acted on nobody,
   fixed later: "Stu fire" listed as working in a #19 task note).
 - No knockback on enemies he dashes through [single-source (wiki-only): game8 2021]; sim: pushes them 600 u (env.c charge contact
   applies ChargePushback 100 even with no damage, comment "Surge / Stu 100") -> mismatch.
@@ -99,7 +99,7 @@ the dash itself deals no damage, so not a finisher.
 6. https://game8.co/games/Brawl-Stars/archives/323033 (7 Sep 2021, stored copy): one hit charges super, "can't knockback enemies anymore".
 7. https://mobi.gg/en/tips/brawl-stars-stu-guide (2021, updated 29 Sep 2026): 7.67 tiles, 1.5 s, dash 2.33, fire 800 over 4 s.
 8. https://theriagames.com/?p=62423 (May 2025): star powers, hypercharge.
-9. Repo: engine/native/loader/env.c (charge contact, ChargePushback, charge_end), superfix_status.c, notes/issue5.md, notes/issue47.md, game tables (skills, status_effects, area_effects).
+9. Repo: engine/native/loader/env.c (charge contact, ChargePushback, charge_end), superfix_status.c, notes/history/issue5.md, notes/issue47.md, game tables (skills, status_effects, area_effects).
 10. Failed: metaforge.app (client_error); seemeta.com/en/.../stu (card not in the readable part).
 
 SUMMARY | Stu | Roller | values confirmed=11 unconfirmed=8 | behaviours confirmed=7 single-source=3 no-source=0 | custom rules=5 (sim has=3 wrong=1 missing=1 unknown=0) | mismatches high=0 med=1 low=2 | top: sim dash knocks enemies back 600 u; live dash has no knockback

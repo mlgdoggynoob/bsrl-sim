@@ -28,7 +28,7 @@ Speed: two groups of battles take turns (one is stepped by the CPU threads while
 through pinned memory, the rollout stays on the GPU as half floats, the update runs in bf16 (--amp), fused Adam, --compile. --graph 1
 records the policy step, the advantages and the gradient step as CUDA graphs, each then started by one call: this small network
 otherwise waits on Python to start its operations one by one. Not with --gru."""
-import argparse, collections, concurrent.futures as cf, json, os, time
+import argparse, collections, concurrent.futures as cf, json, os, subprocess, time
 import numpy as np, torch
 import fastsim as F
 from fastsim.net import Net, act, draw, logp_ent, logp_many, save, load, unstyled, upgrade
@@ -185,6 +185,16 @@ def graphed(f):
     return g.replay, r
 
 
+def note_start(out, a, u):
+    """a line in the run's runs.jsonl for every start: when, from which commit (+ = with local edits), at which update and with which flags (config.json only has the last start's)"""
+    def git(*c):
+        try: return subprocess.run(["git", "-C", F.HERE, *c], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError): return ""
+    usual = vars(args(["--run", a.run])); now = {k: v for k, v in vars(a).items() if k != "now_maps" and usual.get(k) != v}
+    row = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), commit=git("rev-parse", "--short", "HEAD") + ("+" if git("status", "--porcelain", "-uno") else ""), rules=F.RULES, update=u, flags=now)
+    with open(os.path.join(out, "runs.jsonl"), "a") as f: f.write(json.dumps(row) + "\n")
+
+
 def train(a, quiet=False):
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu"); cuda = dev.type == "cuda"; amp = cuda if a.amp < 0 else bool(a.amp); torch.manual_seed(a.seed); torch.set_float32_matmul_precision("high")
     if cuda: torch.backends.cudnn.benchmark = True
@@ -213,7 +223,7 @@ def train(a, quiet=False):
     for q in opt.param_groups: q["lr"] = torch.tensor(a.lr, device=dev) if graph else a.lr; q["capturable"] = graph
     old = net_().to(dev); old.load_state_dict(net.state_dict())
     if a.spoil: old.load_state_dict(upgrade(weights(a.spoil)[1], old))
-    json.dump({k: v for k, v in vars(a).items() if k != "now_maps"}, open(os.path.join(out, "config.json"), "w")); fwd = torch.compile(net) if a.compile else net
+    json.dump({k: v for k, v in vars(a).items() if k != "now_maps"}, open(os.path.join(out, "config.json"), "w")); note_start(out, a, u); fwd = torch.compile(net) if a.compile else net
     n = a.envs // 2; G = [Group(a, mainb, n, a.seed + 1 + 100 * u + g, dev) for g in range(2)]; S = n * 10; pool = cf.ThreadPoolExecutor(1); w = np.array([W[k] for k in F.TERMS], np.float32); ob = torch.float16 if cuda else torch.float32
     zeros = lambda t, *s, ty=torch.float32: torch.zeros((2, t, S) + s, dtype=ty, device=dev)      # group, step, seat
     X = dict(O=zeros(T, N, ty=ob), A=zeros(T, 4, ty=torch.long), LP=zeros(T), V=zeros(T + 1), R=zeros(T), D=zeros(T), ADV=zeros(T), RET=zeros(T), OK=zeros(T, ty=torch.bool), ST=zeros(T, ty=torch.bool)); B = [{k: x[g] for k, x in X.items()} for g in range(2)]

@@ -93,7 +93,7 @@ super_role: finisher (point-blank blast, strongest at full Heat), utility (wall 
 6. https://gamewith.net/brawl-stars/48095 (8 Jun 2025): super 1550, heat text, star powers.
 7. https://seemeta.com/en/brawl-stars/brawlers/pearl (Dec 2026): 8600 HP, 560 attack, 3100 super, 9 tiles, 1.5 s.
 8. Release notes April, August, November 2026 (supercell.com): no Pearl change.
-9. Repo: engine/native/loader/superfix.c (Pearl area re-created), notes/issue46.md (gadgets), notes/issue47.md (star powers missing), notes/desc_audit.md (card texts).
+9. Repo: engine/native/loader/superfix.c (Pearl area re-created), notes/history/issue46.md (gadgets), notes/issue47.md (star powers missing), notes/desc_audit.md (card texts).
 10. Failed: https://brawlstars.fandom.com/wiki/Pearl (client_error), https://www.noff.gg/brawl-stars/brawler/pearl (client_error).
 
 SUMMARY | Pearl | Cooker | values confirmed=11 unconfirmed=9 | behaviours confirmed=8 single-source=2 no-source=1 | custom rules=5 (sim has=3 wrong=0 missing=1 unknown=1) | mismatches high=1 med=1 low=2 | top: Heat damage scaling not modelled or verified in the host

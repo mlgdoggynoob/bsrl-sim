@@ -36,7 +36,7 @@ No other AI code reads +0x1ac / +0x11c inline (searched 0xb30000-0xb95000).
 
 ## Live probe (removed again)
 
-Temporary LOG in `env.c` `apply_teams` (both reset paths), `python -m env_v5 --n 1 --minutes 3 --agents 1`:
+Temporary LOG in `env.c` `apply_teams` (both reset paths), `python -m realgame.env_v5 --n 1 --minutes 3 --agents 1`:
 145 battles, every sample `sim+0x11c 2, +0x123 0, +0x50b 0, +0x50c 0, mode 6`; every player +0x1ac = -1;
 p0 = the human (+0x49 = 0, the client's local player), p1-p9 bots.
 
@@ -53,8 +53,8 @@ controlled, env.c `pre_snapshot`). At level 0 / 1 the bots would go easy on it o
 
 - Part 2 built: `engine/native/loader/botfx.c` (`engine/patches/botfx.patch`, one patch for the host and the Python
   hook; every knob is its own env var, so each can still be left off). Knobs, profiles and hook sites: the file's header.
-  Python: `--native-profile LIST` (train_ppo / train_fast / env_v5; instance i boots with `NB_BOT_PROFILE` = LIST[i % len],
-  evals go only to `none` instances) and `--native-lead FRAC` (training battles only).
+  Python: `python -m realgame.env_v5 --native-profile LIST` (instance i boots with `NB_BOT_PROFILE` = LIST[i % len]) and
+  `--native-lead FRAC`; the exam uses the profiles with `python -m fastsim.host --suite hard --profile NAME`.
 
 ## Part 2 results (2026-11-28, CPU, qemu-user)
 
@@ -62,7 +62,7 @@ Step 0 (`NB_BOT_DBG=1`, `env_v5 --n 1 --minutes 4 --agents 1`, ~150 battles, eve
 moving 79 % of the time (90 % at `NB_BOT_LEVEL=4`). At low HP with an enemy in reach it moved away only 23 % of the time
 (28 %). It spends 0.8 % of its ticks in the gas. Retreating was the largest gap; level 4 also helps (faster re-plan).
 
-Scenarios, `scenarios --native 1`, the native AI as player 0, `NB_BOT_MASK=1` (only player 0 gets the knobs), 16 episodes
+Scenarios (`scenarios.py`, removed with the old trainer), the native AI as player 0, `NB_BOT_MASK=1` (only player 0 gets the knobs), 16 episodes
 per scenario (pass-rate SE ~0.12):
 
 | scenario | plain | human profile | notes |
@@ -75,7 +75,7 @@ per scenario (pass-rate SE ~0.12):
 | cube_rich_low | 0.50 | 0.31; retreat off 0.38; focus + gas off 0.44 | within noise, no single knob |
 | mate_under_fire | 0.06 (mate_up 0.19) | 0.00 (mate_up 0.06, own survival 0.31 -> 0.69) | NB_BOT_MATE does not save the mate (open) |
 
-Head-to-head, `env_v5 --native 1 --agents 10 --n 1 --minutes 10`, `NB_BOT_MASK=0x2aa` (odd players get the profile, even
+Head-to-head, `python -m realgame.env_v5 --native 1 --agents 10 --n 1 --minutes 10`, `NB_BOT_MASK=0x2aa` (odd players get the profile, even
 players stay plain; per-player episode rows; ranks 1 = win .. 10):
 
 | profile | battles | odd: rank / kills / win | even (plain): rank / kills / win |
@@ -85,15 +85,6 @@ players stay plain; per-player episode rows; ranks 1 = win .. 10):
 
 Not done: brutal head-to-head; a checkpoint against plain / human / hard natives (`work/` had none); per-knob ablations of
 the head-to-head. Open: MATE (try guarding a mate before it is hit: enemies within a few tiles of a mate in view).
-
-## Next (owner asked 2026-11-28)
-
-1. Insurance: a host knob that pins the level (e.g. `NB_BOT_LEVEL`, default unset = the account's level): set
-   `sim+0x11c`, every player's +0x1ac = -1, clear `sim+0x50b` after every build (`apply_teams`). Record it as an
-   engine patch (`engine/patches/`, `series`, `check_chain.sh`).
-2. Better native bots for training. Known weaknesses (`behaviour_design.md`, scenario results): the native AI walks
-   out of the forced gas zone, does not shoot into bushes, plays `mate_under_fire` badly. Existing lever: "native +
-   lead" aim (`lead_mask`, `lead_frac`).
 
 ## Running the host in a cloud container
 

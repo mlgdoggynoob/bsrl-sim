@@ -46,10 +46,10 @@ Force Field 40 %) and the 8 Jul 2026 mech charge nerf (UltiChargeChangePercent -
 | Force Field (SP) | 40 % (Aug 2026), 30 % since 1 Sep 2026 | Value 40, Value2 100 | no (after build) | [confirmed] seemeta + official |
 
 **How it works**
-- She starts each life in the Mecha (respawns with it) [confirmed: fandom + broken_supers.md]. Sim: has it (spawner puts her in MechaDudeBig).
+- She starts each life in the Mecha (respawns with it) [confirmed: fandom + history/broken_supers.md]. Sim: has it (spawner puts her in MechaDudeBig).
 - Small Meg's super: 1 s channel (cancelled by stun / knockback / pull), then the Mecha appears with an explosion that damages and pushes enemies within ~3.3 tiles [confirmed: official + table]. Sim: has it (hyper_desc_match runs the Brawler_MechaDude tick that spawns MechaDudeUltiSpawnExplosion for a mech built after tick 20).
 - Mecha super: wide melee swing in front, pierces, hits after 0.2 s [single-source (wiki-only): fandom]. Sim: table skill (no projectile); measured as works in super_audit.
-- When the Mecha hits 0 HP she pops out as small Meg with 1 ammo; she is only knocked out in small form [confirmed: fandom + broken_supers.md]. Sim: has it (mech_pop: full-HP Meg, hop, super 0); ammo count unknown.
+- When the Mecha hits 0 HP she pops out as small Meg with 1 ammo; she is only knocked out in small form [confirmed: fandom + history/broken_supers.md]. Sim: has it (mech_pop: full-HP Meg, hop, super 0); ammo count unknown.
 - A charged Mecha super is lost when the Mecha breaks [single-source (wiki-only): fandom]. Sim: super set to 0 at the eject (same).
 - Hypercharge: swing range +2.33 tiles, the entry explosion slows (MechaDudeUltiSpawnExplosionHyperChargedStatusArea) [confirmed: fandom + table]. Sim: spawn slow has it; swing slow (MeleeAttackOnHitActions) unknown.
 
@@ -77,7 +77,7 @@ Rule sketches:
 | Force Field shield | 40 % (and not run) | 30 % since 1 Sep 2026 | seemeta, official | low | patch after 68.278.1 + host gap |
 | Heavy Metal heal | not run | +1200 per swing hit | official Aug 2026 | med | host gap (issue47) |
 | small Meg bolts | unknown count | 2 bolts | fandom, gamewith | low | unknown (needs probe) |
-| eject state | full HP, super 0, ammo ? | 1 ammo; super charge rules per wiki | fandom; broken_supers.md guess | low | superfix guess |
+| eject state | full HP, super 0, ammo ? | 1 ammo; super charge rules per wiki | fandom; history/broken_supers.md guess | low | superfix guess |
 | hypercharged swing slow | unknown | slows on hit | table MechadDudeOverchargedSlow | low | unknown |
 
 ## 6. Planner note
@@ -97,6 +97,6 @@ super_role: summon (Mecha) + zone (entry blast) for small Meg; finisher for the 
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-february-2026 - Force Field 25 -> 30 % (31 Mar 2026).
 6. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ - no Meg balance change (11 Nov 2026).
 7. https://www.noff.gg/brawl-stars/brawler/meg - gadget/star power texts only (stored copy).
-8. Repo: sim card, notes/broken_supers.md, notes/issue47.md, hyper_desc_match.patch, gadgets_batch3.patch; game tables.
+8. Repo: sim card, notes/history/broken_supers.md, notes/issue47.md, hyper_desc_match.patch, gadgets_batch3.patch; game tables.
 
 SUMMARY | Meg | MechaDude | values confirmed=16 unconfirmed=8 | behaviours confirmed=6 single-source=4 no-source=0 | custom rules=7 (sim has=4 wrong=0 missing=2 unknown=1) | mismatches high=0 med=1 low=4 | top: Heavy Metal per-hit Mecha heal (Aug 2026 rework) not run in sim

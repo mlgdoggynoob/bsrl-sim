@@ -1,6 +1,6 @@
 # The fast copy of Showdown and the bot's try-out library on Windows, where the bot plays: they are C, compiled by zig there and by gcc elsewhere.
 # A runner has no game files and no graphics card, so this runs the self-checks that need neither (the list was tried on a fresh clone). The ones that boot
-# the game's host or read its tables stay on a PC: README "Self-checks". This repository is public: its standard runners cost nothing.
+# the game's host or read its tables stay on a PC: docs/checks.md. This repository is public: its standard runners cost nothing.
 name: windows
 on:
   pull_request:
@@ -45,32 +45,5 @@ jobs:
           L = ctypes.CDLL(os.path.abspath(so)); L.fs_sizes.argtypes = [p]; L.fs_sizes(a); F.lib(False).fs_sizes(b)
           assert (a == b).all() and a[0] > 0 and os.path.exists(so.rsplit(".", 1)[0] + ".npz"), (a, b)
           print(so, os.path.getsize(so), "bytes, sizes", a[:8])
-      - name: self-checks
-        shell: python
-        run: |
-          import subprocess, sys, time
-          checks = """
-          fastsim
-          fastsim.export --check
-          fastsim.locate
-          fastsim.race --check
-          fastsim.judge --check
-          fastsim.openings
-          fastsim.numbers --check
-          fastsim.loadout --check
-          ladder --check
-          intent
-          judgment.params
-          live_numbers
-          state_vision.looks
-          state_vision.pack
-          state_vision.tune
-          state_vision.tells
-          state_vision.train --check
-          """
-          bad = []
-          for c in filter(None, map(str.strip, checks.splitlines())):
-              t = time.time(); r = subprocess.run([sys.executable, "-m", *c.split()], capture_output=True, text=True); out = (r.stdout + r.stderr).strip()
-              print("ok  " if r.returncode == 0 else "FAIL", f"{time.time() - t:5.0f} s  {c}: {(out.splitlines() or [''])[-1][:160]}", flush=True)
-              if r.returncode: bad.append(c); print(out[-3000:], flush=True)
-          sys.exit(f"{len(bad)} failed: {', '.join(bad)}" if bad else 0)
+      - name: self-checks (the ones that need no game files)
+        run: python -m checks --no-game -j 2

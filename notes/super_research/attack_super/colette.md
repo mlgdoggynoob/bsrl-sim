@@ -96,6 +96,6 @@ Rule sketches
 5. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ : only a hypercharge second-projectile charge nerf.
 6. https://seemeta.com/en/brawl-stars/balance-changes and https://seemeta.com/en/brawl-stars/brawlers/clancy (lvl 11 table: 7200 HP, 2200 / 4400, 8.67 tiles, 1.6 s).
 7. https://www.pocketgamer.com/brawl-stars/brawl-stars-colette-guide/ : 2021 guide, out-and-back dash, percent rules.
-8. Repo: sim card Percenter.md; engine/native/loader/env.c (charge_contact_tick, CHARGE_HIT_R), hyper.c; notes/issue47.md, issue46.md, desc_audit.md; .task-notes/hyper-wave4/c2.md.
+8. Repo: sim card Percenter.md; engine/native/loader/env.c (charge_contact_tick, CHARGE_HIT_R), hyper.c; notes/issue47.md, history/issue46.md, desc_audit.md; .task-notes/hyper-wave4/c2.md.
 
 SUMMARY | Colette | Percenter | values confirmed=10 unconfirmed=6 | behaviours confirmed=6 single-source=6 no-source=0 | custom rules=4 (sim has=0 wrong=1 missing=1 unknown=2) | mismatches high=2 med=0 low=2 | top: super deals flat 4400 once; live 22% max HP twice

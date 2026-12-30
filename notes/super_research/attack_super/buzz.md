@@ -49,7 +49,7 @@ How it works
 - If the hooked enemy moves, Buzz is pulled to its new position, even behind a wall. [wiki-only] fandom. Sim: missing (superfix_moves.c clears the follow target and pulls to where it hit).
 - He passes over obstacles and water while pulled, and is not immune to damage. [wiki-only] fandom. Sim: straight dash (env_dash_start, Bull's straight-path flags); wall pass [unconfirmed: not measured]; no immunity (same).
 - Pulled, stunned or knocked back mid-flight interrupts it. [wiki-only] fandom. Sim: unknown.
-- Reserve Buoy gadget fills the super but the next torpedo does not stun. [confirmed] fandom + game8 + desc_audit. Sim: has it (gadget.c BUOY + gadget_buoy_nostun, measured in notes/issue46.md).
+- Reserve Buoy gadget fills the super but the next torpedo does not stun. [confirmed] fandom + game8 + desc_audit. Sim: has it (gadget.c BUOY + gadget_buoy_nostun, measured in notes/history/issue46.md).
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status + evidence | same as another rule? |
@@ -92,6 +92,6 @@ super_role: engage_dash (primary: grapple onto a target with an area stun) and e
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-february-2026 - official (31 Mar 2026): spread -10 %, buoy +3 % speed, min stun 0.5 -> 0.6 s.
 6. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - official (stored 2026-11-11): super charge 96 -> 100; 4 Aug Nano-Power only.
 7. https://seemeta.com/en/brawl-stars/balance-changes - seemeta: same lines.
-8. Local: /home/user/bsrl-game/assets/csv_logic (skills, projectiles_logic, area_effects_logic PullRopeStun / RopeDudeSuperChargeArea, characters); bsrl-sim engine/native/loader/superfix_moves.c (grapple guesses), superfix_status.c, gadget.c, gadget_self.c; notes/issue46.md, notes/issue19-final.md; /mnt/project-files/.task-notes/hyper5/c.md.
+8. Local: /home/user/bsrl-game/assets/csv_logic (skills, projectiles_logic, area_effects_logic PullRopeStun / RopeDudeSuperChargeArea, characters); bsrl-sim engine/native/loader/superfix_moves.c (grapple guesses), superfix_status.c, gadget.c, gadget_self.c; notes/history/issue46.md, notes/issue19-final.md; /mnt/project-files/.task-notes/hyper5/c.md.
 
 SUMMARY | Buzz | RopeDude | values confirmed=8 unconfirmed=14 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=5 (sim has=3 wrong=2 missing=0 unknown=0) | mismatches high=0 med=2 low=3 | top: landing stun radius 2 tiles in sim vs 2.33 live

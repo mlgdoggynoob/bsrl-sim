@@ -1,7 +1,7 @@
 # Issue #19 final: running notes
 
 Branch `claude/focused-mayer-2c1pv8`, base d3080dd (main with `split_and_paint.patch`). Host change:
-`engine/patches/status_final.patch`. Checked by `python -m status_check` battles 3 and 4 (scenes 12-20).
+`engine/patches/status_final.patch`. Checked by `python -m checks.status_check` battles 3 and 4 (scenes 12-20).
 
 ## Offsets (libg v68.279, static reading)
 - Area type ints (string compares at 0xa96604, stored to AreaEffectData +0x118): 0 Damage .. 57 GiveUlti; the ones here:

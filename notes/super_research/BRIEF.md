@@ -3,7 +3,7 @@
 You research ONE Brawl Stars brawler for an RL bot's rule planner. Repo (read-only for you): the bsrl-sim checkout.
 The prompt gives you the brawler's codename and its game-table facts (`roles.facts`: class, super BehaviorType, range and
 super range in tiles): use them, do not guess a codename. <OUTFILE> = notes/super_research/<name>.md.
-Read first, briefly: GitHub issues #91 and #92 are summarised below; `planner.py` docstring (lines 1-90) for the rule
+Read first, briefly: GitHub issues #91 and #92 are summarised below; `realgame/planner.py` docstring (lines 1-90) for the rule
 vocabulary (tiles, hp fraction, strength R, reach, rules 1-15); `notes/pro_strategies.md` (earlier research, its style).
 Do NOT edit anything in the repo. Write only your output file.
 

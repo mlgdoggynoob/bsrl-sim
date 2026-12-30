@@ -5,7 +5,7 @@
   marksmen), rarity Epic [wiki-only: S1].
 - HP: sim Hitpoints 3100 lvl 1 (6200 lvl 11); S1 says only "low health" [unconfirmed: tried S1, S2-S6]. [v68 table: table only, characters InsectMan Hitpoints = 3100 (6200 lvl 11)]
 - Move speed: sim Speed 820 = 2.73 tiles/s; live "very fast" [confirmed: S1 category + table].
-- Trait: walks over water (characters CanWalkOverWater, notes/issue6-split-extras.md) [confirmed: S1 + table].
+- Trait: walks over water (characters CanWalkOverWater, notes/history/issue6-split-extras.md) [confirmed: S1 + table].
 - Playstyle: long-range charge-up archer: holds the attack to load a 10-tile arrow, drops a poison swamp on himself and
   fires poisoned arrows from inside it; hovers over water to stay out of reach.
 
@@ -33,7 +33,7 @@
   [confirmed: S1 + table SecondarySkill / SwitchSkill area]. Sim: has it (superfix_cc_switch, status_check 17, notes/issue19-final.md).
 - Poison ticks do not charge the super (31/10/24) [single-source (wiki-only): S1]. Sim: unknown.
 - Master Fletcher gadget (pierce enemies and walls): sim masked, "armed, never consumed, no pierce" (gadget.c 1257,
-  notes/issue46.md) [single-source (wiki-only): S1].
+  notes/history/issue46.md) [single-source (wiki-only): S1].
 - Stinging Flight gadget: 6-tile flight, 1 s airtime, 660 drain within 2.33 tiles [confirmed: S1 + desc_values 660 +
   issue46_b34 measured 1800 u]. Sim: has the flight and damage; drain heal-back missing (issue46_b34).
 
@@ -77,7 +77,7 @@ Rule sketches
 |---|---|---|---|---|---|
 | charge time | table value (2.5 s per S1) | 10 % faster since 11 Nov 2026 | S5 | low | patch after 68.278.1 |
 | Master Fletcher pierce | armed, never pierces | pierces enemies and walls | S1, gadget.c | low (gadget) | host bug / masked |
-| Stinging Flight drain heal | no heal-back | heals Angelo | S1, notes/issue46_b34.md | low (gadget) | host: server code missing |
+| Stinging Flight drain heal | no heal-back | heals Angelo | S1, notes/history/issue46_b34.md | low (gadget) | host: server code missing |
 | Empower / Flow star powers | not applied | applied when equipped | notes/issue47.md | low (off by default) | host: no hook |
 | obs reload feature | RechargeTime 100 reads as near-instant reload | one arrow per 2.5 s charge | obs_v5.brawler_stats | low | units (charge weapon) |
 
@@ -104,6 +104,6 @@ Rule sketches
 7. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-september-2025/ - official, 28 Sep 2025:
    body failed to load; meta text names the hypercharge DoT fix. FAILED: october-2025, june-2025 bodies.
 8. Game tables /home/user/bsrl-game/assets/csv_logic and the sim card; repo status_check.py (17), superfix_cc.c,
-   hyper.c 379, gadget.c 1257, notes/issue19-final.md, issue46_b34.md, issue47.md, desc_values.md; .task-notes/hyper-wave4/c1.md.
+   hyper.c 379, gadget.c 1257, notes/issue19-final.md, history/issue46_b34.md, issue47.md, desc_values.md; .task-notes/hyper-wave4/c1.md.
 
 SUMMARY | Angelo | InsectMan | values confirmed=9 unconfirmed=12 | behaviours confirmed=4 single-source=7 no-source=0 | custom rules=5 (sim has=3 wrong=0 missing=0 unknown=2) | mismatches high=0 med=0 low=5 | top: charge time 10 % faster since 11 Nov 2026 not in table

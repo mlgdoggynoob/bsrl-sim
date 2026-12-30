@@ -1,13 +1,13 @@
 # Issue #47: star powers, the compiled-out kinds
 
 Branch `worktree-agent-a4db3fe68e24831c2`, 2026-11-25. Game data: v68.279 `csv_logic`, libg v68.279. Host change:
-`engine/patches/star_powers2.patch` (on top of `gears.patch`). Check: `python -m star_check`.
+`engine/patches/star_powers2.patch` (on top of `gears.patch`). Check: `python -m checks.star_check`.
 
 ## Result
 
 Of the 215 star power cards (`cards.csv` MetaType 4, not Disabled), 15 ran in this build before (`star_audit.LIVE`, libg's
 own readers). This branch adds **11**, each confirmed by a live A/B (carrier and control of the same brawler, the change
-compared with the card's own Value columns), so `--star-powers 1` now hands out **26** cards:
+compared with the card's own Value columns), so `env_v5.with_star_powers` handed out **26** cards after it (more were added since: `star_check.LIVE`):
 
 | Card | Brawler | How | Check (2026-11-25, Survival642, one boot) |
 |---|---|---|---|
@@ -43,7 +43,7 @@ a wider spread, a super heal, a super's duration, an area slow) and stay out.
   `superfix_status.c my_reload_pct` adds `starfx_reload_pct`.
 - `NB_STAR_FX=0` turns the host effects off (the cards still reach the config).
 - Equip is unchanged (`offline.c my_player_ctor`, div "star"); `env_v5.star_cards` / `with_star_powers` use
-  `star_audit.equipped()` = `LIVE | star_check.LIVE`. Trainer `--star-powers` still defaults to 0.
+  `star_audit.equipped()` = `LIVE | star_check.LIVE`.
 
 Numbers: every one is a Value column of the card (or, for Rico, the component's Values the card text names), the time
 unit is 20 ticks a second (the same as the gear texts). Judgement calls, marked [?]:

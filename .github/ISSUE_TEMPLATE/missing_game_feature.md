@@ -5,7 +5,7 @@ labels: help wanted
 ---
 
 ## What doesn't work
-<!-- Brawler(s), ability, what the real game does, what the sim does. Output of `python -m super_audit --only <Name>` helps. -->
+<!-- Brawler(s), ability, what the real game does, what the sim does. Output of `python -m checks.super_audit --only <Name>` helps. -->
 
 ## Where it breaks
 <!-- If known: the libg address that is a bare `ret` stub, the host function involved (engine/native/loader/*.c),
@@ -18,4 +18,4 @@ labels: help wanted
 ## Contract changes
 <!-- Does the fix change the action or observation? The policy's observation is a contract with the bot: see AGENTS.md "Rules". Does fastsim/ need the same fix? -->
 
-Changes under `engine/` are nirkt's code: keep them small and record every one in `engine/patches/*.patch` and SETUP.md (AGENTS.md).
+Changes under `engine/` are nirkt's code: keep them small and record every one in `engine/patches/*.patch` and docs/engine.md (AGENTS.md).

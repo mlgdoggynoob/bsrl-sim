@@ -25,7 +25,7 @@
 - Three eggs fired one after another along the aim line, each bigger and harder hitting than the last; the biggest egg
   flies last [confirmed: fandom + table AttackPattern 11 with three projectile rows]. Sim: has it (client attack pattern).
 - Straight shots, no pierce or bounce on the card [unconfirmed: tried fandom]. Sim: same as table.
-- She moves and attacks on water [confirmed: fandom + characters.csv CanWalkOverWater, notes/issue6-split-extras.md].
+- She moves and attacks on water [confirmed: fandom + characters.csv CanWalkOverWater, notes/history/issue6-split-extras.md].
   Sim: has it (the client flag is kept).
 - Star power Unnatural Order reverses the egg order [confirmed: fandom + desc_audit card]. Sim: no host hook
   (`projectile_reversion`, notes/issue47.md) -> missing.
@@ -87,6 +87,6 @@ super_role: summon (hatchlings chase and poison) + zone (a lobbed egg holds a ch
 3. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-october-2025 - only Brawl Arena changes for Eve.
 4. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - published 1 Sep 2026: hatchlings 3 -> 4, super charge from super +17 %.
 5. Supercell notes Feb/Mar 2026, Apr/May 2026, Jun/Aug 2026, Nov 2026: no other Eve balance change (Brawl Arena only).
-6. Repo: notes/issue6-split-extras.md, issue20.md, issue47.md, issue51.md, desc_audit.md; .task-notes/hyper-wave4/c2.md, c4.md.
+6. Repo: notes/history/issue6-split-extras.md, issue20.md, issue47.md, issue51.md, desc_audit.md; .task-notes/hyper-wave4/c2.md, c4.md.
 
 SUMMARY | Eve | Flea | values confirmed=7 unconfirmed=11 | behaviours confirmed=5 single-source=4 no-source=1 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=0 med=1 low=2 | top: super spawns 3 hatchlings, live 4 since Sep 2026

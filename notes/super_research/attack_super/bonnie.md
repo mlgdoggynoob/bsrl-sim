@@ -34,7 +34,7 @@
 |---|---|---|---|---|
 | launch range | 7.33 tiles (10 with Black Powder, +36 %) | 22 -> 7.33 tiles | yes | [confirmed: fandom + table] |
 | landing damage | 1000 / 2000 | Damage 1000 | yes | [confirmed: gamewith + table] |
-| landing radius | 2.33 tiles (700 u) | 200 u (0.67 tiles), CannonGirlExplosion | NO | [wiki-only: fandom; sim value from broken_supers.md] [v68 table: different, area_effects_logic CannonGirlExplosion Radius = 200 (0.67 tile); CannonGirlExplosion is Type=Effect (visual, no damage); landing damage 1000 sits on CannonGirlUlti with no radius field] |
+| landing radius | 2.33 tiles (700 u) | 200 u (0.67 tiles), CannonGirlExplosion | NO | [wiki-only: fandom; sim value from history/broken_supers.md] [v68 table: different, area_effects_logic CannonGirlExplosion Radius = 200 (0.67 tile); CannonGirlExplosion is Type=Effect (visual, no damage); landing damage 1000 sits on CannonGirlUlti with no radius field] |
 | flight speed | n/a | ChargeSpeed 2500 u/s | ? | [unconfirmed: table only] [v68 table: table only, skills CannonGirlUlti ChargeSpeed = 2500] |
 | Bonnie-form HP | 3000 (gamewith Jun 2025) | 3100 | ? | [unconfirmed: one dated source] [v68 table: different, characters CannonGirlSmall Hitpoints = 3100; live source gamewith Jun 2025, likely older than v68] |
 | Bonnie-form super charge | auto-charges in 16 s | ChargeUltiAutomatically 3500 | ? (unit unknown) | [wiki-only: fandom] [v68 table: different, characters CannonGirlSmall ChargeUltiAutomatically = 3500; unit unknown; the host's per-4000/s reading (Darryl 132 = 30 s) gives 1.1 s, not 16 s] |
@@ -42,9 +42,9 @@
 | hypercharged landing | bigger blast + stun + teeth | r800 + stun ~20 ticks + 6 teeth, 2100 dmg (measured) | ? | [unconfirmed: sim measured (issue6-leftovers), no live numbers] [v68 table: table only, area_effects_logic CannonGirlExplosionOvercharged Radius = 800] |
 
 **How it works**
-- Clyde launches Bonnie in an arc to a target point, over obstacles; on landing she becomes Bonnie and hits enemies around her [single-source (wiki-only): fandom; table sjump + Charge type 16]. Sim: the launch, the change into CannonGirlSmall and a landing hit work (broken_supers.md, superfix re-implementation), but the flight follows the pathfinder, not a straight line over walls -> has it wrong.
-- Landing area is 2.33 tiles in the wiki; the sim uses CannonGirlExplosion's Radius 200 (a guess, the server rule is compiled out) [single-source (wiki-only): fandom; broken_supers.md "Guesses"]. Sim: has it wrong.
-- No contact hits during the flight [unconfirmed: sim choice in broken_supers.md, no live text]. Sim: no hits in the air.
+- Clyde launches Bonnie in an arc to a target point, over obstacles; on landing she becomes Bonnie and hits enemies around her [single-source (wiki-only): fandom; table sjump + Charge type 16]. Sim: the launch, the change into CannonGirlSmall and a landing hit work (history/broken_supers.md, superfix re-implementation), but the flight follows the pathfinder, not a straight line over walls -> has it wrong.
+- Landing area is 2.33 tiles in the wiki; the sim uses CannonGirlExplosion's Radius 200 (a guess, the server rule is compiled out) [single-source (wiki-only): fandom; history/broken_supers.md "Guesses"]. Sim: has it wrong.
+- No contact hits during the flight [unconfirmed: sim choice in history/broken_supers.md, no live text]. Sim: no hits in the air.
 - Bonnie form: very fast, short-range burst; her super auto-charges in ~16 s and after a 0.5 s delay she hops back into Clyde, restoring some health; a stun, knockback or pull during the change cancels it [single-source (wiki-only): fandom]. Sim: ChangeCharacter works and auto-charge exists (hyper5 notes, NB_AUTOCHARGE); the return spawns CannonGirlExplosion and hits for 620 (change_site), which the wiki copy does not mention; cancel and heal unknown.
 - Power cubes and their max HP follow the form change [single-source: sim only, env_char_changed]. Sim: has it.
 - Gadget Crash Test (Bonnie form): 2-tile dash, knocks back and deals 1856 lvl 1 (scales), cut short by walls/water [single-source (wiki-only): fandom]. Sim: dash moves only, no damage or push (issue46_b34 "partial") -> has it wrong.
@@ -68,10 +68,10 @@ Rule sketches
 ## 5. Sim mismatches
 | item | sim | live | source | severity | likely cause |
 |---|---|---|---|---|---|
-| landing radius | 200 u (0.67 tiles) | 2.33 tiles | fandom (stored) + broken_supers.md | high | superfix guess |
-| launch path | pathfinder, around walls | straight arc over walls | fandom + broken_supers.md | high | superfix guess (not done) |
+| landing radius | 200 u (0.67 tiles) | 2.33 tiles | fandom (stored) + history/broken_supers.md | high | superfix guess |
+| launch path | pathfinder, around walls | straight arc over walls | fandom + history/broken_supers.md | high | superfix guess (not done) |
 | Crash Test | dash only | damage 1856 + knockback | fandom + issue46_b34 | med | host missing (partial) |
-| return-to-Clyde hit | 620 damage area | no damage (2024 copy) | fandom (stored) + broken_supers.md | low | unknown (table has the damage) |
+| return-to-Clyde hit | 620 damage area | no damage (2024 copy) | fandom (stored) + history/broken_supers.md | low | unknown (table has the damage) |
 | Clyde HP | 5000 | 4800 (Jun 2025) | gamewith, fandom | low | unknown (maybe a later buff) |
 | Bonnie-form HP | 3100 | 3000 (Jun 2025) | gamewith | low | unknown |
 | Black Powder / Wisdom Tooth | not applied | +36 % range / 4 shards | fandom + issue47 | low (star powers off) | host missing |
@@ -94,6 +94,6 @@ Rule sketches
 4. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ : Loose Tooth 1120 -> 1220 (8 Jul 2026).
 5. https://seemeta.com/en/brawl-stars/balance-changes : same two changes (list to 16 Sep 2026).
 6. https://metaforge.app/brawlstars/brawlers/bonnie : FAILED (client_error).
-7. Repo: sim card CannonGirl.md; notes/broken_supers.md, issue6-leftovers.md, issue46.md, issue46_b34.md, issue47.md, desc_audit.md.
+7. Repo: sim card CannonGirl.md; notes/history/broken_supers.md, history/issue6-leftovers.md, history/issue46.md, history/issue46_b34.md, issue47.md, desc_audit.md.
 
 SUMMARY | Bonnie | CannonGirl | values confirmed=8 unconfirmed=14 | behaviours confirmed=4 single-source=8 no-source=1 | custom rules=6 (sim has=3 wrong=2 missing=1 unknown=0) | mismatches high=2 med=1 low=4 | top: Star Launcher landing radius 0.67 tiles vs 2.33 live; no straight flight over walls

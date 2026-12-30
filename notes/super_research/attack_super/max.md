@@ -56,7 +56,7 @@
 - Hypercharge throws a homing drink at every teammate (speed + 25 % super charge) [confirmed: S2 + sim superfix.c
   max_drinks, measured 0 -> 1000].
 - Phase Shifter gadget dash 3.33 tiles with immunity [single-source (wiki-only): S1]; sim moved 1000 u = 3.33 tiles, 0 damage taken
-  (notes/issue46_b34.md) [confirmed: S1 + sim].
+  (notes/history/issue46_b34.md) [confirmed: S1 + sim].
 
 ## 4. Custom rules
 | mechanic | what it does | delivery | when good players use it | sim status | same as another rule? |
@@ -100,6 +100,6 @@ Rule sketches
    charge 92 -> 80 (Aug 4), hyper 8 % -> 7 % (Jul 8), Buffie texts.
 6. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-august-2026/ - official (1 Sep 2026): charge -8 %.
 7. https://game8.co/games/Brawl-Stars/archives/317122 - game8 (stored copy): 4 x 300 (old), super 4 s.
-8. Repo: notes/issue19-final.md, notes/issue46_b34.md, notes/issue47.md, superfix_status.c, .task-notes c4.md.
+8. Repo: notes/issue19-final.md, notes/history/issue46_b34.md, notes/issue47.md, superfix_status.c, .task-notes c4.md.
 
 SUMMARY | Max | Speedy | values confirmed=8 unconfirmed=11 | behaviours confirmed=6 single-source=4 no-source=1 | custom rules=5 (sim has=5 wrong=0 missing=0 unknown=0) | mismatches high=0 med=1 low=3 | top: super charge rate 92 in sim, live cut to 80 then -8 %

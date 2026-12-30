@@ -48,7 +48,7 @@ and the Power Shield's 2 ammo that Aug 4 2026 cut to 1, so the sim's tables are 
 - Jumps up to 3.33 tiles toward the aim, immune to direct damage while airborne, lands with a small burst that knocks enemies back [confirmed: [1] + [5]]. sim: charge type 9 runs through env.c's charge code (ChargePushback applied, "Surge / Stu 100"); airborne immunity unknown.
 - Each super raises the stage by one, up to 3; stages reset on death, a Brawl Ball goal or a Knockout round end [confirmed: [1] + [5]]. sim: unknown: Brawler_PowerLeveler component / PowerLevelsType 1 are in the tables but no note or host code shows the stage applied (needs a sim measurement: speed and range after one and three supers).
 - Serve Ice Cold (this build): Surge spawns with a full super [confirmed: notes/issue47.md measured 4000 vs 0 + desc_audit]. sim: has it.
-- Power Surge gadget: +30 % super charge for 5 s (June 2026 rework from "+1 stage") [confirmed: theclick [6] + table PowerLevelerExtraUltiCharge 30]. sim: has it (notes/issue46.md 0.600 -> 0.780 per damage).
+- Power Surge gadget: +30 % super charge for 5 s (June 2026 rework from "+1 stage") [confirmed: theclick [6] + table PowerLevelerExtraUltiCharge 30]. sim: has it (notes/history/issue46.md 0.600 -> 0.780 per damage).
 - Power Shield gadget: absorbs 50 % of the next hit within 2 s, gives ammo [confirmed: [1] + table]. sim: has it, gives 2 ammo (gadget_self.c COD_AMMO 2).
 
 ## 4. Custom rules
@@ -88,6 +88,6 @@ Rule sketches:
 6. https://www.theclick.gg/?p=73871 and ?p=73869 - theclick, 3 Oct 2026: Power Surge rework, stage 5 hypercharge.
 7. https://seemeta.com/en/brawl-stars/balance-changes - aggregator, Feb-Sep 2026 entries.
 8. https://www.noff.gg/brawl-stars/brawler/surge - FAILED (client_error).
-9. Repo: engine/native/loader/spawnfix.c, env.c, gadget_self.c, superfix_status.c; notes/issue46.md, issue47.md; game tables.
+9. Repo: engine/native/loader/spawnfix.c, env.c, gadget_self.c, superfix_status.c; notes/history/issue46.md, issue47.md; game tables.
 
 SUMMARY | Surge | PowerLeveler | values confirmed=16 unconfirmed=7 | behaviours confirmed=7 single-source=2 no-source=1 | custom rules=3 (sim has=1 wrong=1 missing=0 unknown=1) | mismatches high=1 med=1 low=3 | top: stage upgrades (speed/range/6 splits) not shown to run in the sim

@@ -36,7 +36,7 @@
   [single-source (wiki-only): S1; table card 30]. Sim: missing (notes/issue47.md BeeSniper_unique / _unique_2).
 - Rattled Hive gadget: 4 spiralling bees, 400-1200 each growing with distance, over walls [confirmed: S1 + desc_values
   4 bees / 1200 + table BeeSniperCirclingProjectile DamagePercentStart 35 -> 100]. Sim: masked (bees spawn at the map
-  origin, gadget.c / issue63.md).
+  origin, gadget.c / history/issue63.md).
 - Honey Molasses gadget: hive with a 4-tile slow puddle (-350 u/s) [confirmed: S1 + table Radius 1200, issue46_b34
   measured 373 u/s]. Sim: has it.
 
@@ -53,10 +53,10 @@
 
 **How it works**
 - Seven drone-bees fly out together, then spread into a wide fan after 2.67 tiles, so the cone widens with range
-  [single-source (wiki-only): S1; table TravelType 3]. Sim: issue19.md (open) saw the bees spawn ~200 u in front of Bea, not move and
+  [single-source (wiki-only): S1; table TravelType 3]. Sim: history/issue19.md (open) saw the bees spawn ~200 u in front of Bea, not move and
   vanish after ~6 ticks in one live probe; super_audit later classes the super as working (sim: has it wrong? unverified).
 - Each bee that hits deals small damage and slows by 350 u/s for 3 s; one enemy can take several bees
-  [confirmed: S1 + table]. Sim: slow status added through the projectile hit's status add (issue19.md).
+  [confirmed: S1 + table]. Sim: slow status added through the projectile hit's status add (history/issue19.md).
 - Walls block the bees (no PassesEnvironment on the row) [single-source: table only, tried S1]. Sim: shipped code.
 - Hypercharge: each bee splits into 2 more at max distance and on contact (ExecuteChainSpecialCase 2) [single-source (wiki-only):
   repo notes only]. Sim: has it (spawnfix.c reason-3 chain; hyper damage 1470 after the re-hit fix, .task-notes).
@@ -79,8 +79,8 @@ Rule sketches
 |---|---|---|---|---|---|
 | obs: main attack read as melee, projectile speed 0 | melee 1, speed 0 | 10-tile ranged shot | repo obs_v5.py, sim card | med | host/obs bug (two names in Projectiles) |
 | super damage per bee | 100 lvl 1 | 130 lvl 1 | S2 (16 Sep 2026) | med | patch after 68.278.1 |
-| super bees may not travel | stood ~200 u out, gone in ~6 ticks (one probe) | fly 9 tiles and fan out | notes/issue19.md, S1 | med (unverified now) | host bug |
-| Rattled Hive gadget | masked: bees at map origin | 4 bees around Bea | issue63.md | low (gadget) | host bug |
+| super bees may not travel | stood ~200 u out, gone in ~6 ticks (one probe) | fly 9 tiles and fan out | notes/history/issue19.md, S1 | med (unverified now) | host bug |
+| Rattled Hive gadget | masked: bees at map origin | 4 bees around Bea | history/issue63.md | low (gadget) | host bug |
 | Rattled Hive cooldown | 24 s | 20 s | S2 (16 Sep 2026) | low | patch after 68.278.1 |
 | Insta Beaload / Honeycomb | not applied | applied when equipped | issue47.md | low (off by default) | host: no hook |
 
@@ -101,7 +101,7 @@ Rule sketches
 5. https://supercell.com/en/games/brawlstars/blog/game-updates/release-notes-november-2026/ - official, 11 Nov 2026: no Bea lines.
 6. https://supercell.com/brawlstars/en/blog/release-notes/release-notes-april-2026/ - official, 12 May 2026: skin / rotation only.
 7. FAILED (body "Loading..."): october-2025, june-2025, september-2025 notes.
-8. Game tables /home/user/bsrl-game/assets/csv_logic and the sim card; repo obs_v5.py, notes/issue19.md, issue63.md,
-   issue46_b34.md, issue47.md, desc_values.md; .task-notes/hyper-wave4/c1.md and cmsg_...RUT3z4 working-notes.
+8. Game tables /home/user/bsrl-game/assets/csv_logic and the sim card; repo obs_v5.py, notes/history/issue19.md, history/issue63.md,
+   history/issue46_b34.md, issue47.md, desc_values.md; .task-notes/hyper-wave4/c1.md and cmsg_...RUT3z4 working-notes.
 
 SUMMARY | Bea | BeeSniper | values confirmed=7 unconfirmed=13 | behaviours confirmed=4 single-source=6 no-source=0 | custom rules=4 (sim has=2 wrong=0 missing=1 unknown=1) | mismatches high=0 med=3 low=3 | top: obs marks Bea melee with projectile speed 0; super 100 -> 130

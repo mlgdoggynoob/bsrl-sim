@@ -95,6 +95,6 @@ super_role: **zone** (a delayed burn puddle that denies an area and bushes; dama
 4. https://seemeta.com/en/brawl-stars/balance-changes - (last updated 2026-12-07) 16 Sep 2026: Fire Starters 1750 -> 1300, Wild Flames trail 3 -> 1 s, HC Buffie burn 500 -> 240.
 5. Game tables: skills.csv, projectiles_logic.csv, area_effects_logic.csv, status_effects_logic.csv, cards.csv.
 6. Game texts.csv: TID_FIRE_DUDE_ULTI_DESC, TID_FIRE_DUDE_OVERCHARGE_DESC, star power texts.
-7. Repo: engine/native/loader/superfix_status.c (oil_add / oil_tick / oil_ignite), notes/issue19-final.md, notes/issue63.md, /mnt/project-files/.task-notes hyper5 (oil probe).
+7. Repo: engine/native/loader/superfix_status.c (oil_add / oil_tick / oil_ignite), notes/issue19-final.md, notes/history/issue63.md, /mnt/project-files/.task-notes hyper5 (oil probe).
 
 SUMMARY | Amber | FireDude | values confirmed=12 unconfirmed=6 | behaviours confirmed=8 single-source=2 no-source=1 | custom rules=4 (sim has=3 wrong=0 missing=1 unknown=0) | mismatches high=0 med=2 low=3 | top: new flask removes old oil in sim; live keeps it since Sep 2026

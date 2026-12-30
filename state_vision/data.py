@@ -137,7 +137,7 @@ def tables(split, only="", without=""):
 def gadget_cards():
     """brawler -> its gadget cards that a drawn battle survives: those with a countdown over the head (accessories.csv ShowCountdown: Sandy's
     sleep, Tara's and Buzz's vision, ...) crash the client within the first 50 ticks"""
-    import env_v5 as E
+    from realgame import env_v5 as E
     from nbpc import diversity as D
     bad = {r["Name"] for r in D._rows("accessories.csv", live=False) if r["ShowCountdown"].lower() == "true"}; card = [r for r in D._rows("cards.csv", live=False) if r["Name"]]
     return {b: [c for c in cs if card[c % 1000000]["Skill"] not in bad] for b, cs in E.gadget_cards().items()}
@@ -145,7 +145,7 @@ def gadget_cards():
 
 def with_kits(div, chr_, rng):
     """the battle setup with a gadget, a star power, two gears and a hypercharge for everybody (fastsim/host.py kit() without Piper's own)"""
-    import env_v5 as E
+    from realgame import env_v5 as E
     from fastsim.host import UNDRAWN
     div = {**div, "gadget": [int(rng.choice(g)) if (g := gadget_cards().get(b)) else 0 for b in chr_]}
     div = E.with_hyper(E.with_gears(E.with_star_powers(dict(div=div, tag=dict(chr=chr_)), rng), rng))["div"]; row = [r["Name"] for r in E.D._rows("cards.csv", live=False) if r["Name"]]
@@ -156,7 +156,7 @@ def with_kits(div, chr_, rng):
 
 def orders(r, pos, li, rng, p):
     """players who press their gadget or hypercharge now (chance p, twice that for player li) -> {player: Instance.step action}, aimed at the nearest other"""
-    import env_v5 as E
+    from realgame import env_v5 as E
     out = {}
     for k, c in pos.items():
         g, h = E.gadget_ready(r, k), E.hyper_ready(r, k)
@@ -262,7 +262,7 @@ def battle(inst, rng, split, tab, P, areas, lut, frames, base, kits=0, crowd=0.0
 
 def worker(a, w):
     import proj
-    from obs_v5 import _area_lut, _tile_lut
+    from realgame.obs_v5 import _area_lut, _tile_lut
     from nbpc.instance import Instance
     if a.facing: os.environ["NBHOST_FACING"] = "1"   # the host copies it at its start
     rng = np.random.default_rng([a.seed, w, a.split == "test"]); out = os.path.join(a.out, a.split); os.makedirs(out, exist_ok=True)
@@ -306,7 +306,7 @@ def draw(f, z, i, P, lab=None):
     lab = labels.load(): the repaired ones, grey = ignored, magenta = place not to be trusted, a `v` / `h` behind the name = velocity /
     HP masked, a thin line to the logic's place, a yellow arrow = facing, a ring = where a thrown shot lands"""
     import cv2
-    from obs_v5 import SEG
+    from realgame.obs_v5 import SEG
     f = np.ascontiguousarray(f[..., ::-1]).copy(); cam = z["cam"][i]; pix = lambda x, y: tuple(int(v) for v in to_px(x, y, 0, cam, P))
     if lab is not None: from state_vision.labels import BAD_HP, BAD_PLACE, BAD_VEL, IGNORE, L, S
     q = z if lab is None else lab; k0, k1 = q["obj_off"][i:i + 2]
@@ -364,7 +364,7 @@ def check():
     assert not set(m[0]) & set(t[0]) and not {s for v in m[1].values() for s in v} & {s for v in t[1].values() for s in v}
     print(f"data OK: train {len(m[0])} maps, {len(m[1])} brawlers, {sum(map(len, m[1].values()))} skins; test {len(t[0])}, {len(t[1])}, {sum(map(len, t[1].values()))}")
     a = tables("all"); assert len(a[0]) == len(m[0]) + len(t[0]) and set(tables("all", "Sniper,Crow")[1]) == {"Sniper", "Crow"} and "Crow" not in tables("train", "", "Crow")[1]
-    import env_v5 as E
+    from realgame import env_v5 as E
     g, all_ = gadget_cards(), E.gadget_cards(); assert 0 < sum(map(len, all_.values())) - sum(map(len, g.values())) < 30 and len(g["Sandstorm"]) == len(all_["Sandstorm"]) - 1
     kit = with_kits({}, ["Sniper", "Crow"], np.random.default_rng(0)); assert all(len(kit[k]) == 2 for k in ("gadget", "star", "gear", "hyper")) and kit["gadget"][0] in g["Sniper"]
     from state_vision import labels

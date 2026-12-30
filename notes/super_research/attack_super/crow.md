@@ -26,7 +26,7 @@ projectile speed 3261, HP 2800) but not the 4 Aug 2026 maintenance nerf (380 -> 
 
 How it works
 - Three straight daggers in a narrow fan, no pierce, stopped by the first enemy and by walls. [wiki-only] fandom (spread); pierce/walls [unconfirmed: tried fandom]. Sim: libg's attack code. [v68 table: confirmed, skills CrowWeapon NumBulletsInOneAttack = 3]
-- Each hit poisons for 3 s, one tick per second; poison does not stack, a new hit refreshes it. [confirmed] official (3 s) + fandom (one stack) + table Refreshable. Sim: has it (poison ticks seen in notes/issue47.md and issue6-leftovers.md).
+- Each hit poisons for 3 s, one tick per second; poison does not stack, a new hit refreshes it. [confirmed] official (3 s) + fandom (one stack) + table Refreshable. Sim: has it (poison ticks seen in notes/issue47.md and history/issue6-leftovers.md).
 - Each hit also cuts the target's healing by 50 % and stops its passive regeneration. [confirmed] official (50 %) + fandom (no auto-heal) + table SuppressHealing. Sim: has it (libg reads the projectile's SuppressHealing columns [unconfirmed: not measured]). [v68 table: confirmed, projectiles_logic CrowProjectile SuppressHealing = 50]
 - Poison damage also charges his super (30 % of a hit). [unconfirmed: table UltiChargePercent only]. Sim: superfix_status ticks through the damage root. [v68 table: table only, status_effects_logic CrowPoison UltiChargePercent = 30]
 - Can move while attacking. [unconfirmed: tried fandom]. Sim: table flag.
@@ -45,7 +45,7 @@ How it works
 
 How it works
 - A leap (charge type 2) over walls to a point up to 8.67 tiles away; it hits nobody by contact. [wiki-only] fandom (leap); range table only. Sim: env.c native charge type 2, ChargePushback 0. [v68 table: table only, skills CrowUlti CastingRange = 26 (8.67 tiles)]
-- A ring of 14 daggers flies outward at take-off and again at landing, each a normal hit. [confirmed] fandom + table. Sim: has it (env.c charge_area "Crow: knives at take-off (and at landing)", notes/issue5.md; charge_check uses Crow's super).
+- A ring of 14 daggers flies outward at take-off and again at landing, each a normal hit. [confirmed] fandom + table. Sim: has it (env.c charge_area "Crow: knives at take-off (and at landing)", notes/history/issue5.md; charge_check uses Crow's super).
 - The super daggers poison like the main attack. [wiki-only] fandom. Sim: unknown (not measured; the ulti projectile row has no heal-cut columns).
 - Immune to damage while in the air, except damage over time. [wiki-only] fandom. Sim: unknown (no immunity code found for type 2).
 - Hypercharged daggers come back toward him and hit again at reduced damage. [community] official one-line + table rows. Sim: unknown.
@@ -87,6 +87,6 @@ super_role: finisher (dive a low target with two dagger rings) and escape_dash (
 4. https://seemeta.com/en/brawl-stars/balance-changes - seemeta: all of the above plus 28 Apr 2026 heal cut 60 -> 50 %, Carrion Crow 40 -> 30 %.
 5. https://www.playnews.gg/en/guides/brawl-stars-august-4-2026-balance-changes-who-to-play-in-ranked-after-the-crow-and-starr-nova-nerfs - playnews (10 Aug 2026): Crow 380 -> 320, gadget 800 -> 600.
 6. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-august-2026 - official (1 Sep 2026): Crow only in Brawl Arena.
-7. Local: /home/user/bsrl-game/assets/csv_logic (skills, projectiles_logic, area_effects_logic CrowUltiKnifes, status_effects_logic CrowPoison / CrowCrippleSP, cards, characters), localization (Carrion Crow text); bsrl-sim engine/native/loader/env.c (charge_area), starfx.c (prey_on_the_weak); notes/issue5.md, notes/issue47.md, notes/desc_audit.md.
+7. Local: /home/user/bsrl-game/assets/csv_logic (skills, projectiles_logic, area_effects_logic CrowUltiKnifes, status_effects_logic CrowPoison / CrowCrippleSP, cards, characters), localization (Carrion Crow text); bsrl-sim engine/native/loader/env.c (charge_area), starfx.c (prey_on_the_weak); notes/history/issue5.md, notes/issue47.md, notes/desc_audit.md.
 
 SUMMARY | Crow | Crow | values confirmed=11 unconfirmed=11 | behaviours confirmed=0 single-source=0 no-source=0 | custom rules=5 (sim has=2 wrong=1 missing=1 unknown=1) | mismatches high=0 med=2 low=2 | top: main dagger 380 in sim vs 320 live since 4 Aug 2026

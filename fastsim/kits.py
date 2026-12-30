@@ -222,7 +222,7 @@ def new_heroes(T):
 
 @functools.lru_cache(None)
 def tables():
-    import env_v5 as E
+    from realgame import env_v5 as E
     b = Build(); names = tuple(E.heroes())
     if NUMBERS == "current":      # brawlers newer than the build, those whose attack and super can be read
         for x in new_heroes(b.R): names += (x,) * (x not in names)

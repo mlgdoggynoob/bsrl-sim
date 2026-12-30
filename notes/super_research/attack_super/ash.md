@@ -24,7 +24,7 @@ nerfs came after it [confirmed: official notes [2][3]].
 
 **How it works**
 - Broom smash after a windup sends a short, wide, piercing shockwave in a straight line [confirmed: [1] + table PiercesCharacters, Radius 250]. sim: has the wave (libg projectile).
-- The wave's damage rises with the Rage segments (1.5x, 2x): the weapon fires KnightProjectile2 / 3 [confirmed: [1] + table CustomObject rows]. sim: unknown: the host does not expose the Rage meter (notes/issue47.md, issue46.md); bar_fix.c only sets up the bar's type.
+- The wave's damage rises with the Rage segments (1.5x, 2x): the weapon fires KnightProjectile2 / 3 [confirmed: [1] + table CustomObject rows]. sim: unknown: the host does not expose the Rage meter (notes/issue47.md, history/issue46.md); bar_fix.c only sets up the bar's type.
 - Rage fills from hits (14.5 %), from the super (15 %) and from damage taken (125 % of max HP fills it); it empties over 15 s out of combat [single-source (wiki-only): [1]]. sim: unknown (no host code for Rage gain/decay seen; likely missing).
 - Full Rage gives 820 move speed [single-source (wiki-only): [1]]. sim: unknown.
 - Walls block the wave [unconfirmed: tried fandom]. sim: libg default.
@@ -82,6 +82,6 @@ Rule sketches:
 4. https://www.noff.gg/brawl-stars/brawler/ash - noff (stored copy): Chill Pill 1620, Rotten Banana 10 %, star powers.
 5. https://supercell.com/en/games/brawlstars/blog/release-notes/release-notes-june-2026/ - official, page 3 Aug 2026: no Ash balance change.
 6. https://seemeta.com/en/brawl-stars/balance-changes - aggregator, Feb-Sep 2026: only the Sep 1 tank trait change.
-7. Repo: engine/native/loader/bar_fix.c, hyper.c, gadget.c; notes/issue19-final.md, issue46.md, issue47.md, notes/desc_audit.md; .task-notes; game tables.
+7. Repo: engine/native/loader/bar_fix.c, hyper.c, gadget.c; notes/issue19-final.md, history/issue46.md, issue47.md, notes/desc_audit.md; .task-notes; game tables.
 
 SUMMARY | Ash | Knight | values confirmed=6 unconfirmed=13 | behaviours confirmed=5 single-source=3 no-source=1 | custom rules=3 (sim has=2 wrong=0 missing=0 unknown=1) | mismatches high=1 med=2 low=2 | top: Rage meter (damage/speed boost) not modelled by the host

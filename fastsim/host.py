@@ -1,4 +1,4 @@
-"""A fastsim policy in the real game: the ladder's fixed battles (python -m ladder: battle k = map k mod 25, nine random
+"""A fastsim policy in the real game: the ladder's fixed battles (python -m realgame.ladder: battle k = map k mod 25, nine random
 brawlers played by the game's own AI, the player under test on Piper), scored as ladder.py scores them.
 
     python -m fastsim.host --ckpt $SIM_WORK/fast/f1/last.pt --episodes 300 --n 4 [--also bot:150,clean:100]
@@ -91,7 +91,7 @@ class State:
     def left(self, q): return 10      # ticks a shot has to go, as far as she can know (0: leave it out)
 
     def fill(self, r, st, start, grid=None, step=0):
-        from env_v5 import gadget_ready, hyper_ready
+        from realgame.env_v5 import gadget_ready, hyper_ready
         c, j, it = split(st); pji, uni, ari, iti, tb = self.ids(); P = np.zeros((10, 16), np.float32); W = self.F.maps()[self.map][1]; H = len(self.tiles) // W
         for i in range(10):
             p = r.pl[i]; q = self.prev.get(i, (p.x, p.y)); far = abs(p.x - q[0]) + abs(p.y - q[1]) > 1200
@@ -118,7 +118,7 @@ def drawable(div, chrs):
     """a battle's setup -> the same, the cards the drawn game crashes on swapped for the brawler's other one (none left: no card): gadgets with a
     countdown over the head (state_vision.data.gadget_cards) and UNDRAWN. Likely the client gives their players a second bar that the
     simulation does not send (engine/native/loader/bar_fix.c), so it misreads the first snapshot. A battle without such a card stays as it was, so rows played before the swap count on"""
-    import env_v5 as E
+    from realgame import env_v5 as E
     from nbpc import diversity as D
     from state_vision.data import gadget_cards
     row = [r["Name"] for r in D._rows("cards.csv", live=False) if r["Name"]]; star = {b: [c for c in cs if row[c % 1000000] not in UNDRAWN] for b, cs in E.star_cards().items()}
@@ -133,7 +133,7 @@ BUILDS = {"piper": (0, 0, "damage", "regen"), "regen": (0, 1, "damage", "regen")
 def kit(cfg, k, plain, drawn=False, build="piper"):
     """every player with a gadget, a star power, two gears and a hypercharge; Piper's own = build"""
     if plain: return cfg
-    import env_v5 as E
+    from realgame import env_v5 as E
     rng = np.random.default_rng([99, k]); cfg = E.with_hyper(E.with_gears(E.with_star_powers(E.with_gadgets(cfg, rng), rng), rng)); d = cfg["div"]; ge = {g["name"]: g["id"] for g in E.gear_rows()}
     ga, hy, *gs = BUILDS[build]; d["gadget"][0] = E.gadget_cards()["Sniper"][0] if ga else 0; d["star"][0] = E.star_cards(False)["Sniper"][1]; d["gear"][0] = [ge[GEAR[g][0]] for g in gs]; d["hyper"] = d["hyper"][not hy:]
     return {**cfg, "div": drawable(d, cfg["tag"]["chr"]) if drawn else d, "tag": {**cfg["tag"], "kit": dict(gadget=ga, stars=2, gears=sum(GEAR[g][1] for g in gs), hyper=hy)}}
@@ -141,7 +141,7 @@ def kit(cfg, k, plain, drawn=False, build="piper"):
 
 def play(a, ks, conn, w):
     try:
-        import torch, env_v5 as E, fastsim as F, ladder as LA
+        import torch, fastsim as F; from realgame import env_v5 as E, ladder as LA
         from fastsim.net import load, act
         from fastsim.botview import LOOK, BotSide, PixelSide
         from nbpc.maenv import MAEnv
@@ -253,7 +253,7 @@ def collect(want, modes, bad, have, play_):
 
 def exam(a, var, path, out, nm):
     """--want: the same battles for every mode and, over the stored list of battles that crash this host build, for every later run"""
-    import ladder as LA
+    from realgame import ladder as LA
     with open(os.environ["NBHOST_BIN"], "rb") as f: host = hashlib.sha1(f.read()).hexdigest()[:12] + "_drawn" * a.drawn
     lst = os.path.join(out, "crashed.json"); has = json.load(open(lst)) if os.path.exists(lst) else {}; bad = {int(k): v for k, v in has.get(host, {}).items()}
 
@@ -278,7 +278,7 @@ def main():
     A("--ckpt", default="", help="the checkpoint; link*, pixels* and native do without: they play --onnx"); A("--episodes", type=int, default=100); A("--n", type=int, default=4); A("--suite", default="field", choices=["field", "hard"]); A("--profile", default="hard", choices=["none", "human", "hard", "brutal"], help="--suite hard: how good the game's AI is"); A("--shot-lag", type=int, default=0); A("--ease", type=float, default=-1, help="the share of an enemy's walk that her aim does not lead by, .5 = half the lead (default: what the checkpoint practiced with). link* and pixels* read it from --onnx"); A("--lat", type=lat_arg, default=None, metavar="LO,HI", help="the bot's delay: ticks from frame to action, drawn per battle between these two (default 1,5; what live matches measured: the bot's dev/tools/match_card.py)"); A("--style", default="normal"); A("--mode", default="bot"); A("--also", default=""); A("--greedy", type=int, default=0); A("--dump", default="", help="save the observations to DUMP.k.npy (compare)"); A("--name", default=""); A("--tape", default="", help="write every tick of the battles into this folder (fastsim.tape)"); A("--first", type=int, default=0, help="the first battle of --episodes and --also"); A("--plain", type=int, default=0); A("--build", default="piper", choices=list(BUILDS), help="what Piper carries (BUILDS)"); A("--onnx", default="", help="link: the exported policy"); A("--eyes", default="", help="pixels: BrawlNet's file"); A("--surprise", type=int, default=0, help="link: 1 = the bot's surprise meter runs too: where the game does something else than the fast copy says (in the row's card; the bot's dev/tools/match_card.py --exam ROWS --surprise 20 reads it). Needs the .tryout files beside --onnx"); A("--bot", default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "bsrl"), help="link: the bot's repo")
     A("--want", type=int, default=0, help="play on until every mode has this many battles, the same ones, none of which crashed (in place of --episodes and the numbers in --also)"); A("--drawn", type=int, default=0, help="1: every mode plays the kits of the drawn exam (rows saved as *_drawn; --want with a pixels mode sets it)"); A("--vs", default="", help="--want: rows saved earlier to compare with, names without .jsonl, the first is the reference"); A("--check", action="store_true"); a = ap.parse_args()
     if a.check: return check()
-    import env_v5 as E, ladder as LA
+    from realgame import env_v5 as E, ladder as LA
     out = os.path.join(E.WORK, "ladder", "%s_Sniper%s" % (a.suite if a.suite == "field" else "hard." + a.profile, "" if a.plain else "_kits" if a.build == "old" else "_" + a.build)); os.makedirs(out, exist_ok=True); nm = a.name or ("fast_" + os.path.basename(os.path.dirname(os.path.abspath(a.ckpt))) if a.ckpt else os.path.splitext(os.path.basename(a.onnx))[0])
     var = {a.mode: a.want or a.episodes, **{x.split(":")[0]: a.want or int(x.split(":")[1]) for x in a.also.split(",") if x}}; pix = [v.startswith("pixels") for v in var]; eyes = lambda v: v.startswith(("link", "pixels"))
     if not a.ckpt and not (a.onnx and all(eyes(v) or v == "native" for v in var)): ap.error("--ckpt is needed (only link*, pixels* and native play without, and need --onnx)")
@@ -292,7 +292,7 @@ def main():
 
 def check():
     """the battles of --want and the kits of a drawn battle, without the game"""
-    import env_v5 as E, ladder as LA
+    from realgame import env_v5 as E, ladder as LA
     dead = {("a", 2), ("b", 4), ("b", 6)}; rows = {"a": {0}, "b": set()}; calls = []; bad = {1: "a"}
     def play_(todo):
         calls.append(todo); lost = [x for x in todo if x in dead]
