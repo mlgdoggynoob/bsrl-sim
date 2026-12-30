@@ -573,7 +573,7 @@ void fs_try_aimed(const World *w0, int i, int K, const float *act, int reps, int
  * obs = what everyone sees in them now, (K * reps * 10, NOBS).
  * everyone: the others in the copy are seats for the network too (they see at once, know everyone and their place), else scripted; honest -1: a plain copy with other dice, what the battle itself does next */
 void fs_copies(const World *w0, int i, int K, const int *act, int reps, int honest, int everyone, char *out, float *obs, int threads) {
-    #pragma omp parallel for num_threads(threads) schedule(static)
+    #pragma omp parallel for num_threads(threads) schedule(dynamic, 8)
     for (int k = 0; k < K * reps; k++) { World *w = (World *)(out + (size_t)k * WSZ); memcpy(w, w0, WSZ); w->rng = (uint32_t)(k % reps + 1) * 2654435761u ^ (uint32_t)w0->tick * 40503u; if (!w->rng) w->rng = 1; Nz mine = w0->p[i].nz; const int *x = act + k / reps * 4; float a, d; fs_aim(w0, i, x, &a, &d);
         if (honest >= 0) { imagine(w, i, honest); w->p[i].bot = 0; w->p[i].nz = mine; if (everyone) for (int j = 0; j < NP; j++) if (j != i) { Pl *q = w->p + j; q->bot = 0; q->nz = (Nz){0, 1, 0, 1, 0, (1 << NP) - 1, 1}; for (int h = 0; h < NP; h++) { w->mem[j][h].t = -100000; w->mem[j][h].tshot = -1000; } } }
         see(w); order(w, i, x[0], x[1], a, d); for (int j = 0; j < NP; j++) if (j != i && !w->p[j].bot) fs_obs1(w, j, obs + ((size_t)k * NP + j) * (NOBS + NHO)); } }
