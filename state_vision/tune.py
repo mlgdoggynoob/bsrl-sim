@@ -8,18 +8,20 @@
 Threshold of a class: the one of GRID with the highest F1 = 2 hit / (2 hit + missed + false), so a missed object weighs as much as a false
 one; .3 for a class with fewer than FEW objects or none found, and for `me` (its best cell is taken).
 compare: a run replaces the best one before it if, for enemy shots, missed or false falls by GAIN points or more and nothing else gets
-worse: missed and false of every class by more than PT points, errors of place, velocity, HP and radius by more than REL (classes with
-MANY objects), and its export (net.py --bench) is not over LIMIT_MS on a GPU. The brackets are 95 % of 2,000 redraws of the
-battles: when they hold 0, the difference can be chance."""
+worse, in the classes with MANY objects: missed or false by more than PT points and beyond chance; an error by more than REL and FLOOR, only
+those the network is trained on (place, velocity; HP of characters and boxes; radius of things on the ground). Its export (net.py --bench)
+must not be over LIMIT_MS on a GPU. Chance: the range that holds 95 % of 2,000 redraws of the battles; when it holds 0, it can be chance."""
 import argparse, json, os
 import numpy as np
 from state_vision import score as SC
 from state_vision.data import CLASSES, K, TICK_S, read
 from state_vision.labels import OWN, SIG
-from state_vision.net import LIMIT_MS, PAD, restore, rows, split, units
+from state_vision.net import GROUP, LIMIT_MS, PAD, restore, rows, split, units
 
 GRID, FEW, WARM = np.arange(.1, .76, .05).round(2), 50, 2   # training clips have 6 frames: all that have two before them count
 GAIN, PT, REL, MANY = 2.0, 1.0, 1.05, 200
+FLOOR = dict(place=.01, vel=.1, hp=.005, rad=.02)   # tiles, tiles/s, share of full HP, tiles: 5 % of a box's velocity error is nothing
+TRAINED = dict(place=(0, 1, 2), vel=(0, 1, 2), hp=(0,), rad=(2,))   # the GROUPs of classes train.py's targets() gives this output to
 RULER = {"ruler": "repaired"} if hasattr(SC, "RULERS") else {}   # the repaired labels where score.py knows them, for every run alike
 
 
@@ -67,8 +69,8 @@ def tune(run, pred=None):
     bases = [os.path.join(s["data"], b) for b in s["val"]]
     if not pred: pred = os.path.join(run, "pred"); predict(bases, os.path.join(run, "last.pt"), pred)
     thr, _ = pick(bases, pred); res = _score((bases, pred, thr)); SC.table(res, f"{run} on {len(bases)} held-out training battles, thresholds " + " ".join(f"{c} {t:g}" for c, t in zip(CLASSES, thr)))
-    each = [_score(([b], pred, thr))["enemy_shot"] for b in bases]
-    with open(os.path.join(run, "held.json"), "w") as f: json.dump({"val": s["val"], "thr": thr.tolist(), "classes": numbers(res), "shots": [[r["n"], r["hit"], r["extra"]] for r in each]}, f)
+    each = [_score(([b], pred, thr)) for b in bases]
+    with open(os.path.join(run, "held.json"), "w") as f: json.dump({"val": s["val"], "thr": thr.tolist(), "classes": numbers(res), "battles": {c: [[r[c]["n"], r[c]["hit"], r[c]["extra"]] for r in each] for c in CLASSES}}, f)
     with open(os.path.join(run, "thr.txt"), "w") as f: print(*thr, file=f)
 
 
@@ -79,17 +81,18 @@ def verdict(old, new, ms=None):
         if a[e][k] - b[e][k] >= GAIN: good.append(f"enemy shots {k} {a[e][k]:.1f} -> {b[e][k]:.1f} %")
     for c in a:
         if c not in b: bad.append(f"{c} is gone"); continue
-        for k in ("missed", "false"):
-            if b[c][k] - a[c][k] > PT and a[c]["n"] >= MANY: bad.append(f"{c} {k} {a[c][k]:.1f} -> {b[c][k]:.1f} %")
-        for k in ("place", "vel", "hp", "rad"):
-            if b[c][k] > REL * a[c][k] + 1e-9 and a[c]["n"] >= MANY: bad.append(f"{c} {k} error {a[c][k]:.3f} -> {b[c][k]:.3f}")
+        if a[c]["n"] < MANY: continue
+        for i, k in enumerate(("missed", "false")):
+            if b[c][k] - a[c][k] > PT and chance(old, new, i, c)[0] > 0: bad.append(f"{c} {k} {a[c][k]:.1f} -> {b[c][k]:.1f} %")
+        for k in FLOOR:
+            if GROUP[K[c]] in TRAINED[k] and b[c][k] > max(REL * a[c][k], a[c][k] + FLOOR[k]) + 1e-9: bad.append(f"{c} {k} error {a[c][k]:.3f} -> {b[c][k]:.3f}")
     if ms and ms["provider"] != "CPUExecutionProvider" and ms["p50"] > LIMIT_MS: bad.append(f"{ms['p50']:.1f} ms, over {LIMIT_MS:g}")
     return good, bad
 
 
-def chance(old, new, k, n=2000):
-    """95 % range of new - old for missed (k 0) or false (1) of the enemy shots, over redraws of the battles"""
-    x, y = np.array(old["shots"], float), np.array(new["shots"], float); i = np.random.default_rng(0).integers(len(x), size=(n, len(x)))
+def chance(old, new, k, c="enemy_shot", n=2000):
+    """95 % range of new - old for missed (k 0) or false (1) of a class, over redraws of the battles"""
+    x, y = np.array(old["battles"][c], float), np.array(new["battles"][c], float); i = np.random.default_rng(0).integers(len(x), size=(n, len(x)))
     f = lambda s: 100 * (1 - s[..., 1] / np.maximum(1, s[..., 0])) if k == 0 else 100 * s[..., 2] / np.maximum(1, s[..., 1] + s[..., 2])
     return np.percentile(f(y[i].sum(1)) - f(x[i].sum(1)), (2.5, 97.5))
 
@@ -123,13 +126,17 @@ def check():
     thr, f1 = pick(bases, d + "/pred", 2); assert thr[K["enemy_shot"]] == .4 and thr[K["cube"]] == .15 and thr[K["enemy"]] == .3, thr
     assert abs(f1[K["enemy_shot"], 0] - 2 / 2.5) < 1e-9 and f1[K["enemy_shot"], -1] == 0   # one wrong for two right; none left
     r = _score((bases, d + "/pred", thr)); assert np.allclose([*numbers(r)["enemy_shot"].values()], [80, 0, 0, .2, 0, 0, 0]), numbers(r)   # 4 of 6 frames of each clip
-    e = lambda missed, false, place=.1, n=900: dict(n=n, missed=missed, false=false, place=place, vel=2, hp=0, rad=0)
-    held = lambda *a, box=e(5, 5): dict(val=["x", "y"], thr=[], classes=dict(enemy_shot=e(*a), box=box), shots=[[1000, 1000 - 10 * a[0], 100], [500, 500 - 5 * a[0], 50]])
-    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), I=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10))
+    e = lambda missed, false, place=.1, n=900, vel=2, rad=0: dict(n=n, missed=missed, false=false, place=place, vel=vel, hp=0, rad=rad)
+    count = lambda n, missed, false: [n, n * (1 - missed / 100), n * (1 - missed / 100) * false / (100 - false)]   # a battle with these percentages
+    held = lambda *a, box=e(5, 5), by=None: dict(val=["x", "y"], thr=[], classes=dict(enemy_shot=e(*a), box=box), battles=dict(
+        enemy_shot=[count(n, *a[:2]) for n in (1000, 500)], box=[count(500, m, box["false"]) for m in by or [box["missed"]] * 2]))
+    runs = dict(A=held(46, 25), B=held(43, 25.5), C=held(41.5, 24), D=held(38, 26.6), E=held(30, 20, .12), F=held(30, 20, box=e(7, 5)), K=held(46, 25, box=e(5, 5, n=50)), G=held(30, 20, box=e(9, 5, n=50)), H=held(20, 10),
+                I=held(30, 20, box=e(5, 5, rad=2)), J=held(30, 20, box=e(7, 5), by=(12, 2)), L=held(30, 20, box=e(5, 5, .109)), M=held(30, 20, box=e(5, 5, vel=2.2)))
     for k, v in runs.items():
         os.makedirs(f"{d}/{k}"); json.dump(v, open(f"{d}/{k}/held.json", "w")); json.dump({"p50": 9.0 if k == "H" else 6.0, "provider": "CUDAExecutionProvider"}, open(f"{d}/{k}/net.onnx.json", "w"))
+    # I: only an output that is not trained got worse. J: boxes missed 5 -> 7 %, but one battle got worse and one better. L: place 9 % worse, but by less than FLOOR. M: velocity 10 % worse
     best = lambda s: compare([f"{d}/{k}" for k in s], d + "/keep.txt")[-1]
-    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "IG", "AH")] == ["B", "B", "B", "A", "A", "G", "A"] and open(d + "/keep.txt").read() == "A\n"
+    assert [best(s) for s in ("AB", "ABC", "ABD", "AE", "AF", "KG", "AI", "AJ", "AL", "AM", "AH")] == ["B", "B", "B", "A", "A", "G", "I", "J", "L", "A", "A"] and open(d + "/keep.txt").read() == "A\n"
     assert np.allclose(chance(runs["A"], runs["B"], 0), -3) and (chance(runs["A"], runs["A"], 1) == 0).all()
     print("tune OK")
 
