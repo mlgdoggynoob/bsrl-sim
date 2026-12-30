@@ -3,7 +3,7 @@
     v = Vec(256, setup, seed=0); obs = v.obs               # (envs * 10, NOBS); v.step(act) -> term, done, over
     python -m fastsim            # self-check (compiles) + speed when the game tables are there
     python -m fastsim.kits       # every brawler's kit read from the game's tables: what is copied, what is not
-    python -m fastsim.parity     # the same scenes in the real game and here, side by side (boots a host)
+    python -m fastsim.parity     # the same scenes in the real game and here, side by side (reads what checks.super_audit recorded)
     python -m fastsim.train      # PPO in it; python -m fastsim.tune: settings for this PC; python -m fastsim.host: the policy in the real game
 
 The C file is compiled on first use into $SIM_WORK (gcc / clang with OpenMP; on Windows zig cc with the OpenMP runtime that comes with PyTorch). Kits are rows of numbers read from the game's

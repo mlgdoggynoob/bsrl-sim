@@ -4,7 +4,7 @@
     python -m fastsim.parity [--show 40]                                   # the same distances and watch times here -> what differs
 Per brawler: damage to the target, how far the shooter moved, the target was pushed or pulled, self heal, summons. A value
 agrees within 20 % or a third of a tile / 150 HP. The game's scenes have one target that stands still, so spread, wall hits and
-long fights are covered by the battle statistics instead (python -m fastsim.parity --battles: native bots there, scripted here)."""
+long fights are covered by the battle statistics instead."""
 import argparse, json, os
 import numpy as np
 import fastsim as F

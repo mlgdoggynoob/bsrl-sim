@@ -12,6 +12,7 @@ import argparse, concurrent.futures as cf, glob, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLAIN = ("check_scene", "behavior_spec")          # no battle in these at all: they take no --check
+FREE = ("repo_check",)                           # of the scripts here, those that work without game files
 # + = works without game files
 OTHERS = """
 + fastsim
@@ -54,7 +55,7 @@ OTHERS = """
 def names(no_game=False):
     rows = [(l[0] == "+", l[2:]) for l in OTHERS.splitlines() if l]
     own = sorted(os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "checks", "[a-z]*.py")))
-    return [n for free, n in rows if free or not no_game] + ([] if no_game else ["checks." + n + ("" if n in PLAIN else " --check") for n in own])
+    return [n for free, n in rows if free or not no_game] + ["checks." + n + ("" if n in PLAIN else " --check") for n in own if n in FREE or not no_game]
 
 
 def run(name):
