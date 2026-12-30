@@ -284,7 +284,7 @@ and `export`, and `ease` in the exported spec, which the bot's `fast_obs.View` r
 | nine of k4 | three quarters | 6.83 | 4.3 ± 1.2 % (1,024) | 27.1 % |
 | usual, shots 2 ticks late | half | 3.94 | 18.9 ± 1.7 % (12.4 without) | 42.5 % |
 
-@EXAM@
+In the exam: being measured.
 
 ## Deciding between decisions (idea 12)
 
@@ -303,11 +303,11 @@ plain copies of the battle itself (32 each), and a pick's gain is its value minu
 | the network for everyone | +.0004 ± .0033 |
 | (the best of the 8, chosen by the 32 themselves) | +.0113 ± .0041 |
 
-@TRYUSUAL@
+Against the usual opponents: being measured.
 
 ## Opening book (idea 6, `fastsim.openings`)
 
-@BOOK@
+The search is running.
 
 ## The race of December 30
 
