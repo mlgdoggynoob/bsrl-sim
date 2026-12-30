@@ -346,3 +346,17 @@ Eight ways of practice (`race.MORE`) went on from k4 on two cloud cores each, 4 
 
 One run a way, so a gap of .3 can be luck. `top` (learning from the quarter of decisions that surprised most) leads on all three; more battles against herself (`selfplay`) help against herself
 only; plain practice of this length gained nothing. `spoiler`, `best` and `open` are within the error. A long run on a graphics card has to confirm `top`.
+
+The same runs in the exam, 700 battles each, the same ones (differences are paired):
+
+| way | place | wins | shots that hit | place against k4 | place against plain |
+|---|---|---|---|---|---|
+| `top` | 3.99 | 17.0 % | 42.3 % | -.16 ± .24 | **-.43 ± .25** |
+| k4 (before) | 4.15 | 16.3 % | 32.1 % | | |
+| `plain` | 4.41 | 14.9 % | 33.1 % | +.27 ± .25 | |
+| `selfplay` | 4.41 | 16.3 % | 29.6 % | +.26 ± .24 | .00 |
+
+So `top` beats plain practice here too, and `selfplay` does not, though it was second against nine of herself: after so little practice the place against herself does not predict the exam. Judge by both.
+
+**Against the game's AI when it dodges** (`--suite hard`, profile hard: it also leads its shots and has 15 % more damage and HP), 300 battles each: k4 5.64 ± .31 and 1 win, `top` 5.30 ± .29 and none, k4 with `--ease .5` 5.56 ± .30 and 4.
+k4 lands 1.2 of 20 shots a battle there (6 %) against 32 % in the plain exam. This is the number to move next: a policy that hits players who dodge.
