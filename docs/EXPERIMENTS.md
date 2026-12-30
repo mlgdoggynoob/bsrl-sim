@@ -10,7 +10,7 @@ The one log of runs and comparisons: what was tried, what it gave, what waits fo
 - Lower place is better (1 to 10; an even match is 5.5 and 10 % wins). ± and [ ] are 95 % intervals of the battles alone; two runs of the same way differ by more. **Bold** = the interval excludes 0.
 - Every training run leaves `$SIM_WORK/fast/<run>/`: `runs.jsonl` (time, commit, `RULES`, changed flags of every start), `config.json` (all flags of the last start), `log.jsonl`, `last.pt`.
 - `race` writes `$SIM_WORK/fast/race.md` (`size.md` for sizes), `judge` writes `judge.md` there. Each run overwrites its table, so copy it here first.
-- Exam rows: `$SIM_WORK/ladder/field_Sniper_piper/fast_<run>_<mode>.jsonl`, table in `table.md`; `exam_hard`: folder `hard.hard_Sniper_piper`.
+- Exam rows: `$SIM_WORK/ladder/field_Sniper_piper/fast_<run>_<mode>.jsonl`, table in `table.md`; with `--plain 1` (no added cards): folder `field_Sniper`; `exam_hard`: folder `hard.hard_Sniper_piper`.
 
 ## Bars to beat now
 
@@ -19,7 +19,9 @@ Policy k4: 22.8 M decisions, 60 minutes on 4 cloud cores, December 26. "Present 
 
 | bar | build, delay | battles | place | wins | source |
 |---|---|---|---|---|---|
-| **k4 in the exam** (the reference) | present, delay | 700 | 4.15 | 16.3 % | ideas |
+| **piper_512 in the exam without added cards** (`exam --plain 1`, the reference since 12-30) | none for all ten, delay | 300 | 4.09 ± .33 | 28 % ± 5 | log |
+| piper_512 in the exam | present, delay | 300 | 3.23 ± .31 | 43 % ± 6 | log |
+| k4 in the exam (the reference before) | present, delay | 700 | 4.15 | 16.3 % | ideas |
 | k4 in the exam against the dodging AI (`exam_hard`) | present, delay | 300 | 5.64 ± .31 | 1 win | ideas |
 | k4 in fastsim, usual opponents | present, delay | 1,024 | 4.01 ± .16 | 15.7 % ± 2.2 | ideas |
 | k4 in fastsim, scripted ones at their best | present, delay | 1,024 | 4.48 ± .16 | 6.1 % ± 1.5 | ideas |
@@ -27,6 +29,9 @@ Policy k4: 22.8 M decisions, 60 minutes on 4 cloud cores, December 26. "Present 
 | the game's own AI on Piper, in the exam | full build for all ten, no delay of ours | 300 | 6.73 ± .29 | 1 % ± 1 | fastsim |
 | k4 without delay, clean eyes (what delay hides) | old, none | 300 | 3.84 ± .29 | 27 % ± 5 | fastsim |
 
+- Owner, 12-30: judge by the game's own logic only. The exam is `--plain 1` (nobody has a gadget, star power, gear or hypercharge); `exam_hard` is no bar any more, its dodging, retreating AI is this project's `botfx.c`.
+  Many supers are still the host's own version (`superfix*.c`). k4 was never measured with `--plain 1` under these rules, and its file was not found on the PC.
+- piper_512: width 512, 1.31 G decisions in 1 hour on the PC, 12-30, one seed.
 - The same k4 with the present build also appears as 4.39 (300 battles) and 4.04 (200 battles). Only the 700 battle row is used. The spread between them is what luck does at that size.
 - The three fastsim rows are one `judge --battles 1024` run on the same battles. Other samples: usual 3.98 ± .11 and 15.5 % (2,048), best 4.57 ± .21 (600), nine of k4 7.21 ± .21 (600).
 - The native AI and the no-delay row were never measured with the present build. Do not subtract them from the 4.15.
@@ -48,7 +53,9 @@ Policy k4: 22.8 M decisions, 60 minutes on 4 cloud cores, December 26. "Present 
 | `selfplay` | helps against herself only | E 700: 4.41 / 16.3 %, **+.26 ± .24** against k4; nine of k4 6.90 | drop as a short run | ideas |
 | Tougher opponents (`best`, `spoiler`), `open` | within the error | F 1,024: 4.01, 4.06, 4.02 (k4 4.01); no exam | unclear | ideas |
 | Lead by half (`--ease .5`), k4 as she is | large in F, not in E | F 2,048: 4.04 / 16.1 % to 3.74 / 23.6 %. E 700: +.15 ± .24, +2.7 ± 3.8 points | off; worth a try live | ideas |
-| Opponents that dodge, her aim | the weak spot | E hard 300: k4 hits 6 % of her shots (32 % in the plain exam) | next to move | ideas |
+| 1 hour on the PC's card, width 512 (`piper_512`) | far better | E 300: 3.23 / 43 % (k4 4.15 / 16.3 %, 700 battles). F, last test: 2.39 / 63.9 % | keep, go on from it; one seed | log |
+| Added cards in the exam | without them she wins less | E 300, same battles: 28 % against 43 %, **-15 points [-22, -7]**, place **+.86 [+.46, +1.25]** | not known why; she lost her own star power and gears too, which she had in all practice | log |
+| Opponents that dodge, her aim | the weak spot | E hard 300: hits k4 6 %, piper_512 23 % of the shots, 1 win each | no goal any more: made-up AI (owner, 12-30) | ideas, log |
 | Styles (`--styles`) | the input works, small effect | F: careful minus reckless place **-.40 ± .10** (1,536); Piper 4.24 with, 4.07 without (2,048) | unclear, needs hours | ideas |
 | Reading habits (`--habits`) | no better aim | F 3,072: 38.2 % against 38.5 % hits, -.3 ± 1.5 points | drop | ideas |
 | Extra decisions (`--react .1`) | no gain | F 2,048: 4.10 / 14.4 % against 4.04 / 16.1 % | drop | ideas |
@@ -69,6 +76,11 @@ Date and commit are those of the commit that added the numbers (UTC); before `ru
 
 | date | question | command or run | commit | battles | place / win % | verdict | story |
 |---|---|---|---|---|---|---|---|
+| 12-30 | Exam without added cards | `exam --plain 1`, `piper_512` | `0b72d28` | 300, 300, 100, 100 | delay 4.09 ± .33 / 28; try-out 3.85 ± .31 / 27; no delay 4.01 ± .55 / 27; place unknown 4.36 ± .56 / 19 | the new reference | here |
+| 12-30 | `piper_512` against the dodging AI | `exam_hard` | `0b72d28` | 300 each | 5.79 ± .30 / 1 win; try-out 5.68 ± .30 / 6 wins | as weak as k4; not a bar any more | here |
+| 12-30 | `piper_512` in the exam | `exam` | `0b72d28` | 300, 300, 100, 100 | delay 3.23 ± .31 / 43; try-out 3.31 ± .33 / 48; no delay 3.50 ± .59 / 44; place unknown 3.57 ± .58 / 39 | keep | here |
+| 12-30 | 1 hour on the PC, width 512, from zero | `practice 1 --d 512`, `piper_512` | `0b72d28` | fastsim's last test | delay 2.39 / 63.9; with misreads 2.84 / 52.4; no delay 2.00 / 75.4; place unknown 2.36 / 63.3 | keep | here |
+| 12-30 | Speed on the PC's card | `measure` | `0b72d28` | none | 398,000 decisions/s at width 256, 382,000 at 512; in practice about 366,000 at 512. `graph_check` ok | 2,048 battles, batch 8,192, graphs on | here |
 | 12-30 | Race runs against the dodging AI | `host --suite hard` | `63502e7` | 300 each | k4 5.64 ± .31 / 1 win; `top` 5.30 ± .29 / 0; k4 `--ease .5` 5.56 ± .30 / 4 | unclear, all weak | ideas |
 | 12-30 | Race runs in the exam | `host`, `race_top_0`, `race_plain_0`, `race_selfplay_0` | `63502e7` | 700 each | 3.99 / 17.0, 4.41 / 14.9, 4.41 / 16.3; k4 4.15 / 16.3 | `top` keep, others drop | ideas |
 | 12-30 | Half lead in the exam | `host --ease .5` | `3830aaf` | 700 | 4.30 / 19.0 against 4.15 / 16.3 | unclear | ideas |
@@ -104,16 +116,12 @@ Only the PC can do these. First, in the repository: `./update.sh && source env.s
 
 | run | command | question |
 |---|---|---|
-| graph_check | `python -m fastsim.graph_check` | do the graphs compute the same on the card with today's inputs? |
-| measure | `bash launch_fast.sh measure` | the PC's fastest settings (`tuned.json`, used by `--auto 1`) |
-| practice | `bash launch_fast.sh practice 1` | one more hour of the run, without builds: does she cope with real ones? |
 | race | `bash launch_fast.sh race` | the first list: `eyes`, `late`, `hard`, `mirror`, `weak`, `teach`, `league`, `ten`, `piper`, `all` against `plain` |
-| exam | `bash launch_fast.sh exam` | her place in the real game's code; `--episodes 700` at the end to compare with the 4.15 |
+| exam | `bash launch_fast.sh exam --plain 1` | her place in the real game's code, no added cards: 4.09 / 28 % to beat |
+| only her own cards | needs a new option in `fastsim/host.py` | is the loss without cards her own missing star power and gears? |
 | judge | `bash launch_fast.sh judge` | the finished race runs against hard opponents |
 | `top` again | `bash launch_fast.sh race --only plain,top --seeds 2 --tough 1` | does `top` hold on a card with two seeds? |
 | `ema`, `explore` | `bash launch_fast.sh race --only plain,ema,explore --tough 1` | not scored yet |
-| network size | `bash launch_fast.sh size 120` | width 256 or 512, before the long run |
-| dodging AI | `bash launch_fast.sh exam_hard` | the number to move next |
 
 The long run needs the owner's yes.
 
